@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from "react";
 
 import { Button } from "../design/primitives/Button";
-import type { WorkingSetDelta } from "../workingset/models";
+import type { WorkingSetDelta } from "@ospreyflow/glass-shared";
 import {
   AddFromListError,
   addIdentifiers,
@@ -9,7 +9,7 @@ import {
   countSentence,
   listFromFile,
   type IdentifierCounts,
-} from "./addFromListApi";
+} from "@ospreyflow/glass-shared";
 
 export interface AddFromListProps {
   apiBaseUrl: string;

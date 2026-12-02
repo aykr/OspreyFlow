@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { contrastRatio } from "../map/contrast";
+import { contrastRatio } from "@ospreyflow/glass-shared";
 
 /**
  * Home's key cap ("G", "S", "R", "A" on each place's Open button, `HomePage.tsx`): its text is the
@@ -17,7 +17,7 @@ import { contrastRatio } from "../map/contrast";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "");
-const tokens = strip(readFileSync(join(here, "..", "design", "tokens.css"), "utf8"));
+const tokens = strip(readFileSync(join(here, "..", "..", "..", "..", "packages", "design", "tokens.css"), "utf8"));
 const home = strip(readFileSync(join(here, "home.css"), "utf8"));
 
 function block(css: string, selector: string): string {

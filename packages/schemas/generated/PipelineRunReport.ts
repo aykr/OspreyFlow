@@ -63,7 +63,9 @@ export type RuleCreatedEdgeIds = EdgeId[];
 export type RuleMergedEdgeIds = EdgeId[];
 export type RowsHeld = number;
 export type RuleNotes = string[];
+export type ReleaseNotes = string[];
 export type DrawnWatchAlerts = number;
+export type ResolutionJobs = string[];
 export type Markings = Handling[];
 export type WallMs = number;
 export type RowsRead1 = number;
@@ -127,6 +129,7 @@ export type TouchedEdgeIds1 = EdgeId[];
 export type RowsHeld1 = number;
 export type RuleNotes1 = string[];
 export type DrawnWatchAlerts1 = number;
+export type ResolutionJobs1 = string[];
 export type Markings2 = Handling[];
 
 /**
@@ -152,7 +155,9 @@ export interface PipelineRunReport {
   touched_edge_ids?: TouchedEdgeIds1;
   rows_held?: RowsHeld1;
   rule_notes?: RuleNotes1;
+  held_by_item?: HeldByItem1;
   drawn_watch_alerts?: DrawnWatchAlerts1;
+  resolution_jobs?: ResolutionJobs1;
   markings?: Markings2;
   metering?: RunMetering | null;
   [k: string]: unknown;
@@ -204,7 +209,10 @@ export interface LoadReport {
   rule_merged_edge_ids?: RuleMergedEdgeIds;
   rows_held?: RowsHeld;
   rule_notes?: RuleNotes;
+  held_by_item?: HeldByItem;
+  release_notes?: ReleaseNotes;
   drawn_watch_alerts?: DrawnWatchAlerts;
+  resolution_jobs?: ResolutionJobs;
   markings?: Markings;
   metering?: RunMetering | null;
   staging_steps?: StagingSteps;
@@ -280,6 +288,9 @@ export interface SourceWatermark {
   kind: Kind;
   value: Value;
   [k: string]: unknown;
+}
+export interface HeldByItem {
+  [k: string]: number;
 }
 /**
  * What a run cost (ADR-110 Amendment 6 point 9, ADR-141 decision 2;
@@ -366,4 +377,7 @@ export interface EnrichStageReport {
   unmatched?: Unmatched1;
   refusals?: Refusals1;
   [k: string]: unknown;
+}
+export interface HeldByItem1 {
+  [k: string]: number;
 }

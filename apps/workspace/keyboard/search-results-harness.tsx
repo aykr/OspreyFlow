@@ -9,13 +9,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import "../src/design/tokens.css";
-import "../src/design/primitives.css";
+import "../../../packages/design/tokens.css";
+import "../../../packages/design/primitives.css";
 import type { Node } from "../../../packages/schemas/generated";
 import type { OntologySchema } from "../../../packages/schemas/generated";
 import { GlassCanvas } from "../src/canvas/GlassCanvas";
-import { OntologyRegistry } from "../src/ontology/schema";
-import { createWorkingSet } from "../src/workingset/store";
+import { OntologyRegistry, createWorkingSet } from "@ospreyflow/glass-shared";
 import { GlobalSearch } from "../src/search/GlobalSearch";
 import { SearchResults } from "../src/search/SearchResults";
 import { useSearchResultsOverlay } from "../src/search/useSearchResultsOverlay";

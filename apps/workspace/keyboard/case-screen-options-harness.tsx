@@ -13,11 +13,11 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import "../src/design/tokens.css";
-import "../src/design/primitives.css";
+import "../../../packages/design/tokens.css";
+import "../../../packages/design/primitives.css";
 import { applyHarnessBrand } from "./brandHarness";
 import { BrandFrame } from "../src/brand/BrandFrame";
-import { PLAIN_APPEARANCE } from "../src/brand/brand";
+import { PLAIN_APPEARANCE } from "@ospreyflow/glass-shared";
 import { AccordionSection } from "../src/design/primitives/AccordionSection";
 import { SidePanelStack } from "../src/layout/SidePanelStack";
 import { ClassificationStrip } from "../src/shell/ClassificationStrip";
@@ -196,7 +196,7 @@ createRoot(container).render(
   <BrandFrame
     appearance={
       brand === "govuk"
-        ? { brand: "govuk", serviceName: "Prison Intelligence", organisation: "Ministry of Examples", phase: "beta" }
+        ? { brand: "govuk", serviceName: "Prison Intelligence", organisation: "Ministry of Examples", phase: "beta", govukIdentity: true }
         : PLAIN_APPEARANCE
     }
   >

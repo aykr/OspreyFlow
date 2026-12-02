@@ -22,8 +22,10 @@ which. This is that sequence, in order:
 A third-party store the checkout pins at a new version (ADR-101: ArcadeDB 26.10.1) is moved to it:
 the service takes the rendered image, its probe and the rendered value of each setting the render
 names, and
-`versions.lock` names the new tag. A setting of the operator's own stays, and a service already at
-the checkout's version is not touched, so an operator's edit to it is theirs.
+`versions.lock` names the new tag. A service this checkout builds that the deployment still runs
+from a pulled image (the model gateway, OspreyFlow's own since PL13b) is given the render's image
+and `build`, and the lock the local build's row. A setting of the operator's own stays, and a
+service already at the checkout's version is not touched, so an operator's edit to it is theirs.
 
 It also brings the deployment's models up to date with its own `osprey.yaml` (ADR-095): the chosen
 extraction model's pull line in `compose.yaml`, the proxy's routing table `litellm.yaml`, and the
@@ -31,6 +33,13 @@ model lines of `deployment.env`, each exactly as `harness.render` writes them, f
 chosen model before anything that uses it starts (`harness.model_downloads`), and restarts the
 proxy when its table changed. Nothing else in those files is touched, and no secret changes. The
 Glass's `/deployment.json` (`glass.json`, no secret in it) is written as the checkout renders it.
+
+A plain line `harness.render._render_env` writes for the deployment's own `osprey.yaml` and its
+`deployment.env` lacks is added, as the render writes it and where it puts it (D216; a deployment
+rendered before the line existed otherwise kept lacking it). A line that is there is never
+changed: a key whose value differs from the render's is named (never its value) with the command
+that would bring it to the render's, `ospreyflow apply`. No secret is written, and a line the
+render does not emit (an operator's, or one `apply` appends) stays.
 
 Before its `up`, a deployment whose stores' data is not yet in their named volumes has the
 volumes added to `compose.yaml` and the data moved there once (`harness.store_volumes`, ADR-114
@@ -67,7 +76,7 @@ from harness import (
     update,
     upgrade_stamp,
 )
-from harness.apply import _compose, release_registry
+from harness.apply import _SECRET_KEY, _compose, release_registry
 from harness.atomic import replace_whole
 from harness.keycloak_theme import (
     THEME_DIRECTORY,
@@ -78,17 +87,22 @@ from harness.keycloak_theme import (
     render_login_theme,
     write_login_theme,
 )
+from harness.preflight.ports import parse_env_line
 from harness.profiles import postgres_connections_up_to_date
 from harness.render import (
+    GOVUK_IMAGE_TAG_SUFFIX,
     STATE_CONTAINER_PATH,
     STORE_VOLUMES,
+    GovukIdentityNeedsABuild,
     _render_compose,
+    _render_versions_lock,
     load_config,
     release_version,
     render_litellm_config,
     render_ollama_download_script,
     render_ollama_pull_script,
     service_images,
+    wants_govuk_identity,
 )
 from harness.site import (
     LOOPBACK,
@@ -310,6 +324,145 @@ def _models_up_to_date(directory: Path) -> bool:
         proxy_path.write_text(routing, encoding="utf-8")
         return True
     return False
+
+
+#: The one render line a deployment keeps whatever the checkout renders: its release is the one it
+#: was rendered with (`harness.apply._keep_the_version`, `harness.fresh_only`). Refresh moves it by
+#: its own step (`_release_up_to_date`), so it is never named as differing.
+_KEPT_RELEASE = "OSPREY_RELEASE_VERSION"
+
+
+def _the_render_writes(directory: Path) -> list[str] | None:
+    """The lines `harness.render._render_env` writes for the deployment's own `osprey.yaml`, each
+    with its newline, comments and blank lines in place; None where no `osprey.yaml` is beside the
+    deployment (nothing says what its render would be). `_render_env` is a pure function of the
+    configuration, so no render is run and no secret is minted. The function is looked up on its
+    module when this runs, so the one a test patches is the one used."""
+    from harness import render as the_render
+
+    config_path = directory / "osprey.yaml"
+    if not config_path.is_file():
+        return None
+    services = (yaml.safe_load((directory / "compose.yaml").read_text(encoding="utf-8")) or {}).get(
+        "services", {}
+    )
+    config = _like_the_deployment(load_config(config_path), services, directory)
+    return the_render._render_env(config).splitlines(keepends=True)
+
+
+def _the_key(line: str) -> str | None:
+    """The key a line sets **as Compose reads the file** (`harness.preflight.ports.parse_env_line`:
+    `export KEY=v` and an indented `KEY=v` set `KEY`; a comment sets nothing). A line Compose reads
+    as setting a key is a line that is there, so refresh neither adds the render's beside it nor
+    changes it."""
+    parsed = parse_env_line(line)
+    return parsed[0] if parsed else None
+
+
+def _value_of(line: str) -> str:
+    """The value Compose reads from the line: no quotes, no trailing ` #` comment."""
+    parsed = parse_env_line(line)
+    return parsed[1] if parsed else ""
+
+
+def _may_be_added(key: str) -> bool:
+    """Whether a render line is one refresh may write. **Never decided by what the name says is
+    plain** (the owner's answer 1 of 23 November 2026): a key is only ever refused here, in the one
+    direction that cannot do harm. A name `_SECRET_KEY` matches is never written, though no render
+    line is one (`tests/harness/test_refresh_plain_lines.py` fails closed if one ever is), and the
+    model lines are `_models_up_to_date`'s."""
+    return key not in _MODEL_LINES and not _SECRET_KEY.search(key)
+
+
+def _put_line(lines: list[str], wanted: list[str], at: int) -> list[str]:
+    """`lines` with `wanted[at]` put where the render has it: after the nearest line before it in
+    the render that `lines` holds (and after the comments the render puts between the two, where
+    `lines` has them too), else before the nearest one after it, else at the end."""
+    held = {key: i for i, line in enumerate(lines) if (key := _the_key(line)) is not None}
+    for before in range(at - 1, -1, -1):
+        key = _the_key(wanted[before])
+        if key is not None and key in held:
+            between = wanted[before + 1 : at]
+            place = held[key] + 1
+            if lines[place : place + len(between)] == between:
+                place += len(between)
+            break
+    else:
+        for after in range(at + 1, len(wanted)):
+            key = _the_key(wanted[after])
+            if key is not None and key in held:
+                place = held[key]
+                break
+        else:
+            place = len(lines)
+    new = list(lines)
+    if place == len(new) and new and not new[-1].endswith("\n"):
+        new[-1] += "\n"  # the file ended without one: the line before is ended, not joined
+    new.insert(place, wanted[at])
+    return new
+
+
+def _plain_lines_added(directory: Path) -> None:
+    """D216: a plain line `_render_env` writes for this deployment's `osprey.yaml` that the
+    deployment's `deployment.env` lacks is added, as the render writes it, where the render puts it;
+    every other line is as it was, byte for byte. **A line that is there is never changed** (what
+    differs is named by `_plain_lines_differing`), a line the render does not emit (an operator's,
+    one `apply` appends) stays, and no secret is written (`_may_be_added`). Where the render writes
+    a line only under a setting (ClickHouse, OpenSearch), it is added only where `osprey.yaml` has
+    the setting, since it is the render of that file that is read. Edited in the staged copy, as
+    the model lines are."""
+    wanted = _the_render_writes(directory)
+    if wanted is None:
+        return
+    env_path = directory / "deployment.env"
+    lines = env_path.read_text(encoding="utf-8").splitlines(keepends=True)
+    updated = lines
+    for at, line in enumerate(wanted):
+        key = _the_key(line)
+        if key is None or not _may_be_added(key):
+            continue
+        if not any(_the_key(held) == key for held in updated):
+            updated = _put_line(updated, wanted, at)
+    if updated != lines:
+        env_path.write_text("".join(updated), encoding="utf-8")
+
+
+def _plain_lines_differing(directory: Path) -> list[str]:
+    """The keys of the lines `deployment.env` holds with a value other than the render's, in the
+    render's order: names only, never a value. Not the release version (a deployment's own), not a
+    model line (`_models_up_to_date` writes those), not a secret."""
+    wanted = _the_render_writes(directory)
+    if wanted is None:
+        return []
+    held: dict[str, str] = {}
+    for line in (
+        (directory / "deployment.env").read_text(encoding="utf-8").splitlines(keepends=True)
+    ):
+        if (key := _the_key(line)) is not None:
+            held[key] = _value_of(line)  # the last, as Compose reads it
+    return [
+        key
+        for line in wanted
+        if (key := _the_key(line)) is not None
+        and key != _KEPT_RELEASE
+        and _may_be_added(key)
+        and key in held
+        and held[key] != _value_of(line)
+    ]
+
+
+def _tell_what_differs(directory: Path, keys: list[str]) -> None:
+    """Said on stdout, before the JSON `--files-only` ends with (`update` reads its last line)."""
+    if not keys:
+        return
+    print(
+        "refresh: these settings in deployment.env are not what this checkout's render writes, "
+        f"and refresh does not change a setting that is there: {', '.join(keys)}. They are kept as "
+        "they are. If you did not set them yourself, run "
+        f"`ospreyflow apply{_named(directory)}` to bring them to the render's (it keeps every "
+        "secret).",
+        flush=True,
+    )
 
 
 def _build_context(services: dict) -> str:
@@ -591,10 +744,63 @@ def _published_on_loopback(directory: Path) -> None:
         compose_path.write_text(text[:header_end] + body, encoding="utf-8")
 
 
+#: The workspace image's one build argument that the deployment's settings decide: whether the
+#: bundle holds GDS Transport (ADR-152 decision 14; `harness.render.compose_services`).
+_IDENTITY_ARGUMENT = "OSPREY_GOVUK_IDENTITY"
+
+
+def _identity_argument_moved(service: dict[str, Any], wanted: dict[str, Any]) -> bool:
+    """A service this checkout builds, that the deployment also builds, takes the render's value
+    of the GOV.UK identity argument and no other: the switch turned on adds it, the switch turned
+    off removes it, and an operator's own arguments stay as they were. Without this a stanza that
+    already had a `build` (and so was skipped whole) rebuilt the default image after the switch
+    changed, and the type fell back to arial in silence.
+
+    The image's tag goes with the argument (the workspace built with the identity is a different
+    image, so a different tag: `GOVUK_IMAGE_TAG_SUFFIX`), and only that suffix is touched: an
+    operator's own tag stays. True when it changed the stanza."""
+    held = service.get("build")
+    if not isinstance(held, dict) or not isinstance(wanted.get("build"), dict):
+        return False
+    changed = False
+    # The tag is the render's when the two differ by the suffix alone.
+    held_image, wanted_image = str(service.get("image") or ""), str(wanted.get("image") or "")
+    if (
+        wanted_image
+        and held_image != wanted_image
+        and held_image.removesuffix(GOVUK_IMAGE_TAG_SUFFIX)
+        == wanted_image.removesuffix(GOVUK_IMAGE_TAG_SUFFIX)
+    ):
+        service["image"] = wanted_image
+        changed = True
+    want = (wanted["build"].get("args") or {}).get(_IDENTITY_ARGUMENT)
+    held_args = held.get("args")
+    args: dict[str, Any] = dict(held_args) if isinstance(held_args, dict) else {}
+    if args.get(_IDENTITY_ARGUMENT) == want:
+        return changed
+    if want is None:
+        args = {k: v for k, v in args.items() if k != _IDENTITY_ARGUMENT}
+        if args:
+            held["args"] = args
+        else:
+            held.pop("args", None)
+    else:
+        held["args"] = {**args, _IDENTITY_ARGUMENT: want}
+    return True
+
+
 def _pins_moved(directory: Path) -> None:
     """A service built from no source here whose rendered image differs from the deployment's is
     moved to it, with the rendered values of its settings (a new version's launch options). Secrets
-    are `${...}` references in both, so none is written."""
+    are `${...}` references in both, so none is written.
+
+    The other way round, a service this checkout now **builds** that the deployment still runs from
+    a pulled image (the model gateway, once it became OspreyFlow's own image: PL13b) takes the
+    render's `image` and `build`, and its row in the lock becomes the local build's. The rest of
+    its stanza stays as the deployment has it, an operator's setting included, and no `env_file`
+    comes with it. Without this a deployment built from source kept the publisher's gateway image
+    until its next `apply`: this step skipped every service with a `build`, and the one before it
+    adds only services the deployment lacks."""
     config_path = directory / "osprey.yaml"
     if not config_path.is_file():
         return
@@ -607,13 +813,30 @@ def _pins_moved(directory: Path) -> None:
     # report-sync runs the Conduit's image with no `build` of its own: rendered in pull mode it
     # looked "moved" to a registry image that does not exist (ADR-111 Amendment 4's refresh).
     config = _like_the_deployment(config, services, directory)
-    rendered = yaml.safe_load(
-        _render_compose(config, service_images(config, build_context=_build_context(services)))
-    )["services"]
+    images = service_images(config, build_context=_build_context(services))
+    # The refusal `render()` makes, said here too, as this pass does not go through it: a deployment
+    # that pulls the release's images cannot pass the switch, and its workspace image would be moved
+    # to a `-govuk` tag no release publishes (PL7c round 5). Raised before anything is changed.
+    if wants_govuk_identity(config) and not any(
+        i.service == "workspace" and i.building for i in images
+    ):
+        raise RefreshFailed(str(GovukIdentityNeedsABuild()))
+    rendered = yaml.safe_load(_render_compose(config, images))["services"]
     moved: dict[str, str] = {}
+    built_here: list[str] = []
+    switched: list[str] = []
     for name, wanted in rendered.items():
         service = services.get(name)
-        if not isinstance(service, dict) or "build" in wanted or "build" in service:
+        if not isinstance(service, dict):
+            continue
+        if "build" in wanted and "build" not in service and "image" in wanted:
+            service["image"] = wanted["image"]
+            service["build"] = wanted["build"]
+            built_here.append(name)
+            continue
+        if "build" in wanted or "build" in service:
+            if _identity_argument_moved(service, wanted):
+                switched.append(name)
             continue
         if service.get("image") == wanted.get("image") or "image" not in wanted:
             continue
@@ -626,7 +849,7 @@ def _pins_moved(directory: Path) -> None:
         if "healthcheck" in wanted:
             service["healthcheck"] = wanted["healthcheck"]
         moved[name] = str(wanted["image"]).rsplit(":", 1)[1]
-    if not moved:
+    if not moved and not built_here and not switched:
         return
     body = yaml.safe_dump(document, sort_keys=False, default_flow_style=False)
     compose_path.write_text(text[:header_end] + body, encoding="utf-8")
@@ -635,9 +858,21 @@ def _pins_moved(directory: Path) -> None:
         lock_text = lock_path.read_text(encoding="utf-8")
         lock_header = "".join(line for line in lock_text.splitlines(True) if line.startswith("#"))
         lock = yaml.safe_load(lock_text) or {}
-        for entry in lock.get("images", []):
+        local_rows = {
+            row["service"]: row
+            for row in yaml.safe_load(
+                _render_versions_lock(
+                    [i for i in images if i.service in (*built_here, *switched)],
+                    lambda _image: None,
+                    allow_unpinned=True,
+                )
+            ).get("images", [])
+        }
+        for index, entry in enumerate(lock.get("images", [])):
             if entry.get("service") in moved:
                 entry["tag"] = moved[entry["service"]]
+            elif entry.get("service") in local_rows:
+                lock["images"][index] = local_rows[entry["service"]]
         lock_path.write_text(
             lock_header + "\n" + yaml.safe_dump(lock, sort_keys=False), encoding="utf-8"
         )
@@ -675,14 +910,22 @@ def _stores_named(directory: Path) -> bool:
 
 
 def _postgres_connections_named(directory: Path) -> bool:
-    """ADR-114 Amendment 43: PostgreSQL's `max_connections` and Keycloak's pool, as the render
-    gives them (`harness.profiles.postgres_connections_up_to_date`), on a deployment rendered
-    before them. Says whether anything changed."""
+    """ADR-114 Amendments 43 and 49: PostgreSQL's `max_connections` (the deployment's
+    `resources.postgres_max_connections`, else the computed number) and Keycloak's pool, as the
+    render gives them (`harness.profiles.postgres_connections_up_to_date`), on a deployment
+    rendered before them. Says whether anything changed."""
     compose_path = directory / "compose.yaml"
     text = compose_path.read_text(encoding="utf-8")
     header_end = text.find("\nname:") + 1
     document = yaml.safe_load(text) or {}
-    if not postgres_connections_up_to_date(document.get("services") or {}):
+    # Amendment 49: the setting the deployment's own `osprey.yaml` holds, else the computed number.
+    config_path = directory / "osprey.yaml"
+    setting = (
+        load_config(config_path).resources.postgres_max_connections
+        if config_path.is_file()
+        else None
+    )
+    if not postgres_connections_up_to_date(document.get("services") or {}, setting):
         return False
     body = yaml.safe_dump(document, sort_keys=False, default_flow_style=False)
     compose_path.write_text(text[:header_end] + body, encoding="utf-8")
@@ -796,6 +1039,7 @@ def _files_up_to_date_staged(directory: Path, repo_root: Path) -> dict[str, bool
             elif path.name in _STAGED_FOLDERS and path.is_dir():
                 shutil.copytree(path, stage / path.name, symlinks=True)
         changed = _files_up_to_date_in(stage, repo_root)
+        differing = _plain_lines_differing(stage)
         missing = _unset_required(stage)
         if missing:
             gateway = any(name in _GATEWAY_SECRETS for name in missing)
@@ -849,6 +1093,7 @@ def _files_up_to_date_staged(directory: Path, repo_root: Path) -> dict[str, bool
                 shutil.copytree(path, directory / path.name, symlinks=True, dirs_exist_ok=True)
             elif path.is_dir():
                 (directory / path.name).mkdir(exist_ok=True)
+        _tell_what_differs(directory, differing)
         return changed
     finally:
         shutil.rmtree(stage, ignore_errors=True)
@@ -868,6 +1113,9 @@ def _mounted_files(directory: Path) -> set[str]:
 
 def _files_up_to_date_in(directory: Path, repo_root: Path) -> dict[str, bool]:
     theme_changed = _theme_changed(directory, repo_root)
+    # First, so a line the model lines and the release lines follow in the render is back before
+    # they are written, and they are put after it (each of those steps places by the line before).
+    _plain_lines_added(directory)
     proxy_changed = _models_up_to_date(directory)
     _new_services_added(directory)
     _pins_moved(directory)
@@ -995,6 +1243,16 @@ def _search_index_rebuilt(
     try:
         run(search_rebuild.rebuild_argv(compose))
     except RefreshFailed as failed:
+        if search_rebuild.sets_no_address(compose_file.parent / "deployment.env"):
+            # Running this again mends nothing: the Conduit has no address for OpenSearch and
+            # reaches for `localhost:9200`. Only `apply` writes the setting (D216).
+            raise RefreshFailed(
+                f"The stack is up and the sign-in accounts registered, but the search index could "
+                f"not be rebuilt from the graph ({failed}): deployment.env sets neither "
+                f"OPENSEARCH_URL nor OPENSEARCH_HOST, so the Conduit has no address for "
+                f"OpenSearch, and search answers only exact identifiers until it does. Run "
+                f"`ospreyflow apply{_named(compose_file.parent)}` to write the setting."
+            ) from failed
         raise RefreshFailed(
             f"The stack is up and the sign-in accounts registered, but the search index could not "
             f"be rebuilt from the graph ({failed}), so search answers only exact identifiers until "

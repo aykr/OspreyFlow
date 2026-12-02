@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 
-import type { OntologyRegistry } from "../ontology/schema";
-import type { WorkingSetGraph } from "../workingset/store";
+import type { OntologyRegistry, WorkingSetGraph, DocumentView } from "@ospreyflow/glass-shared";
 import { SOURCES_WITHHELD_TEXT } from "../inspector/sourcesWithheld";
-import { fetchDocumentView } from "./api";
+import { fetchDocumentView } from "@ospreyflow/glass-shared";
 import { HighlightedMessage } from "./HighlightedMessage";
-import type { DocumentView } from "./models";
 
 export interface DossierProps {
   graph: WorkingSetGraph;

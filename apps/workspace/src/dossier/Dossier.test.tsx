@@ -4,9 +4,8 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Node } from "../../../../packages/schemas/generated";
-import type { OntologyRegistry } from "../ontology/schema";
-import type { WorkingSetGraph } from "../workingset/store";
-import * as api from "./api";
+import type { OntologyRegistry, WorkingSetGraph } from "@ospreyflow/glass-shared";
+import * as api from "@ospreyflow/glass-shared";
 import { Dossier } from "./Dossier";
 
 afterEach(() => {

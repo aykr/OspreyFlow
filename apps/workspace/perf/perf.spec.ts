@@ -9,7 +9,8 @@
 // phase's exit evidence, not re-asserted here on every PR.
 import { expect, test } from "@playwright/test";
 
-import { FIXTURE_EDGE_COUNT, FIXTURE_NODE_COUNT } from "./fixture";
+// The fixture is the shared package's (slice GG2a), imported by the package's name; the harness draws the same one.
+import { FIXTURE_EDGE_COUNT, FIXTURE_NODE_COUNT } from "@ospreyflow/glass-shared";
 
 // ADR-132: `OSPREY_PERF_BRAND=govuk npm run test:perf` measures the GOV.UK brand; unset, the OspreyFlow
 // brand, as before.
@@ -71,7 +72,10 @@ test("50k/250k fixture reaches a first interactive frame within the CI software-
   // software-rendered proxy budget is deliberately much looser — this
   // catches a real regression (a change that makes first render 10x
   // slower), not a hardware-class difference.
-  expect(elapsedMs).toBeLessThan(30_000);
+  // 45 s from 0.7.0 (the owner, 30 November 2026): Sigma 4 (WS4b) doubles the software-rendered first frame, measured
+  // A/B on the same machine (5.0 s to 10.7 s; CI about 15 s to 33 s), all of it the edge upload after the page is ready.
+  // Moving that upload after the first frame is backlog row 85 (0.7.1). The real-hardware budget (§5, 2.5 s) is unchanged.
+  expect(elapsedMs).toBeLessThan(45_000);
 });
 
 test("a sustained pan/zoom sweep holds a CI-appropriate minimum frame rate", async ({ page }) => {
@@ -107,7 +111,9 @@ test("a sustained pan/zoom sweep holds a CI-appropriate minimum frame rate", asy
     .toBeLessThan(100);
   await page.waitForTimeout(3000);
 
-  const canvas = page.locator("canvas.sigma-nodes");
+  // The canvas by its role, not by the class name Sigma 3 gives the layer it draws nodes on (WS4a): the
+  // renderer's layers fill the application element (`network-canvas__sigma`, inset 0), so the box is the same.
+  const canvas = page.getByRole("application", { name: "Network canvas" });
   const box = await canvas.boundingBox();
   if (!box) throw new Error("canvas not found");
   const cx = box.x + box.width / 2;

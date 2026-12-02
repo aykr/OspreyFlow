@@ -30,7 +30,9 @@ export type SampleUnreadable = boolean;
 export type Rejections = RejectionRecord[];
 export type RowsHeld = number;
 export type RuleNotes = string[];
+export type ReleaseNotes = string[];
 export type DrawnWatchAlerts = number;
+export type ResolutionJobs = string[];
 export type RowsWithdrawn = number;
 export type LinksKeptAnOccurrence = number;
 export type RowsLeftInPlace = number;
@@ -99,7 +101,10 @@ export interface LoadReportView {
   rejections?: Rejections;
   rows_held?: RowsHeld;
   rule_notes?: RuleNotes;
+  held_by_item?: HeldByItem;
+  release_notes?: ReleaseNotes;
   drawn_watch_alerts?: DrawnWatchAlerts;
+  resolution_jobs?: ResolutionJobs;
   rows_withdrawn?: RowsWithdrawn;
   links_kept_an_occurrence?: LinksKeptAnOccurrence;
   rows_left_in_place?: RowsLeftInPlace;
@@ -148,6 +153,9 @@ export interface Handling {
   review_date?: ReviewDate;
   legal_basis?: LegalBasis;
   [k: string]: unknown;
+}
+export interface HeldByItem {
+  [k: string]: number;
 }
 /**
  * ADR-140 Amendment 12: what one staging step did in a run, as counts: the rows it read and

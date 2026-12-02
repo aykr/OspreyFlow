@@ -40,12 +40,27 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
+    SerializerFunctionWrapHandler,
     ValidationError,
     ValidationInfo,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
+from schemas.appearance import (
+    AccessibilityStatement,
+    BannerText,
+    Cookies,
+    FooterLinks,
+    FooterStatement,
+    HeaderLinks,
+    Organisation,
+    Phase,
+    PrivacyNotice,
+    ServiceName,
+    SignInSentence,
+)
 from schemas.domain import BUILT_IN_GRADING_SCHEMES, GradingSchemeAnswer
 from schemas.mapconfig import MapConfig
 from schemas.sources import (
@@ -76,6 +91,14 @@ class Profile(StrEnum):
     #: runs, and that namespace's Terraform; no cluster, no VPC, none of the stores the platform
     #: manages.
     CLOUD_PLATFORM = "cloud-platform"
+
+
+#: A profile's own marking ceiling where the deployment names none (ADR-148 decision 10;
+#: Amendment 5): the client's platform holds OFFICIAL-SENSITIVE at most. Every other profile takes
+#: the handling scheme's highest. Here, beside `Profile`, because the harness (which renders it) and
+#: the Conduit and its scripts (which read it when no ceiling was rendered) both need it, and
+#: services do not import from the harness.
+PROFILE_CEILINGS: dict[Profile, str] = {Profile.CLOUD_PLATFORM: "OFFICIAL-SENSITIVE"}
 
 
 class GraphStore(StrEnum):
@@ -246,6 +269,14 @@ VISION_MODELS: dict[str, str] = {"moondream:1.8b-v2-q4_K_M": "c865c80afc38"}
 EMBEDDING_MODELS: dict[str, str] = {"all-minilm:22m-l6-v2-fp16": "1b226e2802db"}
 #: Served by the whisper container, pinned by its image, not by Ollama.
 TRANSCRIPTION_MODELS: tuple[str, ...] = ("Systran/faster-whisper-tiny.en",)
+#: The Hugging Face commit each transcription model is fetched at (`06_DECISIONS.md` ADR-020's
+#: Stage 2 addendum names the same commit). The `whisper-models` job checks the snapshot it holds is
+#: this one and refuses to start otherwise, as the Ollama pull does with a manifest id
+#: (`harness/render.py`, `_whisper_download_script`). Held to the licence register's pin by
+#: `tests/licence_check/test_register.py`.
+TRANSCRIPTION_MODEL_REVISIONS: dict[str, str] = {
+    "Systran/faster-whisper-tiny.en": "0d3d19a32d3338f10357c0889762bd8d64bbdeba",
+}
 
 ExtractionModel = Literal["qwen2.5:7b-instruct", "qwen2.5:14b-instruct"]
 #: ADR-135 Amendment 1 decision 3: the extraction model on an NVIDIA GPU when none is named.
@@ -363,10 +394,10 @@ class ModelProviderConfig(BaseModel):
     )
     kind: EngineKind = Field(
         default="provider",
-        description="ADR-135 Amendments 4 and 7: provider (a hosted provider LiteLLM knows by "
-        "name), or at profile: cloud-platform only, gateway (your organisation's own "
-        "OpenAI-compatible AI gateway, at api_base) or bedrock (Amazon Bedrock in London). "
-        "Default: provider.",
+        description="ADR-135 Amendments 4, 7 and 14: provider (a hosted provider LiteLLM knows by "
+        "name), gateway (your organisation's own OpenAI-compatible AI gateway, at api_base; on "
+        "every profile) or, at profile: cloud-platform only, bedrock (Amazon Bedrock in "
+        "London). Default: provider.",
     )
     auth: EngineAuth | None = Field(
         default=None,
@@ -480,10 +511,12 @@ class ModelProviderConfig(BaseModel):
 
 
 def engine_kinds_offered(profile: str) -> list[EngineKind]:
-    """The kinds of engine *Admin › Models* offers on `profile` (ADR-135 Amendment 7 decision 1)."""
+    """The kinds of engine *Admin › Models* offers on `profile` (ADR-135 Amendment 7 decision 1, as
+    Amendment 14 changes it: the client's own gateway on every profile, the owner's ruling of 15
+    November 2026). Bedrock stays the cloud platform's."""
     if profile in MODEL_ROUTE_PROFILES:
         return ["provider", "gateway", "bedrock"]
-    return ["provider"]
+    return ["provider", "gateway"]
 
 
 def _address_refusal(address: str) -> str | None:
@@ -507,6 +540,20 @@ def _address_refusal(address: str) -> str | None:
             "the address alone, and the key or token with Enter key"
         )
     return None
+
+
+def label_looks_like_a_key(text: str) -> bool:
+    """`_label_looks_like_a_key`, for *Admin › Models*' check before Add, which refuses a key-shaped
+    label or reference on every profile (ADR-135 Amendment 14)."""
+    return _label_looks_like_a_key(text)
+
+
+def model_looks_like_a_key(model: str) -> bool:
+    """A typed model name shaped like a key (ADR-135 Amendment 14): the model fields sit beside the
+    key field, and a model name is sent to the gateway, answered back and audited, so a key pasted
+    there is refused before anything is kept. Judged as a path segment is, since a deployment's
+    own name (`my-deployment-2024-08-06`) is a model name here."""
+    return _a_key_in_the_path(model)
 
 
 def _label_looks_like_a_key(text: str) -> bool:
@@ -547,18 +594,27 @@ def engine_refusal(provider: ModelProviderConfig, profile: str) -> str | None:
     profile: `OspreyConfig` (`osprey.yaml`), the Conduit's start (`Installed.from_env`), the models
     file (`ModelSettingsFile.load`) and each change in *Admin › Models* (`ModelAdmin._validated`).
 
-    **Off `cloud-platform`**, an engine is a provider by its key, as before Amendment 4: an engine
-    named `bedrock` is LiteLLM's Bedrock provider by its key there, as it always was (ADR-135
-    decision 1). **On `cloud-platform`**, Amendment 4's rules: Bedrock by the gateway's own IAM role
-    in London, by a model's own id; the client's gateway at its address alone, by a token; no
-    engine named `bedrock` but Bedrock; no label shaped like a key."""
+    **Off `cloud-platform`**, an engine is a provider by its key, as before Amendment 4 (an engine
+    named `bedrock` is LiteLLM's Bedrock provider by its key there, as it always was, ADR-135
+    decision 1), or, by Amendment 14 (the owner's ruling of 15 November 2026), the client's own
+    gateway at its address alone and by a token. **On `cloud-platform`**, Amendment 4's rules:
+    Bedrock by the gateway's own IAM role in London, by a model's own id; the client's gateway at
+    its address alone, by a token; no engine named `bedrock` but Bedrock; no label shaped like a
+    key."""
     if profile not in MODEL_ROUTE_PROFILES:
         if provider.plain:
             return None
+        # ADR-135 Amendment 14 (the owner's ruling of 15 November 2026): the client's own gateway,
+        # at its address alone and by a token, on every profile.
+        if provider.kind == "gateway" and provider.auth == "key" and provider.region is None:
+            if provider.api_base is None:
+                return "your organisation's AI gateway needs its address (https://…)"
+            return _address_refusal(provider.api_base)
         return (
-            "your organisation's AI gateway, Amazon Bedrock in London and signing in by the "
-            f"gateway's own IAM role are for profile: {MODEL_ROUTE_PROFILE} (ADR-135 Amendment 4); "
-            "on this deployment an engine is a provider, reached by its name and its key"
+            "Amazon Bedrock in London and signing in by the gateway's own IAM role are for "
+            f"profile: {MODEL_ROUTE_PROFILE} (ADR-135 Amendment 4); on this deployment an engine "
+            "is a provider, reached by its name and its key, or your organisation's AI gateway, "
+            "at its address and by its token"
         )
     if provider.contract_reference and _label_looks_like_a_key(provider.contract_reference):
         # Word by word on this profile alone (the orchestrator's ruling on P11 part 2, round 1):
@@ -1117,6 +1173,14 @@ class EntraSignInConfig(BaseModel):
         "on: people sign in to Superset with it, and its delegated token reads the Conduit's "
         "GET /v1/me and /v1/me/rights alone (ADR-148 Amendment 9)",
     )
+    pages_client_id: str | None = Field(
+        default=None,
+        pattern=_ENTRA_ID,
+        description="The pages service's own app registration (application id). The page service "
+        "is not for use yet; this is what people will sign in to it with, and its delegated token "
+        "will be the person on every route their rights allow, as the Glass's "
+        "(ADR-152 decision 11)",
+    )
     api_id_uri: str | None = Field(
         default=None,
         pattern=r"^api://\S+$",
@@ -1216,6 +1280,8 @@ class EntraSignInConfig(BaseModel):
             "groups_claim": self.groups_claim,
             # ADR-148 Amendment 9: Superset's registration, admitted for its two reads alone.
             **({"superset_client_id": self.superset_client_id} if self.superset_client_id else {}),
+            # ADR-152 decision 11: the pages service's registration, admitted as the Glass's.
+            **({"pages_client_id": self.pages_client_id} if self.pages_client_id else {}),
         }
 
 
@@ -1666,44 +1732,117 @@ class AppearanceConfig(BaseModel):
         default="ospreyflow",
         description="Default: ospreyflow. The GOV.UK look, for a service on a gov.uk domain only.",
     )
-    service_name: str | None = Field(
-        default=None,
-        min_length=1,
-        description="Default: none. The service's name, in the page title.",
+    # The four Themes keys: one declaration of each, shared with the Conduit's appearance file
+    # (`schemas/appearance.py`, ADR-152 Amendment 6), so the two are held to the same limits.
+    service_name: ServiceName = None
+    organisation: Organisation = None
+    phase: Phase = "none"
+    banner_text: BannerText = None
+    # The wider list (slice AD4e), the same declarations; each left out of every dump while unset,
+    # so a deployment that sets none renders byte for byte what it did.
+    header_links: HeaderLinks = Field(default=None, exclude_if=lambda unset: unset is None)
+    footer_links: FooterLinks = Field(default=None, exclude_if=lambda unset: unset is None)
+    footer_statement: FooterStatement = Field(default=None, exclude_if=lambda unset: unset is None)
+    sign_in_sentence: SignInSentence = Field(default=None, exclude_if=lambda unset: unset is None)
+    accessibility_statement: AccessibilityStatement = Field(
+        default=None, exclude_if=lambda unset: unset is None
     )
-    organisation: str | None = Field(
-        default=None,
-        min_length=1,
-        description="Default: none. The organisation in the GOV.UK footer and the page title.",
-    )
-    phase: Literal["alpha", "beta", "live", "none"] = Field(
-        default="none",
-        description="Default: none. The phase banner shows at alpha or beta.",
-    )
-    banner_text: str | None = Field(
-        default=None,
+    privacy_notice: PrivacyNotice = Field(default=None, exclude_if=lambda unset: unset is None)
+    cookies: Cookies = Field(default=None, exclude_if=lambda unset: unset is None)
+
+    govuk_identity: bool = Field(
+        default=False,
+        # Left out of every dump while false, so a deployment that does not turn it on renders byte
+        # for byte what it did (the rendered `osprey.yaml` of every shape, and `/deployment.json`).
+        exclude_if=lambda on: on is False,
         description=(
-            'Default: none. The banner\'s own words, in place of "This is a new service.", in '
-            "the Glass and on the sign-in page: after the phase's tag at alpha or beta, alone at "
-            "live or none. One line of at most 200 characters (ADR-132 Amendment 7)."
+            "Default: false. The GOV.UK identity switch (ADR-152 decision 14): whether, under "
+            "`brand: govuk`, the page shows the crown, the GOV.UK logotype and the GOV.UK typeface "
+            "(GDS Transport, which is licensed for services on GOV.UK domains only). Off, the "
+            "header carries the organisation's name and the type is the fallback stack; a build "
+            "holds no GDS Transport file. true or false, nothing else. It means nothing under "
+            "`ospreyflow`. The crown still shows only on a gov.uk address (ADR-132 Amendment 7)."
         ),
     )
 
-    @field_validator("banner_text")
+    @field_validator("govuk_identity", mode="before")
     @classmethod
-    def _one_line(cls, value: str | None) -> str | None:
-        one_line = "\n" not in value and "\r" not in value if value is not None else True
-        if value is not None and (not value.strip() or len(value) > 200 or not one_line):
-            raise ValueError("appearance.banner_text must be one line of at most 200 characters")
+    def _true_or_false(cls, value: object) -> object:
+        # A setting that brings a restricted typeface into a build is not guessed at: a quoted
+        # "true", 1 or "yes" is not a boolean here (the same strictness as `pages.enabled`).
+        if not isinstance(value, bool):
+            raise ValueError("appearance.govuk_identity must be true or false")
         return value
 
     def told(self) -> dict[str, object]:
         """The section as the Glass and the sign-in page are told it: `banner_text` only when set,
-        so a deployment that names none renders byte for byte what it did (Amendment 7)."""
+        so a deployment that names none renders byte for byte what it did (Amendment 7), and
+        `govuk_identity` only when on."""
         dumped = self.model_dump()
         if self.banner_text is None:
             del dumped["banner_text"]
+        # `govuk_identity` is left out of the dump while it is false (the field's `exclude_if`):
+        # the Glass reads an absent key as off (ADR-152 decision 14).
         return dumped
+
+
+class PagesConfig(BaseModel):
+    """Whether the deployment runs the page service (ADR-152 Amendment 3, 21 November 2026): the
+    server-rendered pages (`apps/pages`, the Ingest Studio's frame and Releases first). Off by
+    default, and turned on for one deployment at a time, by the owner, in that deployment's own
+    `osprey.yaml`; nothing else turns it on (not a profile, a brand or a release). The renderers
+    read it (`harness/pages_service.py`, slice PL7a2b); the release switch is PL7d's. A render is
+    exactly what it was while the setting is absent because `OspreyConfig` leaves this section out
+    of its dump unless the file wrote it (Amendment 3 point 2)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(
+        default=False,
+        description=(
+            "Default: false. Whether this deployment runs the page service, the server-rendered "
+            "pages. The setting exists and is off; it is not for use yet, and nothing is "
+            "switched on by it for a deployment you run. true or false, nothing else."
+        ),
+    )
+
+    @field_validator("enabled", mode="before")
+    @classmethod
+    def _true_or_false(cls, value: object) -> object:
+        # A quoted "true", 1 and a string "yes" are not booleans here: a setting that turns a
+        # service on is not guessed at. An *unquoted* `yes` or `on` in a file is a different case:
+        # `yaml.safe_load` (YAML 1.1) turns it into a real `True` before this runs, so it can only
+        # be refused where the file is read: `load_osprey_yaml` below reads such a spelling as the
+        # text it is, and this check then refuses it.
+        if not isinstance(value, bool):
+            raise ValueError("pages.enabled must be true or false")
+        return value
+
+
+class _DeploymentYamlLoader(yaml.SafeLoader):
+    """`yaml.SafeLoader` with one change: only `true` and `false` (in the three cases YAML 1.2
+    allows) are booleans. YAML 1.1, which PyYAML follows, also reads an unquoted `yes`, `on`,
+    `no` and `off` (in any of three cases) as booleans, so a person who writes `enabled: yes`
+    turns a service on by a spelling nothing downstream can tell from `true`. Here those stay
+    strings, and a boolean setting's own validation refuses them in words."""
+
+
+_BOOL_TAG = "tag:yaml.org,2002:bool"
+_DeploymentYamlLoader.yaml_implicit_resolvers = {
+    first: [(tag, pattern) for tag, pattern in resolvers if tag != _BOOL_TAG]
+    for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+_DeploymentYamlLoader.add_implicit_resolver(
+    _BOOL_TAG, re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF")
+)
+
+
+def load_osprey_yaml(text: str) -> Any:
+    """Read `osprey.yaml`'s text for `OspreyConfig.model_validate`: `yaml.safe_load`, except that
+    YAML 1.1's other boolean spellings (`yes`, `on`, ...) are left as strings (ADR-152 Amendment 3
+    point 1: a value that is not `true` or `false` is refused in words). An empty file is an empty
+    document, as it is with `yaml.safe_load`."""
+    return yaml.load(text, Loader=_DeploymentYamlLoader) or {}  # noqa: S506 - a SafeLoader subclass
 
 
 class GradingConfig(BaseModel):
@@ -1898,6 +2037,18 @@ class ResourcesConfig(BaseModel):
         default=None, ge=0.125,
         description="Overrides PostgreSQL's shared_buffers, in GiB.",
     )  # fmt: skip
+    #: ADR-114 Amendment 49: what a deployment's own PostgreSQL allows at once. A whole number from
+    #: the floor (`harness.profiles.POSTGRES_MAX_CONNECTIONS_FLOOR`) to the ceiling
+    #: (`POSTGRES_MAX_CONNECTIONS_CEILING`, what PostgreSQL 16 itself allows); it sizes no memory,
+    #: so it is not one of `any`'s settings. Checked below, in words (not the validator's own).
+    postgres_max_connections: int | None = Field(
+        default=None,
+        description="Overrides PostgreSQL's max_connections: the connections its services may hold "
+        "at once. Default: none — the computed number (660), from the pools the product's services "
+        "open. Not less than 420, the same sum with one Conduit, and not more than 262121, "
+        "PostgreSQL's own limit. Lite, and Small with every store in a container; a cluster's "
+        "or a cloud platform's database is set where it is run.",
+    )
     #: ADR-135 Amendment 1: the local engine on the server's NVIDIA GPU. It sizes nothing, so it is
     #: not one of `any`'s settings, and Lite on a Linux computer may set it too.
     gpu: Literal["none", "nvidia"] = Field(
@@ -1916,6 +2067,58 @@ class ResourcesConfig(BaseModel):
             for value in (self.memory_gib, self.graph_heap_gib, self.search_heap_gib,
                           self.postgres_shared_buffers_gib)
         )  # fmt: skip
+
+    @field_validator("postgres_max_connections", mode="before")
+    @classmethod
+    def _a_whole_number_of_connections_from_the_floor_up(cls, value: Any) -> Any:
+        """ADR-114 Amendment 49: a whole number (YAML's `900`, not `900.0`, `"900"` or `true`),
+        above zero, not below the floor and not above the ceiling, refused in words that give the
+        value, the floor, what the floor is made of and the computed default. The floor and the
+        ceiling are read from the harness's constants at the moment of the check (imported here:
+        the harness imports this module, and only a deployment that sets the field needs it), so a
+        change to a pool changes the floor."""
+        if value is None:
+            return None
+        name = "resources.postgres_max_connections"
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(
+                f"{name} must be a whole number of connections, written without a fraction or "
+                f"quotes (for example 900), not {value!r}; remove it to take the computed number"
+            )
+        from harness import profiles
+
+        floor = profiles.POSTGRES_MAX_CONNECTIONS_FLOOR
+        if value <= 0:
+            raise ValueError(
+                f"{name} must be a whole number of connections above zero, not {value}; the least "
+                f"it may be is {floor}, and remove it to take the computed number "
+                f"({profiles.POSTGRES_MAX_CONNECTIONS})"
+            )
+        if value < floor:
+            conduit = profiles.CONDUIT_POOL_CEILING + profiles.RUNNING_LOADS_ALLOWED
+            raise ValueError(
+                f"{name} is {value}, below {floor}, the floor: what one Conduit "
+                f"({profiles.CONDUIT_POOL_CEILING} pool connections at their ceiling and "
+                f"{profiles.RUNNING_LOADS_ALLOWED} for running loads, {conduit}), Keycloak's pool "
+                f"({profiles.KEYCLOAK_POOL_MAX}), the gateway's ({profiles.GATEWAY_POOL_MAX}), "
+                f"Superset and the report sync ({profiles.SUPERSET_AND_REPORT_SYNC_MAX}) and the "
+                f"operator reserve ({profiles.OPERATOR_RESERVE}) may hold at once. The computed "
+                f"number, used when this is not set, is {profiles.POSTGRES_MAX_CONNECTIONS} (two "
+                f"Conduits). Set it to {floor} or more, or remove it to take "
+                f"{profiles.POSTGRES_MAX_CONNECTIONS}"
+            )
+        ceiling = profiles.POSTGRES_MAX_CONNECTIONS_CEILING
+        if value > ceiling:
+            raise ValueError(
+                f"{name} is {value}, above {ceiling}, the ceiling: PostgreSQL 16 stops at "
+                f"start-up when its connections and its other server processes "
+                f"({profiles.POSTGRES_OTHER_SERVER_PROCESSES}) pass "
+                f"{profiles.POSTGRES_MAX_BACKENDS}. "
+                f"Set it to {ceiling} or less (a deployment needs far fewer: the computed number "
+                f"is {profiles.POSTGRES_MAX_CONNECTIONS}), or remove it to take "
+                f"{profiles.POSTGRES_MAX_CONNECTIONS}"
+            )
+        return value
 
     @model_validator(mode="after")
     def _the_stores_fit_the_server(self) -> ResourcesConfig:
@@ -1984,9 +2187,25 @@ class OspreyConfig(BaseModel):
     welcome: WelcomeConfig = Field(default_factory=WelcomeConfig)
     deployment: DeploymentConfig = Field(default_factory=DeploymentConfig)
     appearance: AppearanceConfig = Field(default_factory=AppearanceConfig)
+    pages: PagesConfig = Field(default_factory=PagesConfig)
     grading: GradingConfig = Field(default_factory=GradingConfig)
     external: ExternalConfig = Field(default_factory=ExternalConfig)
     resources: ResourcesConfig = Field(default_factory=ResourcesConfig)
+
+    @model_serializer(mode="wrap")
+    def _leave_out_pages_unless_the_file_wrote_it(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, object]:
+        """ADR-152 Amendment 3 point 2: off or absent renders byte for byte what it did. The
+        renderers write `osprey.yaml` from `model_dump(exclude_none=True)`, which keeps a
+        `False`, so a `pages` section the operator never wrote would appear in every rendered
+        file. It is dumped only when the file named it (as `AppearanceConfig.told()` does for
+        `banner_text`); `config.pages.enabled` still reads `False` when it is absent."""
+        # pydantic types the wrapped handler's answer as `Any`; it is the dict the plain dump makes.
+        dumped: dict[str, object] = handler(self)
+        if "pages" not in self.model_fields_set:
+            dumped.pop("pages", None)
+        return dumped
 
     @model_validator(mode="after")
     def _external_services_belong_to_a_cloud(self) -> OspreyConfig:
@@ -2240,6 +2459,26 @@ class OspreyConfig(BaseModel):
                 f"your own, every store in a container, not {where}"
             )
         return self
+
+    @model_validator(mode="after")
+    def _the_connection_limit_is_for_a_database_we_render(self) -> OspreyConfig:
+        """ADR-114 Amendment 49 decision 3: `resources.postgres_max_connections` is the deployment's
+        own PostgreSQL's, which Lite and a Small with every store in a container render. A cluster's
+        is the operator's (`external.postgres`), a cloud platform's RDS is set at creation, and a
+        Small on a managed database has none of its own: the field there would be ignored in
+        silence, so it is refused in words."""
+        if self.resources.postgres_max_connections is None:
+            return self
+        if self.profile in (Profile.CLUSTER, Profile.CLOUD_PLATFORM):
+            where = f"profile: {self.profile.value}"
+        elif self.external.postgres is not None:
+            where = "a Small on a managed database (external.postgres)"
+        else:
+            return self
+        raise ValueError(
+            f"resources.postgres_max_connections is not for {where}: this profile's database is "
+            "not rendered by OspreyFlow: set max_connections where the database is run"
+        )
 
     @model_validator(mode="after")
     def _a_gpu_is_not_a_clouds(self) -> OspreyConfig:

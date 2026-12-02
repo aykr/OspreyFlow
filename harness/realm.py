@@ -41,6 +41,7 @@ from __future__ import annotations
 import secrets
 from typing import Any
 
+from harness import page_addresses
 from schemas.deployment import OspreyConfig
 
 #: The Conduit's own confidential client.
@@ -286,7 +287,7 @@ def _glass_client(config: OspreyConfig) -> dict[str, Any]:
     field at all; Keycloak stores it as `attributes["post.logout.redirect.uris"]`, alongside the
     PKCE attribute already here.
     """
-    origin = config.network.public_origin
+    origin = page_addresses.client_origin(config)
     redirect_uri = f"{origin}/"
     return {
         "clientId": GLASS_CLIENT_ID,
@@ -364,6 +365,99 @@ def superset_client(origin: str) -> dict[str, Any]:
         "webOrigins": [origin],
         "attributes": {"post.logout.redirect.uris": f"{origin}/"},
         "protocolMappers": _claim_mappers(),
+    }
+
+
+#: ADR-152 decision 4 and ADR-050 Amendment 4: the page service's own client.
+PAGES_CLIENT_ID = "osprey-pages"
+#: The names `apps/pages` reads (`server/config.ts`) and `deployment.env` holds. Minted once by
+#: `apply` (`harness/apply.py`), kept across a re-apply by `keep_existing_secrets`, set on this
+#: client by `register_sign_in.ensure_identity`; never in the realm document.
+PAGES_CLIENT_SECRET_KEY = "OSPREY_PAGES_CLIENT_SECRET"
+PAGES_SESSION_SECRET_KEY = "OSPREY_PAGES_SESSION_SECRET"
+#: Where Keycloak sends the page service its back-channel logout token: the service's own route
+#: (`BACKCHANNEL_LOGOUT_PATH` in `apps/pages/server/oidc.ts`; `test_realm_pages_client` pins both).
+PAGES_BACKCHANNEL_LOGOUT_PATH = "/session/back-channel-logout"
+
+
+def pages_backchannel_logout_url() -> str:
+    """The address Keycloak posts its logout token to: **the page service's own, on the
+    deployment's internal network** (its compose service name, the chart's Service of the same name,
+    and the port it listens on, plain HTTP), never the public origin. Keycloak makes this call from
+    its own container, server to server; the `osprey` network has no route out and its proxy
+    answers there only to `id.<host>`, so the public name resolves to nothing Keycloak can reach
+    (round 3 of PL9b).
+
+    Reaching the route inside the network adds no trust: it takes only the provider's logout
+    token, verified in full (signature against the provider's keys, issuer, audience, the logout
+    event, no nonce, `sid` or `sub`, age, replay), and refuses anything else in plain words with
+    nothing ended."""
+    from harness import pages_service
+
+    return (
+        f"http://{pages_service.SERVICE}:{pages_service.PAGES_PORT}{PAGES_BACKCHANNEL_LOGOUT_PATH}"
+    )
+
+
+def pages_client(config: OspreyConfig) -> dict[str, Any]:
+    """The page service signs people in on the server as a **confidential** client
+    (`06_DECISIONS.md` ADR-152 decision 4, ADR-050 Amendment 4): authorisation code with PKCE
+    (S256), the standard flow and no other, the client secret sent at the token endpoint (set after
+    registration from `deployment.env`, never in this document), and a refresh token kept on the
+    server, which the Glass's own client does not have (`use.refresh.tokens` is on here alone).
+
+    Its one redirect is exact: `<origin>/session/callback`, the deployment's own origin. Sign-out
+    ends the person's session at the provider too (slice PL9b): the one registered return address
+    is `<origin>/` (matched exactly), from the one public origin the redirect above is: both are
+    the browser's. The provider's own logout reaches the service at its address on the internal
+    network (`pages_backchannel_logout_url`: Keycloak calls it from its own container) with a
+    logout token that names the session (`sid`). Front-channel logout is off: it is named for
+    Entra ID only (ADR-152 decision 4), which is a later part's. The same
+    claim mappers as the Glass's client, and the **audience mapper for the Conduit**:
+    `_audience_mapper`'s own docstring says every client whose tokens the Conduit accepts needs it,
+    and the service forwards this client's access token as the person's bearer.
+
+    Deliberately **not** in `render_realm`: the realm every deployment imports is mounted into
+    Keycloak's container, so a new client there would change a file an existing deployment holds
+    and restart its identity provider. It is registered through the admin API instead
+    (`register_sign_in.ensure_identity`), as Superset's is, when `deployment.env` holds its
+    secret.
+
+    **The origin is `harness.page_addresses`'s**: `derive`'s `public_origin` where the page service
+    is on (the string the service builds its callback from and sends the provider, matched
+    exactly), and `page_addresses.client_origin` where it is off (the origin as written, as it was
+    before PL7f), so with the service on the two can never differ (PL7f round 2: a default port
+    written, or a different letter case, would have registered an address the service never
+    sends) and with it off nothing changes (round 4)."""
+    derived = page_addresses.derive(config)
+    origin = (
+        derived.public_origin
+        if isinstance(derived, page_addresses.PageAddresses)
+        else page_addresses.client_origin(config)
+    )
+    return {
+        "clientId": PAGES_CLIENT_ID,
+        "name": "Pages (server-rendered tree)",
+        "enabled": True,
+        "protocol": "openid-connect",
+        "clientAuthenticatorType": "client-secret",
+        "publicClient": False,
+        "standardFlowEnabled": True,
+        "implicitFlowEnabled": False,
+        "directAccessGrantsEnabled": False,
+        "serviceAccountsEnabled": False,
+        "redirectUris": [f"{origin}/session/callback"],
+        "webOrigins": [origin],
+        "frontchannelLogout": False,
+        "attributes": {
+            "pkce.code.challenge.method": "S256",
+            "post.logout.redirect.uris": f"{origin}/",
+            "use.refresh.tokens": "true",
+            "backchannel.logout.url": pages_backchannel_logout_url(),
+            "backchannel.logout.session.required": "true",
+            "backchannel.logout.revoke.offline.tokens": "false",
+        },
+        "protocolMappers": [*_claim_mappers(), _audience_mapper()],
     }
 
 
@@ -524,10 +618,7 @@ def organisation_redirect_uris(
     redirect URI Keycloak sends to the organisation's provider, and the post-logout redirect URI,
     both at the deployment's identity address (`id.<host>`). Measured against Keycloak 26.0 in
     `tests/harness/test_organisation_sign_in.py`."""
-    from urllib.parse import urlsplit
-
-    origin = urlsplit(config.network.public_origin)
-    identity = f"{origin.scheme}://id.{origin.netloc}"
+    identity = page_addresses.broker_identity(config)
     alias = config.governance.organisation_sign_in or ""
     endpoint = f"{identity}/realms/{realm_name}/broker/{alias}/endpoint"
     return endpoint, f"{endpoint}/logout_response"

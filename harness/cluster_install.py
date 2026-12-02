@@ -40,6 +40,7 @@ from typing import Protocol
 
 import yaml
 
+from harness import pages_service
 from harness.cluster import SECRET_NAME
 from harness.first_admin import first_administrator, one_time_code
 from harness.images import DigestResolver
@@ -171,7 +172,12 @@ def _derived(
 
 def _minted(config: OspreyConfig, environ: Mapping[str, str]) -> dict[str, str]:
     """Every secret a fresh deployment needs, freshly made; a kept value replaces each."""
-    from harness.apply import analytics_secret_lines, mail_secret_lines, provider_secret_lines
+    from harness.apply import (
+        analytics_secret_lines,
+        mail_secret_lines,
+        pages_secret_lines,
+        provider_secret_lines,
+    )
     from harness.reporting import reporting_secrets
 
     client = generate_client_secret()
@@ -188,8 +194,14 @@ def _minted(config: OspreyConfig, environ: Mapping[str, str]) -> dict[str, str]:
         "OSPREY_LITELLM_MASTER_SECRET": f"sk-{generate_client_secret()}",
         "OSPREY_LITELLM_SALT_SECRET": generate_client_secret(),
         "OSPREY_LITELLM_DB_PASSWORD": generate_client_secret(),
+        # ADR-135 Amendment 15: the read-only role's password, the Conduit's alone.
+        "OSPREY_LITELLM_TOKENS_READ_PASSWORD": generate_client_secret(),
     }
     minted.update(_pairs(reporting_secrets(config) + analytics_secret_lines(config)))
+    if pages_service.enabled(config):
+        # ADR-152 Amendment 3 item 3: the page service's two secrets, only with the setting on, made
+        # as `apply` makes Lite's (`pages_secret_lines`) and kept as every other value is.
+        minted.update(_pairs(pages_secret_lines()))
     minted.update(
         _pairs(mail_secret_lines(config, environ) + provider_secret_lines(config, environ))
     )
@@ -426,8 +438,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         print("The load balancer has no address yet (`kubectl get service proxy`); point at it:")
     print(
-        f"  {names.host}, id.{names.host}"
-        + (f", bi.{names.host}" if config.reporting.superset else "")
+        f"  {names.host}, {names.identity_host}"
+        + (f", {names.dashboards_host}" if config.reporting.superset else "")
     )
     if done.first_admin_code:
         print(f"\nThe first administrator is admin. Their one-time code: {done.first_admin_code}")

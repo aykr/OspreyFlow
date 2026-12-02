@@ -35,8 +35,8 @@ to run on a 16 GB machine (`05_DEPLOYMENT.md` §1, §3), and ArcadeDB is the lar
 in the stack by a wide margin. Measured at rest on this host, the rest of the dev stack together is
 well under a gigabyte (litellm 451MiB, speaches 173MiB, minio 85MiB, postgres 24MiB, valkey
 12MiB), with Ollama the one other heavyweight at ~3.5GiB with a model loaded. Half the floor
-leaves that comfortably covered and is a number that moves correctly if the floor ever does, which
-a literal cannot.
+(counted in the floor's own unit: `arcadedb_heap_gib`) leaves that covered and is a number that
+moves correctly if the floor ever does, which a literal cannot.
 
 This is **arithmetic from measurements, not a specification quoted from anywhere** — the same
 thing `harness/preflight/memory.py`'s own docstring says about its floor, and it is said again here
@@ -53,12 +53,16 @@ if TYPE_CHECKING:
     from schemas.deployment import ResourcesConfig
 
 #: `05_DEPLOYMENT.md` §1 ("One laptop, 16 GB") and §3 ("If Preflight finds less than 16 GB").
-LOCAL_LITE_FLOOR_BYTES = 16 * 1024**3
+#: **Decimal GB, as the specification says it.** It was read as 16 GiB until 30 November 2026, and
+#: an ordinary 16 GB machine reports less than that: GitHub's 16 GB runner measured "the container
+#: runtime has 15.6GiB of memory configured and the local-lite profile's floor is 16.0GiB"
+#: (exit-tests run #3), so the full install was refused on the minimum its own documents name.
+LOCAL_LITE_FLOOR_BYTES = 16 * 10**9
 
-#: Every profile's own memory floor. `cluster` shares `local-lite`'s number because the
-#: specification gives no larger one for it, not because it has been checked against it. `small` is
-#: a nominal 32 GB server, 30 GiB as Docker reports it (ADR-114 Amendment 33 decision 6 and the
-#: owner's answer 16; cloud Small starts at 32 GB, Amendment 10) — the doctor's floor too.
+#: Every profile's own memory floor. `cluster` has `local-lite`'s 16, still counted in GiB, because
+#: the specification gives no larger one for it, not because it has been checked against it.
+#: `small` is a nominal 32 GB server, 30 GiB as Docker reports it (ADR-114 Amendment 33 decision 6
+#: and the owner's answer 16; cloud Small starts at 32 GB, Amendment 10) — the doctor's floor too.
 PROFILE_FLOORS: dict[str, int] = {
     "local-lite": LOCAL_LITE_FLOOR_BYTES,
     "small": 30 * 1024**3,
@@ -80,8 +84,14 @@ ARCADEDB_INITIAL_HEAP_GIB = 1
 def arcadedb_heap_gib(profile: str = "local-lite") -> int:
     """The `-Xmx` value in whole gibibytes. Whole GiB because that is the only unit a human reads
     off a `docker inspect` or a `ps` line without arithmetic, and the fraction is not so finely
-    tuned that a rounding would mean anything."""
-    return int(PROFILE_FLOORS[profile] * ARCADEDB_HEAP_FRACTION_OF_FLOOR / 1024**3)
+    tuned that a rounding would mean anything.
+
+    The fraction is of the floor's **number**, counted in the floor's own unit: `local-lite`'s
+    16 (decimal GB) gives 8, as every other floor's count of GiB gives its own. Counting
+    `local-lite`'s bytes in GiB (14.9, halved and truncated) would have cut its heap to 7 when
+    only the floor's unit was corrected; the machine and ArcadeDB's need had not changed."""
+    floor_unit = 10**9 if profile == "local-lite" else 1024**3
+    return int(PROFILE_FLOORS[profile] / floor_unit * ARCADEDB_HEAP_FRACTION_OF_FLOOR)
 
 
 def arcadedb_java_memory_opts(profile: str = "local-lite") -> str:
@@ -143,7 +153,7 @@ class StoreMemory:
 
 #: Every store as it was before sizing (decision 6: "Lite is unchanged").
 LITE_STORE_MEMORY = StoreMemory(
-    graph_heap_gib=int(LOCAL_LITE_FLOOR_BYTES * ARCADEDB_HEAP_FRACTION_OF_FLOOR / 1024**3),
+    graph_heap_gib=arcadedb_heap_gib("local-lite"),
     search_heap_mib=512,
     postgres_shared_buffers_mib=None,
     postgres_effective_cache_mib=None,
@@ -222,12 +232,43 @@ POSTGRES_MAX_CONNECTIONS = (
     + SUPERSET_AND_REPORT_SYNC_MAX
     + OPERATOR_RESERVE
 )
+#: ADR-114 Amendment 49: the least `resources.postgres_max_connections` may be set to, 420: the same
+#: sum with **one** Conduit at its ceiling instead of `CONDUITS_ALLOWED`. Below it a single Conduit,
+#: with the other clients and the reserve, cannot all be connected at once. Computed from the
+#: constants above, so a change to a pool changes the floor (the setting's refusal and its words
+#: read this name, `schemas/deployment.py`).
+POSTGRES_MAX_CONNECTIONS_FLOOR = (
+    1 * (CONDUIT_POOL_CEILING + RUNNING_LOADS_ALLOWED)
+    + KEYCLOAK_POOL_MAX
+    + GATEWAY_POOL_MAX
+    + SUPERSET_AND_REPORT_SYNC_MAX
+    + OPERATOR_RESERVE
+)
+
+#: ADR-114 Amendment 49: PostgreSQL 16's own limit on server processes (`MAX_BACKENDS`, 0x3FFFF).
+#: `max_connections` plus the other processes it counts (below) may not pass it: the server stops
+#: at start-up ("too many server processes configured"), and `max_connections` alone outside
+#: 1..`MAX_BACKENDS` is refused in the same way.
+POSTGRES_MAX_BACKENDS = 0x3FFFF
+#: The other processes PostgreSQL 16 counts against `MAX_BACKENDS`, at the defaults the rendered
+#: command leaves alone: autovacuum workers (3) and their launcher (1), `max_worker_processes` (8)
+#: and `max_wal_senders` (10).
+POSTGRES_OTHER_SERVER_PROCESSES = 3 + 1 + 8 + 10
+#: ADR-114 Amendment 49: the most `resources.postgres_max_connections` may be set to, 262121: what
+#: the real PostgreSQL does not refuse at start-up. A limit of the server's range, not a promise
+#: that a host's memory holds a number near it (the setting's refusal and its words read this
+#: name, `schemas/deployment.py`).
+POSTGRES_MAX_CONNECTIONS_CEILING = POSTGRES_MAX_BACKENDS - POSTGRES_OTHER_SERVER_PROCESSES
 
 
-def postgres_command(memory: StoreMemory | None = None) -> list[str]:
-    """PostgreSQL's server command: `max_connections` always (ADR-114 Amendment 43), with the sized
+def postgres_command(
+    memory: StoreMemory | None = None, max_connections: int | None = None
+) -> list[str]:
+    """PostgreSQL's server command: `max_connections` always (ADR-114 Amendment 43; the number
+    `resources.postgres_max_connections` sets, else the computed one, Amendment 49), with the sized
     memory settings when the deployment is sized (Amendment 33 decision 6)."""
-    command = ["postgres", "-c", f"max_connections={POSTGRES_MAX_CONNECTIONS}"]
+    wanted = POSTGRES_MAX_CONNECTIONS if max_connections is None else max_connections
+    command = ["postgres", "-c", f"max_connections={wanted}"]
     if memory is None or memory.postgres_shared_buffers_mib is None:
         return command
     return [
@@ -239,16 +280,21 @@ def postgres_command(memory: StoreMemory | None = None) -> list[str]:
     ]
 
 
-def postgres_connections_up_to_date(services: dict[str, Any]) -> bool:
+def postgres_connections_up_to_date(
+    services: dict[str, Any], max_connections: int | None = None
+) -> bool:
     """ADR-114 Amendment 43 on a deployment rendered before it (`scripts/refresh.py`, run by
     `ospreyflow update` and `start --build`, which keep an existing compose file rather than render
-    it again): PostgreSQL's `max_connections` set to the product's number, the sized settings and
-    anything else on its command kept; Keycloak's pool named. Says whether anything changed."""
+    it again): PostgreSQL's `max_connections` set to the number the deployment's
+    `resources.postgres_max_connections` names, else the product's (Amendment 49: a set value is
+    kept, never corrected back to the computed one), the sized settings and anything else on its
+    command kept; Keycloak's pool named. Says whether anything changed."""
     changed = False
     postgres = services.get("postgres")
     if isinstance(postgres, dict):
         command = [str(part) for part in postgres.get("command") or ["postgres"]]
-        setting = f"max_connections={POSTGRES_MAX_CONNECTIONS}"
+        wanted_number = POSTGRES_MAX_CONNECTIONS if max_connections is None else max_connections
+        setting = f"max_connections={wanted_number}"
         kept = [
             part
             for i, part in enumerate(command)

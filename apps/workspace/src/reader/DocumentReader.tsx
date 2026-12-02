@@ -16,10 +16,6 @@ import {
   type ExtractUsing,
   extractEmail,
   type EmailCandidate,
-} from "../inspector/linkEventsApi";
-import type { OntologyRegistry } from "../ontology/schema";
-import { placeOf, selectionIn, type SelectedWords } from "./designation";
-import {
   acceptAllDocumentFindings,
   acceptDocumentFinding,
   designateInDocument,
@@ -28,7 +24,9 @@ import {
   fetchDocumentFile,
   fetchDocumentReader,
   type DocumentReaderView,
-} from "./readerApi";
+} from "@ospreyflow/glass-shared";
+import type { OntologyRegistry } from "@ospreyflow/glass-shared";
+import { placeOf, selectionIn, type SelectedWords } from "./designation";
 
 /** What words can be marked as by hand (the server's `DESIGNATABLE_TYPES`). */
 const MARK_TYPES = ["Person", "Organisation", "Location", "Endpoint"] as const;

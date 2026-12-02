@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 
 import type { Edge, LinkStrength, PairRarity } from "../../../../packages/schemas/generated";
 import { nodeLabel } from "../canvas/nodeAttributes";
-import { fetchConnectionStrengths, fetchRarity } from "../strength/api";
+import { fetchConnectionStrengths, fetchRarity } from "@ospreyflow/glass-shared";
 import {
   COMPOSITION_LABEL,
   MEASURE_LABEL,
@@ -16,7 +16,7 @@ import {
   type Composition,
   type LinkName,
   type RarityMeasure,
-} from "../strength/words";
+} from "@ospreyflow/glass-shared";
 
 const SCORE = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const EXACT = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 4, maximumFractionDigits: 4 });

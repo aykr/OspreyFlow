@@ -2,17 +2,17 @@ import Graph from "graphology";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Node } from "../../../../packages/schemas/generated";
-import * as api from "../analytics/api";
+import * as api from "@ospreyflow/glass-shared";
 import type {
   WorkingSetGraph,
   WorkingSetNodeAttributes,
-} from "../workingset/store";
+} from "@ospreyflow/glass-shared";
 import {
   locationGeometryRefs,
   placeableTypes,
   polygonCentroid,
-  resolveNodeCoordinates,
-} from "./geometries";
+} from "@ospreyflow/glass-shared";
+import { resolveNodeCoordinates } from "./geometries";
 
 function node(type: string, properties: Record<string, unknown> = {}): Node {
   return {

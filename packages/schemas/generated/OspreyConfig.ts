@@ -77,7 +77,7 @@ export type PrivacyContract = boolean;
  */
 export type ContractReference = string | null;
 /**
- * ADR-135 Amendments 4 and 7: provider (a hosted provider LiteLLM knows by name), or at profile: cloud-platform only, gateway (your organisation's own OpenAI-compatible AI gateway, at api_base) or bedrock (Amazon Bedrock in London). Default: provider.
+ * ADR-135 Amendments 4, 7 and 14: provider (a hosted provider LiteLLM knows by name), gateway (your organisation's own OpenAI-compatible AI gateway, at api_base; on every profile) or, at profile: cloud-platform only, bedrock (Amazon Bedrock in London). Default: provider.
  */
 export type Kind = "provider" | "gateway" | "bedrock";
 /**
@@ -221,6 +221,10 @@ export type ApiClientId = string;
  * Superset's own app registration (application id), when reporting.superset is on: people sign in to Superset with it, and its delegated token reads the Conduit's GET /v1/me and /v1/me/rights alone (ADR-148 Amendment 9)
  */
 export type SupersetClientId = string | null;
+/**
+ * The pages service's own app registration (application id). The page service is not for use yet; this is what people will sign in to it with, and its delegated token will be the person on every route their rights allow, as the Glass's (ADR-152 decision 11)
+ */
+export type PagesClientId = string | null;
 /**
  * Default: api://<api_client_id>. The API's application id URI, which the Glass's scope names
  */
@@ -545,6 +549,44 @@ export type Phase = "alpha" | "beta" | "live" | "none";
  */
 export type BannerText = string | null;
 /**
+ * Default: none. At most 8 links after the places in the GOV.UK header: text 1 to 60 characters, a / path or an https:// address.
+ */
+export type HeaderLinks = ThemeLink[] | null;
+export type Text = string;
+export type Href = string;
+/**
+ * Default: none. At most 8 links in the GOV.UK footer, before the statement links.
+ */
+export type FooterLinks = ThemeLink[] | null;
+/**
+ * Default: none. A paragraph under the GOV.UK footer's links: plain text, at most 500 characters.
+ */
+export type FooterStatement = string | null;
+/**
+ * Default: none. A sentence under the sign-in form, at the next re-render: plain text, at most 500 characters.
+ */
+export type SignInSentence = string | null;
+/**
+ * Default: the service's own page. The footer's accessibility statement link: a / path or an https:// address.
+ */
+export type AccessibilityStatement = string | null;
+/**
+ * Default: none (no link). The footer's privacy notice link: a / path or an https:// address.
+ */
+export type PrivacyNotice = string | null;
+/**
+ * Default: the service's own page. The footer's cookies link: a / path or an https:// address.
+ */
+export type Cookies = string | null;
+/**
+ * Default: false. The GOV.UK identity switch (ADR-152 decision 14): whether, under `brand: govuk`, the page shows the crown, the GOV.UK logotype and the GOV.UK typeface (GDS Transport, which is licensed for services on GOV.UK domains only). Off, the header carries the organisation's name and the type is the fallback stack; a build holds no GDS Transport file. true or false, nothing else. It means nothing under `ospreyflow`. The crown still shows only on a gov.uk address (ADR-132 Amendment 7).
+ */
+export type GovukIdentity = boolean;
+/**
+ * Default: false. Whether this deployment runs the page service, the server-rendered pages. The setting exists and is off; it is not for use yet, and nothing is switched on by it for a deployment you run. true or false, nothing else.
+ */
+export type Enabled = boolean;
+/**
  * Default: 5x5x5. The scheme drawn items are graded in: 5x5x5; 3x5x2, whose handling code (P or C) is part of the grade and never merged with the marking; or the path of a scheme file (.yaml, beside this file unless absolute) naming its own scheme and each part's grades.
  */
 export type Scheme = string;
@@ -625,6 +667,10 @@ export type SearchHeapGib = number | null;
  */
 export type PostgresSharedBuffersGib = number | null;
 /**
+ * Overrides PostgreSQL's max_connections: the connections its services may hold at once. Default: none — the computed number (660), from the pools the product's services open. Not less than 420, the same sum with one Conduit, and not more than 262121, PostgreSQL's own limit. Lite, and Small with every store in a container; a cluster's or a cloud platform's database is set where it is run.
+ */
+export type PostgresMaxConnections = number | null;
+/**
  * Default: none — the local engine runs on the CPU. nvidia: the ollama service reserves every NVIDIA GPU, and the extraction model is qwen2.5:14b-instruct unless models.extraction names one. The NVIDIA driver and Container Toolkit are the administrator's to install.
  */
 export type Gpu = "none" | "nvidia";
@@ -662,6 +708,7 @@ export interface OspreyConfig {
   welcome?: WelcomeConfig;
   deployment?: DeploymentConfig;
   appearance?: AppearanceConfig;
+  pages?: PagesConfig;
   grading?: GradingConfig;
   external?: ExternalConfig;
   resources?: ResourcesConfig;
@@ -842,6 +889,7 @@ export interface EntraSignInConfig {
   client_id: ClientId1;
   api_client_id: ApiClientId;
   superset_client_id?: SupersetClientId;
+  pages_client_id?: PagesClientId;
   api_id_uri?: ApiIdUri;
   token_version?: TokenVersion;
   scope?: Scope;
@@ -1067,6 +1115,34 @@ export interface AppearanceConfig {
   organisation?: Organisation;
   phase?: Phase;
   banner_text?: BannerText;
+  header_links?: HeaderLinks;
+  footer_links?: FooterLinks;
+  footer_statement?: FooterStatement;
+  sign_in_sentence?: SignInSentence;
+  accessibility_statement?: AccessibilityStatement;
+  privacy_notice?: PrivacyNotice;
+  cookies?: Cookies;
+  govuk_identity?: GovukIdentity;
+}
+/**
+ * One header or footer link: its words and its address. Checked by the list that holds it,
+ * which names it by its place.
+ */
+export interface ThemeLink {
+  text: Text;
+  href: Href;
+}
+/**
+ * Whether the deployment runs the page service (ADR-152 Amendment 3, 21 November 2026): the
+ * server-rendered pages (`apps/pages`, the Ingest Studio's frame and Releases first). Off by
+ * default, and turned on for one deployment at a time, by the owner, in that deployment's own
+ * `osprey.yaml`; nothing else turns it on (not a profile, a brand or a release). The renderers
+ * read it (`harness/pages_service.py`, slice PL7a2b); the release switch is PL7d's. A render is
+ * exactly what it was while the setting is absent because `OspreyConfig` leaves this section out
+ * of its dump unless the file wrote it (Amendment 3 point 2).
+ */
+export interface PagesConfig {
+  enabled?: Enabled;
 }
 /**
  * The deployment's grading scheme (`06_DECISIONS.md` ADR-143 decision 11 and Amendment 6): the
@@ -1142,5 +1218,6 @@ export interface ResourcesConfig {
   graph_heap_gib?: GraphHeapGib;
   search_heap_gib?: SearchHeapGib;
   postgres_shared_buffers_gib?: PostgresSharedBuffersGib;
+  postgres_max_connections?: PostgresMaxConnections;
   gpu?: Gpu;
 }

@@ -25,15 +25,20 @@
 // metric, a degree or a filter *value* (only filter *presence*, dimmed
 // vs. not, which the token contract itself specifies).
 import type { Edge, Node } from "../../../../packages/schemas/generated";
-import { cachedNodeSvgDataUri, type StrokeStyle } from "../color/nodeVisual";
-import { mixOklab } from "../color/oklab";
-import { activePalette } from "../color/palette";
-import type { EntityVisual } from "../ontology/schema";
+import {
+  cachedNodeSvgDataUri,
+  type StrokeStyle,
+  mixOklab,
+  activePalette,
+  valueIconFor,
+  linkCaption,
+  linkTypeName,
+  zoomBandForRatio,
+  type ZoomBand,
+} from "@ospreyflow/glass-shared";
+import type { EntityVisual } from "@ospreyflow/glass-shared";
 import { resolveIconForNode } from "./iconChoices";
-import { valueIconFor } from "./valueIcons";
 import { chosenLabel, defaultLabel } from "./labelChoices";
-import { linkCaption, linkTypeName } from "./linkLabel";
-import { zoomBandForRatio, type ZoomBand } from "./zoomBands";
 
 export interface NodeZoomContext {
   cameraRatio: number;
@@ -381,7 +386,7 @@ export function computeEdgeAttributes(
 }
 
 /** The line colour a type declares, as a hex for the current theme. Only the nine data-channel
- * names are accepted (the closed list in `design/tokens.css`); anything else, or nothing, is the
+ * names are accepted (the closed list in `packages/design/tokens.css`); anything else, or nothing, is the
  * ordinary border colour, so no colour outside the tokens can reach the canvas. */
 function declaredColour(name: string | null | undefined, palette: ReturnType<typeof activePalette>): string {
   if (typeof name === "string" && DATA_CHANNEL_NAMES.has(name)) return palette.channel(name);

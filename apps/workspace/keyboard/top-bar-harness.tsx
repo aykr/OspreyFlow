@@ -5,9 +5,9 @@
 import { useCallback, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import "../src/design/tokens.css";
+import "../../../packages/design/tokens.css";
 import { applyHarnessBrand } from "./brandHarness";
-import "../src/design/primitives.css";
+import "../../../packages/design/primitives.css";
 import { ClassificationStrip } from "../src/shell/ClassificationStrip";
 import { LeftRail } from "../src/shell/LeftRail";
 import { TopBar } from "../src/shell/TopBar";
@@ -18,9 +18,7 @@ import { Button } from "../src/design/primitives/Button";
 import { CaseSwitcher } from "../src/investigation/CaseSwitcher";
 import { GlobalSearch } from "../src/search/GlobalSearch";
 import { GlassCanvas } from "../src/canvas/GlassCanvas";
-import { OntologyRegistry } from "../src/ontology/schema";
-import { createWorkingSet } from "../src/workingset/store";
-import { guideUrl } from "../src/home/guides";
+import { OntologyRegistry, createWorkingSet, guideUrl } from "@ospreyflow/glass-shared";
 import { offeredViews, ON_THE_RAIL, RAIL_LABELS, railMark, splitRail, splitViews, VIEW_LABELS } from "../src/shell/railLayout";
 import { startPlaces, type RailEntry } from "../src/rights/visibility";
 

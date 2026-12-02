@@ -1,5 +1,5 @@
 // An expansion the working set's cap refuses (rule 2; spec/00 §4: the Glass offers the cap's explicit choices,
-// never a cut). The Conduit answers 409 with the typed `limit_exceeded` (`workingset/models.ts`'s
+// never a cut). The Conduit answers 409 with the typed `limit_exceeded` (`packages/glass-shared/src/workingset/models.ts`'s
 // LimitExceeded, the body `services/api/app.py` sends). The canvas says it in the over-cap dialog's words, adds
 // nothing, and offers, by keyboard: expand by one relationship instead (the cap's *filter*), and save a smaller
 // view of the case (*save_as_view*, handed to the App's over-cap dialog, `App.expandCap.test.tsx`), and run it as a
@@ -8,7 +8,8 @@
 // which is how a single choice can reach the cap.
 import { expect, type Page, test } from "@playwright/test";
 
-import { CANVAS_CAP_ACTIONS, assertAllCovered, registerCovered } from "./actionRegistry";
+import { CANVAS_CAP_ACTIONS } from "@ospreyflow/glass-shared";
+import { assertAllCovered, registerCovered } from "../../provedActions";
 
 const REGISTRY = "CANVAS_CAP_ACTIONS";
 const REFUSED = { error: "limit_exceeded", cap_kind: "nodes", cap: 5000, would_be: 6210, options: ["save_as_view", "filter", "promote_to_batch"] };
@@ -46,6 +47,7 @@ const refuseTheWhole = (body: Body) => (body.request.edge_types === null ? { sta
 async function expandTheFocusedNode(page: Page, query = ""): Promise<void> {
   await page.goto(`/keyboard/harness.html${query}`);
   const canvas = page.getByRole("application", { name: "Network canvas" });
+  await expect(canvas).toBeVisible();
   await canvas.focus();
   await page.keyboard.press("Enter");
 }
@@ -98,6 +100,7 @@ test("an expansion by one link type the cap refuses offers no narrowing, and the
   await answerExpansions(page);
   await page.goto("/keyboard/harness.html");
   const canvas = page.getByRole("application", { name: "Network canvas" });
+  await expect(canvas).toBeVisible();
   await canvas.focus();
   await page.keyboard.press("\\");
   const byType = page.locator(".radial-menu__list[role='menu']").getByRole("group", { name: "Expand by link type" }).getByRole("menuitem").first();

@@ -7,49 +7,30 @@ import { useEffect, useState } from "react";
 
 import type { BuiltInRole, CustomRole, CustomRoleVersion, RolesCatalogue, Team } from "../../../../../packages/schemas/generated";
 import { Button, Input, Select } from "../../design/primitives";
-import { changeRole, createRole, listRoles, makeTeam, roleVersions, setTeamCover, setTeamLead, type AdminApi } from "../api";
-import { rightName, rightSays } from "../../help/roles";
+import {
+  type AdminApi,
+  changeRole,
+  createRole,
+  groupsFor,
+  RIGHT_GROUPS,
+  listRoles,
+  makeTeam,
+  rightName,
+  rightSays,
+  roleVersions,
+  setTeamCover,
+  setTeamLead,
+} from "@ospreyflow/glass-shared";
 import { LEAD_TIP_ID, TEAM_TIP_ID, TIPS, Tip, roleName, roleTip, roleTipId } from "../tips";
+import { KEPT_WORDS, noLongerOffered, useSeenNames, WithdrawnWords } from "../withdrawn";
 
-/** The rights grouped as the places they work in (decision 7); a right named in no group is still
- * offered, under *Other*, so no right is ever left out of the form. */
-export const RIGHT_GROUPS: { label: string; rights: string[] }[] = [
-  { label: "Cases", rights: ["create_case", "share_case", "remove_case", "export", "export_override"] },
-  {
-    label: "Investigation (the Glass)",
-    rights: ["investigate", "edit_graph", "confirm_inferred", "extract_files", "resolve_entities", "record_assessment",
-             "ask_model", "run_analysis", "propose_link_type", "manage_strength_influencers", "draw_on_boards",
-             "promote_to_dataset", "propose_types"],  // prettier-ignore
-  },
-  {
-    label: "Alerts and rules",
-    rights: ["read_alert_queue", "triage_alerts", "author_rules", "deploy_rules", "read_rule_audit", "read_held_rows",
-             "decide_held_rows", "trace_ownership", "keep_watches", "load_screening_lists"],  // prettier-ignore
-  },
-  {
-    label: "Ingest Studio",
-    rights: ["edit_pipelines", "verify_pipelines", "publish_pipelines", "run_pipelines", "schedule_pipelines",
-             "add_ingest_files", "revert_loads", "edit_target_model", "review_promotions", "accept_types", "merge_datasets"],  // prettier-ignore
-  },
-  { label: "Reporting", rights: ["read_reports", "read_report_feed", "read_data_feeds"] },
-  {
-    label: "Administration",
-    rights: ["administer_system", "manage_people", "manage_dashboards", "operate_schedules", "manage_ontology",
-             "manage_geospatial", "read_audit", "read_export_ledger", "manage_models"],  // prettier-ignore
-  },
-];
+// The rights' groups and `groupsFor` moved to `@ospreyflow/glass-shared` (slice AD3f1, for the GOV.UK tree's role form); kept
+// exported from here for this screen's importers.
+export { RIGHT_GROUPS, groupsFor };
 
 /** A right's name in words: `review_promotions` reads "Review promotions" — from the one set of words
- * (`help/roles.ts`, ADR-145 Amendment 4 decision 12). */
+ * (`packages/glass-shared/src/help/roles.ts`, ADR-145 Amendment 4 decision 12). */
 export const rightWords = rightName;
-
-/** Every right offered, by group, with any the groups do not name under *Other*. */
-export function groupsFor(all: string[]): { label: string; rights: string[] }[] {
-  const named = new Set(RIGHT_GROUPS.flatMap((g) => g.rights));
-  const groups = RIGHT_GROUPS.map((g) => ({ label: g.label, rights: g.rights.filter((r) => all.includes(r)) }));
-  const other = all.filter((r) => !named.has(r));
-  return [...groups, ...(other.length ? [{ label: "Other", rights: other }] : [])].filter((g) => g.rights.length);
-}
 
 function RoleForm({
   title,
@@ -140,6 +121,9 @@ function TeamEditor({ api, role, onSaved }: { api: AdminApi; role: CustomRole; o
   const [until, setUntil] = useState(team?.cover_until ?? "");
   const [said, setSaid] = useState<string | null>(null);
   const members = team?.members ?? [];
+  // A lead or cover chosen here who has since left the team stays on the screen and is said (CO3f).
+  const memberName = useSeenNames(members.map((m) => ({ value: m.id, label: m.name ?? m.id })));
+  const left = (id: string) => id !== "" && !members.some((m) => m.id === id);
   const done = (p: Promise<Team>, words: string) =>
     void p
       .then((saved) => {
@@ -187,6 +171,7 @@ function TeamEditor({ api, role, onSaved }: { api: AdminApi; role: CustomRole; o
                     {m.name ?? m.id}
                   </option>
                 ))}
+                {left(lead) && <option value={lead}>{noLongerOffered(memberName(lead))}</option>}
               </Select>
             </label>
             <Button
@@ -205,6 +190,7 @@ function TeamEditor({ api, role, onSaved }: { api: AdminApi; role: CustomRole; o
                     {m.name ?? m.id}
                   </option>
                 ))}
+                {left(cover) && <option value={cover}>{noLongerOffered(memberName(cover))}</option>}
               </Select>
             </label>
             <label className="label">
@@ -218,6 +204,9 @@ function TeamEditor({ api, role, onSaved }: { api: AdminApi; role: CustomRole; o
               {cover ? "Save cover" : "End cover"}
             </Button>
           </div>
+          {[...new Set([lead, cover].filter(left))].map((id) => (
+            <WithdrawnWords key={id}>{`${memberName(id)} is no longer a member of this team. ${KEPT_WORDS}`}</WithdrawnWords>
+          ))}
         </>
       )}
       {said && (
@@ -236,13 +225,19 @@ export function Roles({ api }: { api: AdminApi }) {
   const [teamOf, setTeamOf] = useState<string | null>(null);
   const [versions, setVersions] = useState<{ id: string; list: CustomRoleVersion[] } | null>(null);
   const [said, setSaid] = useState<string | null>(null);
-  const read = () => listRoles(api).then(setCatalogue).catch((e: Error) => setProblem(e.message));
+  const read = () =>
+    listRoles(api)
+      .then((found) => {
+        setCatalogue(found);
+        setProblem(null);
+      })
+      .catch((e: Error) => setProblem(e.message));
   useEffect(() => {
     void read();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api.apiBaseUrl, api.bearerToken]);
-  if (problem) return <p role="alert">{problem}</p>;
-  if (!catalogue) return <p className="label">Reading the roles…</p>;
+  // A later read that fails is said above what was already read, which stays with what is typed in it (CO3f).
+  if (!catalogue) return problem ? <p role="alert">{problem}</p> : <p className="label">Reading the roles…</p>;
   const builtIn = catalogue.built_in ?? [];
   const custom = catalogue.custom ?? [];
   const all = [...new Set(builtIn.flatMap((r) => r.rights))].sort();
@@ -254,6 +249,7 @@ export function Roles({ api }: { api: AdminApi }) {
         A role is a set of rights: what a person may do, never what they may see. Built-in roles are copied, never edited. No role both proposes
         and approves the same kind of decision, and you cannot give an administration right you do not hold.
       </p>
+      {problem && <p role="alert">{problem}</p>}
       {said && (
         <p role="status" style={{ margin: 0 }}>
           {said}

@@ -39,6 +39,7 @@ from services.ingest.release import (
     build_bundle,
     pipeline_for,
     read_bundle,
+    released_run_order,
 )
 from services.ingest.staging import ObjectStorageConfig
 
@@ -61,6 +62,12 @@ from schemas.release import (
 )
 from schemas.rights import Right, rights_for
 
+from .dataset_run_order import (
+    RunOrderRefused,
+    RunOrderStore,
+    pipelines_in_a_cycle,
+)
+from .export import compute_handling_level
 from .ingest_sources import UPLOAD_SUBDIR, ingest_root
 from .list_connector import ListRows, ListStore
 from .sources import SourceStore
@@ -213,6 +220,10 @@ class ExportResult:
     files: dict[str, bytes]
     #: Published pipelines left out because their source is marked above the exporter's view.
     left_out: int
+    #: The highest source marking among the pipelines in the bundle (what the exporter may view and
+    #: so what left); `None` when it holds no pipeline, since only a pipeline carries a marking and
+    #: a model or a list has none to make up. What the ledger row records as the handling level.
+    marking: str | None = None
 
 
 class DraftHeld(Exception):
@@ -301,6 +312,7 @@ async def export_release(
     sources: SourceStore,
     scheme: HandlingScheme,
     secrets: Sequence[str],
+    run_orders: RunOrderStore | None = None,
 ) -> ExportResult:
     live = await models.live(dataset_id)
     if live is None:
@@ -331,6 +343,14 @@ async def export_release(
     for source in await sources.list_for(dataset_id):
         if source.location in reads:
             names.add((await sources.connection(source.connection_id)).name)
+    # The order among the pipelines the bundle carries, as the exporter's own listing gave them
+    # (IS6a): a link to a pipeline the bundle does not carry is left out, never named.
+    stored_order = None if run_orders is None else await run_orders.current(dataset_id)
+    run_order = (
+        None
+        if stored_order is None
+        else released_run_order(viewable, stored_order.runs_after, stored_order.version)
+    )
     files = build_bundle(
         name=metadata.name,
         version=metadata.version,
@@ -339,8 +359,14 @@ async def export_release(
         lists=lists,
         connections=names,
         secrets=secrets,
+        run_order=run_order,
     )
-    return ExportResult(files=files, left_out=len(published) - len(viewable))
+    marking = (
+        compute_handling_level([resolve_source_handling(d) for d in viewable], scheme)
+        if viewable
+        else None
+    )
+    return ExportResult(files=files, left_out=len(published) - len(viewable), marking=marking)
 
 
 def _gate_draft(
@@ -477,6 +503,29 @@ async def plan_import(
         refused.extend(f"the pipeline {name!r}: {p}" for p in problems)
         items.append(ReleaseImportItem(role="pipeline", name=name, action="new_draft"))
 
+    if bundle.run_order is not None:
+        links = {link.pipeline: list(link.after) for link in bundle.run_order.runs_after}
+        labels = {p.pipeline_id: p.label for p in bundle.pipelines}
+        in_cycle = sorted(
+            {labels[p] for p in pipelines_in_a_cycle(links) if p in labels}, key=str.casefold
+        )
+        if in_cycle:
+            quoted = ", ".join(f"“{name}”" for name in in_cycle)
+            refused.append(
+                "the run order in the bundle would make each of these pipelines run after "
+                f"itself, directly or through the others: {quoted}"
+            )
+        else:
+            # The pipelines the order relates: those that run after something and those only ever
+            # run after (the links are keyed by the first kind alone, so counting them would leave
+            # the second kind out).
+            related = {p for pipeline, after in links.items() for p in (pipeline, *after)}
+            notes.append(
+                f"the run order among {len(related)} of its pipelines is written as a new version "
+                "of this dataset's order, with the pipelines as drafts: it is saved under your "
+                "name, and a pipeline is not run until it is deployed"
+            )
+
     here = {c.name for c in await sources.connections()}
     missing = sorted(set(bundle.manifest.spec.connections) - here)
     return ImportPlan(
@@ -507,21 +556,25 @@ async def apply_import(
     recipes: StudioRecipeStore,
     rows_kept: ListRows,
     replace_own_draft: int | None = None,
+    run_orders: RunOrderStore | None = None,
 ) -> tuple[list[str], bool]:
     """Writes the plan's drafts; returns the new pipeline drafts' ids, and whether the importer's
     own open draft was replaced (as the write found it, for the audit). Never called for a dry run
     or a plan with a refusal. The draft is read again first: one another person opened since the
-    plan raises `DraftHeld` before anything is written. The store's own save does not check the
-    draft's owner under its lock, so a draft opened in the instant between this read and the save
-    is not caught here (carried to the case lane: `save_draft` given the expected owner and
-    version)."""
+    plan raises `DraftHeld` before anything is written. A draft opened or replaced in the instant
+    between this read and the save is refused by the store's own save, which checks the draft's
+    creator under its lock and the version this import planned (C186), before anything of the
+    model is written."""
     assert not planned.plan.dry_run and not planned.plan.refused
     open_model = await models.draft(dataset_id)
     held = held_draft_problem(open_model, principal, replace_own_draft=replace_own_draft)
     if held is not None:
         raise held
-    if open_model is None:
-        await models.open_draft(dataset_id, principal)
+    planned_version = (
+        open_model.version
+        if open_model is not None
+        else (await models.open_draft(dataset_id, principal)).version
+    )
     await models.save_draft(
         dataset_id,
         TargetModelDraftInput(
@@ -530,6 +583,7 @@ async def apply_import(
             reference_lists=bundle.model.reference_lists,
         ),
         principal,
+        expected_version=planned_version,
     )
     made: list[str] = []
     for released in planned.pipelines:
@@ -555,12 +609,53 @@ async def apply_import(
                 unmapped_fields=[],
             )
         made.append(draft.recipe_id)
+    if run_orders is not None and bundle.run_order is not None:
+        await _write_run_order(
+            bundle,
+            [p.pipeline_id for p in planned.pipelines],
+            made,
+            run_orders,
+            dataset_id,
+            principal,
+        )
     # Last, since a version's rows are never replaced: a failure above leaves drafts to discard,
     # never list rows kept under a version nothing imported names (the lane review, item 22).
     for reference in planned.own_lists:
         rows: list[dict[str, object]] = [dict(r) for r in bundle.list_rows[reference.name]]
         await asyncio.to_thread(rows_kept.write, reference, rows)
     return made, open_model is not None
+
+
+async def _write_run_order(
+    bundle: Bundle,
+    exported_ids: Sequence[str],
+    made: Sequence[str],
+    run_orders: RunOrderStore,
+    dataset_id: str,
+    principal: Principal,
+) -> None:
+    """The bundle's order as a new version of the dataset's: its pipelines are the drafts just
+    made (each by the id its file had), joined to whatever links the dataset already holds. The
+    new drafts have no links yet, so the two never meet and no cycle can come of the join. A save
+    that lost a race with another person's is read again and made again, three times at most."""
+    assert bundle.run_order is not None
+    new_id = dict(zip(exported_ids, made, strict=True))
+    added = {
+        new_id[link.pipeline]: [new_id[q] for q in link.after]
+        for link in bundle.run_order.runs_after
+    }
+    for attempt in range(3):
+        stored = await run_orders.current(dataset_id)
+        merged = {p: list(a) for p, a in (stored.runs_after if stored else {}).items()}
+        merged.update(added)
+        try:
+            await run_orders.save(
+                dataset_id, merged, principal, expected_version=stored.version if stored else 0
+            )
+            return
+        except RunOrderRefused:
+            if attempt == 2:
+                raise
 
 
 def bundle_from_text(files: Mapping[str, str]) -> Bundle:

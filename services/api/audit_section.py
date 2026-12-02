@@ -109,6 +109,8 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "dataset_list_subscribed",
         "dataset_list_unsubscribed",
         "import_dataset_own_list",
+        # IS2c2 (ADR-152 X6): a dataset's own reference list created, with no Make live.
+        "create_reference_list",
         "set_promotion_alert_days",
         "load_reverted",
         "resume_recipe_schedule",
@@ -119,6 +121,8 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "update_studio_recipe_pipeline",
         "update_studio_recipe_pipeline_yaml",
         "update_studio_recipe_row_template",
+        # IS6a: the dataset's run order saved (the dataset and the number, none of its pipelines).
+        "save_run_order",
         # L1.7 (ADR-141 decision 11): a deployed pipeline handed to an orchestrator's client, and
         # taken back.
         "mark_pipeline_owned_externally",
@@ -206,6 +210,13 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         # it is left out by default.
         "add_dataset_gazetteer",
         "remove_dataset_gazetteer",
+        # IS6b1 (ADR-141 Amendment 4 item 9): a whole-dataset load started, refused (with its
+        # reason's code: an order through a pipeline the starter cannot see is one) and finished.
+        # Here, so only a holder of administer_system reads why a start was refused; a unit's
+        # administrator sees that it was.
+        "start_dataset_load",
+        "refuse_dataset_load",
+        "finish_dataset_load",
     ),
 }
 _CLASSIFIED: tuple[str, ...] = tuple(a for actions in KIND_ACTIONS.values() for a in actions)
@@ -226,10 +237,14 @@ READS_AND_OTHER: tuple[str, ...] = (
     # `scripts/grading_change.py` outside any case; no analyst asserts anything, so not *Analyst
     # assertions*.
     "grading_change",
+    # ADR-152 Amendment 6 point 9 (AD4b): Admin › Themes changed, its logo changed, or reset.
+    "appearance_changed", "appearance_logo_changed", "appearance_reset",
     # L1.6's refusal and reads: a connector's read refused, a connection tested.
     "connector_read_refused", "test_ingest_connection",
     "dataset_list_subscriptions", "list_deployment_list_imports", "list_deployment_lists",
     "offered_reference_lists",
+    # IS2c1 and IS2c2 (ADR-152 X6): a dataset's model versions and its reference lists read.
+    "read_model_versions", "read_reference_lists",
     # Rules' L2.10 (ADR-146 Amendment 4): the lead's hand-off and Suppress until…, Raise an alert…,
     # a watched pattern's own schedule set, What raises alerts read; with the other alert actions.
     "alert_handed_off", "alert_suppressed", "alert_raised", "monitor_schedule_set",
@@ -238,6 +253,12 @@ READS_AND_OTHER: tuple[str, ...] = (
     "export_rule_file",
     # Rules-b's v052D (ADR-098 Amendment 7): what a question would read, before it is asked.
     "will_read_question",
+    # SE8a: one row for each model call, with who asked, the case, the engine and the model
+    # (names only; `services/api/model_calls.py`). Its words are withheld like any read's.
+    "model_call",
+    # SE8c: a session the Conduit saw for the first time, and the page service's report of a
+    # sign-in and a sign-out (`services/api/sign_in_events.py`). Names and a keyed reference only.
+    "sign_in_seen", "sign_in", "sign_out",
     # Rules' L2.11 (ADR-146 decision 3, Amendment 6): the rule editor's datasets read, a draft
     # saved, tested, made live or asked to go live; with the other rule actions.
     "read_rule_datasets", "rule_draft_saved", "rule_tested", "rule_made_live",
@@ -261,6 +282,8 @@ READS_AND_OTHER: tuple[str, ...] = (
     "explore_starter_run", "explore_whats_new", "export", "export_pack", "extract_document",
     "extract_email", "geospatial_build_basemap", "geospatial_verify_map",
     "get_dataset_source_profile", "get_dossier_document", "get_history", "get_investigation",
+    # SE9h: the case's access list and the datasets it reads, each read recorded.
+    "get_investigation_access", "get_investigation_datasets",
     "get_resolution_threshold", "get_site", "get_studio_recipe_draft", "get_studio_recipe_profile",
     "get_studio_recipe_sample_row", "hotlist_audience_changed", "hotlist_match_notified",
     "hotlist_match_suppressed", "hotlists_create", "kyc_status", "links_among", "list_dashboards",
@@ -590,6 +613,7 @@ def _named(value: str, names: dict[str, str]) -> str:
         return A_TEAM
     return names.get(value, NO_NAME)
 
+
 #: The words of a shown entry that name a person, by action: each is served as that person's name,
 #: never as the account's id. `user_id` and `account` name one wherever they are written.
 _PERSON_KEYS = ("user_id", "account")
@@ -603,25 +627,55 @@ _PERSON_WORDS: dict[str, dict[str, str]] = {
 #: The only other words a shown entry may carry. Anything else is left out, so an identifier a
 #: later action writes (an identity provider's `subject`, a `username`, an `email`) is never served
 #: by default: a new word is shown only once it is named here.
-_PLAIN_WORDS = frozenset({
-    "roles", "clearance", "org_unit", "receivable_handling_codes", "delivery", "transferred",
-    "name", "version", "rights", "display_name", "mailbox", "level", "unit_level",
-    "dataset_id", "member_ids", "source_id", "pack", "highest_marking", "kind", "id",
-})
+_PLAIN_WORDS = frozenset(
+    {
+        "roles",
+        "clearance",
+        "org_unit",
+        "receivable_handling_codes",
+        "delivery",
+        "transferred",
+        "name",
+        "version",
+        "rights",
+        "display_name",
+        "mailbox",
+        "level",
+        "unit_level",
+        "dataset_id",
+        "member_ids",
+        "source_id",
+        "pack",
+        "highest_marking",
+        "kind",
+        "id",
+    }
+)
 #: Never shown, though *Datasets* shows its words: a source's governance edit writes its handling,
 #: its legal basis (free text) and what follows from them, which no Admin read serves
 #: (`test_a_sources_governance_words_stay_withheld`).
-_WITHHELD_WORDS = frozenset({
-    "handling_before", "handling_after", "legal_basis_before", "legal_basis_after",
-    "pipelines_needing_attention", "drafts_following",
-})
+_WITHHELD_WORDS = frozenset(
+    {
+        "handling_before",
+        "handling_after",
+        "legal_basis_before",
+        "legal_basis_after",
+        "pipelines_needing_attention",
+        "drafts_following",
+    }
+)
 #: Actions whose `before` and `after` are settings, not people.
-_SETTING_CHANGES = frozenset({
-    "change_custom_role", "set_dataset_egress", "set_dataset_promotion_policy",
-    "set_dataset_owner_setting", "set_case_datasets",
-    # ADR-148 Amendment 17: whether guest accounts are admitted, false or true.
-    "set_guest_sign_in",
-})
+_SETTING_CHANGES = frozenset(
+    {
+        "change_custom_role",
+        "set_dataset_egress",
+        "set_dataset_promotion_policy",
+        "set_dataset_owner_setting",
+        "set_case_datasets",
+        # ADR-148 Amendment 17: whether guest accounts are admitted, false or true.
+        "set_guest_sign_in",
+    }
+)
 
 
 def _person_values(action: str, key: str, value: Any) -> list[str]:

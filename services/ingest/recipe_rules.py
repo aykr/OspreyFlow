@@ -22,6 +22,26 @@ from schemas.ingest import DeduplicateConfig, RecipeEdge, RecipeEntity, RowTempl
 
 FILE_KINDS = frozenset({"image_file", "video_file"})
 
+#: The `Document` properties that name its file in the media store, which the engine alone sets.
+ENGINE_FILE_PROPERTIES = ("object_ref", "media_kind")
+
+
+def document_file_problems(entity: RecipeEntity) -> list[str]:
+    """SE9e (the owner, 26 November 2026): no recipe binds `object_ref` or `media_kind` on a
+    `Document`, from a column or as a fixed value, whatever its content. A media reference is
+    content-addressed and nothing records which dataset stored it, so a bound one could name
+    another dataset's file, which is then served to whoever may read this Document. Asked when a
+    recipe is checked and again of each row at load (`engine._resolve_row`). The words name the
+    recipe's entity and the property only, never a file, its dataset or its marking (rule 3)."""
+    if entity.type != "Document":
+        return []
+    return [
+        f"{entity.ref!r} is a Document, whose {name!r} the engine alone sets, for its own text or "
+        "a file it stores: a pipeline cannot set it, from a column or as a fixed value."
+        for name in ENGINE_FILE_PROPERTIES
+        if name in entity.properties
+    ]
+
 
 def deduplicate_list_problems(config: DeduplicateConfig) -> list[str]:
     """A key part bound through an adapter whose output is a list (`split`): a key part is one
@@ -240,28 +260,56 @@ def reference_match_problems(
     refused here, in one sentence. An entity that is not a reference, one with no `match_on`, and a
     type the ontology lacks (refused elsewhere) are not judged.
 
+    IS4f (ADR-152 X4): an entity set to "use it only" (`on_match: reference_only`) is judged as a
+    reference is, and refused besides when it names no `match_on`; its words say every row would
+    be held, which is what such a mistake would do.
+
     `complete=False` is a template still being built (a Map save): the field must be findable, but
     the entity need not bind it yet, so a half-built template can still be saved. Verify, publish
     and the run judge a complete template."""
     problems: list[str] = []
     for entity in template.entities:
-        if entity.on_match != "reference" or not entity.match_on:
+        # IS4f (ADR-152 X4): "use it only" is found exactly as a reference is, and with no field to
+        # be found by it could never be found, so every row would be held. Refused at every save,
+        # publish and run, as the rules below are.
+        only = entity.on_match == "reference_only"
+        if only and not entity.match_on:
+            problems.append(
+                f"{entity.type} is used only if it is found, so it needs a field to be found by: "
+                f"choose the identifier or indexed property of {entity.type} it is matched on "
+                f"(item {entity.ref!r})."
+            )
+            continue
+        if entity.on_match not in ("reference", "reference_only") or not entity.match_on:
             continue
         type_def = ontology.entity_type(entity.type)
         if type_def is None:
             continue
+        # What a mistake costs differs: a reference makes a new item for every row, a use-it-only
+        # item holds every row.
+        cost = (
+            "every row would be held"
+            if only
+            else f"this would make a new {entity.type} for every row"
+        )
         findable = set(type_def.identifiers) | {p.name for p in type_def.properties if p.indexed}
         if entity.match_on not in findable:
             problems.append(
-                f"{entity.type} cannot be found by {entity.match_on}: a reference can only match "
-                f"an identifier or an indexed property of the type, so this would make a new "
-                f"{entity.type} for every row."
+                f"{entity.type} cannot be found by {entity.match_on}: "
+                + (
+                    "an item used only if it is found can only be found by an identifier or an "
+                    "indexed property of the type"
+                    if only
+                    else "a reference can only match an identifier or an indexed property of the "
+                    "type"
+                )
+                + f", so {cost}."
             )
         elif complete and entity.match_on not in _written(entity):
             problems.append(
                 f"{entity.type} cannot be found by {entity.match_on}: the entity does not write "
                 f"{entity.match_on}, and a reference can only match a stored identifier or "
-                f"indexed property, so this would make a new {entity.type} for every row."
+                f"indexed property, so {cost}."
             )
     return problems
 
@@ -400,15 +448,8 @@ def recipe_rule_violations(
                 "(content kind document_text); a file is held by the entity it belongs to "
                 "(ADR-094)."
             )
-    # ADR-127: the text's place in the media store is the engine's to write, never a column's.
     for entity in template.entities:
-        if entity.type == "Document" and entity.content is not None:
-            for name in ("object_ref", "media_kind"):
-                if name in entity.properties and entity.content.kind == "document_text":
-                    problems.append(
-                        f"{entity.ref!r} is a Document that holds its own text, which sets "
-                        f"{name!r} itself; it cannot be bound to a column."
-                    )
+        problems.extend(document_file_problems(entity))
     # ADR-127 Amendment 15: `optional` leaves a property out when its cell is empty, so it is
     # only for a property the ontology does not require, and not the one an entity is matched on
     # (no match key, no match); a time binding has no property to leave out.

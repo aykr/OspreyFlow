@@ -3,7 +3,7 @@
 // renderings of the same graphology instance. Switching view never refetches and never loses
 // selection." GDS remediation plan item A1.
 //
-// Two real HTML tables, entities and links, over the working set's own graph (`matrixRows.ts`): a
+// Two real HTML tables, entities and links, over the working set's own graph (the shared package's `matrixRows.ts`): a
 // caption naming each and saying how it is sorted and which rows are shown, a column header per
 // column, the name as each row's header. Each table is an ARIA grid: one Tab stop, the arrow keys
 // between cells, Home and End along a row, Ctrl+Home and Ctrl+End to the corners, Page Down and
@@ -18,11 +18,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { useStore } from "zustand/react";
 import type { StoreApi } from "zustand/vanilla";
 
-import type { NamedType } from "../canvas/linkLabel";
+import type {
+  NamedType,
+  EntityVisual,
+  WorkingSetGraph,
+  WorkingSetStoreState,
+} from "@ospreyflow/glass-shared";
 import { TypeChip } from "../inspector/TypeChip";
-import type { EntityVisual } from "../ontology/schema";
-import type { WorkingSetGraph, WorkingSetStoreState } from "../workingset/store";
-import { fetchConnectionStrengths, fetchRarity } from "../strength/api";
+import { fetchConnectionStrengths, fetchRarity } from "@ospreyflow/glass-shared";
 import {
   entityRows,
   linkRows,
@@ -34,7 +37,8 @@ import {
   type LinkRow,
   type LinkValues,
   type SortDirection,
-} from "./matrixRows";
+} from "@ospreyflow/glass-shared";
+import { nodeLabel } from "../canvas/nodeAttributes";
 
 export interface MatrixViewProps {
   graph: WorkingSetGraph;
@@ -367,11 +371,11 @@ export function MatrixView({
   onShowOnGraph,
   strength,
 }: MatrixViewProps) {
-  // Every change to what the working set holds moves `seq` (`workingset/store.ts` is the only
+  // Every change to what the working set holds moves `seq` (`packages/glass-shared/src/workingset/store.ts` is the only
   // place the graph's membership changes), so the rows are read again from the graph then.
   const seq = useStore(store, (s) => s.seq);
   const entities = useMemo(
-    () => entityRows(graph, dimmedNodeIds),
+    () => entityRows(graph, nodeLabel, dimmedNodeIds),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [graph, seq, dimmedNodeIds],
   );
@@ -440,7 +444,7 @@ export function MatrixView({
   );
   const valuesProblem = [strengthProblem, rarityProblem].filter((p): p is string => p !== null).join(" ") || null;
   const links = useMemo(
-    () => linkRows(graph, edgeTypes, dimmedEdgeIds, linkValues),
+    () => linkRows(graph, edgeTypes, nodeLabel, dimmedEdgeIds, linkValues),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [graph, seq, edgeTypes, dimmedEdgeIds, linkValues],
   );

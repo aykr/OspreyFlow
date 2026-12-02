@@ -12,7 +12,7 @@ const HARNESS = `/perf/harness.html${process.env.OSPREY_PERF_BRAND ? `?brand=${p
 /** How many pixels the community-link layer has drawn now. */
 async function communityInk(page: Page): Promise<number> {
   return page.evaluate(() => {
-    const canvas = document.querySelector<HTMLCanvasElement>("canvas.sigma-communityLinks");
+    const canvas = document.querySelector<HTMLCanvasElement>('[data-canvas-layer="community-links"]');
     if (!canvas) return -1;
     const data = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
     let drawn = 0;
@@ -21,6 +21,10 @@ async function communityInk(page: Page): Promise<number> {
   });
 }
 
+// Set aside on CI only, from 0.7.0 (the owner, 30 November 2026): on GitHub's GPU-less headless Chrome the community link is
+// not reported drawn after the zoom within 60 s (CI #489, line 53), since the move to Sigma 4 (backlog row 85). It still
+// runs on every Mac merge. Bringing it back on CI is backlog row 89 (0.7.1).
+test.fixme(!!process.env.CI, "community links slow after a zoom on CI's software rendering (backlog row 89)");
 test("a large working set opens grouped by community, its links between communities drawn until zoomed in", async ({
   page,
 }) => {
@@ -48,7 +52,9 @@ test("a large working set opens grouped by community, its links between communit
 
   // Zoomed in to the neighbourhood band: every link is drawn, and the layer is clear.
   await page.evaluate(() => window.__CANVAS__?.zoomTo(0.3));
-  await expect.poll(() => page.evaluate(() => window.__CANVAS__?.linkDrawn("e1")), { timeout: 30_000 }).toBe(true);
-  await expect.poll(() => communityInk(page), { timeout: 30_000 }).toBe(0);
+  // 60 s from 0.7.0 (the owner, 30 November 2026): under CI's software rendering Sigma 4 uploads every link after the
+  // zoom before it can say one is drawn (the first-frame cost, backlog row 85); the assertions are unchanged.
+  await expect.poll(() => page.evaluate(() => window.__CANVAS__?.linkDrawn("e1")), { timeout: 60_000 }).toBe(true);
+  await expect.poll(() => communityInk(page), { timeout: 60_000 }).toBe(0);
   await expect.poll(() => page.evaluate(() => window.__CANVAS__?.nodeDrawnAs("n1")), { timeout: 30_000 }).toBe("full");
 });

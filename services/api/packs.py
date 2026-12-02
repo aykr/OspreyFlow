@@ -25,7 +25,12 @@ from pydantic import BaseModel, Field
 
 from conduit_common.identity import new_id
 from ontology.errors import HandlingSchemeError
-from ontology.handling import HandlingScheme, evaluate_handling, principal_may_view
+from ontology.handling import (
+    HandlingScheme,
+    evaluate_handling,
+    principal_may_view,
+    without_legal_basis,
+)
 from ports.analytics import AnalyticsPort
 from ports.graph import GraphPort
 from schemas.analytics import CountedHandling, EventRecord
@@ -322,6 +327,8 @@ async def export_pack(
         manifest_policy=policy,
         justification_given=bool(request.justification),
         originator_reference_given=bool(request.originator_reference),
+        subject_kind="pack",
+        subject_id=pack.id,
     )
     await ledger.record(entry)
     mark = PackExportMark(
@@ -362,7 +369,8 @@ def _item(
         marking=marking_of(handlings, scheme),
         added_by=by.id,
         added_at=datetime.now(UTC),
-        handlings=handlings,
+        # Copies kept to judge readers by, with no element's legal basis (ADR-094 Amendment 2).
+        handlings=[without_legal_basis(h) for h in handlings],
         **content,
     )
 

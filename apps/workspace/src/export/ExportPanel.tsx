@@ -20,9 +20,9 @@ import type Graph from "graphology";
 import { useState } from "react";
 
 import type { Node } from "../../../../packages/schemas/generated";
-import { listAssumptions, listGaps, listJudgements, getYardstick } from "../assessment/api";
+import { listAssumptions, listGaps, listAssessmentJudgements as listJudgements, getYardstick } from "@ospreyflow/glass-shared";
 import { nodeLabel } from "../canvas/nodeAttributes";
-import { caseLabel, listCases } from "../investigation/cases";
+import { caseLabel, listCases } from "@ospreyflow/glass-shared";
 import { Button } from "../design/primitives/Button";
 import { Drawer } from "../design/primitives/Drawer";
 import { Input } from "../design/primitives/Input";
@@ -37,7 +37,9 @@ import {
   manifestSentence,
   type ExportMark,
   type ExportResult,
-} from "./api";
+  artefactFilename,
+  type ArtefactKind,
+} from "@ospreyflow/glass-shared";
 import { buildReportArtefact } from "./reportExport";
 import { buildSubgraphArtefact, serialiseSubgraphArtefact } from "./subgraphExport";
 import { triggerDownload } from "./triggerDownload";
@@ -57,7 +59,6 @@ export interface ExportPanelProps {
   onExportChartImage?: (mark: ExportMark) => Promise<Blob>;
 }
 
-type ArtefactKind = "chart" | "subgraph" | "report";
 
 function itemLabel(graph: Graph, id: string, kind: "node" | "edge"): string {
   if (kind === "node") {
@@ -101,14 +102,6 @@ function blockedListLabel(item: BlockedItem): string {
         ? "evidence not verifiable"
         : "access denied";
   return `${item.label} — ${reasonLabel}`;
-}
-
-/** The downloadable file's own name — one per shape, timestamped so repeat exports of the same
- * investigation do not collide in a Downloads folder. */
-function artefactFilename(kind: ArtefactKind, mark: ExportMark): string {
-  const extension = kind === "chart" ? "png" : kind === "subgraph" ? "json" : "html";
-  const stamp = mark.exported_at.replace(/[:.]/g, "-");
-  return `osprey-${kind}-${mark.investigation_id}-${stamp}.${extension}`;
 }
 
 export function ExportPanel({

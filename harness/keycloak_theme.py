@@ -1,6 +1,6 @@
 """The sign-in page Keycloak shows, restyled with the OspreyFlow design system.
 
-The launcher and the workspace use `apps/workspace/src/design/tokens.css`; Keycloak's stock sign-in
+The launcher and the workspace use `packages/design/tokens.css`; Keycloak's stock sign-in
 page is grey, in another typeface, under the realm's name in capitals. This module renders a
 Keycloak *login theme* that extends Keycloak's own (`keycloak.v2`, so password reset, error pages
 and the rest still exist) and restyles it from the same tokens. Nothing here changes who can sign
@@ -23,6 +23,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TypedDict
 
+from harness import page_addresses
 from harness.realm import ACCOUNT_EXISTS_MESSAGE, LOGIN_THEME_NAME, REALM_DISPLAY_NAME
 from harness.render import REPO_ROOT, make_shared_folder, write_shared
 from harness.theme_script import read_theme_script
@@ -53,14 +54,18 @@ def clear_theme_cache(compose: Sequence[str]) -> list[str]:
 
 #: The GOV.UK header and footer around Keycloak's page, under the GOV.UK brand (ADR-132 Am. 2).
 GOVUK_CHROME_SCRIPT = "login/resources/js/govuk-chrome.js"
-GOVUK_CHROME_SOURCE = Path(__file__).resolve().parent / "govuk_chrome.js"
+#: Moved from `harness/` into the GOV.UK theme's folder, byte for byte (slice SA1; ADR-152
+#: Amendment 4: "the sign-in theme's stylesheet and `govuk_chrome.js`" are the theme's).
+GOVUK_CHROME_SOURCE = (
+    Path(__file__).resolve().parents[1] / "packages" / "themes" / "govuk" / "govuk_chrome.js"
+)
 #: GOV.UK Frontend's stylesheet, served on the sign-in page's own name by the front proxy from the
 #: Glass (`harness.site.render_caddyfile`), so it and its fonts are same-origin.
 GOVUK_STYLESHEET_URL = "/assets/govuk/govuk-frontend.css"
 #: Where, beside the compose file, the theme is written and where compose mounts it from.
 THEME_DIRECTORY = "keycloak-theme"
 
-TOKENS_RELATIVE_PATH = Path("apps") / "workspace" / "src" / "design" / "tokens.css"
+TOKENS_RELATIVE_PATH = Path("packages") / "design" / "tokens.css"
 
 _PROPERTIES = """\
 parent=keycloak.v2
@@ -394,7 +399,7 @@ def login_theme_options(config: OspreyConfig) -> LoginThemeOptions:
     return {
         "reset_by_email": config.mail is not None,
         "appearance": config.appearance,
-        "glass_origin": config.network.public_origin,
+        "glass_origin": page_addresses.client_origin(config),
     }
 
 
@@ -440,7 +445,7 @@ def render_login_theme(
     if not govuk:
         return files
     assert appearance is not None
-    settings = {
+    settings: dict[str, object] = {
         "serviceName": appearance.service_name,
         "organisation": appearance.organisation,
         "phase": appearance.phase,
@@ -449,6 +454,9 @@ def render_login_theme(
     if appearance.banner_text is not None:
         # ADR-132 Amendment 7; absent when unset, so the theme is byte for byte as it was.
         settings["bannerText"] = appearance.banner_text
+    # ADR-152 decision 14, invariant I9: written as true or false every time under the GOV.UK brand,
+    # never left out: the sign-in script reads settings with no key as from before the switch.
+    settings["govukIdentity"] = bool(appearance.govuk_identity)
     files[THEME_PROPERTIES] = _PROPERTIES.replace(
         "js/osprey-sign-in.js", "js/osprey-sign-in.js js/govuk-chrome.js"
     )
@@ -456,8 +464,24 @@ def render_login_theme(
     files[THEME_STYLESHEET] = (
         f'@import url("{GOVUK_STYLESHEET_URL}");\n' + files[THEME_STYLESHEET] + _GOVUK_RULES
     )
+    # The typeface needs the address as well as the switch (GDS Transport's licence: ADR-152
+    # Amendment 2 item 3), and the address is the browser's, so the script decides it;
+    # `harness/govuk_chrome.js` and `isGovUkHost` agree.
+    identity = (
+        'document.documentElement.setAttribute("data-govuk-identity", "on");\n'
+        "(function () {\n"
+        '  var host = window.location.hostname.toLowerCase().replace(/\\.$/, "");\n'
+        '  if (host === "gov.uk" || host.slice(-7) === ".gov.uk") {\n'
+        '    document.documentElement.setAttribute("data-govuk-typeface", "on");\n'
+        "  }\n"
+        "})();\n"
+        if appearance.govuk_identity
+        else ""
+    )
     files[THEME_SCRIPT] = (
-        'document.documentElement.setAttribute("data-brand", "govuk");\n' + files[THEME_SCRIPT]
+        'document.documentElement.setAttribute("data-brand", "govuk");\n'
+        + identity
+        + files[THEME_SCRIPT]
     )
     files[GOVUK_CHROME_SCRIPT] = (
         f"window.OSPREY_GOVUK = {json.dumps(settings)};\n" + read_govuk_chrome_script()

@@ -3,8 +3,20 @@
 // the PDF from the browser's own print dialogue. Every page carries THAT item's own marking, top
 // and bottom — never the pack's level — and every interpolated string is escaped.
 import type { PackExport, PackItem } from "../../../../packages/schemas/generated";
-import { KIND_LABEL, alertEntityWords, alertEvidence, alertLine, alertMatchSentence, alertStatusSentence, formatDay, formatNumber, periodKey, periodsOf, trendSentence } from "./packText";
-import { manifestSentence } from "../export/api";
+import {
+  KIND_LABEL,
+  alertEntityWords,
+  alertEvidence,
+  alertLine,
+  alertMatchSentence,
+  alertStatusSentence,
+  formatDay,
+  formatNumber,
+  periodKey,
+  periodsOf,
+  trendSentence,
+  manifestSentence,
+} from "@ospreyflow/glass-shared";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
@@ -12,7 +24,7 @@ export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
 }
 
-// The light-theme ramp of `design/tokens.css` (`[data-theme="light"]`), restated as `reportExport.ts`
+// The light-theme ramp of `packages/design/tokens.css` (`[data-theme="light"]`), restated as `reportExport.ts`
 // does: a standalone print document cannot link this repository's stylesheet.
 const STYLE = `
 :root { --n0:#ffffff; --n7:#a2a5a6; --n9:#66696a; --n11:#191b1c; }

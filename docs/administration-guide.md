@@ -12,13 +12,66 @@ The other guides in this folder are the [user guide](user-guide.md), for analyst
 [developer guide](developer-guide.md), for data engineers. Appendix A, every `osprey.yaml` setting,
 is made from the deployment's own schema, and is checked against it on every change.
 
+## Why OspreyFlow is built this way
+
+You are the person who decides what leaves the deployment and who may do what in it, so here is what
+OspreyFlow is built to, and what each part means for your installation. The
+[architecture guide](architecture-guide.md) (its section "Why OspreyFlow is built this way") gives the
+fullest account, with what holds each constraint today and what is "coming".
+
+- **Software sovereignty.** You can inspect, modify, host and replace what you install. The software
+  dependencies are under open-source licences, and a gate checks the build's package list against an
+  allowlist on every change; it does not yet reach every package inside the images. Model weights, map
+  data, fonts and base images are outside the gate; a register and a gate for them are coming.
+- **Data sovereignty.** The deployment runs on your network, and its containers have no route out except
+  for the downloads an install makes and the features you configure. A hosted model engine is an opt-in
+  (`models.local_only` is true until you change it). A first install needs the internet, a default
+  install fetches its model files on every start, and a Small deployment on an https address fetches
+  a certificate unless you give it yours. Superset's usage-tracking image, which the person's
+  browser asks for, is not stopped in v0.6.1 and earlier; v0.7.0 stops it with a content policy that
+  allows no outside address.
+- **Privacy control.** What each person sees is meant to be bounded by handling markings and case
+  membership, so the clearances and case levels you give people are what set the limit of what they can
+  read. Some gaps on the read side are known (the architecture guide lists them). One is yours to manage:
+  where Superset signs people in through Entra ID, a person who may build dashboards reads the whole
+  reporting store in their own session, so give that right only to people cleared for all of it
+  (section 6a.7).
+- **Security management.** Case reads, refusals of access to a case and changes are audited
+  (section 9.11, *Operations and Audit*), and report, assessment, pack and feed exports go in a ledger.
+  Some other exports write an audit row but no ledger row, and a platform backup writes neither; a ledger
+  row for every export is coming, as is recording every model call and every sign-in.
+- **Analytical accountability.** Judgements carry their evidence and a probability band, and what a model
+  suggests stays *inferred* until a person confirms it.
+
 <!-- document-control:begin -->
 ## Document control
 
-**Version 2.25** · 2026-11-16 · For OspreyFlow v0.6.1 · Issued
+**Version 2.47** · 2026-12-01 · For OspreyFlow v0.7.0 · Issued
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 2.47 | 2026-12-01 | The release: the guide is for OspreyFlow v0.7.0. |
+| 2.46 | 2026-11-30 | *Admin › Themes* (ADR-152 Amendment 6): §8's command table has `ospreyflow appearance show` and `ospreyflow appearance reset`; §6a.8 backs up and restores the appearance settings (`appearance-settings`); Appendix A, from the schema, has the wider list's keys (`appearance.header_links`, `appearance.footer_links`, `appearance.footer_statement`, `appearance.sign_in_sentence`, `appearance.accessibility_statement`, `appearance.privacy_notice`, `appearance.cookies`). Each of the two link lists holds at most 8 links, each its words (`text`) and its address (`href`). `ospreyflow appearance show` says which appearance is in force and whether *Admin › Themes* set it. `ospreyflow appearance reset` removes the settings and the logo that *Admin › Themes* saved, so the `appearance` section of `osprey.yaml` is in force again; it is audited as `appearance_reset`, by the machine account that ran it. Both commands need the Conduit running. The appearance settings are backed up beside the model settings and the map settings. PDF made again. |
+| 2.45 | 2026-11-25 | Appendix A: the `pages` section's row, the `pages` service's app-registration row (`cloud_platform.claims.pages_client_id`) and the 2.35 row below now say what the `pages.enabled` row says: the setting exists, is off and is not for use yet. No sentence in a guide or the release notes says it is turned on. The rows come from the schema and the options tool. Version set at merge, after 2.44. |
+| 2.44 | 2026-11-25 | Appendix A: `pages.enabled` says the setting exists and is off and is not for use yet (the page service's addresses are worked out in one place, slice PL7f); the description is the schema's own. Version set at merge, after main's 2.43. |
+| 2.43 | 2026-11-24 | *Why OspreyFlow is built this way*: the Superset tracking fix is said to be in v0.7.0, the number the coming release will carry (the owner's ruling of 24 November 2026: one release, numbered 0.7.0, no interim release). Row 2.37 below is kept as it was written. PDF made again. |
+| 2.42 | 2026-11-23 | Appendix A: `appearance.govuk_identity` (the GOV.UK identity switch, off by default, ADR-152 decision 14), from the schema. PDF made again. |
+| 2.41 | 2026-11-22 | §8 and §10's reference: the `models.provider.kind` and `models.providers.kind` rows say the organisation's own gateway is offered on every profile and Bedrock on the cloud platform only (ADR-135 Amendment 14), and the `ospreyflow models` row names its four answers (yes, no, lost after a restore, unknown while the Conduit does not answer). Version set at merge (slice AD1a), after main's 2.29. |
+| 2.40 | 2026-11-22 | §8 and §10: adding a model engine from Admin › Models (ADR-135 Amendment 14: a provider chosen from a list, a typed model name, the key and each name proved by one call before *Add*); a model key is write-only, managed in Admin › Models, kept by the model gateway alone, and `ospreyflow models` says "unknown" while the deployment is stopped, never reading `deployment.env`; prefer the hidden prompt, since `export` lands in shell history (the owner's key review, 15 November 2026). Version set at merge (slice AD1a), after main's 2.29. |
+| 2.39 | 2026-11-22 | "How OspreyFlow is built": the lead-in to the tiers and ports no longer says everything between the tiers crosses one of four ports. It says what crosses the four ports, that three narrower ports sit beside them, and that the relational store, the working-set store and the search index are not behind a port (DC1c round 7). The passage *Why OspreyFlow is built this way* is unchanged. PDF made again. |
+| 2.38 | 2026-11-22 | *Why OspreyFlow is built this way*, held to the truth check a third time (DC1c, the verifier's findings). Software sovereignty: the line says the licence gate checks the build's package list against an allowlist on every change and does not yet reach every package inside the images, in place of saying it checks every dependency; model weights, map data, fonts and base images are still outside the gate, with a register and a gate for them coming. Security management: case reads, refusals of access to a case and changes are audited, no longer "every change". The shipped guide and its copy in the specification (`spec/10_ADMINISTRATION_GUIDE.md`) carry the same passage word for word. Held by `tests/test_intent_in_the_guides.py`. PDF made again. |
+| 2.37 | 2026-11-22 | *Why OspreyFlow is built this way*, held to the truth check a second time (DC1c, the verifier's findings). Privacy control: the line says what each person sees is meant to be bounded by handling markings and case membership, and no longer states it as fact; it names the one read-side gap an administrator controls, that where Superset signs people in through Entra ID a person who may build dashboards reads the whole reporting store in their own session (§6a.7), so that right is for people cleared for all of it, and it points to the architecture guide for the others (a pulls figure shown to an administrator who may not see those cases, and the search index's own access setting, which is not yet set). Security management: the line says report, assessment, pack and feed exports go in the export ledger, and that some other exports write an audit row but no ledger row, and a platform backup writes neither, so a ledger row for every export is coming; recording every model call and every sign-in is still coming, as before. §12's sentence on Superset charts that need outside map tiles is as it was. The architecture guide gives the fullest account of all five constraints, with what holds each today and what is coming. The shipped guide and its copy in the specification (`spec/10_ADMINISTRATION_GUIDE.md`) carry the same passage word for word, and `tests/test_admin_guide_copies.py` holds the two together. The passage still says that the deployment runs on your network and that its containers have no route out except for the downloads an install makes and the features you configure; that a hosted model engine is an opt-in, off while `models.local_only` is true; that a first install needs the internet, that a default install fetches its model files on every start, and that a Small deployment on an https address fetches a certificate unless you give it yours; and that Superset's usage-tracking image is not stopped in v0.6.1 and earlier, while v0.6.2 stops it with a content policy that allows no outside address. The licence line still says that model weights, map data, fonts and base images are outside the licence gate, with a register and a gate for them coming. Held by `tests/test_intent_in_the_guides.py`. PDF made again. |
+| 2.36 | 2026-11-22 | A passage, *Why OspreyFlow is built this way*, after the opening, fitted to whoever installs it: the five constraints and what each means for an installation (DC1c). §12: a Superset chart that needs outside map tiles will not load, and why (SE6a). Held by `tests/test_intent_in_the_guides.py`. PDF made again. |
+| 2.35 | 2026-11-22 | Appendix A: `pages.enabled`, whether the deployment runs the page service (the server-rendered pages), from the schema (ADR-152 Amendment 3): false by default and not for use yet, and nothing reads it yet. |
+| 2.34 | 2026-11-21 | §6a.1's tables: the model gateway (`litellm`) is OspreyFlow's own image, `ospreyflow/litellm`, built from `deploy/litellm/Dockerfile`, no longer a copy of the publisher's image (the owner's ruling of 21 November 2026: built from the publisher's MIT files alone, without its commercially licensed folder or package). PDF made again. |
+| 2.33 | 2026-11-21 | §6a: the GOV.UK install sentences now follow the cloud-platform paragraph, introduced as being about the modes `ospreyflow install` does take, so they are not credited to ADR-148 and not read as advice for `cloud-platform`. PDF made again. |
+| 2.32 | 2026-11-21 | §1a, §4.1, §6a and the README's *Installing and running it* say one thing, in the same words: use the command line (`ospreyflow install`) where the installing computer must itself run no React either, and a GOV.UK install from the command line is headless; the guided page (`ospreyflow install --gui`) also installs a GOV.UK starter, runs only on the computer doing the installing and leaves nothing in the deployment (the owner's ruling of 21 November 2026; ADR-152 Amendment 1, decision 5, "headless from the command line", which is being corrected). The claims about the `apps/harness` application and the `pages` service's rule are dropped from §4.1. PDF made again. |
+| 2.31 | 2026-11-20 | §4.1: the sentence on a GOV.UK install no longer points to §1a, which shows the guided page's GOV.UK starter; it says only what ADR-152 Amendment 1, decision 5 says. |
+| 2.30 | 2026-11-20 | §4.1 and §6a (and the README's *Installing and running it*): a GOV.UK install is done from the command line, headless, with `ospreyflow install`; the guided page is the `apps/harness` React application, served only on the installing computer while an install runs and never rendered into a deployment (ADR-152 Amendment 1, decision 5; slice PL7a1). §6a: it said `ospreyflow install` does not run `cloud-platform`; it now says why, which is that the command has the modes `lite`, `small` and `enterprise` and no other. PDF made again. |
+| 2.29 | 2026-11-20 | Appendix A: `resources.postgres_max_connections`, the connections a deployment's own PostgreSQL allows, from the schema (ADR-114 Amendment 49): none by default, which is the computed 660 as before; a whole number from 420 (the same sum with one Conduit) to 262121 (PostgreSQL 16's own limit on server processes, less its other 22), refused in words outside them; for Lite and a Small with every store in a container, and refused in words under `cluster` and `cloud-platform`, whose databases are set where they are run. The stale "at least 750" in version 1.90's row is the 1000 that row 1.92 gives. PDF made by the orchestrator at merge. |
+| 2.28 | 2026-11-20 | §3: the command says in one line when the recorded folder wins over a different checkout you are in, and a second run of the bootstrap records the checkout it installs (ADR-114 Amendment 50; slice PL1a). PDF made again. |
+| 2.27 | 2026-11-20 | Appendix A: `cloud_platform.claims.pages_client_id`, the `pages` service's own app registration, whose delegated token the Conduit admits as the person on every route their rights allow, as the Glass's (ADR-152 decision 11, X1); the Conduit half only, the `pages` service and its render's refusal come later. Version set at merge. |
+| 2.26 | 2026-11-18 | §6a.1 and the version history: the managed-platform install's RDS module named as the UK public sector client's, not by the client's own name (the owner's ruling of 18 November 2026, the client's name kept to the notices); nothing else changed. |
 | 2.25 | 2026-11-16 | The header names v0.6.1, the patch to v0.6.0 (Ask & Chat a drawer by default, ADR-145 Amendment 20; search on Small and Lite fed by the Conduit, ADR-150 Amendment 4). Held by `tests/test_guides_release_header.py`. Version set at the cut. PDF made by the orchestrator at the cut. |
 | 2.24 | 2026-11-16 | §6a.7's Superset: a Reports Viewer is Superset's OspreyReader, which reads and changes nothing there (Superset's own Gamma saves dashboards and charts; found by v0.6.0's package test, the owner's ruling of 16 November), and every account holds it; a builder (`manage_dashboards`) reads the whole reporting mart in their own session, so the right is for people cleared for every dashboard identity's cases (ADR-148 Amendment 21). |
 | 2.23 | 2026-11-15 | §6a.7: a service identity on Entra ID must hold this API's app role `OspreyFlow.Run` (ADR-148 Amendment 20; v0.6.0 #18), defined on the API's registration and granted to the orchestrator's application; §6a.2's poc tables list it beside `Dashboard.Read`. §6a.7 and §8's `run` row: `ospreyflow run` on Entra ID sends `OSPREY_TOKEN_SCOPE`, the API's `/.default` scope, without which Entra issues no token (the owner, beside #18). Version set at merge. PDF made by the orchestrator at merge. |
@@ -52,9 +105,9 @@ is made from the deployment's own schema, and is checked against it on every cha
 | 1.95 | 2026-11-13 | §6a.8: RDS's point-in-time restore of 35 days, as the Terraform renders it since ADR-148 Amendment 13, the same as the sets' 35, so every set still kept can be restored with its database; the 7 days and the older set's warning struck. Held by `tests/test_guides_cloud_platform.py`, which reads the rendered Terraform. PDF made by the orchestrator at merge. |
 | 1.94 | 2026-11-13 | The `cloud-platform` profile against the ADR-148 audit of 13 November (docs' v0.5.2 sweep, part one). §6a.7: nothing acts as its owner on Entra ID, so loads are started by hand: a pipeline's schedule and watched folder, *Run now* in Operations, `ospreyflow run`, a scheduled rule, the daily check for lapsing KYC documents, a list's refresh schedule, a watch's runs and anyone else's rules, hotlists and watches at a load, each as built, with the scheduler's own words and why they never pause a schedule; §6a.10's "marked stopped" struck, as untrue. §6a.5: one S3 read's 1,000 objects, no SSE-KMS bucket, Athena's default catalog alone. §6a.8: RDS's point-in-time restore of 7 days against the sets' 35. §6a.11: two app registrations, not one; volume encryption by the storage class, a new question. §8, §9.5, §9.11: the same Entra limit where each runs as its owner. §9: *People and roles* on Entra ID, each refusal in its own words, no administrator's fallback for clearance or unit. §10a: on a shared platform, a proxied map provider added in Admin has no way out. Held by `tests/test_guides_cloud_platform.py`. PDF made by the orchestrator at merge. |
 | 1.93 | 2026-11-13 | §6a: the least connections counted from the copies each shape renders (the owner's ruling: one Superset and one report sync in poc and development), 834 there and 918 in production, so the 1000 leaves 166 and 82 to spare. PDF reprinted alone. |
-| 1.92 | 2026-11-13 | §6a: the managed PostgreSQL's `max_connections` set to 1000 in its RDS parameter group (the owner's decisions), not left to the class's default; the least it must allow, 918, with Superset and the report sync (from v0.5.2) and an upgrade in progress, so 82 to spare; the `db_parameter` line for MoJ's RDS module, and that the setting takes effect at creation or the next reboot. PDF reprinted alone. |
+| 1.92 | 2026-11-13 | §6a: the managed PostgreSQL's `max_connections` set to 1000 in its RDS parameter group (the owner's decisions), not left to the class's default; the least it must allow, 918, with Superset and the report sync (from v0.5.2) and an upgrade in progress, so 82 to spare; the `db_parameter` line for the UK public sector client's RDS module, and that the setting takes effect at creation or the next reboot. PDF reprinted alone. |
 | 1.91 | 2026-11-13 | §6a: the managed PostgreSQL rendered as a `db.t4g.large` in every shape, the poc's too (the owner's ruling), whose RDS default allows the 750 connections the install asks for with no parameter group; a smaller class needs one, and the memory to match. PDF reprinted alone. |
-| 1.90 | 2026-11-13 | §6a, from R1 (the cloud-platform install's acceptance on kind): the `ospreyflow` command installed by `uv tool install ./cli`; the managed PostgreSQL's `max_connections` of at least 750 (ADR-114 Amendment 43), set in the RDS parameter group; and what a healthy restore's log ends with. PDF reprinted alone. |
+| 1.90 | 2026-11-13 | §6a, from R1 (the cloud-platform install's acceptance on kind): the `ospreyflow` command installed by `uv tool install ./cli`; the managed PostgreSQL's `max_connections` of 1000 (ADR-114 Amendments 43 and 46), set in the RDS parameter group; and what a healthy restore's log ends with. PDF reprinted alone. |
 | 1.89 | 2026-11-13 | Appendix A: `network.access_key` (the shared key the front proxy asks for, ADR-114 Amendments 41 and 42) and `appearance.banner_text` (the banner's own words, ADR-132 Amendment 7), from the schema (`tools.admin_guide_options`), missed when they were added. PDF reprinted alone. |
 | 1.88 | 2026-11-12 | New §6a.9, the model route on a shared platform: the model gateway (LiteLLM), always rendered; an engine as your organisation's own AI gateway (by a token) or Amazon Bedrock in London (by the gateway's own IAM role, no key stored anywhere), with `kind`, `auth` and `region`, London alone and a model's own id; what is refused, in words; `gateway.tf`'s role, policy and service account, and what the platform team applies; the gateway's own way out, its engines' hosts and STS; what *Admin › Models* allows and refuses, in its own words; for a newly declared Bedrock engine, the Terraform before the new values, since only it makes the gateway's service account (also in §10.1); Laurium's key cross-referenced; what is not yet tried against AWS or your own gateway (ADR-135 Amendments 4, 7 and 8). §6a.5: an engine removed in *Admin › Models* keeps its host open while `osprey.yaml` declares it. *Coming* and the questions for the platform's team renumbered 6a.10 and 6a.11; nothing of the model route was listed as coming. PDF made by the orchestrator at merge. |
 | 1.87 | 2026-11-12 | §9.1: the guides from Home. Home links this guide under Admin's card, the user guide under the Glass's and the developer guide under the Ingest Studio's, each only for someone whose roles open that place, and the Conduit refuses anyone else (ADR-145 Amendment 10). A new guide comes with a new image: on Small and `cloud-platform` with a release's images, on Lite with `ospreyflow start --build`. PDF made by the orchestrator at merge. |
@@ -161,7 +214,7 @@ fits; this is what an administrator needs.
 
 ![Level 0: the people who use OspreyFlow, its three tiers joined by four ports, and the identity provider, reporting, data in and the optional outside services beside it](images/architecture/level-0.svg)
 
-Three tiers; everything that passes between them crosses one of four typed ports:
+Three tiers. What passes between the Conduit and the graph store, the analytics store, graph algorithms and the model engines crosses one of four typed ports, listed below; the media store, the recognition pass and the search index's feed each have a narrower one beside them. The relational store (the audit table and the export ledger), the working-set store and the search index are not behind a port.
 
 | Tier | What it is |
 | --- | --- |
@@ -332,6 +385,8 @@ Ledger's case is the mistake this avoids. `blank` offers no name: a real service
 Mode, under **Starter (optional)**; a GOV.UK starter shows the service's name (filled in with the
 name above), organisation and phase there. The Demo packs screen then shows the starter's packs
 ticked, to change if you wish.
+
+**Command line or guided page.** Use the command line (`ospreyflow install`) where the installing computer must itself run no React either. A GOV.UK install from the command line is headless. The guided page (`ospreyflow install --gui`) also installs a GOV.UK starter; it runs only on the computer doing the installing and leaves nothing in the deployment.
 
 **In an answers file** (section 7): `starter: govuk-aml`, with `appearance.service_name`,
 `appearance.organisation` and `appearance.phase`.
@@ -519,7 +574,12 @@ environment, installs the command as a uv tool, and records where the checkout i
 not found afterwards, open a new terminal, or run `uv tool update-shell`.
 
 The command finds its checkout by `OSPREYFLOW_HOME` first, then the recorded file, then by looking
-upwards from the folder you are in. Anything it prints that names a password, secret or token is
+upwards from the folder you are in. When the recorded folder wins and the folder you are in is a
+different checkout, the command says so in one line before it acts, naming both folders and the
+`OSPREYFLOW_HOME=<folder>` that chooses the one you are in; it says nothing when they are the same
+folder, when you are in no checkout, or when you set `OSPREYFLOW_HOME` yourself. Running the
+bootstrap again, from a checkout, records that checkout in place of the old one (ADR-114
+Amendment 50). Anything it prints that names a password, secret or token is
 hidden and replaced by a pointer to `deployment.env`.
 
 ## 4. Installing Lite
@@ -567,6 +627,8 @@ Everything is worked on a draft copy of `osprey.yaml`; the page closes itself wh
 finishes, or after 30 idle minutes. On a release, the page is the release's own — fetched the first time,
 with its signature checked against the release; in a developer's checkout it is built with
 `cd apps/harness && npm ci && npm run build`, and the command says so if it is missing or out of date.
+
+**Command line or guided page.** Use the command line (`ospreyflow install`) where the installing computer must itself run no React either. A GOV.UK install from the command line is headless. The guided page (`ospreyflow install --gui`) also installs a GOV.UK starter; it runs only on the computer doing the installing and leaves nothing in the deployment. The command's answers are given as flags, or in an answers file (`--config install.yaml --yes`, section 7).
 
 ## 5. Installing Small
 
@@ -1015,8 +1077,11 @@ cluster; it gets a **namespace**, created and changed only by pull request to th
 environments repository, and its AWS resources (RDS, ElastiCache, OpenSearch, S3, ECR and IAM
 roles for its service accounts) are asked for the same way. The `cloud-platform` profile writes what
 those pull requests need. It creates no cluster, no VPC and no namespace, and **it installs
-nothing**: the set-up console does not offer it, and `ospreyflow install` does not run it. The
+nothing**: `ospreyflow install` takes `lite`, `small` or `enterprise` and has no `cloud-platform` mode, so
+neither the command nor the guided page runs it. (Section 4.1.) The
 decisions are ADR-148's.
+
+The next three sentences are about the modes `ospreyflow install` does take (`lite`, `small` and `enterprise`), not about `cloud-platform`. Use the command line (`ospreyflow install`) where the installing computer must itself run no React either. A GOV.UK install from the command line is headless. The guided page (`ospreyflow install --gui`) also installs a GOV.UK starter; it runs only on the computer doing the installing and leaves nothing in the deployment.
 
 **Not yet installable end to end.** What is built is the render, the chart, its policy check, the
 backups and, for the proof-of-concept shape, the install and decommission runbooks. Nothing here
@@ -1141,7 +1206,7 @@ allow is 834 in the poc and development shapes and 918 in production: two Condui
 update, the worker, the gateway and a reserve, with Superset and the report sync (one copy
 of each in poc and development, two in production) doubled by an upgrade in progress. 1000, set in every
 shape, leaves 166 and 82 to spare. The Terraform renders RDS as a `db.t4g.large` (8 GiB) in every shape, with a
-parameter group setting it; with MoJ's `cloud-platform-terraform-rds-instance` module the install gives
+parameter group setting it; with the UK public sector client's `cloud-platform-terraform-rds-instance` module the install gives
 the module's `db_parameter` line instead. The setting is static: it takes effect when the instance is
 created, and on an existing one only at its next reboot. Its last section, *Against
 the client's real tenant*, is no block to run: what only the real Entra tenant can show. The
@@ -1297,7 +1362,7 @@ entry marked *pending* is one the release adds that is not yet rendered.
 | worker | Deployment | 1 | `ospreyflow/worker` | 500m / 2 | 2Gi / 4Gi | none |
 | ner | Deployment | 1 | `ospreyflow/ner` | 250m / 1 | 1Gi / 2Gi | http://127.0.0.1:8000/healthz |
 | laurium | Deployment | 1 | `ospreyflow/laurium` | 250m / 500m | 1Gi / 2Gi | http://127.0.0.1:8000/healthz |
-| litellm | Deployment | 1 | `berriai/litellm` | 250m / 500m | 512Mi / 1Gi | http://localhost:4000/health/liveliness |
+| litellm | Deployment | 1 | `ospreyflow/litellm` | 250m / 500m | 512Mi / 1Gi | http://localhost:4000/health/liveliness |
 | arcadedb | StatefulSet | 1 | `arcadedata/arcadedb` | 1 / 2 | 12Gi / 12Gi | http://127.0.0.1:2480/api/v1/ready |
 | clickhouse | StatefulSet | 1 | `clickhouse/clickhouse-server` | 1 / 2 | 8Gi / 8Gi | http://localhost:8123/ping |
 | superset | Deployment | 1 | `ospreyflow/superset` | 250m / 500m | 1Gi / 2Gi | http://127.0.0.1:8088/health |
@@ -1329,9 +1394,9 @@ entry marked *pending* is one the release adds that is not yet rendered.
 | `ospreyflow/laurium` | ours | built from `services/laurium/Dockerfile` |
 | `ospreyflow/superset` | ours | built from `deploy/superset/Dockerfile` |
 | `ospreyflow/report-sync` | ours | built from `services/report_sync/Dockerfile` |
+| `ospreyflow/litellm` | ours | built from `deploy/litellm/Dockerfile` |
 | `arcadedata/arcadedb` | upstream | copied from `arcadedata/arcadedb:26.10.1` |
 | `clickhouse/clickhouse-server` | upstream | copied from `clickhouse/clickhouse-server:25.8.33.6` |
-| `berriai/litellm` | upstream | copied from `ghcr.io/berriai/litellm` |
 | `postgres` | upstream | copied from `postgres:16.4` |
 
 #### Managed services
@@ -1887,7 +1952,8 @@ every shape, the shared volume's folders the deployment cannot make again**: the
 pipelines (`data/recipes`), the model settings (`model-settings`) and the map settings
 (`map-settings`, ADR-147: its maps file, never the map key file beside it, since no backup holds a
 key; after a restore, `restore-claims` names each map provider whose key must be entered again in
-*Admin › Maps*); and the Ingest root (uploads and the drop folder) beside them:
+*Admin › Maps*), and the appearance settings (`appearance-settings`, ADR-152 Amendment 6: *Admin ›
+Themes*' appearance file and logo); and the Ingest root (uploads and the drop folder) beside them:
 in the poc shape its own claim, and in the standard shape the shared volume's folder of it (`ingest`,
 a part of its own). Uploads can be large, so the claims run's size and time grow with them. Each is
 read-only to the backup, and the pods that mount them are writers a restore refuses to run beside.
@@ -2245,11 +2311,13 @@ server (with `server.certificate`, `key` and `ca` as `network.tls`, `server.back
 | `ospreyflow logs [service] [--follow] [--tail N]` | The services' logs (the last 200 lines by default) |
 | `ospreyflow apply` | Applies a changed `osprey.yaml` to the installed deployment (section 8.3): renders it again, keeps every password and key, asks for a newly enabled provider's key (from `OSPREY_MODEL_KEY_<NAME>` or a hidden prompt), and restarts only the services whose settings changed. It makes no account, adds no demo pack and touches no data |
 | `ospreyflow repair-sign-in [--no-demo-accounts]` | Registers the sign-in again — the identity provider's clients, roles and the demo accounts (leave them out with `--no-demo-accounts`; a Small deployment installed without them never gets them), the Conduit's own client secret from the deployment's settings, which a wiped or re-imported identity provider no longer holds, the workspace's own client (which is given no refresh token), and the organisation's identity provider with its client secret, its first sign-in (refusing, or joining by email when `trust_email` is on) and the record of refused sign-ins Admin → People and roles lists (section 5a.1); safe to run again, and prints no secret |
-| `ospreyflow models` | Lists the model engines, each role's default engine, and whether each provider's key is present (yes or no — never the key) |
+| `ospreyflow models` | Lists the model engines, each role's default engine, and whether each provider's key is present (yes, no, lost after a restore, or unknown when the Conduit does not answer — never the key) |
 | `ospreyflow models key <name>` | Sets or replaces a provider's key, from `OSPREY_MODEL_KEY_<NAME>` in the terminal or a hidden prompt, through the Conduit's own key path inside its container, as Admin › Models does: the key is kept by the model gateway alone, and nothing is restarted. Refused for an engine that signs in by the gateway's own IAM role |
 | `ospreyflow models remove-key <name>` | Removes a provider's key; the provider stays enabled but shows "no key" and is not offered to analysts |
 | `ospreyflow grading change --to <scheme> --mapping <file> --dry-run` | Says how many drawn items each line of the mapping (every grade of the old scheme to one of the new) would move, writes nothing, and gives the token the change needs. `--to` is `5x5x5`, `3x5x2` or a scheme file: a YAML file with `scheme` (a name of its own), `source`, `intelligence` and `handling`, each its list of grades. Runs beside a running deployment |
 | `ospreyflow grading change --to <scheme> --mapping <file> --confirm <token> [--stop-api]` | Changes every live drawn item's grade, each keeping the grade it had before beside the new one; refused unless the token is the dry run's for the items as they are now, and while the Conduit runs unless `--stop-api` says to stop it. After the change it sets `grading.scheme` (a scheme file kept beside `osprey.yaml`), applies the settings and starts the Conduit. A refusal names the items it concerns and changes nothing; a run stopped part way leaves the Conduit stopped: run the dry run and the change again |
+| `ospreyflow appearance show` | Says which appearance is in force, and whether *Admin › Themes* set it (ADR-152 Amendment 6 point 10). Runs the Conduit's own Themes code inside its container, so it needs the Conduit running |
+| `ospreyflow appearance reset` | Removes *Admin › Themes*' settings and logo, so `osprey.yaml`'s `appearance` is in force again; audited as `appearance_reset`, by the machine account that ran it. Needs the Conduit running |
 | `ospreyflow release export <dataset> --name <name> --release-version <version> --out <folder>` | Writes the dataset's release as a YAML bundle into a new, empty folder: `release.yaml` (`apiVersion: ospreyflow.io/v1`, `kind: DatasetRelease`, checked by `packages/schemas/release.schema.json`), the domain model, each published pipeline and each reference list's definition, and a small list's rows as a CSV named by its checksum. Never a credential, loaded data, case membership, an owner or a licensed screening list's rows. Does what Studio › Releases' *Export* does, as you: set `OSPREY_TOKEN` to your own sign-in token (and `OSPREY_API_URL` for another deployment's address). A pipeline marked above what you may view is left out, and the command says how many |
 | `ospreyflow release import <folder> --dataset <id> [--dry-run]` | Reads a bundle whole (every file's SHA-256, nothing it does not list) and lands the model, the pipelines and the lists as drafts in the dataset, each pipeline through the Studio's own save gates; with `--dry-run`, says what it would write and writes nothing. A refusal writes nothing. Nothing goes live: make the model live in the Studio |
 | `ospreyflow run <dataset> <pipeline> --external-run-id <id> [--version <n>\|latest] [--wait] [--fail-on held\|rejections>N%]` | Triggers a deployed pipeline as the deployment's service identity (`OSPREY_TOKEN_URL`, `OSPREY_CLIENT_ID`, `OSPREY_CLIENT_SECRET`, by client credentials, and on Entra ID `OSPREY_TOKEN_SCOPE`, the API's application ID URI followed by `/.default`); the run acts as the pipeline's owner, never as the identity. The same `--external-run-id` again loads nothing more. `--wait` waits for the run; `--fail-on` exits 2 when held rows or the share of rejected rows meets it, or when the run's counts are withheld. Exits 1 on a refusal, in words. Where people sign in with Entra ID (`cloud-platform`), the owner as *Admin › People and roles* holds them, refused if they have not signed in within 24 hours (section 6a.7) |
@@ -2833,17 +2901,16 @@ for it.
 At install, each provider's key is `OSPREY_MODEL_KEY_<NAME>`, for example `OSPREY_MODEL_KEY_GEMINI`
 (the single `provider:` keeps `OSPREY_MODEL_PROVIDER_KEY`). Give it in the installer's terminal
 before `ospreyflow install`, or on the guided install's Models screen; an enabled provider without
-its key stops the install. The install writes it to `deployment.env` only until the gateway is up,
-then hands it to the gateway and removes its line. If that fails it says so, the key stays in
-`deployment.env`, and the next `ospreyflow apply` tries again. To enable a provider on a running
-deployment, add it to `osprey.yaml` and run `ospreyflow apply` (section 8.3), which takes its key
-from `OSPREY_MODEL_KEY_<NAME>` or asks for it at a hidden prompt, and hands it on the same way.
+its key stops the install, and a later install keeps a key already given. The install writes it to `deployment.env` only until the gateway is up, then hands it to the gateway and removes its line. If that fails it says so, the key stays in `deployment.env`, and the next `ospreyflow apply` tries again. The gateway keeps it in its own store, sealed under the deployment's own salt (ADR-135 Amendment 2 decision 3). To enable a provider on a running deployment, add it to `osprey.yaml` and run `ospreyflow apply` (section 8.3), which takes its key from `OSPREY_MODEL_KEY_<NAME>` or asks for it at a hidden prompt, and hands it on the same way. On the cloud-platform profile it stays, besides, in the namespace's Kubernetes Secret, the cluster's own secret store, given to the model gateway alone and to no other workload (section 6a). From then on the gateway alone reads it: it is never written to `osprey.yaml`, never logged and never in the audit. It is **managed** in *Admin › Models* (section 10.1), write-only: set, replaced or removed there, never shown back, to anyone. On its way from the screen it passes through the Conduit in transit only, and the Conduit keeps nothing of it (ADR-135 Amendments 2 and 14).
 
 **From the command line**, for headless use and recovery, `ospreyflow models key <name>` sets or
 replaces a key and `ospreyflow models remove-key <name>` removes it (section 8). Both run the
 Conduit's own key path inside its container, the one Admin › Models uses, with the key passed by name
 in the environment, never as an argument; nothing is restarted. `ospreyflow models` says whether each
-key is present: yes, no, or "lost: enter it again" after a restore.
+key is present, as the gateway answers: yes, no, or "lost: enter it again" after a restore; unknown while the
+deployment is stopped. **Prefer the hidden prompt:** a key typed there is never in your shell, whereas
+`export OSPREY_MODEL_KEY_<NAME>=…` is kept in your shell's history; if you must use the variable, start the
+line with a space where your shell leaves such lines out of its history, or clear it afterwards.
 
 **On the guided install page** (section 4.1), the Models screen has a key field for each enabled
 provider. A key typed there is sent only to the install page, on this computer — a request from
@@ -2901,12 +2968,58 @@ line, which stays for headless use and recovery. **What the installer declared**
 deployment is local-only (`local_only` in `osprey.yaml`). **Engines** lists each engine, its jobs and
 models, whether it is under a privacy contract, its key, its limits and **Edit**, **Set limits**,
 **Enter key** or **Rotate key**, **Remove key**, **Test the connection** and **Remove**; **Add an
-engine** adds one. A key is **write-only**: its field says "not shown, never sent back", and the
+engine** adds one, and is described below. A key is **write-only**: its field says "not shown, never sent back", and the
 screen says only *Key set*, *No key*, or *Key lost: enter it again*. **Each job's default engine**
 sets the engine for extraction and Ask, image description, transcription and embeddings. **Limits**
 are requests a minute, tokens a minute and a token budget for a period, applied by the gateway on
 the engine's own key. **Usage** gives each engine's calls, failures and tokens by job, from the
 gateway's own records, never by person. Every change is in **History** and the audit log.
+
+**Adding an engine** (ADR-135 Amendment 14). Choose the **Provider** from the list: Google Gemini,
+OpenAI, Anthropic, Azure OpenAI, Amazon Bedrock (on a cloud platform only), or *Another provider or
+your own gateway*. The form then knows the provider:
+
+- **Label analysts see** is filled from the provider's name; change it if you like. A label that looks
+  like a key is refused, since analysts see it.
+- **Address.** The provider's own address is shown; **Change** sets the address of a gateway that
+  stands in front of it. Azure OpenAI and *Another provider or your own gateway* ask for their address.
+  Amazon Bedrock has neither key nor address: it is reached by the deployment's own role, in London.
+- **Jobs.** Only the jobs the provider can do are offered (Anthropic and Bedrock take no
+  transcription). Type each model's name as the provider gives it, beside a current example; the
+  provider's prefix (`gemini/`, `openai/` …) is the form's business, and is taken off if you type it (for your
+  own gateway the name is kept exactly as you type it). A name that looks like a key is refused.
+  A job left empty uses this deployment's own model.
+- **Key** (or **Token**, for your own gateway): write-only, emptied once sent and when you change the provider.
+  The page never stores it and asks the browser not to fill or save it; if your browser's password manager
+  still offers to save it, decline.
+- **Under a privacy contract**, and when ticked the agreement's reference, as before.
+- **Analysts will see** shows the engine exactly as analysts' engine list will, "Google Gemini (no
+  contract)" or "(under contract)", and that it is offered only for cases whose data may leave this
+  deployment.
+
+**Check** sends the key once to the model gateway, which asks each typed model one call of at most
+one token. Each answer is said in fixed words at the field it concerns: the key refused, at the key;
+a model not offered, at that job; an address that is not `https://`, at the address. **This form adds
+nothing unchecked:** a refused check keeps nothing, and only a passed check offers **Add the engine**,
+which adds it from the check without sending the key again, recording the key as set by whoever
+checked it. A passed check not added within 15 minutes is removed, key and all, within a minute after
+that, and **Cancel** removes it at once. Until then it is listed under **Being checked**, with when it
+lapses and **Cancel the check**, and is offered to no analyst. No engine is added any other way, from
+this screen or by a direct call to the Conduit. Each check, its outcome, its cancelling and its lapsing
+are in **History** and the audit log, never the key. Listing the models a key may use is not built yet:
+the model names are typed. Each provider can be added once here; a second of the same provider (another
+Azure resource, say) comes in a later release.
+
+**Editing an engine, and a new key** (ADR-135 Amendment 14 point 9). A changed model name or address is
+checked the same way before it is saved: the button says **Check and save**, and nothing changes unless
+every model answers; a refusal says what the engine keeps. A changed address asks for the key with it,
+in **Key for the new address**, since a key is never sent to an address it was not entered for; every
+model is then checked at the new address with that key. A changed label or agreement alone is saved
+without a call. **Enter key** and **Rotate the key** check the new key against each of the engine's
+models before it replaces the one held: a key the provider refuses changes nothing, and the engine
+keeps working with the key it has. `ospreyflow models key` checks it the same way. A key moved in from
+`deployment.env` when the deployment is installed is not checked: it is the installer's own key, moved,
+not changed.
 
 **On a cloud platform** (`profile: cloud-platform`), an engine is reached only once the deployment's
 render has made its way out of the namespace, and for Amazon Bedrock the gateway's own IAM role,
@@ -3040,6 +3153,10 @@ reads the same figures:
 3. a case's Author gives the dashboard's account Viewer on the case.
 
 Each pull is made as that account, at its clearance, audited and recorded in the export ledger.
+
+**A Superset chart that needs Mapbox tiles will not load**: Superset's content policy allows no address
+outside the deployment, so the browser refuses to fetch them, and no map key is set. A chart that needs
+a tile server or a map key the deployment does not provide is the same.
 
 ![Admin → Dashboard identities: registering a dashboard's account and seeing when it last pulled](images/admin/03-dashboards.png)
 
@@ -3299,7 +3416,7 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `models.provider.api_base` | str or none | none | The provider's address, where it is not LiteLLM's default (an Azure deployment, a proxy) |
 | `models.provider.privacy_contract` | bool | false | True when the deployment's organisation holds a data-processing agreement with the provider covering this key. A dataset whose egress is `contracted` is sent only to a provider marked so. Default: false. |
 | `models.provider.contract_reference` | str or none | none | The agreement's reference, in words (for example DPA 2026/07); never a secret. Shown beside the mark. |
-| `models.provider.kind` | `provider` \| `gateway` \| `bedrock` | `provider` | ADR-135 Amendments 4 and 7: provider (a hosted provider LiteLLM knows by name), or at profile: cloud-platform only, gateway (your organisation's own OpenAI-compatible AI gateway, at api_base) or bedrock (Amazon Bedrock in London). Default: provider. |
+| `models.provider.kind` | `provider` \| `gateway` \| `bedrock` | `provider` | ADR-135 Amendments 4, 7 and 14: provider (a hosted provider LiteLLM knows by name), gateway (your organisation's own OpenAI-compatible AI gateway, at api_base; on every profile) or, at profile: cloud-platform only, bedrock (Amazon Bedrock in London). Default: provider. |
 | `models.provider.auth` | `key` \| `iam_role` or none | none | ADR-135 Amendments 4 and 7: key (entered in Admin › Models, kept by the model gateway alone), or at profile: cloud-platform only, iam_role (the gateway's own IAM role: no key is stored). Default: iam_role for bedrock, else key. |
 | `models.provider.region` | str or none | none | Bedrock's region (profile: cloud-platform): eu-west-2 (London) only, and the default for bedrock. |
 | `models.providers` | list of section | — | The providers (engines) an administrator enables, each reached through the deployment's gateway; each key is OSPREY_MODEL_KEY_<NAME>. |
@@ -3309,7 +3426,7 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `models.providers.api_base` | str or none | none | The provider's address, where it is not LiteLLM's default (an Azure deployment, a proxy) |
 | `models.providers.privacy_contract` | bool | false | True when the deployment's organisation holds a data-processing agreement with the provider covering this key. A dataset whose egress is `contracted` is sent only to a provider marked so. Default: false. |
 | `models.providers.contract_reference` | str or none | none | The agreement's reference, in words (for example DPA 2026/07); never a secret. Shown beside the mark. |
-| `models.providers.kind` | `provider` \| `gateway` \| `bedrock` | `provider` | ADR-135 Amendments 4 and 7: provider (a hosted provider LiteLLM knows by name), or at profile: cloud-platform only, gateway (your organisation's own OpenAI-compatible AI gateway, at api_base) or bedrock (Amazon Bedrock in London). Default: provider. |
+| `models.providers.kind` | `provider` \| `gateway` \| `bedrock` | `provider` | ADR-135 Amendments 4, 7 and 14: provider (a hosted provider LiteLLM knows by name), gateway (your organisation's own OpenAI-compatible AI gateway, at api_base; on every profile) or, at profile: cloud-platform only, bedrock (Amazon Bedrock in London). Default: provider. |
 | `models.providers.auth` | `key` \| `iam_role` or none | none | ADR-135 Amendments 4 and 7: key (entered in Admin › Models, kept by the model gateway alone), or at profile: cloud-platform only, iam_role (the gateway's own IAM role: no key is stored). Default: iam_role for bedrock, else key. |
 | `models.providers.region` | str or none | none | Bedrock's region (profile: cloud-platform): eu-west-2 (London) only, and the default for bedrock. |
 | `models.defaults` | mapping | — | Each role's default engine, `local` or an enabled provider's name. A role not named runs on `local` (for the single `provider`, on it). |
@@ -3352,6 +3469,7 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `cloud_platform.claims.client_id` | str | required | The Glass's own app registration (application id) |
 | `cloud_platform.claims.api_client_id` | str | required | This API's app registration (application id): the token's audience |
 | `cloud_platform.claims.superset_client_id` | str or none | none | Superset's own app registration (application id), when reporting.superset is on: people sign in to Superset with it, and its delegated token reads the Conduit's GET /v1/me and /v1/me/rights alone |
+| `cloud_platform.claims.pages_client_id` | str or none | none | The pages service's own app registration (application id). The page service is not for use yet; this is what people will sign in to it with, and its delegated token will be the person on every route their rights allow, as the Glass's |
 | `cloud_platform.claims.api_id_uri` | str or none | none | The API's application id URI, which the Glass's scope names |
 | `cloud_platform.claims.token_version` | `2.0` \| `1.0` | `2.0` | The access token version the API's registration is issued (accessTokenAcceptedVersion): the issuer and audience the Conduit checks follow it |
 | `cloud_platform.claims.scope` | str | `access_as_user` | The delegated scope the Glass asks the API for |
@@ -3448,6 +3566,20 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `appearance.organisation` | str or none | none | The organisation in the GOV.UK footer and the page title. |
 | `appearance.phase` | `alpha` \| `beta` \| `live` \| `none` | `none` | The phase banner shows at alpha or beta. |
 | `appearance.banner_text` | str or none | none | The banner's own words, in place of "This is a new service.", in the Glass and on the sign-in page: after the phase's tag at alpha or beta, alone at live or none. One line of at most 200 characters. |
+| `appearance.header_links` | list of section or none | none | The header's own links, at most 8, each its words and its address (Admin › Themes). |
+| `appearance.header_links.text` | str | required |  |
+| `appearance.header_links.href` | str | required |  |
+| `appearance.footer_links` | list of section or none | none | The footer's own links, at most 8, each its words and its address (Admin › Themes). |
+| `appearance.footer_links.text` | str | required |  |
+| `appearance.footer_links.href` | str | required |  |
+| `appearance.footer_statement` | str or none | none | A paragraph under the GOV.UK footer's links: plain text, at most 500 characters. |
+| `appearance.sign_in_sentence` | str or none | none | A sentence under the sign-in form, at the next re-render: plain text, at most 500 characters. |
+| `appearance.accessibility_statement` | str or none | none | The footer's accessibility statement link: a / path or an https:// address. |
+| `appearance.privacy_notice` | str or none | none | The footer's privacy notice link: a / path or an https:// address. |
+| `appearance.cookies` | str or none | none | The footer's cookies link: a / path or an https:// address. |
+| `appearance.govuk_identity` | bool | false | The GOV.UK identity switch: whether, under `brand: govuk`, the page shows the crown, the GOV.UK logotype and the GOV.UK typeface (GDS Transport, which is licensed for services on GOV.UK domains only). Off, the header carries the organisation's name and the type is the fallback stack; a build holds no GDS Transport file. true or false, nothing else. It means nothing under `ospreyflow`. The crown still shows only on a gov.uk address. |
+| `pages` | section | — | The page service (the server-rendered pages): the setting exists and is off; it is not for use yet. |
+| `pages.enabled` | bool | false | Whether this deployment runs the page service, the server-rendered pages. The setting exists and is off; it is not for use yet, and nothing is switched on by it for a deployment you run. true or false, nothing else. |
 | `grading` | section | — | The scheme every drawn node and link is graded in (ADR-143 decision 11); changed only by `ospreyflow grading change`. |
 | `grading.scheme` | str | `5x5x5` | The scheme drawn items are graded in: 5x5x5; 3x5x2, whose handling code (P or C) is part of the grade and never merged with the marking; or the path of a scheme file (.yaml, beside this file unless absolute) naming its own scheme and each part's grades. |
 | `external` | section | — | What a cloud runs for the deployment instead of a container (Small). |
@@ -3476,5 +3608,6 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `resources.graph_heap_gib` | int or none | none | Overrides the graph store's heap (-Xmx), in GiB; at most 31. |
 | `resources.search_heap_gib` | float or none | none | Overrides OpenSearch's heap (-Xms and -Xmx), in GiB. |
 | `resources.postgres_shared_buffers_gib` | float or none | none | Overrides PostgreSQL's shared_buffers, in GiB. |
+| `resources.postgres_max_connections` | int or none | none | Overrides PostgreSQL's max_connections: the connections its services may hold at once. Default: none — the computed number (660), from the pools the product's services open. Not less than 420, the same sum with one Conduit, and not more than 262121, PostgreSQL's own limit. Lite, and Small with every store in a container; a cluster's or a cloud platform's database is set where it is run. |
 | `resources.gpu` | `none` \| `nvidia` | `none` | The local engine runs on the CPU. nvidia: the ollama service reserves every NVIDIA GPU, and the extraction model is qwen2.5:14b-instruct unless models.extraction names one. The NVIDIA driver and Container Toolkit are the administrator's to install. |
 <!-- options:end -->

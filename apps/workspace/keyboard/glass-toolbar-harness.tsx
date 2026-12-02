@@ -10,8 +10,8 @@
 import { createRef, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import "../src/design/tokens.css";
-import "../src/design/primitives.css";
+import "../../../packages/design/tokens.css";
+import "../../../packages/design/primitives.css";
 import "../src/design/fonts";
 import { applyHarnessBrand } from "./brandHarness";
 import { loadLookFaces } from "./lookFaces";
@@ -20,12 +20,10 @@ import { GlassCanvas, type GlassCanvasHandle } from "../src/canvas/GlassCanvas";
 import { HideToolbarButton, ShowToolbarButton } from "../src/canvas/ToolbarToggle";
 import { useViewToolbar, VIEW_TOOLBAR_ID, writeToolbarHidden } from "../src/canvas/toolbarVisibility";
 import { useCompactWidth } from "../src/canvas/toolbarCompact";
-import { OntologyRegistry } from "../src/ontology/schema";
+import { OntologyRegistry, applyTheme, createWorkingSet } from "@ospreyflow/glass-shared";
 import { ResolutionThresholdControl } from "../src/resolution/ThresholdControl";
 import { ClassificationStrip } from "../src/shell/ClassificationStrip";
 import { ContextBanner } from "../src/shell/ContextBanner";
-import { applyTheme } from "../src/theme/theme";
-import { createWorkingSet } from "../src/workingset/store";
 import type { Edge, Node, OntologySchema } from "../../../packages/schemas/generated";
 
 declare global {

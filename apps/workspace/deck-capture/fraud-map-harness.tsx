@@ -3,10 +3,10 @@
 // static server; the glyphs are fulfilled from disk by the capture spec. Tier 1 data only.
 import { createRoot } from "react-dom/client";
 
-import "../src/design/tokens.css";
-import "../src/design/primitives.css";
+import "../../../packages/design/tokens.css";
+import "../../../packages/design/primitives.css";
 import { MapView } from "../src/map/MapView";
-import { createWorkingSet } from "../src/workingset/store";
+import { createWorkingSet } from "@ospreyflow/glass-shared";
 import type { PublicMapProvider } from "../../../packages/schemas/generated";
 import { COORDINATES, FRAUD_EDGES, FRAUD_NODES } from "./fraudFixture";
 

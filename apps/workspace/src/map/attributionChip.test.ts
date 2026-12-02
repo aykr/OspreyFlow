@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
-import { contrastRatio } from "./contrast";
+import { contrastRatio } from "@ospreyflow/glass-shared";
 
 /**
  * The map's attribution chip (`MapView.tsx`, CARRIES row 91): its words sat on a translucent
@@ -16,7 +16,7 @@ import { contrastRatio } from "./contrast";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "");
-const tokens = strip(readFileSync(join(here, "..", "design", "tokens.css"), "utf8"));
+const tokens = strip(readFileSync(join(here, "..", "..", "..", "..", "packages", "design", "tokens.css"), "utf8"));
 const mapView = readFileSync(join(here, "MapView.tsx"), "utf8");
 
 function declared(selector: string): Record<string, string> {

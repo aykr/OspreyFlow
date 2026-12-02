@@ -3,16 +3,22 @@
 // engines, the version, and *Dataset owners may be*. Behind `administer_system`.
 import { useEffect, useState } from "react";
 
-import type {
-  ConvertedViews,
-  DatasetOwnerSetting,
-  EngineStatus,
-  SystemStatus,
-  UpdateNotice,
-} from "../../../../../packages/schemas/generated";
+import type { ConvertedViews, EngineStatus, SystemStatus, UpdateNotice } from "../../../../../packages/schemas/generated";
 import { Button, Select } from "../../design/primitives";
-import { datasetOwnerSetting, setDatasetOwnerSetting, systemStatus, type AdminApi } from "../api";
-import { updateWords } from "../updateNotice";
+import {
+  type AdminApi,
+  OWNERS_MAY_BE,
+  type OwnersMayBeValue,
+  contractWords,
+  convertedWords,
+  datasetOwnerSetting,
+  setDatasetOwnerSetting,
+  systemStatus,
+  updateWords,
+} from "@ospreyflow/glass-shared";
+
+// The section's words are kept once in the shared package (slice AD3n: the GOV.UK System section says them too).
+export { convertedWords };
 
 export function System({ api }: { api: AdminApi }) {
   const [status, setStatus] = useState<SystemStatus | null>(null);
@@ -88,28 +94,18 @@ export function System({ api }: { api: AdminApi }) {
   );
 }
 
-type OwnersMayBeValue = NonNullable<DatasetOwnerSetting["owners_may_be"]>;
-
-const OWNERS_MAY_BE: { value: OwnersMayBeValue; label: string }[] = [
-  { value: "people_and_teams", label: "People and teams" },
-  { value: "people_only", label: "People only" },
-  { value: "teams_only", label: "Teams only" },
-];
-
 /** ADR-145 Amendment 4 decision 7: who may be named a dataset's owner, at *Make live* and in Admin ›
  * Datasets' *Change owner…*. Saved by its own button; the Conduit audits it. */
 function OwnersMayBe({ api }: { api: AdminApi }) {
   const [held, setHeld] = useState<OwnersMayBeValue | null>(null);
-  const [chosen, setChosen] = useState<OwnersMayBeValue>("people_and_teams");
+  // What the administrator chose, once they have: no read replaces it (CO3f). Until then it is the setting held.
+  const [picked, setPicked] = useState<OwnersMayBeValue | null>(null);
+  const chosen = picked ?? held ?? "people_and_teams";
   const [said, setSaid] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     datasetOwnerSetting(api)
-      .then((found) => {
-        const value = found.owners_may_be ?? "people_and_teams";
-        setHeld(value);
-        setChosen(value);
-      })
+      .then((found) => setHeld(found.owners_may_be ?? "people_and_teams"))
       .catch((e: Error) => setProblem(e.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api.apiBaseUrl, api.bearerToken]);
@@ -134,7 +130,7 @@ function OwnersMayBe({ api }: { api: AdminApi }) {
       </p>
       {held && (
         <div style={{ display: "flex", gap: "var(--sp-8)", alignItems: "center" }}>
-          <Select aria-label="Dataset owners may be" value={chosen} onChange={(e) => setChosen(e.target.value as OwnersMayBeValue)}>
+          <Select aria-label="Dataset owners may be" value={chosen} onChange={(e) => setPicked(e.target.value as OwnersMayBeValue)}>
             {OWNERS_MAY_BE.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
@@ -194,12 +190,6 @@ function EnginesTable({ engines }: { engines: EngineStatus[] }) {
   );
 }
 
-function contractWords(engine: EngineStatus): string {
-  if (engine.name === "local") return "Not needed: nothing leaves";
-  if (!engine.privacy_contract) return "No contract";
-  return engine.contract_reference ? `Under contract (${engine.contract_reference})` : "Under contract";
-}
-
 /** The version and the last update check (ADR-114 decision 13, Amendment 8 point 2). */
 function VersionSection({ version, update }: { version?: string | null; update?: UpdateNotice | null }) {
   const words = updateWords(version, update);
@@ -231,22 +221,6 @@ function VersionSection({ version, update }: { version?: string | null; update?:
       )}
     </section>
   );
-}
-
-const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
-
-/** ADR-144 decision 6: what the conversion to views made of the cases made from another, counted
- * by the Conduit in this administrator's own unit only. */
-export function convertedWords(c: ConvertedViews): string[] {
-  if (c.problem) return [c.problem, "The conversion's dry-run report, which the operator runs, names each case it did not place."];
-  const views = c.views ?? 0;
-  const cases = c.cases ?? 0;
-  return [
-    views
-      ? `${many(views, "case made from another", "cases made from another")} became ${views === 1 ? "a view" : "views"}, in ${many(cases, "case", "cases")} of your unit.`
-      : "No case made from another has become a view in your unit.",
-    "Any the conversion could not place stays as it was: its dry-run report, which the operator runs, names each and why.",
-  ];
 }
 
 function ConvertedSection({ converted }: { converted: ConvertedViews }) {

@@ -64,6 +64,12 @@ RUN jlink \
 # independent review of P7, item 9).
 FROM python:3.12-slim AS runtime-included
 COPY --from=java /opt/jre /opt/java
+# ADR-147 Amendment 6: the runtime's NOTICE and source offer travel with it, beside the `legal` tree the
+# copy above takes whole. Only in this stage: the build that omits Java carries no Java notice. The file
+# lives in `notices/`, not under `services/`, because the builder copies the whole of `services/` and the final
+# stage takes it on, which would carry anything under `services/` into the image that has no Java.
+# `tests/test_conduit_image_java_notice.py` holds this line, that route, the notice and the labels it must match.
+COPY notices/JAVA_NOTICE /opt/java/NOTICE
 LABEL org.ospreyflow.runtime.java.included="included"
 LABEL org.ospreyflow.runtime.java.licence="GPL-2.0-only WITH Classpath-exception-2.0"
 LABEL org.ospreyflow.runtime.java.version="21.0.13+9"
@@ -113,7 +119,11 @@ ENV PATH="/app/.venv/bin:${PATH}" \
 # rule 3). Installing it here, at build time, populates DuckDB's own
 # extension cache under `$HOME/.duckdb` so the runtime `load_extension`
 # call only ever reads a local file — it never re-installs.
-RUN /app/.venv/bin/python -c "import duckdb; duckdb.connect().install_extension('spatial')" \
+# **Over HTTPS only** (DUCK1): this must build where outbound port 80 is
+# closed, and DuckDB's default repository is plain HTTP. The same function
+# the runtime calls fetches it (`schema.py` says why DuckDB's own installer
+# cannot) and loads it, so a bad download or signature fails the build.
+RUN /app/.venv/bin/python -c "import duckdb; from adapters.analytics_duckdb.schema import load_spatial_extension; load_spatial_extension(duckdb.connect())" \
     && chown -R osprey:osprey /app
 
 # The deployment's data root, created here and owned by the runtime user.
@@ -130,6 +140,9 @@ RUN mkdir -p /run/osprey/model-settings && chown osprey:osprey /run/osprey/model
 # ADR-147 decision 1: the maps file's and the map key file's folder, made the same way.
 RUN mkdir -p /run/osprey/map-settings && chown osprey:osprey /run/osprey/map-settings \
     && chmod 700 /run/osprey/map-settings
+# ADR-152 Amendment 6 point 3: the appearance file's folder, the same way, for its own volume.
+RUN mkdir -p /run/osprey/appearance-settings && chown osprey:osprey /run/osprey/appearance-settings \
+    && chmod 700 /run/osprey/appearance-settings
 
 # ADR-145 Amendment 10: the guides Home links, served by `GET /v1/guides/{guide}` (`guides.py`) to
 # whoever's rights open the guide's place: the deployment's own PDFs, the version this image was

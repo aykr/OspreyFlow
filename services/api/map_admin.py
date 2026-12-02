@@ -34,7 +34,6 @@ import os
 import re
 import shutil
 import sys
-import tempfile
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -62,8 +61,10 @@ from schemas.map_admin import (
     PrefetchSchedule,
 )
 from schemas.mapconfig import MapConfig, MapProvider
+from schemas.sources import address_is_inside
 
 from .model_admin import _Exclusive
+from .settings_file import write_private
 
 if TYPE_CHECKING:
     from ontology.handling import HandlingScheme
@@ -116,20 +117,6 @@ class MapSettings(BaseModel):
     keys_held: list[str] = []
 
 
-def _write_private(path: Path, text: str, prefix: str) -> None:
-    """Atomic, and `600` from the moment it exists (a temporary file renamed over the old)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=prefix, suffix=".yaml")
-    try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as out:
-            out.write(text)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-
-
 class MapSettingsFile:
     def __init__(self, folder: Path) -> None:
         self.path = folder / SETTINGS_FILE
@@ -152,7 +139,7 @@ class MapSettingsFile:
 
     def save(self, settings: MapSettings) -> None:
         text = yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False)
-        _write_private(self.path, text, ".maps-")
+        write_private(self.path, text, ".maps-")
 
 
 @dataclass(frozen=True)
@@ -210,7 +197,7 @@ class MapKeyFile:
             }  # fmt: skip
             for pid, r in keys.items()
         }
-        _write_private(self.path, yaml.safe_dump(raw, sort_keys=True), ".map-keys-")
+        write_private(self.path, yaml.safe_dump(raw, sort_keys=True), ".map-keys-")
 
 
 # --- the tile cache, as prefetch sees it -------------------------------------------------------
@@ -409,6 +396,12 @@ def _literal_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | No
 
 
 def _is_inside(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Inside as the connector reads judge it (`schemas.sources.address_is_inside`: shared space
+    (100.64.0.0/10), NAT64 and 6to4 addresses judged by the IPv4 address they carry, and so on),
+    and also as this check has always judged it, so that no address it refused before is taken
+    now: an address carrying a public IPv4 one (NAT64, 6to4) stays refused, failing closed."""
+    if address_is_inside(ip):
+        return True
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     return any((ip.is_loopback, ip.is_link_local, ip.is_private, ip.is_reserved,

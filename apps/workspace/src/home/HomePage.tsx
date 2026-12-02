@@ -7,14 +7,23 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { ROLES } from "../admin/AdminPlace";
-import { currentBrand } from "../brand/brand";
+import {
+  type AttentionRow,
+  currentBrand,
+  type Fact,
+  GUIDE_FOR_PLACE,
+  type GuideId,
+  guideUrl,
+  type HomeSummary,
+  type Place,
+  whenLabel,
+  WORDS as GUIDE_WORDS,
+} from "@ospreyflow/glass-shared";
 import { MeshMark } from "../shell/BrandMark";
 import { ClassificationStrip } from "../shell/ClassificationStrip";
-import { PLACE_KEY, PLACE_NAME } from "../shell/places";
+import { HOME_CARD_WORDS, PLACE_KEY, PLACE_NAME } from "@ospreyflow/glass-shared";
 import { startPlaces } from "../rights/visibility";
 import type { StartPlace } from "../rights/visibility";
-import { GUIDE_FOR_PLACE, WORDS as GUIDE_WORDS, guideUrl, type GuideId } from "./guides";
-import { whenLabel, type AttentionRow, type Fact, type HomeSummary, type Place } from "./homeData";
 import { TIPS, TipPicture } from "./tips";
 import { useFullFooter } from "../brand/BrandFrame";
 import "./home.css";
@@ -58,17 +67,9 @@ export interface HomePageProps {
   apiBaseUrl?: string;
 }
 
-// The cards' names and keys are the places' table's (`shell/places.json`); what each holds is Home's.
-const WORDS: Record<StartPlace, { who: string; what: string }> = {
-  glass: { who: "For analysts",
-           what: "Work a case on the graph, map and timeline. Record assessments with their evidence, and build trends and report packs." },
-  ingest: { who: "For data engineers",
-            what: "Draw pipelines from source to load over the domain model. Each transform is tested, and nothing is scripted." },
-  rules: { who: "For analysts and rule authors",
-           what: "Work the alerts that rules and watches raise, in one queue, and see what raises them." },
-  admin: { who: "For administrators",
-           what: "Manage people, roles and dashboard identities, and watch the services. The console never reads case content." },
-}; // prettier-ignore
+// The cards' names and keys are the places' table's (`packages/glass-shared/src/shell/places.json`); what each holds is Home's.
+// The words are kept in `packages/glass-shared` (slice HM1), for the GOV.UK tree's Home too.
+const WORDS: Record<StartPlace, { who: string; what: string }> = HOME_CARD_WORDS;
 const PANELS = Object.fromEntries(
   (Object.keys(WORDS) as StartPlace[]).map((place) => [place, { ...WORDS[place], title: PLACE_NAME[place], key: PLACE_KEY[place] }]),
 ) as Record<StartPlace, { title: string; who: string; what: string; key: string }>;

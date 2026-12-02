@@ -12,10 +12,14 @@ view and is not its creator is refused in words (`NotTheViewsCreator`), since th
 exists.
 
 **Live.** A view of chosen nodes reads them from the graph by id (`GraphPort.get_nodes`, filtered in
-the adapter) and the links among those it may show (`edges_among`); `missing` counts the chosen
-ids it could not show, for whatever reason (gone, hidden, outside the case's read set), and names
-none. A filtered view narrows the reader's own projection of the case's working set, as ADR-124's
-filter did. A result past the working set's cap is the typed `limit_exceeded` (rule 2).
+the adapter) and the links among those it may show (`edges_among`); `chosen` on every answer is the
+count this reader may see now (`visible_chosen`), and `missing` is how many of the chosen nodes have
+been deleted since and would pass this reader's own access step if live (SE9, ADR-144 Amendment 7;
+`missing_for`, counted in the store by `GraphPort.count_deleted_visible`): the chosen ids less the
+nodes shown would count every node above the reader as well as the ones that are gone (C045), and an
+existence lookup is an oracle, so the number is the store's, under the reader's own access step. A
+filtered view narrows the reader's own projection of the case's working set, as ADR-124's filter
+did. A result past the working set's cap is the typed `limit_exceeded` (rule 2).
 
 **Collapsed at the view's own threshold** (ADR-144 decision 1 and Amendment 2; spec 03 §3.1, case
 views): each node shown carries the cluster it falls in at the view's `threshold`, or at the case's
@@ -41,6 +45,7 @@ from ports.graph import GraphPort
 from schemas.case_views import CaseView, CaseViewInput, CaseViewOpened, NodePosition, ViewFilter
 from schemas.domain import NOT_SAME_AS, SAME_AS, Edge, Interval, Node, NodeId, Principal
 
+from .case_view_deletions import deleted_and_visible
 from .working_set.models import LimitExceededError
 
 
@@ -68,16 +73,41 @@ class StoredCaseView(BaseModel):
     merged_load: str | None = None
     merged_added: list[NodeId] = Field(default_factory=list)
 
-    def wire(self) -> CaseView:
-        """What a reader is sent: the selection counted, never named."""
+    def wire(self, *, chosen: int | None) -> CaseView:
+        """What a reader is sent: the selection counted, never named. `chosen` is how many of the
+        chosen nodes *this reader* may see now (`visible_chosen`, or the shown nodes when the view
+        was just read for them), `None` for a filtered view. It has no default and the stored
+        count is never offered: a count of the stored ids tells a reader how many nodes a shared
+        view holds above their clearance (C045; rules 3 and 7)."""
         return CaseView(
-            **self.model_dump(exclude={"node_ids", "layout", "merged_added"}),
-            # A merged drawing's drawn nodes are not counted (L3.9): some may be above a reader,
-            # and the merge, not its creator, chose them (rule 7; the lane review, item 13).
-            chosen=len(set(self.node_ids) - set(self.merged_added))
-            if self.node_ids is not None
-            else None,
+            **self.model_dump(exclude={"node_ids", "layout", "merged_added"}), chosen=chosen
         )
+
+    def creators_choice(self) -> list[NodeId] | None:
+        """The nodes its creator chose, in the order chosen; `None` for a filtered view. A merged
+        drawing's drawn nodes are not in it (L3.9): some may be above a reader, and the merge, not
+        its creator, chose them (rule 7; the lane review, item 13)."""
+        if self.node_ids is None:
+            return None
+        added = set(self.merged_added)
+        return [n for n in self.node_ids if n not in added]
+
+
+async def visible_chosen(
+    graph: GraphPort, view: StoredCaseView, principal: Principal
+) -> int | None:
+    """How many of the view's chosen nodes `principal` may see now, counted by the graph port in
+    the store through its access step (`GraphPort.count_visible`, rule 3), so a view of 50,000
+    costs a count and not 50,000 reads, and a node above the reader is in no number they are told.
+    `None` for a filtered view, which has no chosen nodes."""
+    ids = view.creators_choice()
+    return None if ids is None else await graph.count_visible(ids, principal)
+
+
+async def wired(graph: GraphPort, view: StoredCaseView, principal: Principal) -> CaseView:
+    """`view` as `principal` is sent it: the one way a route that has not just read the view for
+    them (the list, save, share and a batch expansion's status) builds a `CaseView`."""
+    return view.wire(chosen=await visible_chosen(graph, view, principal))
 
 
 class ViewNotFound(Exception):
@@ -566,6 +596,19 @@ async def _collapsed(
     ]
 
 
+async def missing_for(graph: GraphPort, view: StoredCaseView, principal: Principal) -> int:
+    """`CaseViewOpened.missing` (ADR-144 Amendment 7): the view's chosen nodes that have been
+    deleted and that `principal`'s own access step would pass if they were live, counted by the
+    graph port in the store (rule 3), so a node above the reader, outside the case's datasets or
+    never held is in no number, and a missing id and a hidden deleted one answer alike. The boards'
+    rule (`boards.py`) is the same: only what was lost, and anything hidden by a marking is counted
+    nowhere. Not the chosen ids less the nodes shown, which counts every hidden node too, and not an
+    existence lookup (`existing_node_ids`, which no route may call), which is an oracle. Counted for
+    the reader asking, over the creator's choice, never put on the wire with the stored selection or
+    its length. `case_view_deletions` holds the one call."""
+    return await deleted_and_visible(graph, view.creators_choice(), principal)
+
+
 async def open_view(
     view: StoredCaseView,
     principal: Principal,
@@ -578,13 +621,14 @@ async def open_view(
     if view.node_ids is not None:
         nodes, edges = await _read_selection(graph, view.node_ids, principal)
         # A merged drawing's drawn nodes (`merged_added`) are shown when the reader may see them
-        # and never counted when not, as on the board they came from (rule 7).
+        # and never counted, as on the board they came from (rule 7).
         added = set(view.merged_added)
-        missing = len(set(view.node_ids) - added) - sum(1 for n in nodes if n.id not in added)
+        chosen: int | None = sum(1 for n in nodes if n.id not in added)
+        missing = await missing_for(graph, view, principal)
     else:
         assert view.filter is not None  # one lens, exactly (`CaseViewInput`)
         nodes, edges = await working_set.filtered_view(view.case_id, principal, view.filter)
-        missing = 0
+        chosen, missing = None, 0
     breach = cap_breach(len(nodes), len(edges))
     if breach is not None:
         raise LimitExceededError(breach)
@@ -597,5 +641,5 @@ async def open_view(
     shown = {n.id for n in nodes}
     layout = {k: v for k, v in view.layout.items() if k in shown}
     return CaseViewOpened(
-        view=view.wire(), nodes=nodes, edges=edges, layout=layout, missing=missing
+        view=view.wire(chosen=chosen), nodes=nodes, edges=edges, layout=layout, missing=missing
     )

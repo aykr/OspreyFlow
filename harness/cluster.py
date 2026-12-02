@@ -33,6 +33,7 @@ from typing import Any
 
 import yaml
 
+from harness import pages_service
 from harness.images import DigestResolver, ServiceImage
 from harness.keycloak_theme import login_theme_options, read_tokens, render_login_theme
 from harness.realm import render_realm_json
@@ -63,6 +64,7 @@ STATEFUL = frozenset({"keycloak", "arcadedb", "clickhouse", "clickhouse-keeper",
 #: none (the network reaches every port); a Kubernetes Service names them.
 PORTS: dict[str, list[int]] = {
     "workspace": [8080],
+    "pages": [pages_service.PAGES_PORT],
     "api": [8000],
     "superset": [8088],
     "laurium": [8000],
@@ -103,6 +105,9 @@ SHARED_VOLUMES: dict[str, str] = {
     "model-settings": "model-settings",
     # ADR-147 decision 1: the maps file and the map key file, shared by every Conduit replica.
     "map-settings": "map-settings",
+    # ADR-152 Amendment 6 point 3: the appearance file, shared by every Conduit replica, each of
+    # which reads it again when it changes (`services/api/appearance_admin.py`).
+    "appearance-settings": "appearance-settings",
 }
 
 #: The release's own images for the job workers (ADR-114 Amendment 10 point 6).
@@ -119,7 +124,9 @@ _BANNER = (
     "# the workloads read the Kubernetes Secret named under secrets.name.\n"
 )
 
-_REF = re.compile(r"\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?P<rest>[^}]*)\}")
+#: Not after a `$`: Compose's `$${` is a literal `${` (a deployment's own text, escaped by its
+#: renderer), never a reference (slice GF1: a banner's words must not be read as a Secret's name).
+_REF = re.compile(r"(?<!\$)\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?P<rest>[^}]*)\}")
 
 
 class ClusterNotRenderable(ValueError):
@@ -175,7 +182,7 @@ class _Translator:
             value = str(raw)
             refs = list(_REF.finditer(value))
             if not refs:
-                entries.append({"name": name, "value": value.replace("$$", "$")})
+                entries.append({"name": name, "value": _no_compose_escapes(value)})
             elif len(refs) == 1 and refs[0].span() == (0, len(value)) and _present(refs[0]):
                 # ADR-135: `${KEY:+yes}` is whether a model key is present, never the key. A
                 # cluster install stops without every enabled provider's key, so it is present.
@@ -196,7 +203,8 @@ class _Translator:
 #: The Conduit by its own `/healthz`; the Glass by its own page (its `/healthz` is the Conduit's).
 READY_WITHOUT_HEALTHCHECK: dict[str, list[str]] = {
     "api": [
-        "python", "-c",
+        "python",
+        "-c",
         "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=5)",
     ],
     "workspace": ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"],
@@ -302,14 +310,27 @@ class _Pins:
         return f"{image}@{digest}"
 
 
-def _proxy_ports(config: OspreyConfig) -> list[dict[str, int]]:
-    """The load balancer answers on the address's port, and reaches the port Caddy listens on: 80
-    and 443 for HTTPS; on plain HTTP, Caddy runs unprivileged on `PROXY_HTTP_PORT`."""
+#: The load balancer's two published ports with HTTPS: 80, which Caddy serves as plain HTTP (its
+#: redirect to HTTPS), and 443. **The cluster publishes no other HTTPS port**, whatever port the
+#: public origin names: the Glass and the identity address are reached on 443 or not at all.
+PLAIN_HTTP_PUBLISHED = 80
+HTTPS_PUBLISHED = 443
+
+
+def proxy_ports(config: OspreyConfig) -> list[dict[str, int]]:
+    """The ports the load balancer publishes, and the port Caddy listens on behind each: 80 and 443
+    for HTTPS (whatever port the address names: a cluster origin on another port reaches nothing
+    here); on plain HTTP, the address's own port to Caddy's unprivileged `PROXY_HTTP_PORT`. The one
+    place that lists the cluster's published ports: `harness.page_addresses` derives a page-service
+    origin only on the HTTPS one and refuses any other (PL7f rounds 4 and 9)."""
     from harness.site import PROXY_HTTP_PORT, sites
 
     names = sites(config)
     if names.scheme == "https":
-        return [{"port": 80, "target": 80}, {"port": 443, "target": 443}]
+        return [
+            {"port": PLAIN_HTTP_PUBLISHED, "target": PLAIN_HTTP_PUBLISHED},
+            {"port": HTTPS_PUBLISHED, "target": HTTPS_PUBLISHED},
+        ]
     return [{"port": names.port, "target": PROXY_HTTP_PORT}]
 
 
@@ -470,6 +491,7 @@ def render_cluster(
         GATEWAY_DB_PASSWORD,
         GATEWAY_MASTER,
         GATEWAY_SALT,
+        GATEWAY_TOKENS_READ_PASSWORD,
         UnpinnedImagesError,
         _render_versions_lock,
         compose_services,
@@ -549,7 +571,7 @@ def render_cluster(
         workload["kind"] = "StatefulSet" if name in STATEFUL else "Deployment"
         workload["replicas"] = counts.get(name, 1)
         if name == "proxy":
-            workload["ports"] = _proxy_ports(config)
+            workload["ports"] = proxy_ports(config)
         elif name in PORTS:
             workload["ports"] = [{"port": port, "target": port} for port in PORTS[name]]
         if name in CLAIMS:
@@ -589,6 +611,8 @@ def render_cluster(
         {"name": GATEWAY_DB_PASSWORD, "value": ""},
     ]
     master_blank = {"name": GATEWAY_MASTER, "value": ""}
+    # ADR-135 Amendment 15: the read-only role's password reaches the Conduit alone.
+    reader_blank = {"name": GATEWAY_TOKENS_READ_PASSWORD, "value": ""}
     for workload in [*workloads, *jobs]:
         # The gateway reads no Secret whole (no `envFrom`): each key it reads is named, and an
         # IAM-role engine's is not among them (`model_key_variables`), so it needs no blank.
@@ -597,7 +621,7 @@ def render_cluster(
             hidden = [
                 *blanks,
                 *gateway_blanks,
-                *([master_blank] if workload["name"] != "api" else []),
+                *([master_blank, reader_blank] if workload["name"] != "api" else []),
                 *(connection_blanks if workload["name"] != "api" else []),
             ]
             workload["env"] = [
@@ -625,6 +649,9 @@ def render_cluster(
         "imagePullSecrets": [],
         "environment": environment,
         "files": files,
+        # ADR-152 Amendment 3 item 3: the chart's own record that the page service runs here.
+        # Written only with the setting on; with it off the values hold no such key.
+        **({"pages": {"enabled": True}} if pages_service.enabled(config) else {}),
         "workloads": workloads,
         "jobs": jobs,
     }

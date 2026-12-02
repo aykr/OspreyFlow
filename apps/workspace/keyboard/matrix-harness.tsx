@@ -15,14 +15,13 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import "../src/design/tokens.css";
-import "../src/design/primitives.css";
+import "../../../packages/design/tokens.css";
+import "../../../packages/design/primitives.css";
 import { applyHarnessBrand } from "./brandHarness";
 import { GlassCanvas, type GlassCanvasHandle } from "../src/canvas/GlassCanvas";
 import { MatrixView } from "../src/matrix/MatrixView";
-import { OntologyRegistry } from "../src/ontology/schema";
+import { OntologyRegistry, createWorkingSet } from "@ospreyflow/glass-shared";
 import { TopBar } from "../src/shell/TopBar";
-import { createWorkingSet } from "../src/workingset/store";
 import type { Edge, Node, OntologySchema } from "../../../packages/schemas/generated";
 
 declare global {

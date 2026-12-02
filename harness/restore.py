@@ -87,6 +87,7 @@ from harness.backup import (
 from harness.render import (
     DEFAULT_CONFIG_PATH,
     DEFAULT_OUT_ROOT,
+    MART_READER,
     RECIPE_REPO_DIRNAME,
     load_config,
     write_private,
@@ -404,6 +405,59 @@ def _without_passwords(roles: bytes) -> bytes:
     return re.sub(rb" PASSWORD '(?:[^']|'')*'", b"", roles)
 
 
+def _identifier(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def public_closing_command(database: str, *, mart: bool = False) -> str:
+    """The SQL that closes a database the restore has just made to PUBLIC (AD1c round 11: every
+    database the deployment makes on its server is closed the same way). PostgreSQL gives PUBLIC
+    `CONNECT` and `TEMPORARY` on a new database, so the login that made it grants itself `CONNECT`
+    and, where the role exists, the role of the database's own name (Keycloak's, the gateway's)
+    and, for the Conduit's own database (`mart`), the report mart's reader; **the grants first**,
+    so a refused revoke never costs a service its connection; then PUBLIC loses both. The restored
+    roles are replayed before any database is made. The next `up` runs the steps that grant every
+    service by name again (and the gateway's token reader, which is granted there)."""
+    db = _identifier(database)
+    literal = database.replace("'", "''")
+    roles = f"'{literal}', '{MART_READER}'" if mart else f"'{literal}'"
+    return (
+        f"GRANT CONNECT ON DATABASE {db} TO CURRENT_USER; "
+        f"DO $$ DECLARE r text; BEGIN FOREACH r IN ARRAY ARRAY[{roles}] LOOP "
+        "IF EXISTS (SELECT FROM pg_roles WHERE rolname = r) THEN "
+        f"EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', '{literal}', r); "
+        "END IF; END LOOP; END $$; "
+        f"REVOKE CONNECT, TEMPORARY ON DATABASE {db} FROM PUBLIC;"
+    )
+
+
+def _public_still_holds(database: str) -> str:
+    literal = database.replace("'", "''")
+    return (
+        "SELECT EXISTS (SELECT FROM pg_database d, "
+        "aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba))) a "
+        f"WHERE d.datname = '{literal}' AND a.grantee = 0 "
+        "AND a.privilege_type IN ('CONNECT', 'TEMPORARY'))"
+    )
+
+
+def _close_to_public(compose_file: Path, database: str, *, mart: bool) -> None:
+    """Close the database just made to PUBLIC. On a managed server the login may not own a
+    database, and a refusal stops nothing: it is said in words on the error output, only when the
+    catalogue says PUBLIC does still hold one (so the words are only ever true), and the dump is
+    loaded."""
+    _psql(compose_file, "postgres", command=public_closing_command(database, mart=mart))
+    asked = _psql(compose_file, "postgres", command=_public_still_holds(database))
+    if asked.returncode != 0 or _text(asked.stdout).strip() != "f":
+        print(
+            "this login could not take CONNECT and TEMPORARY from PUBLIC on the database "
+            f"{database}, so every role can still connect to it and make temporary tables there. "
+            f"A login that owns {database} can run REVOKE CONNECT, TEMPORARY ON DATABASE "
+            f"{database} FROM PUBLIC.",
+            file=sys.stderr,
+        )
+
+
 def restore_postgres_all(compose_file: Path, dumps: list[Path], roles: Path | None) -> None:
     """The roles first — the dumps grant to them — tolerating the ones the fresh install already
     made; then each database. `dump.sql` is the deployment's own database (ADR-114 Amendment 3),
@@ -447,6 +501,7 @@ def restore_postgres_all(compose_file: Path, dumps: list[Path], roles: Path | No
                 raise BackupFailed(
                     "postgres", f"creating '{database}': {_text(made.stderr).strip()[:400]}"
                 )
+            _close_to_public(compose_file, database, mart=database == main_database)
         loaded = _psql(compose_file, database, dump.read_bytes())
         if loaded.returncode != 0:
             raise BackupFailed(
@@ -729,6 +784,51 @@ def restore_maps_file(compose_file: Path, maps_file: Path) -> None:
     )
 
 
+APPEARANCE_FOLDER = "/run/osprey/appearance-settings"
+APPEARANCE_LOGOS = ("appearance-logo.png", "appearance-logo.svg")
+
+
+def restore_appearance_files(compose_file: Path, files: list[Path]) -> None:
+    """The appearance file and the logo back into the Conduit's own volume (ADR-152 Amendment 6
+    point 3), each written `600` beside its place and renamed over it, so a Conduit reading them
+    never meets half a file; the logo first and the file last, and a logo of a kind the set does
+    not hold removed, so the file never names a logo that is not there."""
+    import base64
+
+    names = {path.name for path in files}
+    ordered = sorted(files, key=lambda path: path.name == "appearance.yaml")
+    for path in ordered:
+        name = path.name
+        _run(
+            _compose(compose_file)
+            + [
+                "exec",
+                "-T",
+                "api",
+                "sh",
+                "-c",
+                f"umask 077 && base64 -d > {APPEARANCE_FOLDER}/.{name}-restored"
+                f" && mv -f {APPEARANCE_FOLDER}/.{name}-restored {APPEARANCE_FOLDER}/{name}",
+            ],  # fmt: skip
+            item="appearance",
+            input=base64.b64encode(path.read_bytes()).decode("ascii"),
+        )
+    stale = [logo for logo in APPEARANCE_LOGOS if logo not in names]
+    if files and stale:
+        _run(
+            _compose(compose_file)
+            + [
+                "exec",
+                "-T",
+                "api",
+                "sh",
+                "-c",
+                "rm -f " + " ".join(f"{APPEARANCE_FOLDER}/{logo}" for logo in stale),
+            ],  # fmt: skip
+            item="appearance",
+        )
+
+
 def rebuild_search_index(compose_file: Path) -> None:
     """The search index rebuilt from the restored graph (ADR-114 Amendment 35 point 2; ADR-150
     decision 4): a set carries no index, so a deployment with an OpenSearch gets its index back from
@@ -809,6 +909,8 @@ def run_restore(
         restore_models_file(compose_file, models_file)
     for maps_file in by_item.get("maps", []):
         restore_maps_file(compose_file, maps_file)
+    if by_item.get("appearance", []):
+        restore_appearance_files(compose_file, by_item.get("appearance", []))
     # Last: the index is read from the graph and the texts, both restored above.
     rebuild_search_index(compose_file)
     return plan

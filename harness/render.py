@@ -57,6 +57,7 @@ from typing import Any, cast
 
 import yaml
 
+from harness import page_addresses, pages_service
 from harness.images import (
     DigestResolver,
     ServiceImage,
@@ -85,12 +86,14 @@ from schemas.deployment import (
     EXTRACTION_CONTEXT_TOKENS,
     EXTRACTION_MODELS,
     TILES_CONTAINER_PATH,
+    TRANSCRIPTION_MODEL_REVISIONS,
     OspreyConfig,
     Profile,
     SearchBackend,
     compose_project,
     generated_folder,
     host_folder_source,
+    load_osprey_yaml,
 )
 
 #: Where the workspace's nginx serves the basemap's glyph files from
@@ -130,6 +133,12 @@ RECIPE_REPO_DIRNAME = "recipes"
 #: into running different weights — `test_the_rendered_model_pull_matches_the_developer_stacks`
 #: compares them and is what fails if they do.
 #:
+#: **A start needs no network once installed (NW1, 20 November 2026).** A model is pulled only when
+#: `ollama list`, which asks the local server alone, does not hold it at the recorded id: measured
+#: on `ollama/ollama:0.18.2` with the network off, `ollama pull` of a model that is already present
+#: still asks the registry for its manifest and fails. A refused pull says in words what is
+#: missing and what to do; the digest check after a pull that happens is unchanged.
+#:
 #: Assembled from three pieces rather than written as one literal only because the `FATAL` line
 #: is 191 characters and must not be wrapped: wrapping it would change the script's bytes, and
 #: byte-identity with `dev.yaml` is the property the test above checks.
@@ -139,13 +148,22 @@ _OLLAMA_PULL_SCRIPT = (
     "until ollama list >/dev/null 2>&1; do sleep 1; done\n"
     "pull_and_verify() {\n"
     '  model="$$1"; expected="$$2"\n'
-    '  ollama pull "$$model"\n'
     '  actual="$$(ollama list | awk -v m="$$model" \'$$1 == m {print $$2}\')"\n'
     '  if [ "$$actual" != "$$expected" ]; then\n'
-    '    echo "FATAL: $$model resolved to manifest $$actual, expected $$expected '
+    '    ollama pull "$$model" || {\n'
+    '      echo "FATAL: $$model is not on this machine at the recorded version, and it could '
+    "not be fetched. A first start needs the network once, to fetch the model weights: "
+    "connect this machine to the network, then start again. The weights are kept, so later "
+    'starts need no network." >&2\n'
+    "      exit 1\n"
+    "    }\n"
+    '    actual="$$(ollama list | awk -v m="$$model" \'$$1 == m {print $$2}\')"\n'
+    '    if [ "$$actual" != "$$expected" ]; then\n'
+    '      echo "FATAL: $$model resolved to manifest $$actual, expected $$expected '
     "(spec/06_DECISIONS.md ADR-020) \u2014 the tag moved upstream; update the ADR "
     'deliberately, do not proceed silently." >&2\n'
-    "    exit 1\n"
+    "      exit 1\n"
+    "    fi\n"
     "  fi\n"
     "}\n"
     "pull_and_verify qwen2.5:0.5b-instruct a8b0c5157701\n"
@@ -236,6 +254,14 @@ LITELLM_KEY = "sk-ospreyflow-dev"
 GATEWAY_MASTER = "OSPREY_LITELLM_MASTER_SECRET"
 GATEWAY_SALT = "OSPREY_LITELLM_SALT_SECRET"
 GATEWAY_DB_PASSWORD = "OSPREY_LITELLM_DB_PASSWORD"
+#: ADR-135 Amendment 15: the password of the read-only role the Conduit reads the gateway's engine
+#: tokens through (`GATEWAY_TOKENS_ROLE`: `SELECT` on `token` and `metadata` of the token table, and
+#: nothing else). Given to the Conduit alone, under its own name, and blanked for every other
+#: service in every render (the cluster chart's workloads too); `litellm-db`, the step that makes
+#: the role, is given it by name. Generated at render, kept by `keep_existing_secrets`, never
+#: printed.
+GATEWAY_TOKENS_READ_PASSWORD = "OSPREY_LITELLM_TOKENS_READ_PASSWORD"
+GATEWAY_TOKENS_ROLE = "litellm_token_reader"
 #: Where the Conduit keeps the models file (decision 2): a named volume, which takes the image's own
 #: folder (made by `services/api/Dockerfile`, owned by its user) on first mount, so it is writable
 #: by the Conduit's user on any host.
@@ -243,6 +269,9 @@ MODEL_SETTINGS_PATH = "/run/osprey/model-settings"
 #: ADR-147 decision 1: where the Conduit keeps the maps file and the map key file, a named volume of
 #: its own made the same way (`services/api/Dockerfile` makes the folder, owned by its user).
 MAP_SETTINGS_PATH = "/run/osprey/map-settings"
+#: ADR-152 Amendment 6 point 3: where the Conduit keeps the appearance file (*Admin › Themes*), a
+#: named volume of its own made the same way (`services/api/Dockerfile` makes the folder).
+APPEARANCE_SETTINGS_PATH = "/run/osprey/appearance-settings"
 #: ADR-147 decision 3: the one writable folder inside the read-only tiles folder, where a basemap
 #: built in the Conduit is written (`services/api/map_admin.BUILT_FOLDER`).
 TILES_BUILT_SUBDIR = "built"
@@ -260,6 +289,46 @@ _BANNER = (
     "regenerate instead (spec/05_DEPLOYMENT.md §2.1). A hand edit is reported by\n"
     "`python -m harness.render --check` as drift, naming this path."
 )
+
+
+class GovukIdentityNeedsABuild(RuntimeError):
+    """`appearance.govuk_identity: true` on a render that pulls the workspace image.
+
+    ADR-152 decision 14, invariant I9 (the owner's ruling of 21 November 2026): GDS Transport's
+    files are in the workspace image only when it was built for a deployment with the switch on
+    (`--build-arg OSPREY_GOVUK_IDENTITY=1`, which `compose_services` passes). The release's images
+    are default builds, so a render that pulls one has nowhere to pass the switch: the type would
+    fall back to arial in silence. Refused in words, at render, where it is known whether the
+    image is built or pulled: that is only decided after `--build` or `components.source_path`
+    has been applied, so the schema (which reads the file as written) cannot ask. A cloud
+    platform is not refused: it builds ours itself, with the argument
+    (`harness/cloud_platform/__init__.py`, `_Copies`)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "refusing to render: appearance.govuk_identity is on, and this render pulls the "
+            "workspace image (or the page service's). The release's images are default builds "
+            "and hold no GDS Transport, which is licensed for services on GOV.UK domains only, "
+            "so the type would fall back to arial in silence. Build the workspace and the page "
+            "service from a checkout (start --build, or components.source_path) for the GOV.UK "
+            "identity, or leave the switch off"
+        )
+
+
+#: Added to the workspace image's tag when the GOV.UK identity switch is on for the deployment:
+#: its image is a different image (it holds GDS Transport's files), so it is a different tag.
+GOVUK_IMAGE_TAG_SUFFIX = "-govuk"
+
+#: The images a deployment with the GOV.UK identity switched on builds with the switch, and
+#: tags `-govuk`: the workspace (PL7c) and the page service (slice GF2, the owner's O-F2 (a) of
+#: 28 November 2026: PL7c's rule applied to the second image). Each holds the identity's files
+#: only then.
+GOVUK_IDENTITY_SERVICES = ("workspace", "pages")
+
+
+def wants_govuk_identity(config: OspreyConfig) -> bool:
+    """The switch is on for this deployment: it means something only under the GOV.UK brand."""
+    return config.appearance.brand == "govuk" and bool(config.appearance.govuk_identity)
 
 
 class MissingDockerfileError(RuntimeError):
@@ -594,17 +663,28 @@ def service_images(config: OspreyConfig, *, build_context: str = "../../..") -> 
     building = source_path is not None
     sha = git_sha(Path(source_path)) if source_path is not None else git_sha()
 
-    def _owned(service: str, dockerfile: str) -> ServiceImage:
+    def _owned(service: str, dockerfile: str, **own: Any) -> ServiceImage:
+        # ADR-152 decision 14: the workspace built with the GOV.UK identity holds GDS Transport's
+        # files and the default build never does, so the two are not the same image and cannot
+        # share a tag: a local tag is one per machine, a registry's one per commit, and a start
+        # that does not rebuild runs whatever its tag last held (the default deployment would
+        # serve the face, or the GOV.UK one fall back to arial in silence). Every other
+        # deployment, and every other service, keeps the tag it had.
+        govuk = service in GOVUK_IDENTITY_SERVICES and wants_govuk_identity(config)
+        kind = GOVUK_IMAGE_TAG_SUFFIX if govuk else ""
         if building:
             return ServiceImage(
                 service,
-                f"osprey/{service}:local",
+                f"osprey/{service}:local{kind}",
                 build_context=build_context,
                 dockerfile=dockerfile,
+                **own,
             )
         # ADR-114 Amendment 8: a user repository's release pushes to its own owner's registry.
         registry = os.environ.get("OSPREY_IMAGE_REGISTRY") or OWNED_IMAGE_REGISTRY
-        return ServiceImage(service, f"{registry}/{service}:{sha}", dockerfile=dockerfile)
+        return ServiceImage(
+            service, f"{registry}/{service}:{sha}{kind}", dockerfile=dockerfile, **own
+        )
 
     # **These third-party references are verified to resolve, and that is not a given.** Two of the
     # eight written for Stage 2 §5a did not exist at all — `minio/minio:RELEASE.2024-10-13…` and
@@ -620,6 +700,14 @@ def service_images(config: OspreyConfig, *, build_context: str = "../../..") -> 
         # ADR-098 decision 2: the fast recogniser (Stanza), its model inside the image.
         _owned("ner", "services/ner/Dockerfile"),
     ]
+    if pages_service.enabled(config):
+        # ADR-152 Amendment 3 item 3: the page service, only with `pages.enabled` on. It reads no
+        # `deployment.env` whole (`reads_env_file=False`): it is given its two secrets by name and
+        # the settings `pages_service.service_environment` lists.
+        images.append(_owned(pages_service.SERVICE, pages_service.DOCKERFILE, reads_env_file=False))
+    if pages_service.workspace_removed(config):
+        # Invariant I22: a GOV.UK deployment whose tree is complete runs no workspace.
+        images = [image for image in images if image.service != "workspace"]
     if config.components.graph_store.value == "arcadedb":
         # ADR-101: 26.10.1, where an update no longer drops other records from an index key.
         images.append(ServiceImage("arcadedb", "arcadedata/arcadedb:26.10.1"))
@@ -644,22 +732,26 @@ def service_images(config: OspreyConfig, *, build_context: str = "../../..") -> 
             # never rendered: the deployment brought up `ollama` and the Conduit dialled
             # `localhost:4000` inside its own container, so every extraction returned a bare 500
             # (`httpx.ConnectError: All connection attempts failed`, measured over the wire).
-            # **The same image the developer stack pins, by digest — corrected in round 13cdd.**
-            # Round 13cda pinned a tag chosen here instead, so a deployment ran a *different*
-            # LiteLLM from `make dev-up`. That is the exact "two copies that drift" defect the
-            # ollama pull beside it was made byte-identical to avoid, reintroduced one line away
-            # from it. Measured against the same ollama, the same config and the request shape the
-            # route actually emits: the developer stack's proxy returns `{"Endpoint": []}`, while
-            # the tag returns *prose* ("I'm sorry, but I cannot…"), because `main-v1.55.8` does not
-            # translate `response_format: json_schema` into Ollama's own constrained decoding. That
-            # is the `Expecting value: line 1 column 1` `08_ACCEPTANCE_SCENARIOS.md` records as
-            # A6/B6's blocker — not an empty body, which is what it was read as before it was
-            # measured.
+            # **OspreyFlow's own image, built from the publisher's MIT files alone** (the owner's
+            # ruling of 21 November 2026): `deploy/litellm/Dockerfile` installs LiteLLM 1.101.0 from
+            # PyPI, held to the versions its pinned image was measured with, and leaves out the
+            # publisher's commercially licensed folder and package (the build's own licence gate
+            # fails on either). It is released, scanned and signed like the other owned images and
+            # locked as one (`ghcr.io/ospreyflow/litellm:<commit>`), and built from the checkout's
+            # `deploy/litellm` folder alone (the root's `.dockerignore` leaves `deploy/` out).
+            # **It reads no `deployment.env`** (`reads_env_file=False`): it holds the engines' keys
+            # and is given only the variables `_SERVICE_EXTRAS` names for it.
+            # The image that earlier rounds pinned by digest is the one the scout measured
+            # (`spec/PL13_GATEWAY_SCOUT.md`): the 24-call route script gave the same answers on
+            # both, and `test_model_gateway_live.py` passes on ours.
             #
-            # `test_the_rendered_model_proxy_is_the_developer_stacks` is what fails if they part.
-            ServiceImage(
+            # `test_the_rendered_model_proxy_is_the_developer_stacks` is what fails if the
+            # developer stack builds anything else.
+            _owned(
                 "litellm",
-                "ghcr.io/berriai/litellm@sha256:d295634e09c648dcdb72c4cc2dd226f5fb87823a73e88cbbed6f205e4deb044b",
+                "deploy/litellm/Dockerfile",
+                own_folder="deploy/litellm",
+                reads_env_file=False,
             ),
             ServiceImage(
                 "whisper",
@@ -1020,8 +1112,15 @@ def compose_services(config: OspreyConfig, images: Sequence[ServiceImage]) -> di
             # built image has a stable local tag that `versions.lock` can name and that a later
             # `docker compose up` resolves without rebuilding. `dockerfile` is relative to
             # `context`, which is the repository root, so it stays repo-root-relative.
-            service["build"] = {"context": entry.build_context, "dockerfile": entry.dockerfile}
-        if entry.owned:
+            stanza: dict[str, Any] = dict(entry.build_stanza())
+            if entry.service in GOVUK_IDENTITY_SERVICES and wants_govuk_identity(config):
+                # ADR-152 decision 14 (the owner's ruling of 21 November 2026): GDS Transport's
+                # files are in the workspace's bundle only for a deployment whose GOV.UK
+                # identity switch is on. Off, no `args` key is written, so a deployment that
+                # does not use it renders byte for byte what it did.
+                stanza["args"] = {"OSPREY_GOVUK_IDENTITY": "1"}
+            service["build"] = stanza
+        if entry.owned and entry.reads_env_file:
             # Without this the deployment's own generated environment file is written and then
             # never reaches a container: the Conduit fail-fasts on a missing `OIDC_JWKS_URL` and
             # restarts forever. Found running the golden path. Needed whether this owned service
@@ -1033,6 +1132,52 @@ def compose_services(config: OspreyConfig, images: Sequence[ServiceImage]) -> di
         # start after they are healthy, not merely after they are created. Found running the golden
         # path: with no ordering it died on `httpx.ConnectError` reaching a Keycloak that was still
         # importing its realm, and then restarted forever.
+        if entry.service == pages_service.SERVICE:
+            # ADR-152 Amendment 3 item 3 (decision 7): the page service's own variables, with
+            # `OSPREY_PAGES_TREE` from the brand and its two secrets by name. Ready when it answers
+            # `/healthz` (a Node image has no `wget`, so the check is Node's own `fetch`); it needs
+            # the session store, and the identity provider it signs people in against where there
+            # is one.
+            signs_in = any(other.service == "keycloak" for other in images)
+            derived = page_addresses.require(config, with_sign_in=signs_in)
+            assert derived is not None
+            service["environment"] = pages_service.service_environment(
+                config, with_sign_in=signs_in
+            )
+            # The map's label glyphs (slice GG5b1): the tiles folder's `fonts/`, read-only, as the
+            # workspace is given it below, where the service's own glyph route reads them
+            # (`OSPREY_PAGES_GLYPHS_DIR`). A GOV.UK deployment whose tree is complete runs no
+            # workspace, so nothing else serves them. An empty folder (before
+            # `scripts.fetch_basemap_glyphs` has run) does not stop the map: every glyph is a 404,
+            # and MapLibre 6.19 draws the labels in a font on the browser's own machine
+            # (`apps/pages/test/csp/map-module-empty-glyphs.spec.ts`).
+            pages_volumes = [
+                f"{host_folder_source(config.components.storage.tiles)}/fonts:"
+                f"{pages_service.GLYPHS_CONTAINER_PATH}:ro"
+            ]
+            if signs_in and derived.trust:
+                # The organisation's own CA, read-only, where `derive` says node is told to look
+                # (as Keycloak's truststore is given it, below): the identity name's certificate
+                # is theirs.
+                assert config.network.tls is not None and config.network.tls.ca
+                pages_volumes.append(f"{config.network.tls.ca}:{derived.trust}:ro")
+            service["volumes"] = pages_volumes
+            service["depends_on"] = {
+                dependency: {"condition": "service_healthy"}
+                for dependency in ("valkey", *(("keycloak",) if signs_in else ()))
+            }
+            service["healthcheck"] = {
+                "test": [
+                    "CMD",
+                    "node",
+                    "-e",
+                    f"fetch('http://127.0.0.1:{pages_service.PAGES_PORT}/healthz')"
+                    ".then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+                ],
+                "interval": "10s",
+                "timeout": "5s",
+                "retries": 6,
+            }
         if entry.service == "workspace":
             # The map's place names: glyph files kept with the basemap, in the tiles folder's
             # `fonts/` (`scripts.fetch_basemap_glyphs`), served by the workspace's nginx at
@@ -1059,6 +1204,8 @@ def compose_services(config: OspreyConfig, images: Sequence[ServiceImage]) -> di
             )
             # ADR-147 decision 1: the maps file and the map key file, on their own volume.
             api_environment["OSPREY_MAP_SETTINGS_DIR"] = MAP_SETTINGS_PATH
+            # ADR-152 Amendment 6 point 3: the appearance file, on its own volume.
+            api_environment["OSPREY_APPEARANCE_SETTINGS_DIR"] = APPEARANCE_SETTINGS_PATH
             # **Round 13cda — the Conduit could not reach a model at all.**
             # `adapters/model_litellm/client.py`'s `LiteLLMConfig.from_env` defaults to
             # `localhost:4000`, which inside the Conduit's own container is the Conduit. Every
@@ -1134,6 +1281,8 @@ def compose_services(config: OspreyConfig, images: Sequence[ServiceImage]) -> di
                 f"{TILES_CONTAINER_PATH}/{TILES_BUILT_SUBDIR}",
                 # ADR-147 decision 1: the maps file and the map key file, the Conduit's alone.
                 f"map-settings:{MAP_SETTINGS_PATH}",
+                # ADR-152 Amendment 6 point 3: the appearance file, the Conduit's alone.
+                f"appearance-settings:{APPEARANCE_SETTINGS_PATH}",
             ]
             service["depends_on"] = {
                 dependency: {"condition": "service_healthy"}
@@ -1173,10 +1322,13 @@ def compose_services(config: OspreyConfig, images: Sequence[ServiceImage]) -> di
                     "OPENSEARCH_JAVA_OPTS": sized.search_java_opts,
                 }
             else:
-                service["command"] = postgres_command(sized)
+                service["command"] = postgres_command(
+                    sized, config.resources.postgres_max_connections
+                )
         elif entry.service == "postgres":
-            # ADR-114 Amendment 43: the connections the product's services may hold, every profile.
-            service["command"] = postgres_command()
+            # ADR-114 Amendment 43: the connections the product's services may hold, every profile;
+            # Amendment 49: the number `resources.postgres_max_connections` sets, when it does.
+            service["command"] = postgres_command(None, config.resources.postgres_max_connections)
         if entry.service == "keycloak":
             # ADR-114 Amendment 4 decision 4: one issuer, whichever door a token came through —
             # the browser's, by name through the proxy, or the services' inside the network.
@@ -1246,10 +1398,7 @@ def compose_services(config: OspreyConfig, images: Sequence[ServiceImage]) -> di
                 str(service["image"]),
                 volume=f"whisper-models:{_HF_CACHE}",
                 entrypoint=["/bin/sh", "-c"],
-                command=[
-                    f"huggingface-cli download {config.models.transcription} "
-                    f"&& chown -R 1000:1000 {_HF_CACHE}"
-                ],
+                command=[_whisper_download_script(config.models.transcription)],
                 user="0",
             )
         services[entry.service] = service
@@ -1293,6 +1442,8 @@ def _render_compose(config: OspreyConfig, images: Sequence[ServiceImage]) -> str
             "ollama-models": {"driver": "local"},
             # ADR-147 decision 1: the maps file and the map key file, the Conduit's alone.
             **({"map-settings": {"driver": "local"}} if "api" in services else {}),
+            # ADR-152 Amendment 6 point 3: the appearance file, the Conduit's alone.
+            **({"appearance-settings": {"driver": "local"}} if "api" in services else {}),
             **({"whisper-models": {"driver": "local"}} if "whisper" in services else {}),
             # ADR-135 Amendment 2 decision 2: the models file, the Conduit's alone.
             **({"model-settings": {"driver": "local"}} if "litellm-db" in services else {}),
@@ -1361,6 +1512,73 @@ POSTGRES_IMAGE = "postgres:16.4"
 _HF_CACHE = "/home/ubuntu/.cache/huggingface"
 
 
+def _whisper_download_script(model: str) -> str:
+    """`whisper-models`' script (NW1, 20 November 2026): the speech model is fetched only when the
+    volume does not already hold all of it, so a start with the model installed needs no network.
+
+    The download tool's own offline mode finds the cached snapshot's folder (with `HF_HUB_OFFLINE=1`
+    it never touches the network; measured in the pinned image with the network off). That alone is
+    not a check that the model is complete: the tool writes the snapshot's folder and its ref
+    before the weights arrive, so a first download cut short leaves a folder the offline mode still
+    returns (measured: a ref and an empty snapshot folder exit 0). So the job also checks, with no
+    network, for the files the speech library itself requires (`faster_whisper.utils`:
+    `config.json`, `model.bin`, `tokenizer.json`, `vocabulary.*`), each present and not empty, and
+    for no half-written blob (`*.incomplete`) beside them.
+
+    Anything less is fetched again online, and the plain tool would not do it: read in the pinned
+    image (`huggingface_hub` 0.33.4, `file_download.py`), a snapshot file or a blob that already
+    exists, even at zero length, is returned as it is and never fetched again, and a half-written
+    blob is cleared only when the same file is being fetched again. So the job first removes the
+    half-written blobs, and then fetches with `--force-download`, which replaces what is there. (The
+    model is about 75 MB, and this path runs only when the model is not whole.) If that fails the
+    job says so in words, rather than leaving a traceback, and exits non-zero so the start fails
+    loudly. `tests/harness/test_start_needs_no_network.py` runs this script against stubs that do
+    not repair what the real tool does not.
+
+    **The snapshot must be the pinned commit (PL11, 21 November 2026).** The snapshot's folder is
+    named for the commit the files were fetched at, so `model_is_complete` also requires that
+    name to be `TRANSCRIPTION_MODEL_REVISIONS[model]` (the commit `06_DECISIONS.md` ADR-020's
+    Stage 2 addendum records). A machine holding another commit fetches again; if the Hub's
+    `main` is no longer the pinned commit the job fails in words, as the Ollama pull does when a
+    tag has moved, rather than serving other weights without a word. This changes what a first
+    start does when upstream moves `main`: it stops, where it served the new weights before."""
+    blobs = f"{_HF_CACHE}/hub/models--{model.replace('/', '--')}/blobs"
+    revision = TRANSCRIPTION_MODEL_REVISIONS[model]
+    return (
+        "model_is_complete() {\n"
+        f'  snapshot="$$(HF_HUB_OFFLINE=1 huggingface-cli download {model} 2>/dev/null'
+        ' | tail -n 1)"\n'
+        '  [ -d "$$snapshot" ] || return 1\n'
+        f'  [ "$$(basename "$$snapshot")" = {revision} ] || return 1\n'
+        "  for file in config.json model.bin tokenizer.json; do\n"
+        '    [ -s "$$snapshot/$$file" ] || return 1\n'
+        "  done\n"
+        '  set -- "$$snapshot"/vocabulary.*\n'
+        '  [ -s "$$1" ] || return 1\n'
+        '  set -- "$$snapshot"/../../blobs/*.incomplete\n'
+        '  [ ! -e "$$1" ] || return 1\n'
+        "}\n"
+        "if model_is_complete; then\n"
+        f"  echo '{model} is already on this machine; nothing to fetch.'\n"
+        "else\n"
+        # With the hub unreachable the tool falls back to whatever the cache holds and exits 0
+        # (measured), so its exit status is not the answer: the completeness check is, run again.
+        f"  rm -f {blobs}/*.incomplete\n"
+        f"  huggingface-cli download --force-download {model} || true\n"
+        "  model_is_complete || {\n"
+        f"    echo 'FATAL: the speech model {model} is not on this machine at the recorded "
+        f"version {revision}, or not all of it, and it could not be fetched. A first start "
+        "needs the network once, to fetch the model weights: connect this machine to the "
+        "network, then start again. If the network is fine, the model moved upstream: update "
+        "TRANSCRIPTION_MODEL_REVISIONS deliberately, do not proceed silently. The weights are "
+        "kept, so later starts need no network.' >&2\n"
+        "    exit 1\n"
+        "  }\n"
+        "fi\n"
+        f"chown -R 1000:1000 {_HF_CACHE}\n"
+    )
+
+
 def _model_download_step(
     image: str, *, volume: str, entrypoint: list[str], command: list[str], user: str | None = None
 ) -> dict[str, Any]:
@@ -1394,6 +1612,8 @@ def egress_needs(config: OspreyConfig) -> set[str]:
         needs |= {"api", "ingest"}  # staging, site images, the tile cache, media: the cloud's S3
     if external.media is not None:
         needs.add("api")  # media on Blob
+    if external.valkey is not None and pages_service.enabled(config):
+        needs.add(pages_service.SERVICE)  # the page service's sessions, in the managed cache
     if config.models.enabled_providers:
         needs.add("litellm")  # the client's own model providers (ADR-135)
     if config.mail is not None or config.governance.organisation_sign_in:
@@ -1410,19 +1630,132 @@ def _place_on_networks(config: OspreyConfig, services: dict[str, Any]) -> None:
     reaching_out = egress_needs(config)
     for name, service in services.items():
         service["networks"] = ["osprey", "egress"] if name in reaching_out else ["osprey"]
+    pages = services.get(pages_service.SERVICE)
+    if pages is not None and "keycloak" in services:
+        # The page service fetches its issuer itself, at sign-in, and the issuer is the public
+        # identity name (openid-client checks the discovery document's `issuer` against the address
+        # it asked, so the Conduit's internal Keycloak address is not one it can be given). The
+        # service stays on the internal network alone (ADR-114 Amendment 7: no route out; not
+        # `egress_needs`): the proxy answers to the identity name inside `osprey`, by the alias
+        # `derive` returns.
+        derived = page_addresses.require(config)
+        assert derived is not None
+        services["proxy"]["networks"] = {
+            "osprey": {"aliases": [derived.identity_alias]},
+            "egress": {},
+        }
 
 
 #: Keycloak's role and database on the deployment's Postgres, made before Keycloak starts and run at
 #: every `up`: created when missing, and the role's password set from the env file each time, so a
 #: password the file changes reaches the role (ADR-114 Amendment 5). psql's own `:'pw'` quoting, so
 #: no password is ever spliced into SQL by the shell.
-_KEYCLOAK_DATABASE_SQL = (
+_KEYCLOAK_DATABASE_SQL_OPENING = (
     "SELECT 'CREATE ROLE keycloak LOGIN' "
     "WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'keycloak')\\gexec\n"
     "ALTER ROLE keycloak WITH LOGIN PASSWORD :'pw';\n"
     "SELECT 'CREATE DATABASE keycloak OWNER keycloak' "
     "WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'keycloak')\\gexec\n"
 )
+
+
+#: **PUBLIC's defaults, taken away from every database the render makes** (AD1c round 10, the
+#: round-9 verifier's finding; ADR-135 Amendment 15 decision 1, "SELECT on exactly two columns ...
+#: and nothing else"). PostgreSQL gives PUBLIC `CONNECT` and `TEMPORARY` on every database and
+#: `EXECUTE` on every function, and one role's `REVOKE` cannot take them from itself alone: the
+#: token reader could log in to the Conduit's and Keycloak's databases and make temporary tables.
+#: So each database the render makes takes both from PUBLIC and grants `CONNECT` by name, **the
+#: grants first** so that a refused revoke never costs a service its own connection. `db` is the
+#: psql variable the block is about.
+#:
+#: What each service connects as, read before this was written: the gateway as `litellm` to
+#: `litellm` (`DATABASE_URL`) and the token reader to it; Keycloak as `keycloak` to `keycloak`
+#: (`KC_DB_URL`); the Conduit's services (the Conduit, report-sync, the workers) and Superset's own
+#: metadata database as the login the steps run as (`POSTGRES_USER`); and Superset reads the report
+#: mart as `REPORT_MART_READER` (`deploy/superset/osprey_entrypoint.py`) in the Conduit's database,
+#: so that role is granted `CONNECT` by name where it exists (`report_sync.mart.Mart.ensure_reader`
+#: grants it when it makes the role). **On a managed server** a login may not own every database: a
+#: revoke it may not make leaves PUBLIC's grant in place, and the step says so in words (the
+#: catalogue is asked after, so the words are only ever true) on its error output and goes on. It
+#: never stops the gateway. The `postgres` and `template1` databases the server makes itself are
+#: not made by the deployment and are not changed. **The other databases the deployment's own code
+#: makes on the server are closed where each is made** (AD1c round 11: the owner's ruling of 25
+#: November 2026): Superset's metadata database by its entrypoint
+#: (`deploy/superset/osprey_entrypoint.py`, `close_to_public`, at every start of Superset, which
+#: makes that database after this step has run) and each database the restore makes by
+#: `harness.restore` (`public_closing_command`). `tests/harness/test_gateway_token_reader_role.py`
+#: reads every maker from the code (`census`) and fails for one that does not close what it makes.
+_CLOSED_DATABASE_WORDS = (
+    "\\warn this login could not take CONNECT and TEMPORARY from PUBLIC on the database :db, "
+    "so every role can still connect to it and make temporary tables there, the token reader "
+    "included, and the gateway is not stopped. A login that owns :db can run "
+    "REVOKE CONNECT, TEMPORARY ON DATABASE :db FROM PUBLIC.\n"
+)
+
+
+def _database_closed_to_public(*, name: str, roles: Sequence[str], extra: str = "") -> str:
+    """The psql text that closes the database `name` to PUBLIC and opens it by name to `roles` (and
+    to the login the step runs as). `name` is a literal, or `:cdb` (the variable the Conduit's
+    database name arrives in). `extra` is more statements that use `:"db"` (the mart reader's
+    grant)."""
+    grants = "".join(f'GRANT CONNECT ON DATABASE :"db" TO {role};\n' for role in roles)
+    return (
+        f"\\set db {name}\n"
+        'GRANT CONNECT ON DATABASE :"db" TO CURRENT_USER;\n'
+        + grants
+        + extra
+        + _PUBLIC_REVOKE
+        + "SELECT NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db') AS db_missing, "
+        "EXISTS (SELECT FROM pg_database d, "
+        "aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba))) a "
+        "WHERE d.datname = :'db' AND a.grantee = 0 "
+        "AND a.privilege_type IN ('CONNECT', 'TEMPORARY')) AS db_open \\gset\n"
+        "\\if :db_missing\n"
+        "\\warn the database :db does not exist on this server, so it was not closed to PUBLIC\n"
+        "\\elif :db_open\n" + _CLOSED_DATABASE_WORDS + "\\endif\n"
+    )
+
+
+#: The revoke itself, one statement on one line (a test takes it out to show its probes red).
+_PUBLIC_REVOKE = 'REVOKE CONNECT, TEMPORARY ON DATABASE :"db" FROM PUBLIC;\n'
+
+#: The Conduit's own database (the postgres image makes it) and the report mart's reader (made by
+#: report-sync when reporting is on): PUBLIC's defaults off, `CONNECT` to the step's login and to
+#: the mart's reader where that role exists. The step is given both names
+#: (`_conduit_database_variables`).
+_CONDUIT_DATABASE_CLOSED = _database_closed_to_public(
+    name=":cdb",
+    roles=(),
+    extra=(
+        "SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db', :'mart') "
+        "WHERE EXISTS (SELECT FROM pg_roles WHERE rolname = :'mart')\\gexec\n"
+    ),
+)
+
+_KEYCLOAK_DATABASE_SQL = (
+    _KEYCLOAK_DATABASE_SQL_OPENING
+    + "\\set VERBOSITY terse\n"
+    + "\\set ON_ERROR_STOP off\n"
+    + _database_closed_to_public(name="keycloak", roles=("keycloak",))
+    + _CONDUIT_DATABASE_CLOSED
+)
+
+#: The report mart's reader: the one name `harness.reporting` writes (`REPORT_MART_READER=`) and
+#: report-sync and Superset read. A literal in the step, not a variable of its own: a variable would
+#: be one more key in the cluster's Secret and the cloud platform's, for a name the product never
+#: varies (and `Mart.ensure_reader` grants whatever name it is given, at every report-sync start).
+MART_READER = "osprey_reports_reader"
+
+#: What the database steps are given for that: the Conduit's database name (`OSPREY_POSTGRES_DB`,
+#: the name the postgres image makes it under and every service reads; on a managed server it
+#: defaults to the configured database) and the mart reader's name.
+_CONDUIT_DATABASE_PSQL_VARIABLES = f'-v cdb="$$OSPREY_POSTGRES_DB" -v mart={MART_READER} '
+
+
+def _conduit_database_variables(config: OspreyConfig) -> dict[str, str]:
+    managed = config.external.postgres
+    database = managed.database if managed is not None else "osprey"
+    return {"OSPREY_POSTGRES_DB": "${OSPREY_POSTGRES_DB:-" + database + "}"}
 
 
 def _keycloak_database_step(config: OspreyConfig) -> dict[str, object]:
@@ -1433,7 +1766,10 @@ def _keycloak_database_step(config: OspreyConfig) -> dict[str, object]:
     host, port = (managed.host, managed.port) if managed is not None else ("postgres", 5432)
     script = (
         f'psql -h {host} -p {port} -U "$$OSPREY_POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 '
-        "-v pw=\"$$OSPREY_KEYCLOAK_DB_PASSWORD\" <<'SQL'\n" + _KEYCLOAK_DATABASE_SQL + "SQL\n"
+        + _CONDUIT_DATABASE_PSQL_VARIABLES
+        + "-v pw=\"$$OSPREY_KEYCLOAK_DB_PASSWORD\" <<'SQL'\n"
+        + _KEYCLOAK_DATABASE_SQL
+        + "SQL\n"
     )
     step: dict[str, object] = {
         "restart": "no",
@@ -1444,6 +1780,7 @@ def _keycloak_database_step(config: OspreyConfig) -> dict[str, object]:
             "OSPREY_POSTGRES_USER": "${OSPREY_POSTGRES_USER:-osprey}",
             "PGPASSWORD": "${OSPREY_POSTGRES_PASSWORD:?set in the deployment env file}",
             "OSPREY_KEYCLOAK_DB_PASSWORD": "${OSPREY_KEYCLOAK_DB_PASSWORD:?set in the env file}",
+            **_conduit_database_variables(config),
             **({"PGSSLMODE": managed.sslmode} if managed is not None else {}),
         },
         "depends_on": {"postgres": {"condition": "service_healthy"}},
@@ -1451,16 +1788,182 @@ def _keycloak_database_step(config: OspreyConfig) -> dict[str, object]:
     return step
 
 
+_DEFAULT_PRIVILEGES_WORDS = (
+    "\\warn this login could not set the default privileges that keep EXECUTE on new functions "
+    "in the database litellm from PUBLIC, so a function made later can be run by every role, the "
+    "token reader included, and the gateway is not stopped\n"
+)
+
+_FUNCTIONS_CLOSED = (
+    "REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;\n"
+    f"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {GATEWAY_TOKENS_ROLE};\n"
+    "SELECT count(*) > 0 AS functions_open FROM pg_proc p, "
+    "aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a "
+    "WHERE p.pronamespace = 'public'::regnamespace AND a.grantee = 0 "
+    "AND a.privilege_type = 'EXECUTE' \\gset\n"
+    "\\if :functions_open\n"
+    "\\warn this login could not take EXECUTE on the functions in the schema public of the "
+    "database litellm from PUBLIC, so every role, the token reader included, can still run "
+    "them, and the gateway is not stopped\n"
+    "\\endif\n"
+    "ALTER DEFAULT PRIVILEGES FOR ROLE litellm REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;\n"
+    "\\if :ERROR\n" + _DEFAULT_PRIVILEGES_WORDS + "\\endif\n"
+    "ALTER DEFAULT PRIVILEGES FOR ROLE litellm REVOKE EXECUTE ON FUNCTIONS FROM "
+    f"{GATEWAY_TOKENS_ROLE};\n"
+    "ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;\n"
+    "\\if :ERROR\n" + _DEFAULT_PRIVILEGES_WORDS + "\\endif\n"
+)
+
+
 #: The gateway's role and database (ADR-135 Amendment 2 decision 3), made as Keycloak's are: its
 #: own, so its start-up schema diff (measured) can touch nothing of the Conduit's, and the
 #: Conduit's login cannot read the sealed keys.
+#:
+#: **And the read-only role (Amendment 15).** `litellm_token_reader` holds `SELECT` on exactly two
+#: columns of the token table, `token` (the stored SHA-256 hash: `PrismaClient.insert_data` of the
+#: pinned LiteLLM 1.101.0 hashes before it stores, and the proxy refuses a bearer that does not
+#: start `sk-`) and `metadata` (the engine's tag), by a grant on those columns so that the database
+#: itself refuses `key_name` (part of a key), every other column, every other table and every write.
+#: The role cannot log in with a password the step does not set, is read-only by default, and holds
+#: no other privilege (`tests/harness/test_gateway_token_reader_role.py` shows each refusal on a
+#: real PostgreSQL, as a superuser and as a managed server's login). The gateway makes its table
+#: when it first starts, after this step has run, so the grant is made only when the table exists,
+#: and the step runs again at every `up`: a first start's grant lands at the next one, and the
+#: Conduit says so in words until it has (it removes nothing meanwhile). A grant made wider by hand
+#: is narrowed by the next run (the revoke first).
+#:
+#: **No attribute is named.** A role made by `CREATE ROLE ... LOGIN` is already without superuser,
+#: database, role, replication and row-security powers, and `ALTER ROLE` names only the password
+#: after that. PostgreSQL refuses an `ALTER ROLE` that names `SUPERUSER` or `REPLICATION`, even to
+#: turn it off, unless the login is a superuser (and `BYPASSRLS` unless it holds it), and a managed
+#: server's login is not one (`harness/cloud_platform`, `_grant_what_it_owns`): naming them stopped
+#: the step, and so the gateway, there (found by the round-4 verifier).
+#:
+#: **What stops the gateway and what does not.** The gateway's own role and database are made with
+#: `ON_ERROR_STOP` on: if they cannot be, the gateway cannot start and the step says so. Everything
+#: that makes the read-only role is run after `\set ON_ERROR_STOP off`: a statement of it that the
+#: login is refused (the role already exists with a power the login may not change, a grant the
+#: login may not make) is that statement's own error and no more, the step still exits 0 and the
+#: gateway starts, and the Conduit says in words that it cannot read until the role is right.
+#:
+#: **The reader's password is in no SQL the server is sent.** psql puts `:'name'` into the
+#: statement as a quoted literal, and PostgreSQL writes a statement it refuses to its log in full
+#: (`log_min_error_statement`, `error` by default), and every statement with `log_statement`: a
+#: password given that way is in the server's log, on a managed server in the provider's, at every
+#: `up` (found by the round-5 verifier). So the step sends a **SCRAM-SHA-256 verifier** made in the
+#: step itself (`_VERIFIER_PERL`: PBKDF2-HMAC-SHA256, 4096 iterations, a random salt; the password
+#: is read from the environment by that one command and never given to psql, to a command line or
+#: to the server). PostgreSQL stores a verifier given to `ALTER ROLE ... PASSWORD` as it is, on any
+#: server whatever its `password_encryption`, and a client logs in with the password against it. A
+#: verifier cannot log in: SCRAM proves knowledge of the password, and the stored key cannot be
+#: turned into the client's proof. If the verifier cannot be made the role keeps no password (it
+#: cannot log in), the step says so on its error output and exits 0, as for any statement of this
+#: role. `VERBOSITY terse` so that no statement is ever echoed with an error.
 _GATEWAY_DATABASE_SQL = (
+    "\\set VERBOSITY terse\n"
     "SELECT 'CREATE ROLE litellm LOGIN' "
     "WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'litellm')\\gexec\n"
     "ALTER ROLE litellm WITH LOGIN PASSWORD :'pw';\n"
     "SELECT 'CREATE DATABASE litellm OWNER litellm' "
     "WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'litellm')\\gexec\n"
+    "\\set ON_ERROR_STOP off\n"
+    f"SELECT 'CREATE ROLE {GATEWAY_TOKENS_ROLE} LOGIN' "
+    f"WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{GATEWAY_TOKENS_ROLE}')\\gexec\n"
+    # `rv` is the verifier (not a secret), empty when it could not be made.
+    "SELECT :'rv' <> '' AS has_verifier \\gset\n"
+    "\\if :has_verifier\n"
+    f"ALTER ROLE {GATEWAY_TOKENS_ROLE} PASSWORD :'rv';\n"
+    "\\endif\n"
+    f"ALTER ROLE {GATEWAY_TOKENS_ROLE} SET default_transaction_read_only = on;\n"
+    "\\connect litellm\n"
+    # Before PostgreSQL 15 every role may create in `public`: the gateway's own role is given that
+    # by name and the public's taken away, so the reader can write nothing, not even a table.
+    "GRANT CREATE ON SCHEMA public TO litellm;\n"
+    "REVOKE CREATE ON SCHEMA public FROM PUBLIC;\n"
+    f"GRANT USAGE ON SCHEMA public TO {GATEWAY_TOKENS_ROLE};\n"
+    f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {GATEWAY_TOKENS_ROLE};\n"
+    "SELECT to_regclass('public.\"LiteLLM_VerificationToken\"') IS NOT NULL AS has_table \\gset\n"
+    "\\if :has_table\n"
+    f'GRANT SELECT (token, metadata) ON "LiteLLM_VerificationToken" TO {GATEWAY_TOKENS_ROLE};\n'
+    "\\endif\n"
+    # EXECUTE on a function goes to PUBLIC when the function is made (round 10): taken from PUBLIC
+    # on the functions there now, and, by default privileges, on every one the gateway's role or
+    # this login makes from here on. The reader is named as well, which is only the same, said
+    # twice.
+    + _FUNCTIONS_CLOSED
+    # PUBLIC's CONNECT and TEMPORARY on this database, and on the Conduit's: last, after every
+    # statement that needs a connection to `litellm`.
+    + _database_closed_to_public(name="litellm", roles=("litellm", GATEWAY_TOKENS_ROLE))
+    + _CONDUIT_DATABASE_CLOSED
 )
+
+#: The command that makes the reader's SCRAM-SHA-256 verifier (RFC 7677 and PostgreSQL's own
+#: `scram_build_secret`): `SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>:<ServerKey>`. It reads the
+#: password from the environment and prints the verifier alone. Perl, because the pinned `postgres`
+#: image has it (with `Digest::SHA` and `MIME::Base64`, which its `sh` does not) and has no Python.
+#: **Measured, not assumed** (AD1c round 10): `test_the_verifier_command_runs_in_the_pinned_image`
+#: runs this command in that image and checks what it prints against a verifier recomputed in
+#: Python.
+#: It names the password's variable and nothing else in the step does. It holds no `$(`, which a
+#: chart would read as a variable (`harness.cluster`).
+_VERIFIER_PERL = (
+    "use strict; use warnings;\n"
+    "use Digest::SHA qw(hmac_sha256 sha256);\n"
+    "use MIME::Base64 qw(encode_base64);\n"
+    f"my $pw = $ENV{{{GATEWAY_TOKENS_READ_PASSWORD}}};\n"
+    'die "no password to make a verifier from\\n" unless defined $pw && length $pw;\n'
+    "open(my $fh, '<', '/dev/urandom') or die \"no random source\\n\";\n"
+    "binmode $fh;\n"
+    'read($fh, my $salt, 16) == 16 or die "no random salt\\n";\n'
+    "close $fh;\n"
+    "my $u = hmac_sha256($salt . pack('N', 1), $pw);\n"
+    "my $salted = $u;\n"
+    "for my $i (2 .. 4096) { $u = hmac_sha256($u, $pw); $salted ^= $u; }\n"
+    "my $stored = sha256(hmac_sha256('Client Key', $salted));\n"
+    "my $server = hmac_sha256('Server Key', $salted);\n"
+    "my @parts = map { encode_base64($_, '') } ($salt, $stored, $server);\n"
+    "print 'SCRAM-SHA-256$4096:' . $parts[0] . '$' . $parts[1] . ':' . $parts[2];\n"
+)
+
+
+#: The step's first lines as compose is given them (`$$` is compose's escape): the command that
+#: makes the verifier into `rv`, or says on the error output that the role has no password. Not a
+#: line of it reaches psql.
+_VERIFIER_COMMAND = (
+    "rv=$$(perl <<'PL'\n"
+    + _VERIFIER_PERL.replace("$", "$$")
+    + "PL\n"
+    + ") || { rv=''; echo 'the token reader role has no password: its verifier could not be "
+    + "made' >&2; }\n"
+)
+
+
+def verifier_check_script() -> str:
+    """The step's own verifier command, as a container's `sh` runs it (compose's `$$` made `$`), and
+    then `printf` of what it made: what `tests/harness/test_gateway_token_reader_role.py` runs in
+    the pinned `postgres` image (AD1c round 10), and the only script the Docker guard's one
+    exemption for that test lets through (`tests/local_docker_guard.py`). It prints the verifier
+    alone, or nothing when it could not be made."""
+    return _VERIFIER_COMMAND.replace("$$", "$") + "printf '%s' \"$rv\"\n"
+
+
+def _tokens_reader_password(config: OspreyConfig) -> str:
+    """How the `litellm-db` step is given the token reader's password (Amendment 15).
+
+    **On compose it is optional** (`:-`): a deployment made before the read-only role holds no such
+    line, `ospreyflow update` and `start --build` never mint a secret (ADR-114 Amendment 39) and
+    refuse a compose file that requires a name the deployment lacks, so a required name would
+    refuse every existing deployment's upgrade until an `apply`. Empty, the verifier cannot be
+    made, the role keeps no password (it cannot log in), the step still exits 0, and the Conduit
+    says in words that it cannot read the tokens and to run `ospreyflow apply`, which mints one.
+
+    **On the cluster it stays required** (`:?`): the chart's secret keys are read from the compose
+    file's required names (`harness.cluster`), the installer mints every one (`cluster_install`),
+    and an optional name would leave the key out of the chart's secret, so the Conduit could never
+    be given it."""
+    if config.profile.value == "cluster":
+        return "${" + GATEWAY_TOKENS_READ_PASSWORD + ":?set in the env file}"
+    return "${" + GATEWAY_TOKENS_READ_PASSWORD + ":-}"
 
 
 def _gateway_database(config: OspreyConfig, services: dict[str, Any]) -> None:
@@ -1488,10 +1991,15 @@ def _gateway_database(config: OspreyConfig, services: dict[str, Any]) -> None:
         "litellm-db": {"condition": "service_completed_successfully"},
     }
     script = (
-        f'psql -h {host} -p {port} -U "$$OSPREY_POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 '
+        # The verifier first (`$$` is compose's escape, and `$$(` too: the chart's own handling of
+        # it is in `harness.cluster`). A failure to make it leaves the role without a password,
+        # said on the step's error output, and never stops the step.
+        _VERIFIER_COMMAND
+        + f'psql -h {host} -p {port} -U "$$OSPREY_POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 '
+        + _CONDUIT_DATABASE_PSQL_VARIABLES
         + '-v pw="$$'
         + GATEWAY_DB_PASSWORD
-        + '" <<'
+        + '" -v rv="$$rv" <<'
         + "'SQL'\n"
         + _GATEWAY_DATABASE_SQL
         + "SQL\n"
@@ -1505,6 +2013,8 @@ def _gateway_database(config: OspreyConfig, services: dict[str, Any]) -> None:
             "OSPREY_POSTGRES_USER": "${OSPREY_POSTGRES_USER:-osprey}",
             "PGPASSWORD": "${OSPREY_POSTGRES_PASSWORD:?set in the deployment env file}",
             GATEWAY_DB_PASSWORD: "${" + GATEWAY_DB_PASSWORD + ":?set in the env file}",
+            GATEWAY_TOKENS_READ_PASSWORD: _tokens_reader_password(config),
+            **_conduit_database_variables(config),
             **({"PGSSLMODE": managed.sslmode} if managed is not None else {}),
         },
         "depends_on": {"postgres": {"condition": "service_healthy"}},
@@ -1521,6 +2031,9 @@ def _gateway_database(config: OspreyConfig, services: dict[str, Any]) -> None:
         environment.update({GATEWAY_SALT: "", GATEWAY_DB_PASSWORD: ""})
         if name != "api":
             environment[GATEWAY_MASTER] = ""
+            # Amendment 15: the Conduit alone reads the gateway's database through the read-only
+            # role.
+            environment[GATEWAY_TOKENS_READ_PASSWORD] = ""
         service["environment"] = environment
 
 
@@ -1761,12 +2274,12 @@ def _render_versions_lock(
                     "digest": "local-build",
                     "source": "local-build",
                     "built_from_git_sha": sha,
-                    "build_context": entry.build_context,
-                    "dockerfile": entry.dockerfile,
+                    "build_context": entry.build_stanza()["context"],
+                    "dockerfile": entry.build_stanza()["dockerfile"],
                 }
             )
             continue
-        # A reference pinned by digest (`ghcr.io/berriai/litellm@sha256:…`) already names the one
+        # A reference pinned by digest (`ollama/ollama@sha256:…`) already names the one
         # image it can ever be, so its digest is read from the reference and no registry is asked:
         # asking added only a way to fail. CI run 43413711132 (13 November 2026) refused to render
         # because ghcr.io did not answer in time for two such references.
@@ -1933,6 +2446,10 @@ def render(
     `"registry"`) rather than this function silently mislabelling a registry-resolved digest as a
     local-daemon one.
     """
+    # ADR-152 Amendment 3 item 4: a GOV.UK deployment whose tree is complete and whose page service
+    # is not enabled is refused in words, in every shape, before anything is rendered; so is a page
+    # service whose address cannot sign anyone in (`harness.page_addresses`, the one place).
+    page_addresses.require(config)
     if resolver is None:
         resolver = (
             unresolved_digest_resolver if allow_unpinned else daemon_then_registry_digest_resolver
@@ -1957,6 +2474,10 @@ def render(
                 resolved_source_label=resolved_source_label,
             ),
         )
+    if wants_govuk_identity(config) and any(
+        i.service in GOVUK_IDENTITY_SERVICES and not i.building for i in images
+    ):
+        raise GovukIdentityNeedsABuild
     if config.profile is Profile.CLUSTER:
         # 05 §3b: the chart's values, translated from the same services (`harness/cluster.py`).
         from harness.cluster import render_cluster
@@ -2014,7 +2535,9 @@ def load_config(path: Path) -> OspreyConfig:
     function had not."""
     if not path.exists():
         return OspreyConfig()
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    # ADR-152 Amendment 3 item 1: `load_osprey_yaml`, not `yaml.safe_load`, so an unquoted `yes` or
+    # `on` in `pages.enabled` is refused in words rather than read as `true`.
+    raw = load_osprey_yaml(path.read_text(encoding="utf-8"))
     config = OspreyConfig.model_validate(raw)
     # ADR-143 Amendment 6: a scheme file named by `grading.scheme` is read beside this file.
     config.grading.read_file(path.parent)

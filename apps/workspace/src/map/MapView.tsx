@@ -25,9 +25,14 @@
 // distinct gap (absent vs. dimmed for an unplaceable node) remains open,
 // named here so it is not mistaken for finished.
 // ADR-086 Amendment 1: the library's layer, kept here with its y no longer tied to the box's height.
-import bindMaplibreLayer from "./sigmaMaplibreLayer";
+// `@sigma/layer-maplibre` 4.0.1 (slice WS4b; ADR-152 decision 9; draft question 4(a)), in place of the local port of
+// 3.0.0 that ADR-086 Amendment 1 kept: 4.0.1 flips y by a constant (the port's first change) and frames the graph in a
+// fixed Mercator box, so a node's place no longer depends on the size of the map. It fixes pitch at 0 and turns
+// rotation off itself, as the port did.
+import bindMaplibreLayer from "@sigma/layer-maplibre";
 import Graph from "graphology";
-import maplibregl from "maplibre-gl";
+// 6.x is ESM only and has no default export (its 6.0.0 release notes).
+import * as maplibregl from "maplibre-gl";
 import type {
   GeoJSONSource,
   Map as MapLibreMap,
@@ -35,7 +40,7 @@ import type {
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol as PMTilesProtocol } from "pmtiles";
-import Sigma from "sigma";
+import Sigma, { DEFAULT_STYLES } from "sigma";
 import { useEffect, useRef, useState } from "react";
 
 import type {
@@ -43,11 +48,16 @@ import type {
   PublicMapProvider,
   Sighting,
 } from "../../../../packages/schemas/generated";
-import { activePalette } from "../color/palette";
-import { currentTheme, onThemeChange } from "../theme/theme";
-import type { WorkingSetGraph } from "../workingset/store";
+import { PLACE_ZOOM } from "@ospreyflow/glass-shared";
+import {
+  activePalette,
+  currentTheme,
+  onThemeChange,
+  conduitRequest,
+  type WorkingSetGraph,
+} from "@ospreyflow/glass-shared";
 import { BasemapUnavailableError, checkBasemapAvailable } from "./basemapAvailability";
-import { conduitRequest } from "./conduitRequest";
+import { selfHostMaplibreWorker } from "./maplibreWorker";
 import {
   BasemapSwitch,
   CaseGazetteerPanel,
@@ -59,6 +69,24 @@ import { mapStart, type BasemapCentre } from "./mapStart";
 import { overlayColours } from "./overlayColours";
 import { registerAuthorisedPmtilesSource } from "./pmtilesAuth";
 import { glyphsServed, resolveBundledStyle, resolvePmtilesSourceUrl } from "./style";
+
+// Before any map is made (ADR-014 Amendment 2): the worker is the Glass's own file.
+selfHostMaplibreWorker();
+
+/** Every setting the Map view gives Sigma (`keyboard/sigma-settings.spec.ts` reads each back from a live renderer). */
+export const MAP_SIGMA_SETTINGS = {
+  // The markers are drawn at the fixed size 6 above, which sits under sigma's own
+  // label threshold — every plotted place deserves its name.
+  labelRenderedSizeThreshold: 5,
+  // Sigma 3's default, which the markers' size 6 has always meant: screen pixels. Sigma 4's default is "positions"
+  // (graph units), which drew each marker over the whole map (WS4b, the comparison's map scene).
+  itemSizesReference: "screen",
+  // `@sigma/layer-maplibre` 4.0.1 frames the graph in the whole world's Mercator box, so a few nearby places need a
+  // camera ratio near 1e-4, and Sigma's own size-by-zoom (size / sqrt(ratio)) drew each marker a hundred times larger.
+  // The local port of 3.0.0 framed the plotted places themselves (a ratio near 1, a marker about 5.4 pixels across
+  // at the fitted view). A marker is its size at every zoom (WS4b; a choice for the owner, in the away report).
+  zoomToSizeRatioFunction: () => 1,
+} as const;
 
 const GEO_BINS_SOURCE_ID = "ospreyflow-geo-bins";
 const GEO_BINS_LAYER_ID = "ospreyflow-geo-bins-heat";
@@ -134,6 +162,15 @@ function ensurePmtilesProtocolRegistered(): PMTilesProtocol {
   return protocol;
 }
 
+/** Whether this browser offers WebGL 2, which both drawing libraries need (MapLibre 6; Sigma 4). */
+function webgl2Available(): boolean {
+  try {
+    return document.createElement("canvas").getContext("webgl2") !== null;
+  } catch {
+    return false;
+  }
+}
+
 function buildMapGraph(
   graph: WorkingSetGraph,
   nodeCoordinates: ReadonlyMap<string, { lat: number; lng: number }>,
@@ -177,7 +214,7 @@ export interface MapViewProps {
   provider: PublicMapProvider;
   nodeCoordinates: ReadonlyMap<string, { lat: number; lng: number }>;
   /** Attached to every request MapLibre makes to `apiBaseUrl` — currently
-   * only the site-image proxy route (`site/api.ts`'s `siteImageUrl`)
+   * only the site-image proxy route (`packages/glass-shared/src/site/api.ts`'s `siteImageUrl`)
    * needs this, since MapLibre's native `image` source has no other way
    * to carry a bearer token. Both optional: a caller with no site feature
    * mounted (or no `apiBaseUrl` to compare against) gets plain requests,
@@ -221,8 +258,6 @@ export interface MapViewProps {
   gazetteers?: GazetteerControls;
 }
 
-/** How close a found place is shown: a village fills the view, a city's centre is legible. */
-export const PLACE_ZOOM = 13;
 
 const EMPTY_GEO_BINS: readonly GeoBin[] = [];
 
@@ -268,6 +303,9 @@ export function MapView({
   // finding, 23 September 2026: a missing local PMTiles build used to leave this view a silent
   // blank canvas rather than telling the operator what to do about it.
   const [basemapUnavailable, setBasemapUnavailable] = useState<string | null>(null);
+  // Set when MapLibre cannot start a graphics context (ADR-014 Amendment 2): 6.x dropped WebGL 1, so a
+  // browser or device without WebGL 2 would otherwise leave this view a blank panel.
+  const [noWebgl2, setNoWebgl2] = useState(false);
   // Nothing in the view has a map position (`mapStart.ts`): said in words over the map.
   const [nothingPlaced, setNothingPlaced] = useState(false);
   // Holds the real teardown for whichever mount actually ran — `mount()` below is async (the
@@ -283,6 +321,7 @@ export function MapView({
     if (!containerRef.current) return;
     const SEQ_HEX = activePalette().seq;
     setBasemapUnavailable(null);
+    setNoWebgl2(false);
     let cancelled = false;
 
     async function mount(): Promise<void> {
@@ -316,6 +355,12 @@ export function MapView({
         }
       }
       if (cancelled || !containerRef.current) return;
+      // Sigma 4 needs WebGL 2 as MapLibre 6 does (WS4b; Sigma 3 ran on WebGL 1), and its constructor, which runs first,
+      // throws without it: asked here, so the view says so in words rather than going blank.
+      if (!webgl2Available()) {
+        setNoWebgl2(true);
+        return;
+      }
 
       const mapGraph = buildMapGraph(graph, nodeCoordinates);
       setNothingPlaced(mapGraph.order === 0);
@@ -329,21 +374,23 @@ export function MapView({
       const sigma =
         start.kind === "fit"
           ? new Sigma<MapNodeAttributes, MapEdgeAttributes>(mapGraph, containerRef.current, {
-              defaultNodeColor: overlay.marker,
-              defaultEdgeColor: overlay.link,
-              labelColor: { color: overlay.label },
-              // The markers are drawn at the fixed size 6 above, which sits under sigma's own
-              // label threshold — every plotted place deserves its name.
-              labelRenderedSizeThreshold: 5,
+              // Sigma 4 takes colours as styles (Sigma 3 took `defaultNodeColor` and the like as settings).
+              styles: {
+                nodes: [
+                  DEFAULT_STYLES.nodes,
+                  { color: { attribute: "color", defaultValue: overlay.marker }, labelColor: overlay.label },
+                ],
+                edges: [DEFAULT_STYLES.edges, { color: { attribute: "color", defaultValue: overlay.link } }],
+              },
+              // Sigma 4 reads its settings here only (GG2a's finding; `keyboard/sigma-settings.spec.ts`).
+              settings: MAP_SIGMA_SETTINGS,
             })
           : null;
       sigma?.on("clickNode", ({ node }) => onNodeClickRef.current?.(node));
 
-      // `attributionControl: false` is this checkpoint's mitigation for
-      // CVE-2026-85061 (spec/06_DECISIONS.md, ADR-014 amendment) — MapLibre's
-      // own control renders attribution HTML through the broken
-      // `DOM.sanitize()` path; this component renders the same text itself,
-      // below, as a plain (never `innerHTML`) node instead.
+      // `attributionControl: false` stays on 6.x (ADR-014 Amendment 2, decision 2): CVE-2026-85061 is
+      // fixed from 6.4.1, but the trust boundary is now the library's allow list, and this component's
+      // own text node, below, needs no trust in it — no attribution string reaches `innerHTML`.
       //
       // `bindMaplibreLayer`'s own type declares its `sigma` parameter as the
       // library's default-generic `Sigma` (`Sigma<Attributes, Attributes,
@@ -354,7 +401,7 @@ export function MapView({
       // reads `attrs.lat`/`attrs.lng` off nodes generically.
       // `transformRequest` attaches the bearer token to any request MapLibre
       // makes to this deployment's own API — currently only the site-image
-      // proxy route (`site/api.ts`'s `siteImageUrl`), since that is the one
+      // proxy route (`packages/glass-shared/src/site/api.ts`'s `siteImageUrl`), since that is the one
       // MapLibre-fetched resource this checkpoint puts behind auth. Inert
       // for the PMTiles basemap (fetched through the `pmtiles://` protocol
       // handler, never this callback) and for any tier 3/4 provider's URL,
@@ -365,19 +412,31 @@ export function MapView({
         : undefined;
 
       const mapOptions = { style, attributionControl: false as const, transformRequest };
-      const layer =
-        sigma !== null
-          ? bindMaplibreLayer(sigma as unknown as Sigma, { mapOptions })
-          : {
-              // Nothing to plot: the graph layer would fit the camera to an undefined box.
-              map: new maplibregl.Map({
-                container: containerRef.current,
-                center: start.kind === "view" ? start.center : [0, 0],
-                zoom: start.kind === "view" ? start.zoom : 1,
-                ...mapOptions,
-              }),
-              clean: () => undefined,
-            };
+      let layer: { map: MapLibreMap; clean: () => void };
+      try {
+        layer =
+          sigma !== null
+            ? bindMaplibreLayer(sigma as unknown as Sigma, { mapOptions })
+            : {
+                // Nothing to plot: the graph layer would fit the camera to an undefined box.
+                map: new maplibregl.Map({
+                  container: containerRef.current,
+                  center: start.kind === "view" ? start.center : [0, 0],
+                  zoom: start.kind === "view" ? start.zoom : 1,
+                  ...mapOptions,
+                }),
+                clean: () => undefined,
+              };
+      } catch (err) {
+        // 6.x needs WebGL 2 and its `Map` throws this without it (ADR-014 Amendment 2, decision 4).
+        // Anything else is not this view's to hide.
+        sigma?.kill();
+        if (err instanceof maplibregl.GPUInitializationError) {
+          if (!cancelled) setNoWebgl2(true);
+          return;
+        }
+        throw err;
+      }
       mapRef.current = layer.map;
       // The graph layer fits the camera to the plotted nodes' own box exactly (its `fitBounds`
       // runs with no padding), so a boundary marker and its label sat clipped at the viewport
@@ -386,6 +445,11 @@ export function MapView({
       if (sigma !== null) {
         const camera = sigma.getCamera();
         camera.setState({ ratio: camera.ratio * 1.25 });
+        // `@sigma/layer-maplibre` 4.0.1 moves the map after the camera only on a render once the map has loaded (its own
+        // `load` handler, added in `bindMaplibreLayer`, comes first), and this ease is drawn before then: without one
+        // more render the map keeps the view before the ease, every marker off its place (WS4b; `map-tiles.spec.ts`,
+        // "each marker is drawn on its place on the map").
+        layer.map.once("load", () => sigma.scheduleRender());
       }
       onMapReady?.(layer.map);
 
@@ -502,7 +566,7 @@ export function MapView({
         style={{
           width: "100%",
           height: "100%",
-          display: basemapUnavailable ? "none" : undefined,
+          display: basemapUnavailable || noWebgl2 ? "none" : undefined,
         }}
       />
       {/* Stage 3a's own rehearsal finding, 23 September 2026: a missing local PMTiles build
@@ -532,7 +596,33 @@ export function MapView({
           </span>
         </div>
       )}
-      {!basemapUnavailable && (
+      {/* MapLibre 6 needs WebGL 2 (ADR-014 Amendment 2): said in words, with what the person can do. */}
+      {noWebgl2 && (
+        <div
+          role="alert"
+          style={{
+            position: "absolute",
+            inset: 0,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            padding: 24,
+            textAlign: "center",
+            color: "var(--text-primary)",
+            background: "var(--surface-app)",
+          }}
+        >
+          <strong style={{ color: "var(--warning)" }}>The map needs WebGL 2</strong>
+          <span style={{ fontSize: "var(--fs-11)", color: "var(--text-secondary)" }}>
+            This browser or device does not offer WebGL 2, so the map cannot be drawn. Try another browser, update
+            this one, or turn on hardware acceleration in its settings. The graph and the other views are not
+            affected.
+          </span>
+        </div>
+      )}
+      {!basemapUnavailable && !noWebgl2 && (
         <div
           style={{
             position: "absolute",
@@ -550,7 +640,7 @@ export function MapView({
           {active.licence_note ? ` — ${active.licence_note}` : ""}
         </div>
       )}
-      {!basemapUnavailable && nothingPlaced && (
+      {!basemapUnavailable && !noWebgl2 && nothingPlaced && (
         <div
           role="status"
           style={{

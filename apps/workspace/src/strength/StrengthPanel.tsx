@@ -23,16 +23,16 @@ import type {
   InfluencerSetVersion,
   StrengthInfluencer,
 } from "../../../../packages/schemas/generated";
-import { linkTypeName } from "../canvas/linkLabel";
-import { Button, Checkbox, Input, Select } from "../design/primitives";
 import {
+  linkTypeName,
   approveInfluencers,
   fetchCaseInfluencers,
   fetchInfluencerHistory,
   proposeInfluencers,
   saveCaseInfluencers,
   sendBackInfluencers,
-} from "./api";
+} from "@ospreyflow/glass-shared";
+import { Button, Checkbox, Input, Select } from "../design/primitives";
 import {
   andList,
   COMPOSITION_LABEL,
@@ -45,7 +45,7 @@ import {
   type Composition,
   type LinkName,
   type RarityMeasure,
-} from "./words";
+} from "@ospreyflow/glass-shared";
 
 export interface StrengthPanelProps {
   apiBaseUrl: string;

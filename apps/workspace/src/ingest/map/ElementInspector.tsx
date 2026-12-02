@@ -18,7 +18,7 @@ import { Input } from "../../design/primitives/Input";
 import { Panel } from "../../design/primitives/Panel";
 import { RadioGroup } from "../../design/primitives/RadioGroup";
 import { Select } from "../../design/primitives/Select";
-import type { HandlingScheme } from "../api";
+import type { HandlingScheme } from "@ospreyflow/glass-shared";
 import {
   HANDLING_BINDABLE,
   HANDLING_PART_LABELS,
@@ -28,7 +28,7 @@ import {
 } from "../handlingParts";
 import { FieldBindingEditor } from "./FieldBindingEditor";
 import { classificationWouldLoosen, entityTypesForPole, edgeTypesForEndpoints } from "./rowTemplate";
-import { linkTypeName } from "../../canvas/linkLabel";
+import { linkTypeName } from "@ospreyflow/glass-shared";
 
 const POLE_CLASSES = ["person", "object", "location", "event", "organisation"] as const;
 

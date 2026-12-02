@@ -39,13 +39,12 @@ online revert: the owner settled ADR-143 open question 2 as (a), the operator co
 
 from __future__ import annotations
 
-import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
-from services.ingest.ceiling import CEILING_ENV, AboveTheDeploymentCeiling, DeploymentCeiling
+from services.ingest.ceiling import AboveTheDeploymentCeiling, DeploymentCeiling, configured_marking
 
 from conduit_common.identity import new_id
 from ports.graph import AmbiguousElementId, NotPromotable
@@ -89,7 +88,7 @@ CHECKS = ("marking", "types", "graded", "ends")
 def deployment_ceiling(scheme: Any) -> DeploymentCeiling:
     """The deployment's highest marking (ADR-148 decision 10), the rendered setting read as
     `run_recipe` reads it when no caller passes one, so no promotion or merge can leave it out."""
-    return DeploymentCeiling.of((os.environ.get(CEILING_ENV) or "").strip(), scheme)
+    return DeploymentCeiling.of(configured_marking(), scheme)
 
 
 class PromotionRefused(Exception):
@@ -193,6 +192,13 @@ class Promotions:
         every access check reads it (ADR-148 Amendment 2 decision 6: kept, never capped at the
         deployment's ceiling, which would loosen access)."""
         return dataset.highest_marking or self._top()
+
+    def highest_told(self, marking: str, reader: Principal) -> str:
+        """A dataset's highest allowed marking, the ceiling of a case reading it, as `reader` may
+        be told it in a sheet, a check's words or a list of targets (rule 3; GG4j;
+        `Boards.ceiling_told`); empty where there is none to tell. No item is checked against
+        it: each is checked against `highest`."""
+        return self.boards.ceiling_told(marking, reader) or ""
 
     def ceiling(self) -> DeploymentCeiling:
         return deployment_ceiling(self.boards.scheme)
@@ -344,8 +350,10 @@ class Promotions:
             if read.item.kind in ("node", "link"):
                 if drawn is None or drawn.grading is None:
                     problems.append(("graded", "It has no grading."))
-                elif not ((drawn.source_note or "").strip() or drawn.source_document):
-                    problems.append(("graded", "It has no source note or source document."))
+                elif not (drawn.source_note or "").strip():
+                    # ADR-143 Amendment 8 item 10: the note, whoever asks. A document is sent only
+                    # to who may read it, so counting it would answer differently by reader.
+                    problems.append(("graded", "It has no source note."))
             out[read.item.item_id] = problems
         return out
 
@@ -386,11 +394,15 @@ class Promotions:
         ]  # fmt: skip
 
     def _checks(
-        self, reads: Sequence[_Read], problems: dict[str, list[tuple[str, str]]], dataset: Dataset
+        self,
+        reads: Sequence[_Read],
+        problems: dict[str, list[tuple[str, str]]],
+        dataset: Dataset,
+        reader: Principal,
     ) -> list[PromotionCheck]:
         """Each check counted by its code, never by its words. `ends` counts the links one of whose
-        drawn ends cannot go (a check that can fail, not a sentence)."""
-        highest = self.highest(dataset)
+        drawn ends cannot go (a check that can fail, not a sentence). The words are `reader`'s."""
+        highest = self.highest_told(self.highest(dataset), reader)
 
         def failing(code: str) -> int:
             return sum(1 for r in reads if any(c == code for c, _ in problems[r.item.item_id]))
@@ -457,7 +469,8 @@ class Promotions:
         top = self._top()
         if dataset is None:
             return PromotionSheet(
-                board_id=board.id, dataset_id=None, dataset_name=None, highest_marking=top,
+                board_id=board.id, dataset_id=None, dataset_name=None,
+                highest_marking=self.highest_told(top, reader),
                 policy="author_promotes", items=[], checks=[], recorded_as="", refused=refused,
             )  # fmt: skip
         # Rule 3: an item the reader may not see now is not on their sheet, as from every read.
@@ -468,10 +481,10 @@ class Promotions:
             board_id=board.id,
             dataset_id=dataset.id,
             dataset_name=dataset.name,
-            highest_marking=self.highest(dataset),
+            highest_marking=self.highest_told(self.highest(dataset), reader),
             policy=dataset.promotion_policy,
             items=items,
-            checks=self._checks(reads, problems, dataset),
+            checks=self._checks(reads, problems, dataset, reader),
             warnings=await self._warnings(board, reader),
             recorded_as=self._recorded_as(dataset, "analyst_promotion"),
         )
@@ -1188,8 +1201,9 @@ class Promotions:
         return LayerMergeSheet(
             grant_id=grant.id, investigation_id=grant.case_id, case_name=case_name,
             dataset_id=dataset.id, dataset_name=dataset.name,
-            highest_marking=self.highest(dataset), policy=dataset.promotion_policy, items=items,
-            checks=self._checks(reads, problems, dataset),
+            highest_marking=self.highest_told(self.highest(dataset), author),
+            policy=dataset.promotion_policy, items=items,
+            checks=self._checks(reads, problems, dataset, author),
             recorded_as=self._recorded_as(dataset, "layer_merge"),
         )  # fmt: skip
 
@@ -1225,13 +1239,17 @@ class Promotions:
         grant = await self._granted(grant_id, dataset, author, case_checked=False)
         await self.store.close_grant(grant.id, datetime.now(UTC))
 
-    async def delete_layer(self, case_id: str, layer_id: str) -> LayerDeleted:
+    async def delete_layer(
+        self, case_id: str, layer_id: str, *, by: str | None = None
+    ) -> LayerDeleted:
         """Every element wholly the layer's withdrawn, never deleted; the registry's items too.
         Promoted items hold the dataset as well and are never touched."""
         graph = self.boards.graph
         tx = await graph.begin_transaction()
         try:
-            gone = await graph.withdraw_layer(layer_id, f"{LAYER_DELETE_PREFIX}{case_id}", tx)
+            gone = await graph.withdraw_layer(
+                layer_id, f"{LAYER_DELETE_PREFIX}{case_id}", tx, by=by
+            )
         except Exception:
             await graph.rollback_transaction(tx)
             raise

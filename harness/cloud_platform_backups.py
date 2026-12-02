@@ -339,6 +339,8 @@ SHARED_PARTS = (
     {"name": "shared-recipes", "subPath": "data/recipes"},
     {"name": "shared-model-settings", "subPath": "model-settings"},
     {"name": "shared-map-settings", "subPath": "map-settings"},
+    # ADR-152 Amendment 6 point 3: the appearance file and the logo, as the map settings are.
+    {"name": "shared-appearance-settings", "subPath": "appearance-settings"},
 )
 #: MORNING item 6, (a) (ADR-148 Amendment 13 point 4): where the Ingest root (the uploads and the
 #: drop folder) is not a claim of its own, it is the shared claim's `ingest` folder, and a fourth
@@ -515,7 +517,10 @@ def add_backups(
     # The POC seed path's Job too (ADR-148 Amendment 14): it writes the graph and ClickHouse.
     seed = [{"name": values["seed"]["label"]}] if values.get("seed") else []
     found = backups_values(
-        config, platform, values["workloads"], values["environment"],
+        config,
+        platform,
+        values["workloads"],
+        values["environment"],
         [*(values.get("jobs") or []), *seed],
     )
     if found is None:

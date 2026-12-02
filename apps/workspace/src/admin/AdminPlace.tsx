@@ -6,11 +6,11 @@
 // of its right; nothing behind it calls the Conduit. Each built section's screen is its own file under
 // `sections/`, which is how the section test finds the routes it calls. Under the GOV.UK brand the
 // list is a GOV.UK side navigation (decision 13).
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { currentBrand } from "../brand/brand";
-import { whyNotByRole } from "../help/roles";
-import type { AdminApi } from "./api";
+import { fetchResolvedPrincipal } from "../auth/userManager";
+import { type AdminApi, currentBrand, HELP_TITLE, type InviterRead, whyNotByRole } from "@ospreyflow/glass-shared";
+import { InviterContext } from "./inviter";
 import { onOpening, takeOpening } from "./needsYou/openings";
 import SECTIONS from "./sections.json";
 import { Audit } from "./sections/Audit";
@@ -26,7 +26,6 @@ import { People } from "./sections/People";
 import { Roles } from "./sections/Roles";
 import { System } from "./sections/System";
 import "./admin.css";
-import { HELP_TITLE } from "../help/roles";
 import { RolesHelpPage } from "../help/RolesHelpPage";
 
 export { feedFreshness } from "./sections/Dashboards";
@@ -131,7 +130,11 @@ function SideNavigation({
   );
 }
 
-export function AdminPlace({ rights, ...api }: AdminPlaceProps) {
+export function AdminPlace({ rights, apiBaseUrl, bearerToken }: AdminPlaceProps) {
+  // One `api` for as long as the address and the token are the same (CO3f): a section reads once per open, never
+  // again because the place drew itself (on `GET /v1/me`'s answer, say). A new token does read again, so a section
+  // never lets a read replace what the administrator has changed (`lateRead.test.tsx`).
+  const api = useMemo<AdminApi>(() => ({ apiBaseUrl, bearerToken }), [apiBaseUrl, bearerToken]);
   const groups = sectionsFor(rights);
   const shown = groups.flatMap((g) => g.sections);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -158,6 +161,21 @@ export function AdminPlace({ rights, ...api }: AdminPlaceProps) {
     if (moved.current) heading.current?.focus();
   }, [chosen]);
   const govuk = currentBrand() === "govuk";
+  // What this person holds, for what an invitation may offer (AD2): read here and handed to People through a context, so
+  // the People screen calls no route beyond its section's. The invite form is drawn only once this has answered, so no
+  // choice is made before it; an answer that does not come is said there in words (a later failure keeps the earlier answer).
+  const [inviter, setInviter] = useState<InviterRead>({ state: "waiting" });
+  useEffect(() => {
+    let current = true;
+    void fetchResolvedPrincipal(api.apiBaseUrl, api.bearerToken).then((me) => {
+      if (!current) return;
+      if (me) setInviter({ state: "ready", inviter: { clearance: me.clearance, codes: me.receivable_handling_codes } });
+      else setInviter((before) => (before.state === "ready" ? before : { state: "unavailable" }));
+    });
+    return () => {
+      current = false;
+    };
+  }, [api.apiBaseUrl, api.bearerToken]);
   // ADR-145 Amendment 4 decision 12: *Roles, teams and Authors*, the one help page, opened from here.
   const [help, setHelp] = useState(false);
   if (help) {
@@ -191,7 +209,7 @@ export function AdminPlace({ rights, ...api }: AdminPlaceProps) {
             <h1 id="admin-section-title" ref={heading} tabIndex={-1} className={govuk ? "govuk-heading-l admin-place__heading" : "value admin-place__heading"}>
               {section.label}
             </h1>
-            {SCREENS[section.id]?.(api, rights)}
+            <InviterContext.Provider value={inviter}>{SCREENS[section.id]?.(api, rights)}</InviterContext.Provider>
           </div>
         </div>
       )}

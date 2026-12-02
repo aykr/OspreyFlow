@@ -23,12 +23,16 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import type { StrengthLegend } from "../../../../packages/schemas/generated";
-import { activePalette } from "../color/palette";
-import { andList, compositionWords, influencerWords, layerWords } from "../strength/words";
+import {
+  activePalette,
+  linkTypeName,
+  type NamedType,
+  describeValueIcon,
+  glyphImageUri,
+} from "@ospreyflow/glass-shared";
+import { andList, compositionWords, influencerWords, layerWords } from "@ospreyflow/glass-shared";
 import { TypeChip } from "../inspector/TypeChip";
-import type { EntityVisual } from "../ontology/schema";
-import { linkTypeName, type NamedType } from "./linkLabel";
-import { describeValueIcon, glyphImageUri } from "./valueIcons";
+import type { EntityVisual } from "@ospreyflow/glass-shared";
 
 export interface LegendType {
   type: string;
@@ -54,7 +58,7 @@ export interface LegendLink {
   shown: boolean;
 }
 
-// The nine data channels (`design/tokens.css`); any other name draws the ordinary line colour, so
+// The nine data channels (`packages/design/tokens.css`); any other name draws the ordinary line colour, so
 // no colour outside the tokens reaches the legend.
 const CHANNELS: ReadonlySet<string> = new Set([
   "ochre", "rose", "plum", "violet", "indigo", "azure", "cyan", "jade", "moss",

@@ -9,20 +9,18 @@
 // tokens Panel/Toast already exercise here).
 import { createRoot } from "react-dom/client";
 
-import "../src/design/tokens.css";
+import "../../../packages/design/tokens.css";
 import { applyHarnessBrand } from "../keyboard/brandHarness";
-import "../src/design/primitives.css";
-import { SEQ_HEX } from "../src/color/tokens";
+import "../../../packages/design/primitives.css";
+import { SEQ_HEX, type PairwiseExplanation, OntologyRegistry } from "@ospreyflow/glass-shared";
 import { Button } from "../src/design/primitives/Button";
 import { Checkbox } from "../src/design/primitives/Checkbox";
 import { Histogram } from "../src/design/primitives/Histogram";
 import { IconButton } from "../src/design/primitives/IconButton";
 import { Input } from "../src/design/primitives/Input";
-import { explanationBasis } from "../src/resolution/explainView";
-import type { PairwiseExplanation } from "../src/workingset/models";
+import { explanationBasis } from "@ospreyflow/glass-shared";
 import { HighlightedMessage } from "../src/dossier/HighlightedMessage";
-import type { DocumentView } from "../src/dossier/models";
-import { OntologyRegistry } from "../src/ontology/schema";
+import type { DocumentView } from "@ospreyflow/glass-shared";
 import { Panel } from "../src/design/primitives/Panel";
 import { RadioGroup } from "../src/design/primitives/RadioGroup";
 import { Select } from "../src/design/primitives/Select";

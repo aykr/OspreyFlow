@@ -59,7 +59,7 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from demo_fixtures.datasets import domains_for
+from demo_fixtures.datasets import SEED_DATASETS, domains_for
 from harness import (
     access_key,
     compose_env,
@@ -81,6 +81,8 @@ from harness.realm import (
     CONDUIT_CLIENT_ID,
     DEMO_ADMIN_SUBJECT,
     DEMO_ANALYST_SUBJECT,
+    PAGES_CLIENT_SECRET_KEY,
+    PAGES_SESSION_SECRET_KEY,
     generate_client_secret,
     organisation_provider,
     render_realm_json,
@@ -91,6 +93,7 @@ from harness.render import (
     DEFAULT_OUT_ROOT,
     REPO_ROOT,
     SECRETS_FILE,
+    GovukIdentityNeedsABuild,
     build_context_for,
     load_config,
     render,
@@ -171,6 +174,20 @@ def analytics_secret_lines(config: OspreyConfig) -> str:
     return f"OSPREY_CLICKHOUSE_PASSWORD={password}\nCLICKHOUSE_PASSWORD={password}\n"
 
 
+def pages_secret_lines() -> str:
+    """The page service's two secrets (ADR-152 decision 4, ADR-050 Amendment 4), minted here on
+    every render and then replaced by the values the deployment already holds
+    (`keep_existing_secrets`: a name ending `_SECRET` is kept), so each is minted once. The client
+    secret is the one Keycloak holds for `osprey-pages` (`register_sign_in.ensure_identity` sets it
+    there); the session secret signs the service's cookies. `secrets.token_urlsafe(32)`, as the
+    Superset's is: 43 characters, past the service's floor of 32. Written into `deployment.env` and
+    nowhere else."""
+    return (
+        f"{PAGES_CLIENT_SECRET_KEY}={generate_client_secret()}\n"
+        f"{PAGES_SESSION_SECRET_KEY}={generate_client_secret()}\n"
+    )
+
+
 #: Written once the keys `deployment.env` held have been moved into the gateway (ADR-135 Amendment
 #: 2 decision 3); from then on an enabled provider's key lives there, not in this file.
 KEYS_IN_GATEWAY = "OSPREY_MODEL_KEYS_IN_GATEWAY"
@@ -187,6 +204,9 @@ def gateway_secret_lines() -> str:
         f"OSPREY_LITELLM_MASTER_SECRET={'sk-' + generate_client_secret()}\n"
         f"OSPREY_LITELLM_SALT_SECRET={generate_client_secret()}\n"
         f"OSPREY_LITELLM_DB_PASSWORD={generate_client_secret()}\n"
+        # ADR-135 Amendment 15: the read-only role's password, a value of its own, given to the
+        # Conduit alone.
+        f"OSPREY_LITELLM_TOKENS_READ_PASSWORD={generate_client_secret()}\n"
     )
 
 
@@ -513,6 +533,15 @@ def _conduit_url(args: argparse.Namespace, config: OspreyConfig) -> str:
     return _workspace_url(config)
 
 
+def seed_case_dataset_name(datasets: Sequence[str] | None) -> str:
+    """The name of the dataset the harness's own case is made with: the seeds' names, in the order
+    of their ids, so the same seeds give the same name however `--seed` was typed. Never one seed's
+    name alone, which that seed registers its own dataset under."""
+    wanted = set(datasets or ())
+    names = [s.name for s in sorted(SEED_DATASETS, key=lambda s: s.id) if s.id in wanted]
+    return f"Seed case: {', '.join(names)}" if names else "Seed case"
+
+
 def create_investigation(
     issuer: str,
     realm: str,
@@ -526,8 +555,14 @@ def create_investigation(
     **`datasets`** (ADR-126 decision 2) are the seeds the case is about to hold. The POST then
     sends `domains`, the union of their packs (`demo_fixtures.datasets.domains_for`), so the case
     is `[fibo, niem]` whenever HMP is seeded: its Author is this identity, as which no demo person
-    signs in, and its case holds HMP's custody links. Left out, nothing is sent and the case is
-    never chosen.
+    signs in, and its case holds HMP's custody links. Left out, no `domains` are sent and the
+    packs are never chosen.
+
+    **The case names its one dataset** (ADR-099 Amendment 12: the Conduit refuses a case without
+    one): a new one, `seed_case_dataset_name`. Where the unit already has that name, as on a
+    second seed, the Conduit refuses it, and the source dataset holding it is named by its id
+    instead, so a second run leaves no second dataset of that name. If no such dataset is listed,
+    the refusal stands.
 
     **This is why the Conduit starts twice.** `DEMO_GUIDE.md` states the constraint in its own
     words: creating an investigation is an HTTP call and needs the Conduit *running*; seeding needs
@@ -554,6 +589,7 @@ def create_investigation(
         raise ApplyFailed("seed", f"{unknown.args[0]!r} is not a seed dataset") from unknown
 
     token_url = f"{issuer}/realms/{realm}/protocol/openid-connect/token"
+    could_not = "could not create an investigation to seed into"
 
     def post(
         url: str, data: dict[str, str], headers: dict[str, str] | None = None
@@ -586,19 +622,40 @@ def create_investigation(
                 "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
             },
         )
-        headers = {"Authorization": f"Bearer {exchanged['access_token']}"}
-        body: bytes | None = None
-        if case_domains is not None:
-            body = _json.dumps({"domains": case_domains}).encode()
-            headers["Content-Type"] = "application/json"
-        request = urllib.request.Request(
-            f"{api_url}/v1/investigations", data=body, headers=headers, method="POST"
-        )
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return str(_json.loads(response.read().decode())["id"])
+        bearer = {"Authorization": f"Bearer {exchanged['access_token']}"}
+
+        def make_case(dataset: dict[str, Any]) -> str:
+            body = dict(dataset)
+            if case_domains is not None:
+                body["domains"] = case_domains
+            request = urllib.request.Request(
+                f"{api_url}/v1/investigations",
+                data=_json.dumps(body).encode(),
+                headers={**bearer, "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return str(_json.loads(response.read().decode())["id"])
+
+        name = seed_case_dataset_name(datasets)
+        try:
+            return make_case({"new_dataset_name": name})
+        except urllib.error.HTTPError as error:
+            refusal = error.read().decode()[:300]
+            if error.code != 422 or "dataset_refused" not in refusal:
+                raise ApplyFailed("seed", f"{could_not}: {refusal}") from error
+        listing = urllib.request.Request(f"{api_url}/v1/datasets", headers=bearer)
+        with urllib.request.urlopen(listing, timeout=30) as response:
+            listed = _json.loads(response.read().decode())
+        # Case and spacing aside, as the Conduit compares names.
+        wanted = name.casefold().split()
+        for held in listed:
+            if held["kind"] == "source" and held["name"].casefold().split() == wanted:
+                return make_case({"dataset_ids": [held["id"]]})
+        raise ApplyFailed("seed", f"{could_not}: {refusal}")
     except (urllib.error.HTTPError, urllib.error.URLError, KeyError, OSError) as error:
         detail = error.read().decode()[:300] if isinstance(error, urllib.error.HTTPError) else error
-        raise ApplyFailed("seed", f"could not create an investigation to seed into: {detail}")
+        raise ApplyFailed("seed", f"{could_not}: {detail}")
 
 
 def seed(compose_file: Path, datasets: list[str], investigation_id: str) -> None:
@@ -817,7 +874,12 @@ def render_deployment(config: OspreyConfig, out_dir: Path, *, images_from: Path 
     the verified lock before anything can start them."""
     # ADR-138: rendered outside a checkout, the images are built from the checkout by its own path.
     context = build_context_for(out_dir, config.components.source_path)
-    rendered = render(config, allow_unpinned=True, build_context=context)
+    try:
+        rendered = render(config, allow_unpinned=True, build_context=context)
+    except GovukIdentityNeedsABuild as refused:
+        # Known only here, after `--build` or an install from a release has settled whether the
+        # workspace is built or pulled: said in words, with nothing written.
+        raise ApplyFailed("render", str(refused)) from None
     write_artefacts(rendered, out_dir)
     if images_from is not None:
         pin_release_images(out_dir, images_from)
@@ -1437,6 +1499,7 @@ def stage_deployment(
         + f"OIDC_ADMIN_USERS_URL=http://keycloak:8080/admin/realms/{realm}/users\n"
         # ADR-111 Amendment 2: the reporting components' secrets, only for what is switched on.
         + reporting_secrets(config)
+        + pages_secret_lines()
         + analytics_secret_lines(config)
         + proxy_lines
         + mail_secret_lines(config, environ)

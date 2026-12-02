@@ -8,10 +8,9 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useStore } from "zustand/react";
 
-import "../src/design/tokens.css";
-import "../src/design/primitives.css";
-import { connectDeltaClient, type SocketLike } from "../src/workingset/deltaClient";
-import { createWorkingSet } from "../src/workingset/store";
+import "../../../packages/design/tokens.css";
+import "../../../packages/design/primitives.css";
+import { connectDeltaClient, createWorkingSet, type SocketLike } from "@ospreyflow/glass-shared";
 import { ViewOverCapGate } from "../src/workingset/ViewOverCapGate";
 import { ContextBanner } from "../src/shell/ContextBanner";
 import { applyHarnessBrand } from "./brandHarness";

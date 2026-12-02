@@ -9,7 +9,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { readStoredTheme, storeTheme, THEME_COOKIE_NAME, themeCookieDomain, themeCookieWrites } from "./theme";
+import {
+  readStoredTheme,
+  storeTheme,
+  THEME_COOKIE_NAME,
+  themeCookieDomain,
+  themeCookieWrites,
+} from "@ospreyflow/glass-shared";
 
 const SCRIPT = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "harness", "theme_cookie.js"),
@@ -114,7 +120,7 @@ describe("theme_cookie.js", () => {
 
   it("uses only tokens that exist (a misspelt token resolves to nothing, silently)", () => {
     const tokens = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), "..", "design", "tokens.css"),
+      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "packages", "design", "tokens.css"),
       "utf8",
     );
     const defined = new Set([...tokens.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));

@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { Edge, EdgeTypeDef, Handling } from "../../../../packages/schemas/generated";
-import type { HandlingScheme } from "../ingest/api";
-import { linkTypeName } from "../canvas/linkLabel";
+import type { HandlingScheme } from "@ospreyflow/glass-shared";
+import {
+  CHANGE_WORDS,
+  linkTypeName,
+  LinkChangeError,
+  changeLink,
+  type LinkChangeResult,
+} from "@ospreyflow/glass-shared";
 import { DefineLinkType, definitionOf } from "../linktypes/DefineLinkType";
-import { LinkChangeError, changeLink, type LinkChangeResult } from "./linkChangeApi";
 import {
   MAX_REASON_CHARS,
   basisChoicesFor,
@@ -119,6 +124,9 @@ function sentence(error: unknown): string {
     }
     if (error.kind === "link_not_found") return "This link is no longer in your view, so it was not changed.";
     if (error.kind === "lowering_needs_author" || error.kind === "confirm_lower") return error.message;
+    // GG3d2: the two 409s the shared client once called "failed", each in its own words (`inspectorWrite.ts`).
+    if (error.kind === "drawn_on_its_board") return CHANGE_WORDS.drawn;
+    if (error.kind === "composite_read_only") return CHANGE_WORDS.composite;
     if (error.kind === "forbidden") {
       return "The link was not changed. You can read this case but not change it.";
     }
