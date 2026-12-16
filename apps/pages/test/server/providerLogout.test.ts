@@ -31,7 +31,9 @@ import { SESSION_KEY_PREFIX, STAGED_KEY_PREFIX } from "../../server/sessionStore
 import { captureOutput } from "../support/capture.js";
 import { BACKCHANNEL_EVENT } from "../support/fakeKeycloak.js";
 import type { LogoutTokenPlant } from "../support/fakeKeycloak.js";
+import { handOffOf } from "../support/browserRules.js";
 import { everythingIn, request, setCookies } from "../support/http.js";
+import { PLAIN_PAGE } from "../support/plainPage.js";
 import { CLIENT_ID, ORIGIN, clearsSessionCookie, csrfOf, expectNoSecret, rig, signInAs, stopRigs } from "../support/providerRig.js";
 import type { Person, Rig } from "../support/providerRig.js";
 
@@ -48,7 +50,7 @@ function sessionKeys(r: Rig): string[] {
 
 /** True while the person's cookie still gets their home page. */
 async function alive(r: Rig, person: Pick<Person, "cookie">): Promise<boolean> {
-  return (await request(r.app).get("/").set("Cookie", person.cookie)).status === 200;
+  return (await request(r.app).get(PLAIN_PAGE).set("Cookie", person.cookie)).status === 200;
 }
 
 function deliver(r: Rig, token: string): ReturnType<ReturnType<typeof request>["post"]> {
@@ -73,9 +75,10 @@ describe("sign-out at the provider", () => {
 
     // The person's browser follows the answer, with no cookie (the session is gone), to the provider's end-session address.
     const hop = await request(r.app).get(out.headers["location"] as string);
-    expect(hop.status).toBe(302);
+    // uxf 017: a page (200), not a redirect: a browser holds a redirect that follows a form post to `form-action 'self'` (see signOutBrowser.test.ts).
+    expect(hop.status).toBe(200);
     expect(hop.headers["cache-control"]).toBe("no-store");
-    const target = new URL(hop.headers["location"] as string);
+    const target = new URL(handOffOf(hop.text).refresh as string);
     expect(target.origin + target.pathname).toBe(`${r.fake.issuer}/protocol/openid-connect/logout`);
     expect(target.searchParams.get("id_token_hint")).toBe(idToken);
     expect(target.searchParams.get("post_logout_redirect_uri")).toBe(`${ORIGIN}/`);
@@ -117,6 +120,7 @@ describe("sign-out at the provider", () => {
     expectNoSecret(r, r.log.join("\n"), "the log");
     // The last hop is the one place the hint is; it is never cached or stored by a proxy.
     expect(everythingIn(hop)).toContain("id_token_hint=");
+    expect(hop.status, "the hand-off is a page, not a redirect").toBe(200);
     expect(hop.headers["cache-control"]).toBe("no-store");
     expect(hop.headers["referrer-policy"]).toBe("same-origin");
   });
@@ -127,7 +131,7 @@ describe("sign-out at the provider", () => {
     const csrf = await csrfOf(r, person);
     const out = await request(r.app).post("/session/sign-out").set("Cookie", person.cookie).type("form").send({ _csrf: csrf });
     const address = out.headers["location"] as string;
-    expect((await request(r.app).get(address)).headers["location"]).toContain("/protocol/openid-connect/logout");
+    expect(handOffOf((await request(r.app).get(address)).text).refresh).toContain("/protocol/openid-connect/logout");
     const second = await request(r.app).get(address);
     expect(second.status).toBe(302);
     expect(second.headers["location"], "a second use finds nothing, and goes home").toBe("/");
@@ -181,7 +185,7 @@ describe("sign-out at the provider", () => {
     await r.store.set(key, JSON.stringify(parsed), 600);
     const out = await request(r.app).post("/session/sign-out").set("Cookie", person.cookie).type("form").send({ _csrf: csrf });
     const hop = await request(r.app).get(out.headers["location"] as string);
-    const target = new URL(hop.headers["location"] as string);
+    const target = new URL(handOffOf(hop.text).refresh as string);
     expect(target.searchParams.has("id_token_hint")).toBe(false);
     expect(target.searchParams.get("client_id")).toBe(CLIENT_ID);
     expect(target.searchParams.get("post_logout_redirect_uri")).toBe(`${ORIGIN}/`);

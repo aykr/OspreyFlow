@@ -1,6 +1,6 @@
 /**
- * The words of *Held rows* on the Rules and Monitoring page, and its strict reader (slice RM6; ADR-109 ruling 1; FUNCTIONS row
- * `alert-rules`; scenario RU from RU27). React's words (`apps/workspace/src/alerts/HeldRowsPanel.tsx`): each load's "{n} rows of {source},
+ * The words of *Held rows*, a page of Load data's Runs (slice RM6, moved by WP-DS item 3 and Q1: held rows are the dataset's), and its
+ * strict reader (ADR-109 ruling 1; FUNCTIONS row `studio-runs`; scenario RU from RU27). React's words (`apps/workspace/src/alerts/HeldRowsPanel.tsx`): each load's "{n} rows of {source},
  * held {when}", "Why: …", "Row {n}: {field} {value} · …", "Nothing is held for review.", "Reason (required to reject)", "Release and load",
  * "Reject", "Released and loaded: {n} link(s) made.", "Rejected {n} row(s); they will not be loaded." and the withheld sentence
  * (`apps/workspace/src/admin/Schedules.tsx`, `COUNTS_WITHHELD_REASON`). A source is named as React's `sourceName` names it (a file by its
@@ -8,8 +8,19 @@
  * as text (rule 7): a load's and its rows' ids are in a form's hidden fields alone. Times are the pages' own (`whenOf`). The refusals of a
  * write are the page's own sentences, matched on the route's answer, never the route's words passed through.
  */
-import { whenOf } from "./alertQueueWords.js";
 import { isDay, isList, isNumber, isObject, isText, optional } from "./packTrendsWords.js";
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const two = (n: number): string => String(n).padStart(2, "0");
+
+/** A time as the pages say one (the alert queue's `whenOf`, said here so Load data's page reads none of a case's words): the day, the
+ * month in words, the year and the time in UTC; `undefined` for what is not a time. */
+function whenOf(value: unknown): { words: string } | undefined {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) return undefined;
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return undefined;
+  return { words: `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()] as string} ${at.getUTCFullYear()}, ${two(at.getUTCHours())}:${two(at.getUTCMinutes())} UTC` };
+}
 
 type Fields = Record<string, unknown>;
 
@@ -20,8 +31,9 @@ export const COUNTS_WITHHELD_REASON = "some of what it loaded is above your clea
 export const HELD_WORDS = {
   title: "Held rows",
   lede:
-    "Rows a rule could not judge before its load committed, held out of the graph for a person to review. A release loads them now, as " +
-    "they would have been; a rejection keeps them as the record of what was refused. Only rows at or below your marking are listed.",
+    "Rows a check could not judge before its load committed, held out of the dataset's graph for a person to review. A release loads " +
+    "them now, as they would have been; a rejection keeps them as the record of what was refused. Only rows at or below your marking " +
+    "are listed.",
   nothing: "Nothing is held for review.",
   heading: (count: number, source: string, when: string): string => `${count} row${count === 1 ? "" : "s"} of ${source}, held ${when}`,
   why: (reason: string): string => `Why: ${reason}`,
@@ -30,7 +42,7 @@ export const HELD_WORDS = {
   release: "Release and load",
   reject: "Reject",
   confirmRelease: (heading: string): string => `Release and load ${heading}?`,
-  confirmReleaseHint: "They are loaded now, as they would have been; the case's rules judge them again.",
+  confirmReleaseHint: "They are loaded now into this dataset, as they would have been; the load rules judge them again.",
   confirmReject: (count: number, source: string, when: string): string =>
     `Reject ${count} row${count === 1 ? "" : "s"} of ${source}, held ${when}? ${count === 1 ? "It" : "They"} will not be loaded.`,
   yesRelease: "Yes, release and load",
@@ -45,16 +57,24 @@ export const HELD_WORDS = {
     rejected: (rows: number): string => `Rejected ${rows} row(s); they will not be loaded.`,
   },
   problems: {
-    releaseLevel: "Only an Author of this case who may load data can release held rows.",
-    rejectLevel: "Only an Author of this case can reject held rows.",
+    releaseRight: "Only someone who may decide held rows and load data can release held rows.",
+    rejectRight: "Only someone who may decide held rows can reject them.",
     aboveClearance: "This load's file is marked above your clearance, so you cannot release it. A loader cleared for its marking must.",
     decided: "These rows were already released or rejected. The list below is as it stands now.",
     moved: "These rows are no longer held for you to review. The list below is as it stands now.",
-    composite: "Held rows cannot be released or rejected in a case made of several datasets. Release them in the case that loaded them.",
+    composite: "Held rows cannot be released or rejected in a dataset that is read, never loaded. Release them in the dataset that loaded them.",
   } as Record<string, string>,
   unreadable: "The held rows could not be read just now. Nothing is shown. Try again in a few minutes.",
   notConfirmed: "The decision could not be confirmed. Read the list again before you try once more.",
-  back: "Back to what raises alerts",
+  /** What a refusal of the read names (`refusalWords`). */
+  readWhat: "the held rows",
+  back: "Back to runs",
+  // Hand-off 085 (p54): the page a run's own "Held rows" line opens: that run's, with the way back to it. "What to do" is no column: the
+  // decision is one over a load, below its table, not a thing a row carries.
+  backToRun: "Back to the run",
+  fromRun: (run: string): string => `Held rows from run ${run}`,
+  columns: { row: "Row", why: "Why it was held", source: "Source" },
+  noDataset: "Choose a dataset to see the rows its runs held.",
 } as const;
 
 /** `sourceLocator.ts`'s `sourceName`: a file by its file name, never the server's path to it. */
@@ -71,7 +91,7 @@ function isHeld(r: unknown): r is Fields {
   return (
     isObject(r) &&
     isText(r["id"]) &&
-    isText(r["investigation_id"]) &&
+    isText(r["dataset_id"]) &&
     isText(r["recipe_id"]) &&
     isNumber(r["recipe_version"]) &&
     isText(r["load_id"]) &&
@@ -86,8 +106,7 @@ function isHeld(r: unknown): r is Fields {
     isDay(r["held_at"]) &&
     optional(r, "decided_by", isText, true) &&
     optional(r, "decided_at", isDay, true) &&
-    optional(r, "decision_reason", isText, true) &&
-    optional(r, "dataset_id", isText, true)
+    optional(r, "decision_reason", isText, true)
   );
 }
 
@@ -101,6 +120,8 @@ export interface LoadView {
   when: string;
   why: string;
   rows: string[];
+  /** Each row as the run's table draws it: its words, the reason it was held and the file it came from. */
+  lines: { row: string; reason: string; source: string }[];
   ids: string[];
 }
 
@@ -129,6 +150,16 @@ export function readHeld(body: unknown): LoadView[] | undefined {
             .join(" · "),
         ),
       ),
+      lines: rows.map((r) => ({
+        row: HELD_WORDS.row(
+          (r["row_index"] as number) + 1,
+          Object.entries(r["row"] as Record<string, string>)
+            .map(([k, v]) => `${k} ${v}`)
+            .join(" · "),
+        ),
+        reason: r["reason"] as string,
+        source: sourceName(r["source"] as string),
+      })),
       ids: rows.map((r) => r["id"] as string),
     };
   });

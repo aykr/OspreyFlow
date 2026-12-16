@@ -15,7 +15,7 @@
  * What the Conduit says about a refusal is shown only when it is the store's own words (a 409 `model_refused`): any other
  * answer is the page's own sentence, so nothing of a Conduit's body or a right's identifier is ever drawn.
  */
-import { PACKS, modelInWords, refusalWords, workspaceStudioHref } from "./studioWords.js";
+import { PACKS, modelInWords, refusalWords } from "./studioWords.js";
 
 // ------------------------------------------------------------------------------------------------ what the Conduit sends
 
@@ -26,6 +26,9 @@ export interface MatchingRule {
 
 /** An extension as `ModelExtension` serialises it: every field of it, the ones that do not apply null or empty. */
 export interface Extension {
+  /** A link type's ends (B1; ADR-140 Amendment 24, draft, decision 1); absent on an entity type or a property. */
+  from_type?: string | null;
+  to_type?: string | null;
   name: string;
   kind: string;
   on_type?: string | null;
@@ -48,8 +51,11 @@ export interface ModelVersion {
   reference_lists: string[];
   created_at: string;
   created_by: string;
+  /** The display names the Conduit read adds (never ids): the person who opened it and the person who made it live. */
+  created_by_name?: string | null;
   made_live_at?: string | null;
   made_live_by?: string | null;
+  made_live_by_name?: string | null;
   /** The draft's revision: changes on every save and is never one a draft had before. A save and a discard carry it with the version. */
   revision?: string | null;
 }
@@ -122,7 +128,9 @@ const CLASS_WORDS: Record<string, string> = {
 };
 
 export const MODEL_WORDS = {
-  title: "Ingest Studio · Model",
+  /** Show YAML (batch 1, slice 6): the version's domain model as YAML, read-only, folded away until opened. */
+  showYaml: "Show YAML",
+  title: "Load data · Domain model",
   heading: "Domain model",
   intro: "Every pipeline that loads this dataset maps into its domain model, which is the POLE core with the packs and types shown here.",
   draftHeading: "Draft",
@@ -138,7 +146,6 @@ export const MODEL_WORDS = {
   /** The proposed link types are decided in the workspace's Model tab until they are a page of this service: the link goes there and asks it to open on Model. */
   proposals: (n: number) => `${n === 1 ? "1 proposed link type waits" : `${n} proposed link types wait`} for you to decide. Open the Model tab in the workspace to decide them.`,
   proposalsLink: "Decide the proposed link types",
-  proposalsHref: (caseId: string) => workspaceStudioHref(caseId),
   noDraft: "There is no draft of the domain model. Open one to change it; nothing that runs changes until a version is made live.",
   noLive: "This dataset has no live domain model yet: it uses the POLE core until one is made live.",
   noTypes: "This version adds no types of its own: it is the POLE core with its packs.",

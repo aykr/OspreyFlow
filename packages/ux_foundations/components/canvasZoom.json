@@ -1,0 +1,7 @@
+{
+  "params": {
+    "classes": "sample-canvas",
+    "words": { "group": "Zoom", "out": "Zoom out", "in": "Zoom in", "fit": "Fit to view", "full": "Full screen", "exit": "Exit full screen", "exitEsc": "Exit full screen (Esc)", "showSide": "Show side column", "hideSide": "Hide side column" }
+  },
+  "shows": ["100%"]
+}

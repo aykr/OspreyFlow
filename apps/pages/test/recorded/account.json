@@ -1,0 +1,21 @@
+{
+  "about": "Your account (/account) for an analyst: GET /v1/me as MeResponse (packages/schemas/rights.py), and the frame's two reads. Written by hand for batch 5 (0.7.5); synthetic throughout.",
+  "answers": [
+    {
+      "request": "GET /v1/me",
+      "status": 200,
+      "body": { "id": "kc-analyst-0001", "clearance": "OFFICIAL-SENSITIVE", "org_unit": "North unit", "roles": ["analyst"], "receivable_handling_codes": ["OPEN"] }
+    },
+    {
+      "request": "GET /v1/me/rights",
+      "status": 200,
+      "body": { "rights": ["add_ingest_files", "add_site_plans", "ask_model", "confirm_inferred", "create_case", "deploy_rules", "edit_graph", "export", "export_override", "extract_files", "investigate", "keep_watches", "manage_strength_influencers", "propose_types", "read_alert_queue", "read_data_feeds", "read_reports", "read_rule_audit", "record_assessment", "remove_case", "resolve_entities", "run_analysis", "submit_data", "trace_ownership", "triage_alerts", "verify_submitted", "work_cases"] }
+    },
+    {
+      "request": "GET /v1/handling-scheme",
+      "status": 404,
+      "body": { "detail": "Not Found" }
+    },
+    {"request": "GET /v1/investigations", "status": 200, "body": [{"id": "c-quay", "name": "Quay lights", "level": "author", "created_at": "2026-10-02T09:05:00Z", "created_by": "sub-kit-case", "created_by_name": null, "domains": ["fibo"], "tab_hidden": false, "datasets": ["Quay ledger"], "dataset_ids": ["ds-quay"]}, {"id": "c-ferry", "name": "Ferry routes", "level": "viewer", "created_at": "2026-11-20T16:00:00Z", "created_by": "sub-kit-other", "created_by_name": null, "domains": [], "tab_hidden": false, "datasets": [], "dataset_ids": []}]}
+  ]
+}

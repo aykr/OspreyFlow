@@ -1,0 +1,59 @@
+{#- The editor's drawers (dfl 009: moved here from `pipeline-editor.njk`): an item's, a link's, a new link's and a step's settings.
+    Drawn in the editor, or, in Expert with the canvas drawn, in the column beside the canvas (`pipeline-side.njk`), as the
+    prototype's editor has them. dfl 021: each drawer's buttons are one row, the primary first and Remove last, a red link-button;
+    Match on is a select past five choices. -#}
+{% from "studio/pipeline-editor-macros.njk" import choice, carried with context %}{% set ed = pv.editor %}
+{% set to = ed.targets.open %}{% if to and to.kind == "item" %}<aside class="pipeline-drawer" id="drawer" tabindex="-1"{% if ed.focus == "drawer" %} autofocus{% endif %} aria-label="{{ to.heading }}">
+<form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}
+<fieldset class="govuk-fieldset"><legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ to.heading }}</legend>
+<p class="govuk-body">{{ tw.type }}: {{ to.type }}. {{ tw.poleClass }}: {{ to.poleClass }}.</p>
+<div class="govuk-form-group"><label class="govuk-label" for="f-s_ref">{{ tw.itemName }}</label><div class="govuk-hint" id="f-s_ref-hint">{{ tw.itemNameHint }}</div><input class="govuk-input" id="f-s_ref" name="s_ref" type="text" value="{{ to.name }}" aria-describedby="f-s_ref-hint"></div>
+<div class="govuk-form-group"><fieldset class="govuk-fieldset"><legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ tw.onMatch }}</legend><div class="govuk-radios">{% for c in tw.choices %}<div class="govuk-radios__item"><input class="govuk-radios__input" id="f-s_on_match-{{ c.value }}" name="s_on_match" type="radio" value="{{ c.value }}"{% if c.value == to.choice %} checked{% endif %} aria-describedby="f-s_on_match-{{ c.value }}-hint"><label class="govuk-label govuk-radios__label" for="f-s_on_match-{{ c.value }}">{{ c.label }}</label><div id="f-s_on_match-{{ c.value }}-hint" class="govuk-hint govuk-radios__hint">{{ c.hint }}</div></div>{% endfor %}</div></fieldset></div>
+{%- set findable = [] -%}{%- for m in to.findable -%}{%- set findable = (findable.push({ value: m, label: m }), findable) -%}{%- endfor -%}{{ choice("f-s_match_on", "s_match_on", tw.matchOn, findable, to.matchOn, tw.matchOnHint, ew.noneChosen, 5) }}
+</fieldset>
+<div class="govuk-button-group pipeline-drawer__buttons"><button type="submit" class="govuk-button" data-module="govuk-button" name="action" value="apply-item:{{ to.ref }}">{{ ew.applyShown }}<span class="govuk-visually-hidden">{{ ew.applyRest }}</span></button><button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="map:item:{{ to.ref }}">{{ mw.open }}</button><button type="submit" class="pipeline-drawer__remove" name="action" value="remove-item:{{ to.ref }}">{{ ew.removeShown }}<span class="govuk-visually-hidden">{{ ew.removeRest }}</span></button></div>
+</form>
+</aside>
+{% elif to and to.kind == "link" %}<aside class="pipeline-drawer" id="drawer" tabindex="-1"{% if ed.focus == "drawer" %} autofocus{% endif %} aria-label="{{ to.heading }}">
+<form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}
+<p class="govuk-body">{{ tw.linkType }}: {{ to.type }}. {{ tw.linkFrom }}: {{ to.from }}. {{ tw.linkTo }}: {{ to.to }}.</p>
+<div class="govuk-button-group pipeline-drawer__buttons"><button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="map:link:{{ to.index }}">{{ mw.open }}</button><button type="submit" class="pipeline-drawer__remove" name="action" value="remove-link:{{ to.index }}">{{ ew.removeShown }}<span class="govuk-visually-hidden">{{ ew.removeRest }}</span></button></div>
+</form>
+</aside>
+{% endif %}{% set nl = ed.targets.newLink %}{% if nl %}<aside class="pipeline-drawer" id="drawer" tabindex="-1"{% if ed.focus == "drawer" %} autofocus{% endif %} aria-label="{{ tw.addLink }}">
+<form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}
+<input type="hidden" name="link_from" value="{{ nl.from }}">
+<input type="hidden" name="link_to" value="{{ nl.to }}">
+<p class="govuk-body">{{ tw.linkFrom }}: {{ nl.fromName }}. {{ tw.linkTo }}: {{ nl.toName }}.</p>
+{% if nl.types.length > 0 %}<div class="govuk-form-group"><fieldset class="govuk-fieldset"><legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ tw.linkType }}</legend><p class="govuk-body">{{ tw.chooseLinkType }}</p><div class="govuk-radios govuk-radios--small">{% for lt in nl.types %}<div class="govuk-radios__item"><input class="govuk-radios__input" id="f-link_type-{{ lt }}" name="link_type" type="radio" value="{{ lt }}"><label class="govuk-label govuk-radios__label" for="f-link_type-{{ lt }}">{{ lt }}</label></div>{% endfor %}</div></fieldset></div>
+<button type="submit" class="govuk-button" data-module="govuk-button" name="action" value="addlink">{{ tw.addTheLink }}</button>
+{% else %}<p class="govuk-body">{{ tw.noLinkType }}</p>
+{% endif %}</form>
+</aside>
+{% endif %}{% if ed.open %}{% set o = ed.open %}<aside class="pipeline-drawer" id="drawer" tabindex="-1"{% if ed.focus == "drawer" %} autofocus{% endif %} aria-label="{{ o.heading }}">
+<form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}
+<fieldset class="govuk-fieldset"><legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ o.heading }}</legend>
+{% if o.words %}<p class="govuk-body">{{ o.words }}</p>
+{% endif %}{% if o.whereSet %}{% set ws = o.whereSet %}<p class="govuk-body">{{ ws.words }}{% if ws.link %} <a class="govuk-link" href="{{ ws.link.href }}">{{ ws.link.text }}</a>{% endif %}</p>
+{% if ws.maps.length > 0 %}<ul class="govuk-list">{% for m in ws.maps %}<li>{{ m.name }} <button type="submit" class="govuk-button govuk-button--secondary govuk-!-margin-bottom-0" data-module="govuk-button" name="action" value="map:item:{{ m.ref }}">{{ mw.open }}<span class="govuk-visually-hidden">: {{ m.ref }}</span></button></li>
+{% endfor %}</ul>
+{% endif %}{% endif %}{% for f in o.fields %}{% if f.kind == "legend" %}<p class="govuk-body govuk-!-font-weight-bold">{{ f.text }}</p>
+{% elif f.kind == "words" %}<p class="govuk-body">{{ f.text }}</p>
+{% elif f.kind == "code" %}<p class="govuk-body govuk-!-margin-bottom-1">{{ f.label }}</p><pre class="pipeline-drawer__code"><code>{{ f.value }}</code></pre>
+{% elif f.kind == "textarea" %}<div class="govuk-form-group"><label class="govuk-label" for="f-{{ f.name }}">{{ f.label }}</label>{% if f.hint %}<div class="govuk-hint" id="f-{{ f.name }}-hint">{{ f.hint }}</div>{% endif %}<textarea class="govuk-textarea pipeline-editor__sql" id="f-{{ f.name }}" name="{{ f.name }}" rows="8" spellcheck="false"{% if f.hint %} aria-describedby="f-{{ f.name }}-hint"{% endif %}>
+{{ f.value }}</textarea></div>
+{% elif f.kind == "hidden" %}<input type="hidden" name="{{ f.name }}" value="{{ f.value }}">
+{% elif f.kind == "check" %}<div class="govuk-checkboxes govuk-checkboxes--small"><div class="govuk-checkboxes__item"><input class="govuk-checkboxes__input" id="f-{{ f.name }}" name="{{ f.name }}" type="checkbox" value="yes"{% if f.checked %} checked{% endif %}><label class="govuk-label govuk-checkboxes__label" for="f-{{ f.name }}">{{ f.label }}</label></div></div>
+{% elif f.kind == "radios" %}<div class="govuk-form-group"><fieldset class="govuk-fieldset"><legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ f.label }}</legend><div class="govuk-radios govuk-radios--small">{% for opt in f.options %}<div class="govuk-radios__item"><input class="govuk-radios__input" id="f-{{ f.name }}-{{ opt.value }}" name="{{ f.name }}" type="radio" value="{{ opt.value }}"{% if opt.value == f.value %} checked{% endif %}><label class="govuk-label govuk-radios__label" for="f-{{ f.name }}-{{ opt.value }}">{{ opt.label }}</label></div>{% endfor %}</div></fieldset></div>
+{% elif f.kind == "select" %}{{ choice("f-" + f.name, f.name, f.label, f.options, f.value or "", none, none) }}
+{% else %}<div class="govuk-form-group"><label class="govuk-label" for="f-{{ f.name }}">{{ f.label }}</label>{% if f.hint %}<div class="govuk-hint" id="f-{{ f.name }}-hint">{{ f.hint }}</div>{% endif %}<input class="govuk-input" id="f-{{ f.name }}" name="{{ f.name }}" type="text" value="{{ f.value }}"{% if f.hint %} aria-describedby="f-{{ f.name }}-hint"{% endif %}></div>
+{% endif %}{% endfor %}</fieldset>
+<h4 class="govuk-heading-s">{{ ew.linesIn }}</h4>
+{% if o.lines.length > 0 %}<ul class="govuk-list">{% for l in o.lines %}<li>{{ l.side }}: {{ l.name }} <button type="submit" class="govuk-button govuk-button--secondary govuk-!-margin-bottom-0" data-module="govuk-button" name="action" value="{{ l.action }}">{{ ew.unline }}<span class="govuk-visually-hidden"> {{ l.name }}</span></button></li>{% endfor %}</ul>
+{% else %}<p class="govuk-body">{{ ew.noLinesIn }}</p>
+{% endif %}{% include "studio/step-preview.njk" %}{% if ed.sqlCheck %}<div class="govuk-inset-text" role="status">{% if ed.sqlCheck.refused %}<p class="govuk-body">{{ ed.sqlCheck.refused }}</p>{% elif ed.sqlCheck.clean %}<p class="govuk-body">{{ ew.checkClean }}</p>{% else %}<h4 class="govuk-heading-s">{{ ew.checkHeading }}</h4><ul class="govuk-list govuk-list--bullet">{% for p in ed.sqlCheck.problems %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}</div>
+{% endif %}<div class="govuk-button-group pipeline-drawer__buttons">{% if o.settable %}<button type="submit" class="govuk-button" data-module="govuk-button" name="action" value="apply:{{ o.id }}">{{ ew.apply }}</button>{% endif %}{% if o.checkSql %}<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="sqlcheck:{{ o.id }}">{{ ew.checkSql }}</button>{% endif %}{% if o.editAsSql %}<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="sql:{{ o.id }}">{{ ew.editAsSql }}</button>{% endif %}{% if o.removable %}<button type="submit" class="pipeline-drawer__remove" name="action" value="remove:{{ o.id }}">{{ ew.removeShown }}<span class="govuk-visually-hidden">{{ ew.removeRest }}</span></button>{% endif %}</div>
+</form>
+{% include "studio/step-definition.njk" %}
+</aside>
+{% endif %}

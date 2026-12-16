@@ -1,0 +1,16 @@
+{#- The Admin frame (slice AD3c; ADR-145 decision 13; scenario AX; the 6 December prototype): the way back, the group's caption and the
+    page's one heading, then the section's own content. The sections are listed on the index alone (`admin/index.njk`). -#}
+{% extends "layout.njk" %}
+{% from "ui/backLink.njk" import backLink as adminBack %}
+{% from "ui/caption.njk" import caption as adminCaption %}
+{% block content %}
+{#- The 6 December prototype's Admin frame (the adviser's NOTE_ADMIN_FRAME): a section page has the way back ("‹ Admin", or "‹ <parent>"
+    one level down), a small caption naming its group, and its one heading; never a list of the sections, which the index alone
+    draws (`admin/index.njk`). `adminFrame` is `server/admin/page.ts`'s `frameOf`. -#}
+{% if adminFrame %}{{ adminBack({ href: adminFrame.back.href, text: adminFrame.back.text }) }}
+{{ adminCaption({ text: adminFrame.caption }) }}
+<h1>{{ adminFrame.heading }}</h1>
+{% else %}<h1>{{ title }}</h1>
+{% endif %}
+{% block section %}{% endblock %}
+{% endblock %}

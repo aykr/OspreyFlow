@@ -392,6 +392,15 @@ class RevertRemoval:
     delta: DeltaRemove
 
 
+def _strongest_links(subgraph: Subgraph, seeds: Sequence[NodeId], limit: int) -> Subgraph:
+    """The `limit` strongest links of `subgraph` (by `weight`, then id: the same answer each time)
+    and the items they join, with the seeds. `subgraph` is already what the reader may read, so this
+    only chooses among links they may see (rule 3); what it drops is not counted or named."""
+    chosen = sorted(subgraph.edges, key=lambda e: (-e.weight, e.id))[:limit]
+    keep = {*seeds, *(e.source for e in chosen), *(e.target for e in chosen)}
+    return Subgraph(nodes=[n for n in subgraph.nodes if n.id in keep], edges=chosen)
+
+
 class WorkingSetService:
     def __init__(
         self,
@@ -993,6 +1002,37 @@ class WorkingSetService:
             cluster_id=cluster_id, member_node_ids=sorted(member_ids), pairs=pairs
         )
 
+    async def cluster_of(
+        self, investigation_id: str, principal: Principal, node_id: NodeId
+    ) -> list[NodeId]:
+        """FC4 (ADR-112 Amendment 15): the other members of `node_id`'s cluster in this case, as
+        this reader's canvas is given them (`_reader_clusters`, walked out from this one node): a
+        member they may not see is in no cluster of theirs, so it is never named and never counted.
+        Empty where the item is in no cluster of more than one."""
+        clusters = await self._reader_clusters(investigation_id, principal, touching=[node_id])
+        own = clusters.get(node_id)
+        if own is None:
+            return []
+        return sorted(n for n, cluster in clusters.items() if cluster == own and n != node_id)
+
+    @property
+    def scheme(self) -> HandlingScheme:
+        return self._scheme
+
+    async def held_nodes(self, investigation_id: str, node_ids: Sequence[NodeId]) -> set[NodeId]:
+        """Which of these nodes the case's working set stores, by id alone. A caller asks it only
+        of records it has already returned to a reader who may see them (the search results), so it
+        says nothing the reader was not already given."""
+        held, _ = await self._store.held_among(investigation_id, list(node_ids), [])
+        return held
+
+    async def canvas_stores_item(self, investigation_id: str, node_id: NodeId) -> bool:
+        """FC4 (ADR-112 Amendment 15, decision 2): whether this case's working set stores
+        `node_id`, by id alone. A caller asks it only of a case the reader may open, about an item
+        the reader may see; the answer alone is never said for any other case."""
+        held, _ = await self._store.held_among(investigation_id, [node_id], [])
+        return node_id in held
+
     async def _reader_clusters(
         self,
         investigation_id: str,
@@ -1266,12 +1306,24 @@ class WorkingSetService:
         return outcome.model_copy(update={"links_among": "added"})
 
     async def expand(
-        self, investigation_id: str, req: ExpandRequest, principal: Principal
+        self,
+        investigation_id: str,
+        req: ExpandRequest,
+        principal: Principal,
+        limit: int | None = None,
     ) -> ExpansionOutcome:
         """`POST /expand`: the filtered result the analyst receives, added to the working set. No
-        figure for what the filter left out is asked for or returned (ADR-124 decision 1)."""
+        figure for what the filter left out is asked for or returned (ADR-124 decision 1).
+
+        `limit` (0.7.5, Where to start's "its 25 or 50 busiest links"): the strongest `limit` links
+        of that result and the items at their ends. It is taken over what the adapter returned for
+        this reader, never before it, so a link or item they cannot read neither fills a place nor
+        is counted (rule 3); nothing is said of what the limit left out. The links among the
+        items are not asked for, so the added links are the ones chosen."""
         with cited_documents_kept():  # a read that fills the working set
             subgraph = await self._graph.expand(req, principal)
+        if limit is not None:
+            subgraph = _strongest_links(subgraph, req.node_ids, limit)
         # ADR-098: the links the expansion did not walk along, among its nodes and the view, when
         # it is small enough to ask; all of them or, if they would pass the cap, none. The view is
         # the reader's own (ADR-124 decision 2): a stored node they may not read is not in it, so
@@ -1280,7 +1332,11 @@ class WorkingSetService:
         new_ids = {n.id for n in subgraph.nodes}
         new_count, _, _ = await view.would_add(new_ids, ())
         view_size = view.nodes + new_count
-        if new_count > AUTO_LINKS_MAX_NEW_NODES or view_size > AUTO_LINKS_MAX_VIEW_NODES:
+        if (
+            limit is not None
+            or new_count > AUTO_LINKS_MAX_NEW_NODES
+            or view_size > AUTO_LINKS_MAX_VIEW_NODES
+        ):
             outcome = await self._add(
                 investigation_id, subgraph.nodes, subgraph.edges, principal, view=view
             )
@@ -1365,7 +1421,11 @@ class WorkingSetService:
         )  # fmt: skip
 
     async def expand_preview(
-        self, investigation_id: str, req: ExpandRequest, principal: Principal
+        self,
+        investigation_id: str,
+        req: ExpandRequest,
+        principal: Principal,
+        limit: int | None = None,
     ) -> CardinalityPreview:
         """`POST /expand/preview` — cardinality only, no mutation
         (`03_CONDUIT_MIDDLEWARE.md` §3.2). Runs the same `GraphPort` read `expand` does, and the
@@ -1374,6 +1434,8 @@ class WorkingSetService:
         to the delta stream. The counts are the same with and without a stored item the reader may
         not read, so a per-type preview cannot be used to find one."""
         subgraph = await self._graph.expand(req, principal)
+        if limit is not None:
+            subgraph = _strongest_links(subgraph, req.node_ids, limit)
         view = await self._reader_counts(investigation_id, principal)
         new_nodes, new_edges, _ = await view.would_add(
             (n.id for n in subgraph.nodes), (e.id for e in subgraph.edges), subgraph.nodes
@@ -1659,6 +1721,31 @@ class WorkingSetService:
         ]
         _, visible, _ = self._project(ends, [edge], principal)
         return visible[0] if visible else None
+
+    async def visible_link_end_types(
+        self, investigation_id: str, edge_id: EdgeId, principal: Principal
+    ) -> tuple[str, str] | None:
+        """The entity types of the link `edge_id`'s source and target, as `principal` may see
+        them, or `None` exactly where `visible_edge` gives `None` (security batch S5, ADR-152
+        decision 11 row X11): the same one read of the link and its two ends and the same
+        `_project`, so a link above the reader, one with an end above the reader and one not in
+        the case all give the one answer."""
+        edge = await self._store.get_edge(investigation_id, edge_id)
+        if edge is None:
+            return None
+        ends = [
+            end
+            for end in (
+                await self._store.get_node(investigation_id, edge.source),
+                await self._store.get_node(investigation_id, edge.target),
+            )
+            if end is not None
+        ]
+        seen, visible, _ = self._project(ends, [edge], principal)
+        if not visible:
+            return None
+        types = {node.id: node.type for node in seen}
+        return types[visible[0].source], types[visible[0].target]
 
     async def visible_ends_and_link(
         self,
@@ -2028,6 +2115,14 @@ class WorkingSetService:
                 ),
             )
         ]
+
+    async def view_breach(
+        self, investigation_id: str, principal: Principal
+    ) -> LimitExceeded | None:
+        """The cap `principal`'s own projected view of the case is past, or `None`: the check
+        `sync` runs before a snapshot (ADR-124 decision 2), for a plain read of the working set
+        (the members route, the owner's ruling R68), which refuses as the stream does."""
+        return await self._view_breach(investigation_id, principal)
 
     async def _view_breach(
         self, investigation_id: str, principal: Principal

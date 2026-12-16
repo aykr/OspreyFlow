@@ -1,32 +1,63 @@
 {#- The Studio's Pipelines page on the GOV.UK tree, read-only (slice IS4a; ADR-140 Amendment 22 items 1 and 2; scenario PP). That tree
-    has no Studio frame yet, so the page stands on its own: the cases to choose from; one case's pipelines as a captioned table with each
+    has no Studio frame yet, so the page stands on its own: the unit's datasets to choose from; one dataset's pipelines as a captioned table with each
     name a link; or one pipeline's steps, an ordered list in one row, left to right, each a link to itself (a native tab stop), with the
     joins drawn above the row (the view model's lines, read by nobody) and said in words under each step. Complete without a script; the
     only form is the layout's sign-out. Every word is `server/views/pipelinesWords.ts`'s. -#}
 {% extends "layout.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/emptyState.njk" import emptyState %}
+{% from "ui/notification.njk" import notification as builtNote %}
+{% from "ui/listTable.njk" import listTable as builtTable %}
+{% from "ui/sideNav.njk" import sideNav as frameSideNav, subTabs as frameSubTabs %}
+{% from "ui/loadDataFrame.njk" import loadDataDatasetBar as frameDataBar %}
+{#- The Pipeline editor is a Load data page (ADR-140 Amendment 29): with a dataset open, the seven-section strip, the one menu and Data mappings' two tabs stand around what it draws. -#}
+{% set frameWidth = "full" %}
+{% set pageKey = "load-data" %}
+{% block band %}{% if f and f.nav %}{% include "studio/strip.njk" %}{% endif %}{% endblock %}
 {% block content %}
-{% if pv.kind == "pipeline" %}
-<h1>{{ pv.pipeline.name }}</h1>
-<p>{{ pv.pipeline.facts }}</p>
-{% if pv.savedBanner %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="saved-title"><div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="saved-title">{{ ew.link }}</h2></div><div class="govuk-notification-banner__content"><p class="govuk-notification-banner__heading">{{ pv.savedBanner }}</p></div></div>
-{% endif %}<p><a href="{{ pv.definitionHref }}">{{ dfw.link }}</a>{% if pv.editHref %} · <a href="{{ pv.editHref }}">{{ ew.link }}</a>{% endif %}</p>
-{% if pv.writesNothing %}<div class="govuk-warning-text"><span class="govuk-warning-text__icon" aria-hidden="true">!</span><strong class="govuk-warning-text__text"><span class="govuk-visually-hidden">Warning</span> {{ tw.writesNothing }}</strong></div>
+{#- The same dataset bar as every Load data page (UX foundations, pattern 1): the dataset's name and Who can work on it; the switch is the unit's datasets page, this page's own list. -#}
+{% if f and f.nav %}{{ frameDataBar({ dataset: { label: navWords.datasetLabel, name: f.datasetName } if f.datasetName else none, change: { text: navWords.changeDataset, href: f.changeHref } if (f.datasetName and f.changeHref) else none, access: f.nav.access }) }}
+{% endif %}
+{% call frameSideNav(f.nav.side if f and f.nav else none) %}
+{% macro pipelineTabs() %}{% if f and f.nav and f.nav.tabs %}{{ frameSubTabs({ label: navWords.tabsLabel, groups: [{ items: f.nav.tabs }] }) }}
+{% endif %}{% endmacro %}
+{% if pv.kind == "pipeline" %}{% set block = pv.editor and pv.editor.side %}
+{#- dfl 013: in the editor's block the pipeline's name is in its toolbar, so the page's one h1 is the leaf's own. -#}
+<h1>{% if block %}{{ ew.pageHeading }}{% else %}{{ pv.pipeline.name }}{% endif %}</h1>
+{#- dfl 021: the editor's intro above the tabs, as the prototype's: the dataset's state in one muted line, then one sentence of what the
+    page is for. Not on the read-only page. -#}
+{% if pv.editor %}{% if f and f.stateLine %}<p class="govuk-hint pipeline-page__state">{{ f.stateLine }}</p>
+{% endif %}<div class="govuk-inset-text pipeline-page__explain"><p class="govuk-body">{{ ew.explain }}</p></div>
+{% endif %}{{ pipelineTabs() }}
+{% if not block %}<p>{{ pv.pipeline.facts }}</p>
+{% endif %}{% if pv.savedBanner %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="saved-title"><div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="saved-title">{{ ew.link }}</h2></div><div class="govuk-notification-banner__content"><p class="govuk-notification-banner__heading">{{ pv.savedBanner }}</p></div></div>
+{% endif %}{% if pv.built %}{{ builtNote({ kind: "success", title: pv.built.title, text: pv.built.words }) }}
+<h2 class="govuk-heading-m">{{ pv.built.heading }}</h2><p>{{ pv.built.lede }}</p>
+{{ builtTable({ caption: pv.built.heading, captionHidden: true, head: pv.built.head, rows: pv.built.rows }) }}
+{% endif %}{% if not block %}<p><a href="{{ pv.definitionHref }}">{{ dfw.link }}</a>{% if pv.editHref %} · <a href="{{ pv.editHref }}">{{ ew.link }}</a>{% endif %}</p>
+{% endif %}{% if pv.readOnlyWhy %}<p class="govuk-body">{{ pv.readOnlyWhy }}</p>
+{% endif %}{% if pv.reopen %}{% include "studio/pipeline-reopen.njk" %}{% endif %}
+{% if pv.writesNothing and not block %}<div class="govuk-warning-text"><span class="govuk-warning-text__icon" aria-hidden="true">!</span><strong class="govuk-warning-text__text"><span class="govuk-visually-hidden">Warning</span> {{ tw.writesNothing }}</strong></div>
 {% endif %}{% if pv.actionOutcome %}{% set oc = pv.actionOutcome %}<section class="pipeline-outcome" id="outcome" tabindex="-1" aria-labelledby="outcome-heading"><h2 class="govuk-heading-m" id="outcome-heading">{{ aw.outcome }}</h2>
 {% include "studio/action-outcome.njk" %}</section>
 {% endif %}{% if pv.editWords %}<p>{{ pv.editWords }}</p>
 {% endif %}
-<p>{{ pw.readOnly }} <a href="{{ workspaceHref }}">{{ pw.openInWorkspace }}</a></p>
-{% include "studio/pipeline-canvas.njk" %}
+{% if block %}{% set ed = pv.editor %}{% include "studio/pipeline-editor-summary.njk" %}<a href="#pipeline-drawing" class="govuk-skip-link" data-module="govuk-skip-link">{{ ew.skipToDrawing }}</a>
+{% include "studio/pipeline-editor-block.njk" %}
+{% else %}{% include "studio/pipeline-canvas.njk" %}{% endif %}
 {% set drawing = pv.pipeline.drawing %}
 {% if drawing %}
+{#- dfl 021: under the editor's block the strip wraps at 1024 rather than being cut, so its drawn joins, which need the one row, are left
+    out there: each step's "Fed by" says them, and the canvas above draws them. The read-only page keeps its one row and its joins. -#}
 <p>{{ pw.order }}</p>
-<div class="pipeline-flow">
-<svg class="pipeline-joins" aria-hidden="true" focusable="false" width="{{ drawing.width }}" height="4rem" viewBox="{{ drawing.viewBox }}">
+<div class="pipeline-flow{% if block %} pipeline-flow--wraps{% endif %}">
+{% if not block %}<svg class="pipeline-joins" aria-hidden="true" focusable="false" width="{{ drawing.width }}" height="4rem" viewBox="{{ drawing.viewBox }}">
 {% for join in drawing.joins %}<path class="pipeline-join" d="{{ join.line }}" fill="none" stroke="currentColor"></path><path class="pipeline-join-head" d="{{ join.head }}" fill="currentColor"></path>
 {% endfor %}</svg>
+{% endif %}
 <ol class="pipeline-steps" aria-label="{{ pv.pipeline.stepsLabel }}">
 {% for step in pv.steps %}<li class="pipeline-step-item" id="step-{{ step.number }}" tabindex="-1">
-<a class="pipeline-step" href="{{ step.href }}"{% if step.current %} aria-current="step"{% endif %}><span class="caption pipeline-step__number">{{ step.heading }}</span> <span class="label pipeline-step__kind">{{ step.kind }}</span> <span class="pipeline-step__name">{{ step.name }}</span></a>
+<a class="pipeline-step" href="{{ step.href }}"{% if step.current %} aria-current="step"{% endif %}><span class="caption pipeline-step__number">{{ step.heading }}</span> <span class="pipeline-step__name">{{ step.name }}</span>{% if step.kindShown %} <span class="label pipeline-step__kind">{{ step.kindShown }}</span>{% endif %}</a>
 <p class="caption pipeline-step__fed">{{ step.fed }}</p>
 </li>
 {% endfor %}</ol>
@@ -40,35 +71,39 @@
 <p><a href="{{ listHref }}">{{ pw.allPipelines }}</a></p>
 {% else %}
 <h1>{{ pw.heading }}</h1>
+{{ pipelineTabs() }}
 {% if pv.kind == "list" %}
 <p>{{ pw.intro }}</p>
-<p>{{ pw.readOnly }} <a href="{{ workspaceHref }}">{{ pw.openInWorkspace }}</a></p>
-<table class="table">
-<caption class="caption">{{ pv.caption }}</caption>
-<thead>
-<tr>{% for column in pw.columns %}<th scope="col">{{ column }}</th>{% endfor %}
+<p><a href="/studio/dataset-map?dataset={{ datasetId | urlencode }}">{{ pw.seeMap }}</a></p>
+{#- dfl 029: the shared table pattern, so the caption lines up with the rows and takes the pattern's gap under the intro. -#}
+{% call listTableFrame() %}<table class="govuk-table">
+<caption class="govuk-table__caption govuk-table__caption--m">{{ pv.caption }}</caption>
+<thead class="govuk-table__head">
+<tr class="govuk-table__row">{% for column in pw.columns %}<th scope="col" class="govuk-table__header">{{ column }}</th>{% endfor %}
 </tr>
 </thead>
-<tbody>
-{% for row in pv.rows %}<tr><th scope="row"><a href="{{ row.href }}">{{ row.name }}</a></th><td>{{ row.status }}</td><td>{{ row.version }}</td>
+<tbody class="govuk-table__body">
+{% for row in pv.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header"><a href="{{ row.href }}">{{ pipelineParts(row.name).title }}</a>{% if pipelineParts(row.name).blurb %}<br><span class="govuk-hint studio-pipeline-blurb">{{ pipelineParts(row.name).blurb }}</span>{% endif %}</th><td class="govuk-table__cell">{{ row.status }}</td><td class="govuk-table__cell">{{ row.version }}</td>
 </tr>
 {% endfor %}</tbody>
-</table>
+</table>{% endcall %}
 <p class="caption">{{ pw.sorted }}</p>
+{% elif pv.kind == "empty" and pv.noneOpen %}{{ emptyState({ text: pw.noneOpen }) }}
+<a href="{{ pv.noneOpen }}" role="button" class="govuk-button" data-module="govuk-button">{{ pw.goToMap }}</a>
 {% elif pv.kind == "empty" %}
-<p>{{ pw.empty }}</p>
-<p>{{ pw.readOnly }} <a href="{{ workspaceHref }}">{{ pw.openInWorkspace }}</a></p>
-{% elif pv.kind == "cases" %}
-<p>{{ pw.casesLede }}</p>
+{{ emptyState({ text: pw.empty }) }}
+{% elif pv.kind == "datasets" %}
+<p>{{ pw.datasetsLede }}</p>
 <ul>
-{% for item in pv.cases %}<li><a href="{{ item.href }}">{{ item.name }}</a></li>
+{% for item in pv.datasets %}<li><a href="{{ item.href }}">{{ item.name }}</a></li>
 {% endfor %}</ul>
 {% else %}
 <p{% if pv.alert %} role="alert"{% endif %}>{{ pv.words }}</p>
 {% endif %}
 {% endif %}
-{% if caseId %}<p><a href="{{ pagePath }}">{{ pw.allCases }}</a></p>
+{% if datasetId %}<p><a href="{{ pagePath }}">{{ pw.allDatasets }}</a></p>
 {% endif %}<p><a href="/">{{ pw.back }}</a></p>
+{% endcall %}
 {% endblock %}
 {#- The Map step's drawn row template's data (slice IS4m2a): `studio/map-template-data.njk`. -#}
 {% block page_data %}{% include "studio/map-template-data.njk" %}{% endblock %}

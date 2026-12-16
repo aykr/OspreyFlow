@@ -30,11 +30,13 @@ and the audit. A drawn link touching a withdrawn node goes with it; the watch en
 from __future__ import annotations
 
 import difflib
+import json
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
+from types import SimpleNamespace
 from typing import Any, Protocol
 
 from services.ingest.ceiling import AboveTheDeploymentCeiling, DeploymentCeiling
@@ -52,17 +54,22 @@ from ontology.validation import validate_properties
 from ports.graph import GraphPort, SuggestOptions
 from ports.media import MediaStore
 from schemas.boards import (
+    AnalysisLinkInput,
     Board,
     BoardInput,
     BoardOpened,
+    BoardReference,
     DrawnItemEdit,
     DrawnItemInput,
     DrawnItemMade,
     DrawnLinkInput,
+    DrawnWatch,
+    EvidenceAttached,
     MatchDecision,
     MatchSuggestion,
     MatchSuggestions,
     PictureChoice,
+    SameAsInput,
     Withdrawn,
 )
 from schemas.case_views import NodePosition
@@ -89,9 +96,11 @@ from .board_store import BoardItem, BoardItemStore, new_item, new_watch
 from .case_views import CaseViewStore, StoredCaseView, ViewNotFound
 from .dataset_scope import analyst_writes_into
 from .datasets import COMPOSITE, DRAWN, Dataset, DatasetStore
-from .document_content import DOCUMENT_TYPE
+from .document_content import DOCUMENT_TYPE, UPLOAD_TYPES
+from .end_handling import request_after_write
 from .entity_pictures import DEPICTS, PICTURE_TYPES  # ADR-105's own names and formats
 from .evidence_brief import display_name
+from .submissions import SubmissionRefused, SubmissionStore, registers
 from .working_set.models import LimitExceededError
 
 #: Never drawn on a board: what the platform itself raises or holds as evidence.
@@ -108,6 +117,26 @@ WITHDRAWAL_PREFIX = "board-withdrawal:"
 class BoardNotFound(Exception):
     """No board by that id in the case that the reader may see (absent, another's private board,
     another case's, or a view that is not a board), alike."""
+
+
+#: An end of a link the reader may not read, in the link's token: the same for every such end.
+UNREAD_END = "unread"
+
+
+def content_token(element: Node | Edge) -> str:
+    """A token of what a drawn element says (the FS1 recheck 2, M-4): its type, properties, drawn
+    assertion (label, grading, source note and document), marking and, for a link, its ends. Any
+    edit changes it; a read never does. *Verify* holds to the token its verifier read."""
+    said = {
+        "type": element.type,
+        "properties": element.properties,
+        "drawn": element.provenance.drawn.model_dump(mode="json")
+        if element.provenance.drawn is not None
+        else None,
+        "marking": element.handling.classification,
+        "ends": [element.source, element.target] if isinstance(element, Edge) else None,
+    }
+    return sha256(json.dumps(said, sort_keys=True, default=str).encode()).hexdigest()[:32]
 
 
 class DrawingRefused(Exception):
@@ -172,6 +201,100 @@ class Boards:
     #: ADR-148 decision 10 (SE1): the deployment's highest marking. `None` is no deployment ceiling
     #: (a board built without one, as the unit tests do); the app always gives one.
     deployment_ceiling: DeploymentCeiling | None = None
+    #: ADR-010 Amendment 3 decision 7: where a drawn node's raised marking is requested for its
+    #: events. `None` only where a board is built without an analytics store (the unit tests).
+    analytics: Any = None
+    #: R94 (FS1): each item drawn is submitted data, *Added* by its drawer. `None` only where a
+    #: board is built without one (the unit tests); the app always gives one.
+    submissions: SubmissionStore | None = None
+
+    async def _register(
+        self, item: BoardItem, watch: DrawnWatch | None, handling: Handling, principal: Principal
+    ) -> None:
+        """The board's registry and, for R94, the submission store: each item drawn is *Added* by
+        its drawer, with what it rests on (rule 3: the store's query filters on it, review3's M1):
+        its element's handling as written, and for a link, "same as" or picture each end's too, as
+        its drawer reads them now (review3's second S1). An end not read leaves the row unknown,
+        viewable by no one until the start-up sync reads it (`submission_handlings.py`).
+
+        Two writes, not one (the FS1 review, S5): should the second fail, the item is held with no
+        submission until the next start, whose migration gives it one, *Added* by its drawer, and
+        not marked as held before submitted data began (`submissions.py`'s `connect`)."""
+        await self.items.add(item, watch)
+        # R127 Q4: a picture goes with its node, verified and merged with it, so it makes no
+        # submission of its own (`registers`); every other drawn item is added with its handlings.
+        if self.submissions is None or not registers(item.kind):
+            return
+        handlings: list[Handling] | None = [handling]
+        if item.kind != "node":
+            ends = [e for e in (item.source, item.target) if e is not None]
+            read = {n.id: n.handling for n in await self.graph.get_nodes(ends, principal)}
+            known = len(ends) == 2 and all(e in read for e in ends)
+            handlings = [handling, *(read[e] for e in ends)] if known else None
+        # `None` (an end not read) is not known: the row is shown to no one until the sync reads it.
+        await self.submissions.add(
+            item.item_id,
+            case_id=item.case_id,
+            dataset_id=item.dataset_id,
+            by=item.author,
+            handlings=handlings,
+        )
+
+    async def readable_items(self, case_id: str, principal: Principal) -> dict[str, BoardItem]:
+        """The case's live items whose element the reader may read, by item id: each element read
+        through the graph as the principal (rule 3), so an item the reader may not read is not
+        there, exactly as a missing one."""
+        held = await self.readable_content(case_id, principal)
+        return {k: item for k, (item, _) in held.items()}
+
+    async def readable_content(
+        self, case_id: str, principal: Principal
+    ) -> dict[str, tuple[BoardItem, str]]:
+        """`readable_items` with each element's `content_token`, as this reader read it: what a
+        verifier saw, which *Verify* holds to (the FS1 recheck 2, M-4)."""
+        live = [i for i in await self.items.in_case(case_id) if i.withdrawn_at is None]
+        nodes = [i.element_id for i in live if i.kind == "node"]
+        edges = [i.element_id for i in live if i.kind != "node"]
+        seen: dict[str, Node | Edge] = {
+            n.id: n for n in (await self.graph.get_nodes(nodes, principal) if nodes else [])
+        }
+        seen |= {e.id: e for e in (await self.graph.get_edges(edges, principal) if edges else [])}
+        # A link's, "same as"'s or picture's verifier verifies what it joins (the FS1 recheck 3,
+        # M-5): each end's token, as this reader reads it, folds into the edge's. An end they may
+        # not read is a fixed marker, so the token tells them nothing of it.
+        ends = {
+            end
+            for e in seen.values()
+            if isinstance(e, Edge)
+            for end in (e.source, e.target)
+            if end not in seen
+        }
+        if ends:
+            seen |= {n.id: n for n in await self.graph.get_nodes(sorted(ends), principal)}
+
+        # R127 Q4: a node's verifier verifies its pictures too (they make no submission of their
+        # own), so each live picture of the node this reader may read folds into the node's token:
+        # a picture added or replaced after the verifier read the node breaks the hold. One the
+        # reader may not read is not folded in, and tells them nothing.
+        pictures: dict[str, list[str]] = {}
+        for i in live:
+            if i.kind == "picture" and i.target is not None and i.element_id in seen:
+                pictures.setdefault(i.target, []).append(content_token(seen[i.element_id]))
+
+        def token(element: Node | Edge) -> str:
+            own = content_token(element)
+            if not isinstance(element, Edge):
+                shown = sorted(pictures.get(element.id, []))
+                return (
+                    own if not shown else sha256("|".join([own, *shown]).encode()).hexdigest()[:32]
+                )
+            held = [
+                content_token(seen[end]) if end in seen else UNREAD_END
+                for end in (element.source, element.target)
+            ]
+            return sha256("|".join([own, *held]).encode()).hexdigest()[:32]
+
+        return {i.item_id: (i, token(seen[i.element_id])) for i in live if i.element_id in seen}
 
     # --- where drawing goes ---------------------------------------------------------------
 
@@ -532,10 +655,23 @@ class Boards:
             )
 
     async def declare(
-        self, board: StoredCaseView, given: DrawnItemInput, principal: Principal
+        self,
+        board: StoredCaseView,
+        given: DrawnItemInput,
+        principal: Principal,
+        *,
+        floor: Handling | None = None,
+        drawn: list[str] | None = None,
     ) -> DrawnItemMade:
         """*Add to board*: a node, marked, graded and sourced, into the case's layer (or drawn
-        dataset), with its watch set (Amendment 2 decision 8)."""
+        dataset), with its watch set (Amendment 2 decision 8).
+
+        FC10 (the clearance's M1; rule 3): `floor`, a Document's handling, for an item placed from
+        its finding, which holds the Document's words: a marking below the Document's is refused
+        before anything is written, and the item carries the Document's handling, action and
+        sanitisation codes (never its legal basis, ADR-094 Amendment 2). `drawn`, if given, has
+        the item's id appended once its node is written, so a caller knows whether anything was
+        (S1)."""
         if given.type not in await self.node_types(board.case_id):
             raise DrawingRefused(
                 "not_in_the_model",
@@ -550,32 +686,62 @@ class Boards:
             raise DrawingRefused("not_a_property", str(invalid), status=422) from invalid
         # The ceiling first: a refused drawing makes nothing, not even the case's layer.
         self.check_marking(given.marking, await self.ceiling(board.case_id), principal)
+        if floor is not None and not self.scheme.clears(given.marking, floor.classification):
+            raise DrawingRefused(
+                "below_the_document",
+                f"{given.marking} is below the document's own marking: an item placed from it is "
+                f"marked {floor.classification} or above",
+                status=422,
+            )
         await self._source_document_check(given.source_document, principal)
         into = await self.into(board.case_id)
         item_id = new_id()
         now = datetime.now(UTC)
+        handling = self._handling(given.marking, principal)
+        if floor is not None:
+            handling = handling.model_copy(
+                update={
+                    "handling_code": floor.handling_code,
+                    "action_code": floor.action_code,
+                    "sanitisation_code": floor.sanitisation_code,
+                }
+            )
         write = NodeWrite(
             id=new_id(),
             type=given.type,
             properties=dict(given.properties),
             provenance=self._provenance(item_id, board, principal, given, icon=given.icon),
-            handling=self._handling(given.marking, principal),
+            handling=handling,
             created_by=principal.id,
             created_at=now,
             datasets=[into.dataset_id],
         )
         (node_id,), _ = await self._write([write], [])
+        if drawn is not None:
+            drawn.append(item_id)
         item = new_item(
             board_id=board.id, case_id=board.case_id, kind="node", element_id=node_id,
             author=principal.id, dataset_id=into.dataset_id, item_id=item_id,
         )  # fmt: skip
         watch = new_watch(item, dataset_id=into.watched)
-        await self.items.add(item, watch)
+        await self._register(item, watch, write.handling, principal)
         await self.views.update_board(
             board.case_id, board.id, principal.id,
             layout={node_id: NodePosition(x=given.x, y=given.y)},
         )  # fmt: skip
         return DrawnItemMade(element_id=node_id, item_id=item_id, watch_id=watch.id)
+
+    async def check_link_write(
+        self, board: StoredCaseView, given: DrawnLinkInput, principal: Principal
+    ) -> None:
+        """What `link` refuses whatever the link's type: two different items, its marking (the
+        drawer's clearance, the case's ceiling, the deployment's) and its source document. Asked by
+        `link` itself, and by the board's new type before its proposal is written (review2's M1), so
+        a link refused for any of these writes nothing at all."""
+        if given.source == given.target:
+            raise DrawingRefused("same_item", "a link joins two different items", status=422)
+        self.check_marking(given.marking, await self.ceiling(board.case_id), principal)
+        await self._source_document_check(given.source_document, principal)
 
     async def link(
         self, board: StoredCaseView, given: DrawnLinkInput, principal: Principal
@@ -613,8 +779,7 @@ class Boards:
                 f"{', '.join(edge_type.to_types)}, not from {source_type} to {target_type}",
                 status=422,
             )
-        self.check_marking(given.marking, await self.ceiling(board.case_id), principal)
-        await self._source_document_check(given.source_document, principal)
+        await self.check_link_write(board, given, principal)
         already = await self.graph.edges_among(
             [given.source, given.target], principal, edge_types=[given.type]
         )
@@ -646,7 +811,7 @@ class Boards:
             source=given.source, target=given.target,
         )  # fmt: skip
         watch = new_watch(item, dataset_id=into.watched)
-        await self.items.add(item, watch)
+        await self._register(item, watch, write.handling, principal)
         return DrawnItemMade(element_id=edge_id, item_id=item_id, watch_id=watch.id)
 
     async def move(
@@ -703,6 +868,125 @@ class Boards:
             )
         return item, element
 
+    async def _resting_on(self, case_id: str, item: BoardItem) -> list[BoardItem]:
+        """The live items with `item` as an end: links, "same as" and pictures."""
+        return [
+            other
+            for other in await self.items.in_case(case_id)
+            if other.withdrawn_at is None and item.element_id in (other.source, other.target)
+        ]
+
+    async def _sent_back_if_verified_meanwhile(
+        self, case_id: str, item: BoardItem, principal: Principal
+    ) -> None:
+        """The FS1 recheck, S-B: a verification that landed between the edit's check and its write
+        is of content its verifier never saw. The item, or what rests on it, goes back to *Added*,
+        said in its history; its verifier verifies it again."""
+        if self.submissions is None:
+            return
+        for each in [item, *await self._resting_on(case_id, item)]:
+            await self.submissions.sent_back(
+                each.item_id,
+                by=principal.id,
+                words="Changed while it was being verified: verify it again.",
+            )
+
+    async def _raise_in_rows(self, case_id: str, item: BoardItem, handling: Handling) -> None:
+        """Review3's M1 and its re-check: the store's query filters on what each row rests on, so
+        an element's raised handling reaches its own row and each row resting on it, **by
+        position** (`submission_handlings.rests_on`'s order: 0 the element itself, 1 its source
+        end, 2 its target end), never by matching values, so a later raise of another entry is
+        still found. Each row is written only while it holds what was read (`replace_handlings`);
+        a row not known yet is left to the start-up sync."""
+        assert self.submissions is not None
+        rows = [(item, 0)] + [
+            (other, 1 if other.source == item.element_id else 2)
+            for other in await self._resting_on(case_id, item)
+        ]
+        for each, position in rows:
+            held = await self.submissions.handlings_of(each.item_id)
+            if held is None or position >= len(held):
+                continue
+            raised = [*held[:position], handling, *held[position + 1 :]]
+            if raised != held:
+                await self.submissions.replace_handlings(each.item_id, held, raised)
+
+    async def pictures_of(self, case_id: str, node: str) -> list[BoardItem]:
+        """The drawn node's live pictures, every one, read by no reader: for the checks below,
+        which tell no reader of any (R127 Q4)."""
+        return [
+            i
+            for i in await self.items.in_case(case_id)
+            if i.kind == "picture" and i.target == node and i.withdrawn_at is None
+        ]
+
+    async def refuse_own_picture(self, case_id: str, node: BoardItem, by: str, act: str) -> None:
+        """R127 Q4's review, M1 (a): a picture is verified and merged with its node, so whoever
+        added any of the node's live pictures neither verifies nor merges the node (`own_item`). It
+        tells them nothing: they added it. Through the routes a picture is its node's drawer's
+        (`_picture_subject`), so this is the guard behind that one."""
+        if any(p.author == by for p in await self.pictures_of(case_id, node.element_id)):
+            raise SubmissionRefused(
+                "own_item", f"You added a picture of this item, so another person must {act} it."
+            )
+
+    async def pictures_read(self, case_id: str, node: BoardItem, principal: Principal) -> list[str]:
+        """The node's live pictures this reader may read, by item id: what their *Verify* folds in
+        and records (R127 Q4's review, M1 (b))."""
+        return [
+            i.item_id
+            for i, _ in (await self.readable_content(case_id, principal)).values()
+            if i.kind == "picture" and i.target == node.element_id
+        ]
+
+    async def merge_pictures(self, case_id: str, node_item_id: str, *, by: str) -> list[BoardItem]:
+        """The pictures that ride into the node's merge, for FC11's merge to call (R127 Q4's
+        review, M1): refused to a merger who added one of them; then only those its verifier read
+        at *Verify*. One the verifier could not read stays on the board, unmerged, and nothing
+        about it reaches a reader below its marking."""
+        node = next(
+            (i for i in await self.items.in_case(case_id) if i.item_id == node_item_id), None
+        )
+        held = (
+            await self.submissions.state_of(node_item_id) if self.submissions is not None else None
+        )
+        if node is None or held is None:
+            return []
+        await self.refuse_own_picture(case_id, node, by, "merge")
+        read = set(held.verified_pictures)
+        return [p for p in await self.pictures_of(case_id, node.element_id) if p.item_id in read]
+
+    async def _not_while_verified(self, case_id: str, item: BoardItem) -> None:
+        """R94 (the FS1 review, M1): what reaches the merger is what its verifier saw. An item
+        *Verified* is not changed, nor is an item a *Verified* link, "same as" or picture rests on
+        (an end of it), until it is sent back: a rejection returns it to *Added*, and its adder
+        may change it again. Refused in words, nothing written."""
+        if self.submissions is None:
+            return
+        # R127 Q4's review, M2: a picture is part of its node, so its node's *Verified* holds it.
+        if item.kind == "picture" and item.target is not None:
+            node = await self.items.by_element(case_id, item.target)
+            held_node = await self.submissions.state_of(node.item_id) if node is not None else None
+            if held_node is not None and held_node.state == "verified":
+                raise DrawingRefused(
+                    "sent_back_first",
+                    "the node this picture shows has been verified: ask for it to be sent back "
+                    "before changing its picture",
+                )
+        if (held := await self.submissions.state_of(item.item_id)) and held.state == "verified":
+            raise DrawingRefused(
+                "sent_back_first",
+                "this item has been verified: ask for it to be sent back before changing it",
+            )
+        for other in await self._resting_on(case_id, item):
+            held = await self.submissions.state_of(other.item_id)
+            if held is not None and held.state == "verified":
+                raise DrawingRefused(
+                    "sent_back_first",
+                    "a verified link or “same as” rests on this item: ask for it to be sent back "
+                    "before changing this item",
+                )
+
     async def edit(
         self, case_id: str, item_id: str, given: DrawnItemEdit, principal: Principal
     ) -> DrawnItemMade:
@@ -710,6 +994,7 @@ class Boards:
         holds the change). A marking is never lowered: the store would keep the higher one, so
         the request is refused rather than half done."""
         item, element = await self._own_item(case_id, item_id, principal)
+        await self._not_while_verified(case_id, item)
         drawn = element.provenance.drawn
         assert drawn is not None
         marking = given.marking or element.handling.classification
@@ -775,6 +1060,11 @@ class Boards:
                 )],
                 [],
             )  # fmt: skip
+            if handling != element.handling and self.analytics is not None:
+                # ADR-010 Amendment 3 decision 7: raised in place, never lowered and with the same
+                # units, so the store now holds exactly `handling`; its events take it in the
+                # background (`end_handling`), read at the old marking until then.
+                await request_after_write(self.analytics, [(element.id, handling)])
         else:
             # A link's second write of the same pair and audience merges into it (ADR-102), so
             # its body is the latest write's: the edit lands on the same link.
@@ -787,6 +1077,9 @@ class Boards:
                     created_at=now, datasets=[item.dataset_id],
                 )],
             )  # fmt: skip
+        if self.submissions is not None and handling != element.handling:
+            await self._raise_in_rows(case_id, item, handling)
+        await self._sent_back_if_verified_meanwhile(case_id, item, principal)
         return DrawnItemMade(element_id=element.id, item_id=item.item_id)
 
     async def withdraw(
@@ -803,8 +1096,13 @@ class Boards:
         Rule 3: what the reader may not see goes too, but is told to them in nothing: not named,
         not counted among the links, the pictures or the watches ended. `before_write` is given
         every node and link withdrawn, seen or not, and is called after every refusal and before
-        anything is written, so the audit names all of it (ADR-127 Amendment 23's order)."""
+        anything is written, so the audit names all of it (ADR-127 Amendment 23's order).
+
+        R94 and R127 Q4's review, M2: a withdrawal changes what a verifier saw, so it is refused as
+        an edit is (`_not_while_verified`): a *Verified* item, one a *Verified* link or "same as"
+        rests on, and a *Verified* node's picture, until it is sent back."""
         item, element = await self._own_item(case_id, item_id, principal)
+        await self._not_while_verified(case_id, item)
         case_items = [i for i in await self.items.in_case(case_id) if i.withdrawn_at is None]
         nodes: list[str] = []
         links: list[str] = []
@@ -981,13 +1279,335 @@ class Boards:
         _, ids = await self._write(nodes, edges)
         # Registered as the board's own, so withdrawing the drawn node takes the decision with it,
         # as it takes a drawn link (the orchestrator's review of L3.3, finding 3).
-        await self.items.add(
+        await self._register(
             new_item(
                 board_id=board.id, case_id=board.case_id, kind="match", element_id=ids[0],
                 author=principal.id, dataset_id=into.dataset_id, source=drawn.id,
                 target=loaded.id,
             ),
             None,
+            edges[0].handling,
+            principal,
+        )  # fmt: skip
+        return ids[0]
+
+    async def ends_on_board(
+        self, board: StoredCaseView, node_ids: Sequence[NodeId], principal: Principal
+    ) -> list[Node]:
+        """The items `node_ids` names, each on this board (drawn on it and live, or placed on it)
+        and read as the principal, in order; one that is not is a missing one (rule 3)."""
+        for node_id in node_ids:
+            item = await self.items.by_element(board.case_id, node_id)
+            drawn_here = (
+                item is not None
+                and item.withdrawn_at is None
+                and item.kind == "node"
+                and item.board_id == board.id
+            )
+            if not drawn_here and node_id not in (board.node_ids or []):
+                raise ItemNotFound(node_id)
+        found = {n.id: n for n in await self.graph.get_nodes(list(node_ids), principal)}
+        missing = [i for i in node_ids if i not in found]
+        if missing:
+            raise ItemNotFound(missing[0])
+        return [found[i] for i in node_ids]
+
+    async def place(
+        self, board: StoredCaseView, given: BoardReference, principal: Principal
+    ) -> list[NodeId]:
+        """*Add to the board* (FC9; R94 (2)): an item, or a link's two ends, placed on this board
+        as references, each read as the principal first (rule 3: a link or an item not seen, or a
+        link with an end not seen, is a missing one, and nothing is placed). What is already on
+        the board, placed or drawn on it, is not placed again. The data is untouched (rule 6)."""
+        if given.edge_id is not None:
+            edges = await self.graph.get_edges([given.edge_id], principal)
+            if not edges:
+                raise ItemNotFound(given.edge_id)
+            wanted = list(dict.fromkeys([edges[0].source, edges[0].target]))
+            missing_as = given.edge_id
+        else:
+            assert given.node_id is not None
+            wanted = [given.node_id]
+            missing_as = given.node_id
+        seen = {n.id for n in await self.graph.get_nodes(wanted, principal)}
+        if any(node_id not in seen for node_id in wanted):
+            raise ItemNotFound(missing_as)
+        held = set(board.node_ids or []) | {
+            i.element_id
+            for i in await self.items.on_board(board.case_id, board.id)
+            if i.kind == "node" and i.withdrawn_at is None
+        }
+        added = [node_id for node_id in wanted if node_id not in held]
+        if added:
+            await self.views.update_board(board.case_id, board.id, principal.id, add_node_ids=added)
+        return added
+
+    async def attach_evidence(
+        self,
+        board: StoredCaseView,
+        node_id: str,
+        principal: Principal,
+        *,
+        name: str,
+        data: bytes,
+        marking: str,
+        shows: str,
+        grading: Grading,
+        before_write: Callable[[], Awaitable[None]] | None = None,
+    ) -> EvidenceAttached:
+        """*Attach evidence* (FC9; R94 (2); C-0525 as revised): an existing item, read as the
+        principal (rule 3: one not seen is a missing one), gains a file as evidence. The file is
+        drawn into the case's layer as a Document at the drawer's marking, checked against the
+        ceiling as any drawn item is, and the item is linked to it by `MENTIONED_IN` (no ontology
+        change for 0.7.5). Both are board items, so both are submitted data; the item is placed on
+        the board as a reference and is itself untouched (rule 6). Every refusal comes before the
+        file is kept or the audit written."""
+        shows = shows.strip()
+        if not shows:
+            raise DrawingRefused("no_shows", "say what the file shows", status=422)
+        if self.media is None:
+            raise DrawingRefused("no_media_store", "files cannot be stored here", status=503)
+        extension = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        kind = UPLOAD_TYPES.get(extension)
+        if kind is None:
+            raise DrawingRefused(
+                "not_evidence", f"{name!r} is not a file a case takes as evidence", status=415
+            )
+        media_kind, content_type = kind
+        if not await self.graph.get_nodes([node_id], principal):
+            raise ItemNotFound(node_id)
+        self.check_marking(marking, await self.ceiling(board.case_id), principal)
+        into = await self.into(board.case_id)
+        ref = reference_for(data, content_type)
+        # The layer's own id, as a picture's: never the same element as the same file elsewhere.
+        document_id = "content:" + sha256(f"{into.dataset_id}:{ref}".encode()).hexdigest()[:32]
+        document_item, link_item = new_id(), new_id()
+        now = datetime.now(UTC)
+        handling = self._handling(marking, principal)
+        about = SimpleNamespace(
+            label=name[:200], grading=grading, source_note=shows, source_document=None
+        )
+        cited = SimpleNamespace(
+            label=f"Evidence: {name}"[:200], grading=grading, source_note=shows,
+            source_document=document_id,
+        )  # fmt: skip
+        document = NodeWrite(
+            id=document_id,
+            type=DOCUMENT_TYPE,
+            properties={
+                "title": name,
+                "media_kind": media_kind,
+                "object_ref": ref,
+                "size_bytes": len(data),
+            },  # fmt: skip
+            provenance=self._provenance(document_item, board, principal, about),
+            handling=handling,
+            created_by=principal.id,
+            created_at=now,
+            datasets=[into.dataset_id],
+        )
+        link = EdgeWrite(
+            id=new_edge_id(),
+            type="MENTIONED_IN",
+            source=node_id,
+            target=document_id,
+            provenance=self._provenance(link_item, board, principal, cited),
+            handling=handling,
+            created_by=principal.id,
+            created_at=now,
+            datasets=[into.dataset_id],
+        )
+        # The audit entry after every refusal and before anything is kept (ADR-127 Amendment 23).
+        if before_write is not None:
+            await before_write()
+        await self.media.put(data, content_type)
+        (written,), (edge_id,) = await self._write([document], [link])
+        held = new_item(
+            board_id=board.id, case_id=board.case_id, kind="node", element_id=written,
+            author=principal.id, dataset_id=into.dataset_id, item_id=document_item,
+        )  # fmt: skip
+        await self._register(held, None, handling, principal)
+        mentioned = new_item(
+            board_id=board.id, case_id=board.case_id, kind="link", element_id=edge_id,
+            author=principal.id, dataset_id=into.dataset_id, item_id=link_item,
+            source=node_id, target=written,
+        )  # fmt: skip
+        await self._register(mentioned, None, handling, principal)
+        await self.place(board, BoardReference(node_id=node_id), principal)
+        return EvidenceAttached(
+            document_id=written, edge_id=edge_id, document_item_id=document_item,
+            link_item_id=link_item,
+        )  # fmt: skip
+
+    async def analysis_link(
+        self, board: StoredCaseView, given: AnalysisLinkInput, principal: Principal
+    ) -> DrawnItemMade:
+        """*Submit a direct link* from an analysis (FC5; R96; C-0853): a link the person believes
+        between a path's two ends, drawn on their own board with the analysis as its source.  Rule 3
+        first: every item and every link of the path is read again as the submitter, and one not
+        seen is a missing one (the board's one 404); each link must join its two steps, in order.
+        The link's handling is the strictest of the path's every element, a floor the analyst may
+        raise, never lower. Its source is said in words in its drawn note; the path's ids are the
+        audit's alone (the route's). The ends are placed on the board once the link is written
+        (review3 S3), and the link is submitted data as any drawn link is; *Same as* is written as
+        the board's *Same as…* (rule 6)."""
+        path = given.path
+        nodes = {
+            n.id: n for n in await self.graph.get_nodes(list(dict.fromkeys(path.nodes)), principal)
+        }
+        missing = next((n for n in path.nodes if n not in nodes), None)
+        if missing is not None:
+            raise ItemNotFound(missing)
+        edges = {
+            e.id: e for e in await self.graph.get_edges(list(dict.fromkeys(path.edges)), principal)
+        }
+        unseen = next((e for e in path.edges if e not in edges), None)
+        if unseen is not None:
+            raise ItemNotFound(unseen)
+        for at, edge_id in enumerate(path.edges):
+            joined = {edges[edge_id].source, edges[edge_id].target}
+            if joined != {path.nodes[at], path.nodes[at + 1]}:
+                raise DrawingRefused(
+                    "not_a_path", "the path's links do not join its items in order", status=422
+                )
+        first, second = nodes[given.source], nodes[given.target]
+        same = given.type == SAME_AS
+        if not same:
+            offered = await self.case_link_types(board.case_id, principal)
+            if given.type not in offered:
+                raise DrawingRefused(
+                    "not_in_the_model", f"{given.type} is not a link type of this case's model",
+                    status=422,
+                )  # fmt: skip
+            edge_type, stored_as = offered[given.type]
+            if not _accepts(edge_type.from_types, first.type) or not _accepts(
+                edge_type.to_types, second.type
+            ):
+                raise DrawingRefused(
+                    "wrong_ends",
+                    f"a {given.type} link runs from {', '.join(edge_type.from_types)} to "
+                    f"{', '.join(edge_type.to_types)}, not from {first.type} to {second.type}",
+                    status=422,
+                )
+        # The path's strictest element: the floor of the link's marking (C-0853 Q3).
+        floor = first.handling
+        held = [*(n.handling for n in nodes.values()), *(e.handling for e in edges.values())]
+        for handled in held:
+            floor = merge_handling(floor, handled, self.scheme)
+        order = list(self.scheme.classification)
+        if given.marking in order and order.index(given.marking) < order.index(
+            floor.classification
+        ):
+            raise DrawingRefused(
+                "below_the_path",
+                f"a link from this path is marked {floor.classification} or higher, as its path is",
+                status=422,
+            )
+        self.check_marking(given.marking, await self.ceiling(board.case_id), principal)
+        handling = without_legal_basis(
+            merge_handling(floor, self._handling(given.marking, principal), self.scheme)
+        )
+        self.check_marking(handling.classification, await self.ceiling(board.case_id), principal)
+        names = " → ".join(display_name(nodes[n]) for n in path.nodes)
+        now = datetime.now(UTC)
+        said = (
+            'From the analysis "How are these two connected?", '
+            f"run on {now.day} {now:%B %Y}: {names}"
+        )
+        into = await self.into(board.case_id)
+        item_id = new_id()
+        if same:
+            _, matched = match_writes(
+                first, second, same=True, into=into.dataset_id, principal=principal,
+                stricter=handling,
+            )  # fmt: skip
+            write = matched[0].model_copy(
+                update={
+                    "provenance": matched[0].provenance.model_copy(
+                        update={"sources": [SourceRef(
+                            document_id=f"analysis:{given.source}:{given.target}", locator=said,
+                            excerpt_hash="",
+                        )]}
+                    )
+                }
+            )  # fmt: skip
+            _, (edge_id,) = await self._write([], [write])
+            item = new_item(
+                board_id=board.id, case_id=board.case_id, kind="match", element_id=edge_id,
+                author=principal.id, dataset_id=into.dataset_id, item_id=item_id,
+                source=first.id, target=second.id,
+            )  # fmt: skip
+            await self._register(item, None, write.handling, principal)
+            await self._place_ends(board, given, principal)
+            return DrawnItemMade(element_id=edge_id, item_id=item_id)
+        asserted = SimpleNamespace(
+            label="From an analysis", grading=given.grading, source_note=said, source_document=None
+        )
+        link = EdgeWrite(
+            id=new_edge_id(),
+            type=stored_as,
+            source=given.source,
+            target=given.target,
+            provenance=self._provenance(item_id, board, principal, asserted),
+            handling=handling,
+            created_by=principal.id,
+            created_at=now,
+            datasets=[into.dataset_id],
+        )
+        _, (edge_id,) = await self._write([], [link])
+        item = new_item(
+            board_id=board.id, case_id=board.case_id, kind="link", element_id=edge_id,
+            author=principal.id, dataset_id=into.dataset_id, item_id=item_id,
+            source=given.source, target=given.target,
+        )  # fmt: skip
+        watch = new_watch(item, dataset_id=into.watched)
+        await self._register(item, watch, handling, principal)
+        await self._place_ends(board, given, principal)
+        return DrawnItemMade(element_id=edge_id, item_id=item_id, watch_id=watch.id)
+
+    async def _place_ends(
+        self, board: StoredCaseView, given: AnalysisLinkInput, principal: Principal
+    ) -> None:
+        """The analysis link's two ends placed on the board, once the link is written (review3's
+        S3): a write that fails leaves no reference the person did not ask for."""
+        await self.place(board, BoardReference(node_id=given.source), principal)
+        await self.place(board, BoardReference(node_id=given.target), principal)
+
+    async def same_as(self, board: StoredCaseView, given: SameAsInput, principal: Principal) -> str:
+        """*Same as…* (FC8 part 2; R94, the graph's manual link moved here): any two items on this
+        board, each drawn on it and live or placed on it as a reference, read as the principal (rule
+        3: one not on the board, or not seen, is a missing one). One confirmed `SAME_AS` into the
+        layer, marked as the stricter end, registered as the board's own and so submitted data;
+        neither item changes (rule 6)."""
+        for node_id in (given.a, given.b):
+            item = await self.items.by_element(board.case_id, node_id)
+            drawn_here = (
+                item is not None
+                and item.withdrawn_at is None
+                and item.kind == "node"
+                and item.board_id == board.id
+            )
+            if not drawn_here and node_id not in (board.node_ids or []):
+                raise ItemNotFound(node_id)
+        found = {n.id: n for n in await self.graph.get_nodes([given.a, given.b], principal)}
+        first, second = found.get(given.a), found.get(given.b)
+        if first is None or second is None:
+            raise ItemNotFound(given.b if first is not None else given.a)
+        stricter = merge_handling(first.handling, second.handling, self.scheme)
+        self.check_marking(stricter.classification, await self.ceiling(board.case_id), principal)
+        into = await self.into(board.case_id)
+        nodes, edges = match_writes(
+            first, second, same=True, into=into.dataset_id, principal=principal, stricter=stricter
+        )
+        _, ids = await self._write(nodes, edges)
+        await self._register(
+            new_item(
+                board_id=board.id, case_id=board.case_id, kind="match", element_id=ids[0],
+                author=principal.id, dataset_id=into.dataset_id, source=first.id, target=second.id,
+            ),
+            None,
+            edges[0].handling,
+            principal,
         )  # fmt: skip
         return ids[0]
 
@@ -1067,8 +1687,23 @@ class Boards:
             author=principal.id, dataset_id=into.dataset_id, source=document_id,
             target=subject.element_id,
         )  # fmt: skip
-        await self.items.add(item, None)
+        await self._register(item, None, link.handling, principal)
         return DrawnItemMade(element_id=edge_id, item_id=item.item_id)
+
+    async def _no_verified_picture(
+        self, case_id: str, subject: BoardItem, principal: Principal
+    ) -> None:
+        """R94 (the FS1 recheck, S-A) and R127 Q4: a picture is part of its node, verified with it,
+        so a *Verified* node takes no picture, new or replacing one, until it is sent back, as an
+        edit of it is refused (`_not_while_verified`). Asked before the file is kept."""
+        if self.submissions is None:
+            return
+        if (held := await self.submissions.state_of(subject.item_id)) and held.state == "verified":
+            raise DrawingRefused(
+                "sent_back_first",
+                "this node has been verified, with its picture: ask for it to be sent back before "
+                "changing its picture",
+            )
 
     async def _current_picture(
         self, case_id: str, subject: str, principal: Principal
@@ -1114,6 +1749,7 @@ class Boards:
                 status=422,
             )  # fmt: skip
         subject = await self._picture_subject(board, node_id, principal)
+        await self._no_verified_picture(board.case_id, subject, principal)
         self.check_marking(marking, await self.ceiling(board.case_id), principal)
         into = await self.into(board.case_id)
         ref = reference_for(data, content_type)
@@ -1168,6 +1804,7 @@ class Boards:
         (ADR-127 Amendment 27: a picture is never left unaudited). A Document whose stored file
         is not of a picture type is refused, whatever its `media_kind` says (SE9g)."""
         subject = await self._picture_subject(board, node_id, principal)
+        await self._no_verified_picture(board.case_id, subject, principal)
         found = await self.graph.get_nodes([given.document_id], principal)
         if (
             not found

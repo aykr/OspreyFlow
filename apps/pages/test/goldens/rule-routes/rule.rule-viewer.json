@@ -14,6 +14,7 @@
           "params": {
             "max_matches": 200,
             "pattern_id": "p-sentence",
+            "pattern_version": null,
             "sentence": {
               "conditions": [
                 {
@@ -63,6 +64,7 @@
           "params": {
             "max_matches": 200,
             "pattern_id": "p-scheduled",
+            "pattern_version": null,
             "sentence": {
               "conditions": [],
               "frequency": null,
@@ -106,6 +108,7 @@
           "params": {
             "max_matches": 200,
             "pattern_id": "p-scheduled",
+            "pattern_version": null,
             "sentence": {
               "conditions": [],
               "frequency": null,
@@ -171,14 +174,19 @@
     },
     {
       "body": {
+        "place_order": [
+          "glass",
+          "ingest",
+          "rules",
+          "admin"
+        ],
         "rights": [
           "add_ingest_files",
+          "add_site_plans",
           "ask_model",
           "confirm_inferred",
           "create_case",
-          "decide_held_rows",
           "deploy_rules",
-          "draw_on_boards",
           "edit_graph",
           "export",
           "export_override",
@@ -186,21 +194,20 @@
           "investigate",
           "keep_watches",
           "manage_strength_influencers",
-          "promote_to_dataset",
-          "propose_link_type",
           "propose_types",
           "read_alert_queue",
           "read_data_feeds",
-          "read_held_rows",
           "read_reports",
           "read_rule_audit",
           "record_assessment",
           "remove_case",
           "resolve_entities",
           "run_analysis",
-          "share_case",
+          "submit_data",
           "trace_ownership",
-          "triage_alerts"
+          "triage_alerts",
+          "verify_submitted",
+          "work_cases"
         ]
       },
       "method": "GET",
@@ -213,6 +220,7 @@
         {
           "created_at": "2026-11-02T09:00:00Z",
           "created_by": "analyst-official",
+          "created_by_name": null,
           "dataset_ids": [
             "harbour-extract"
           ],

@@ -10,6 +10,7 @@
 // page is slice RM1c's (`/alerts?alert=<id>`): until it is in the service the address answers as a path nothing serves, and these
 // cases prove the link is reached and followed, which is this page's part.
 import { FOOTER_TAB_STOPS } from "../../support/footerStops.js";
+import { reportTabStops } from "../../support/placeTree.js";
 import { expect, test } from "@playwright/test";
 
 import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
@@ -34,20 +35,27 @@ test.beforeEach(async ({ context }) => {
 /** The page's own stops, in its own order: the skip link, the layout's sign-out, the periods but the one shown (12), the way back. */
 const TAB_ORDER = [
   "a: Skip to main content",
+  "a: Home",
   // The frame's place for this reader (HM2).
-  "a: The Glass",
-  "button: Sign out", "a: Your account",
-  // GR6a1: the Published place, for the Reports Viewer, once its page is served.
-  "a: Published",
-  "a: Data feeds",
-  "select: Every rule Rapid movement Structuring",
-  "button: Show",
-  "a: Last 4 weeks",
-  "a: Last 26 weeks",
-  "a: Last 52 weeks",
-  "a: Download the figures (CSV)",
-  "a: Structuring: Synthetic alert number 1",
-  "a: See every alert in the queue",
+  "a: Analyse networks",
+  // Rules and alerts: this reader can open a Reports page, a page of it (the owner's answer of 5 December 2026, 12:21, point 3).
+  // R223 (P2): the frame's plain Search link (this world draws no pack stylesheet, so it and the box are both stops).
+  "a: Search",
+  "input: ", "button: Search", "a: Your account", "button: Sign out",
+  // R223 (P2): the case chosen, Where you are's place is a parent crumb; no Ask AI, as this reader holds no right to investigate (R121).
+  "a: Analyse networks",
+  // GR6a1: the Published place, for the Reports Viewer, once its page is served. Batch 9: the places are Rules and alerts' tree, Figures
+  // current, the Reports leaves this reader's rights hold (Dashboards merged with the dashboards builder).
+  // the case's Reports tab row (owner, 5 December 2026, 14:55: Reports is the case's, not Rules and alerts').
+  // izi 011 (pattern 3): the case header puts the case's Reports tab first.
+  "a: Reports",
+  ...reportTabStops(CASE, "figures", ["published", "feeds", "dashboards"]),
+  // izi 034: the filter form is the shared filters panel, closed until opened, so its one stop is the summary; the rule and period choices and Show
+  // (batch 4 REQ-006, izi 019) are inside it and are stops once it is open (AK2 and AK4).
+  "summary: Choose the rule and the period",
+  // izi 042 (cowork 060): each scrolling table frame is a named group and a stop.
+  "a: Download the figures (CSV)", "div: Open alerts by source and age", "div: Alerts raised each week", "div: Alerts raised by rule", "div: Alerts closed by outcome", "div: Alerts closed by time taken", "div: Team view by rule", "div: Held rows by what became of them",
+  // The newest alerts are words, and there is no way to the queue, for this reader, who holds no Rules and alerts gate (hold review S3).
   "a: Back to Home",
   ...FOOTER_TAB_STOPS,
 ];
@@ -97,18 +105,23 @@ test.describe("the alert monitoring page with scripts", () => {
     await withPage(async (base) => {
       await page.goto(`${base}/session/sign-in`);
       await page.goto(`${base}/reports?case=${CASE}`);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Alert monitoring");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Figures");
       expect(await tabOrder(page)).toEqual(TAB_ORDER);
     });
   });
 
-  test("AK2: Enter on a period's link opens that period, and the chart and its table are on the page for a reader who moves by them", async ({ page }) => {
+  test("AK2: a period chosen by Space and Show opened by Enter opens that period, and the chart and its table are on the page for a reader who moves by them", async ({ page }) => {
     await withPage(async (base) => {
       await page.goto(`${base}/session/sign-in`);
       await page.goto(`${base}/reports?case=${CASE}`);
-      await page.getByRole("link", { name: "Last 4 weeks" }).focus();
+      await page.locator("details.app-filters summary").focus();
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`/reports\\?case=${CASE}&weeks=4$`));
+      await page.getByRole("radio", { name: "Last 4 weeks" }).focus();
+      await page.keyboard.press("Space");
+      await expect(page.getByRole("radio", { name: "Last 4 weeks" })).toBeChecked();
+      await page.getByRole("button", { name: "Show" }).focus();
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(new RegExp(`/reports\\?case=${CASE}.*&weeks=4$`));
       await expect(page.getByText("2 alerts raised in the last 4 weeks")).toBeVisible();
       await expect(page.getByRole("img", { name: "Bar chart: alerts raised each week" })).toHaveCount(1);
       const table = page.getByRole("table", { name: "Alerts raised each week" });
@@ -117,28 +130,36 @@ test.describe("the alert monitoring page with scripts", () => {
     });
   });
 
-  test("AK4: the rule filter by keyboard: a rule chosen in the select, then Enter on Show, opens the page for that rule", async ({ page }) => {
+  test("AK4: the rule filter by keyboard: a rule chosen among the radios, then Enter on Show, opens the page for that rule", async ({ page }) => {
     await withPage(async (base) => {
       await page.goto(`${base}/session/sign-in`);
       await page.goto(`${base}/reports?case=${CASE}`);
-      await page.getByRole("combobox", { name: "Rule" }).focus();
-      await page.keyboard.type("Structuring");
+      // 0.7.5 batch 4 (REQ-006): under seven choices the filter is radios; Space chooses one, Tab leaves the group.
+      await page.locator("details.app-filters summary").focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("radio", { name: "Structuring" }).focus();
+      await page.keyboard.press("Space");
+      await expect(page.getByRole("radio", { name: "Structuring" })).toBeChecked();
+      await page.keyboard.press("Tab");
+      // izi 019: the period group is the next stop; Tab leaves it for Show.
       await page.keyboard.press("Tab");
       await expect(page.getByRole("button", { name: "Show" })).toBeFocused();
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`/reports\\?case=${CASE}&weeks=12&rule=typology%3Astructuring$`));
+      await expect(page).toHaveURL(new RegExp(`/reports\\?case=${CASE}&rule=typology%3Astructuring&weeks=12$`));
       await expect(page.getByRole("heading", { name: "Closed by outcome (every rule)" })).toBeVisible();
     });
   });
 
-  test("AK5: Enter on a newest alert follows it to that alert's own page", async ({ page }) => {
+  test("AK5: for a reader the alert pages refuse, a newest alert is words with no link, and the queue has none (hold review S3)", async ({ page }) => {
+    // A gate holder's newest alert and queue links, followed with scripts off: `reports-figures-rules.test.ts` RFG5 and
+    // `rules-tree-look.test.ts` RT7.
     await withPage(async (base) => {
       await page.goto(`${base}/session/sign-in`);
       await page.goto(`${base}/reports?case=${CASE}`);
-      await page.getByRole("link", { name: "Structuring: Synthetic alert number 1" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(new RegExp("/alerts\\?alert=a-1$"));
-    }, "a-1");
+      await expect(page.getByText("Structuring: Synthetic alert number 1")).toBeVisible();
+      await expect(page.getByRole("link", { name: "Structuring: Synthetic alert number 1" })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "See every alert in the queue" })).toHaveCount(0);
+    });
   });
 
   test("AK6: Enter on the way back follows it to the alert the page was opened from", async ({ page }) => {

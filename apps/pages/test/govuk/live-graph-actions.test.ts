@@ -93,9 +93,9 @@ describe("the live graph's read-only actions and live Matrix (scenario GW, GG2e2
     // GG2e2's own thirteen stay read-only; the writes the page offers since are GG2f1a's (`EXPANSION_LIVE_ACTIONS`).
     expect(READ_ONLY_LIVE_ACTIONS.length).toBe(13);
     for (const id of OFFERED_LIVE_ACTIONS) expect(CANVAS_ACTIONS as readonly string[], id).toContain(id);
-    for (const write of ["enter-expand", "menu-item-manual-link", "delete-hides-selected-link", "space-toggle-ring-membership"]) expect(READ_ONLY_LIVE_ACTIONS as readonly string[]).not.toContain(write);
+    for (const write of ["enter-expand", "menu-item-manual-split", "delete-hides-selected-link", "space-toggle-ring-membership"]) expect(READ_ONLY_LIVE_ACTIONS as readonly string[]).not.toContain(write);
     let legend = legendOf(["OWNS", "KNOWS", "KNOWS"]);
-    expect(legend.types).toEqual([{ type: "KNOWS", label: "Knows", shown: true }, { type: "OWNS", label: "Owns", shown: true }]);
+    expect(legend.types).toEqual([{ type: "KNOWS", label: "Knows", shown: true, count: 2 }, { type: "OWNS", label: "Owns", shown: true, count: 1 }]);
     legend = legend.fold();
     expect(legend.folded).toBe(true);
     legend = legend.toggle("KNOWS");
@@ -140,8 +140,16 @@ describe("the live graph's read-only actions and live Matrix (scenario GW, GG2e2
     const after = matrixOf(ws.graph);
     expect(after.entities.total).toBe(43);
     expect(after.links.total).toBe(40);
-    expect(after.entities.caption).toBe("Entities in this view, 43. Sorted by name, A to Z. Rows 1 to 43 of 43.");
+    expect(after.entities.caption).toBe("Items in this view, 43. Sorted by name, A to Z. Rows 1 to 43 of 43.");
     expect(asked).toEqual([]);
+  });
+
+  it("B2M2: the live matrix keeps internal and tool names off the screen (REQ-058), in the saved view's words", () => {
+    const m = matrixOf(storeOf(forty(), []).graph);
+    expect(m.entities.headers).toEqual(["Name", "Type", "Marking", "Source", "Links in view"]);
+    expect(m.entities.caption).toMatch(/^Items in this view, 40\./);
+    expect(m.entities.rows.map((r) => r.cells[3])).toContain("Recorded");
+    expect(JSON.stringify(m)).not.toMatch(/Asserted|Provenance|Entities/);
   });
 
   it("GW19: two readers' stores, two Matrices: each holds only its own rows and no count beyond them", () => {

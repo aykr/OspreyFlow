@@ -12,11 +12,11 @@
  * `test/server/datasetMapLayout.test.ts` holds to the React canvas's `pipelineLayout`). Each step has a column of the same width, so
  * a join is a line drawn above the row from its step's column to the column of the step it feeds: every join the pipeline has, and no
  * other, with no graph library and no inline style. The column's width is written here and in the stylesheet
- * (`packages/design/primitives.css`, `.pipeline-step-item`), and `test/default/pipelines.test.ts` holds the two in step. What the
+ * (`packages/design/primitives.css`, `.pipeline-step-item`), and `test/govuk/pipelines.test.ts` holds the two in step. What the
  * lines show is also said in words under each step ("Fed by: step 1, …"), which is what a screen reader reads.
  *
  * **The readers are strict.** A body that is not a pipeline is "could not be read", never a pipeline with no steps or with fewer
- * (rule 2). Every step the Conduit sent is drawn: none is left out and none is counted. `test/default/pipelinesAnswers.test.ts`
+ * (rule 2). Every step the Conduit sent is drawn: none is left out and none is counted. `test/govuk/pipelinesAnswers.test.ts`
  * holds that, with each answer the page must not draw, another pipeline's among them.
  */
 import { KIND_NAMES, mapRows, stageIds } from "./datasetMapWords.js";
@@ -26,15 +26,25 @@ import type { Pipeline } from "./studioWords.js";
 export const PIPELINES_PATH = "/studio/pipelines";
 
 export const PIPELINES_WORDS = {
-  title: "Ingest Studio · Pipelines",
+  title: "Load data · Pipelines",
   heading: "Pipelines",
   caption: (datasetName: string) => `Pipelines loading ${datasetName}`,
   columns: ["Pipeline", "Status", "Version"] as const,
   sorted: "Sorted by pipeline name.",
   intro: "Choose a pipeline to see its steps.",
   readOnly: "This page only shows pipelines.",
-  openInWorkspace: "To change one, open the Studio in the workspace",
+  changeLater: "Changing a pipeline on these pages comes with Load data's pages.",
   empty: "No pipeline loads this dataset yet.",
+  // The Pipeline editor leaf with no pipeline to open (dfl 006; the prototype's words and its button).
+  noneOpen: "No pipeline is open. Go to the dataset map and choose Add a pipeline, or select a pipeline and open it.",
+  goToMap: "Go to the dataset map",
+  // dfl 009: Reopen for editing on a deployed pipeline's own page, saying truly what it does (`publishWords.ts` `reopened`: the store
+  // supersedes the deployed version, which no longer runs).
+  reopen: "Reopen for editing",
+  reopenWhy:
+    "Reopen for editing saves a new draft version you can change. The deployed version stops running, by hand or on a schedule, until a version is deployed again.",
+  // A pipeline the leaf cannot open in the editor (dfl 006): why it is read here.
+  onlyDraft: (status: string): string => `Only a draft pipeline is edited here. This one is ${status}, so it is shown as it stands.`,
   facts: (status: string, version: string) => `Status: ${status}. Version: ${version}.`,
   order: "The steps are in order from left to right. Each line joins a step to a step it feeds.",
   stepsLabel: (name: string) => `Steps of ${name}`,
@@ -44,6 +54,8 @@ export const PIPELINES_WORDS = {
   noSteps: "This pipeline has no steps yet.",
   unnamedStep: "Unnamed step",
   allPipelines: "All pipelines of this dataset",
+  /** The dataset map is where the drawing of sources, pipelines and the domain model lives (hand-off 041 section 3). */
+  seeMap: "See the dataset map",
   listUnreadable: "The pipelines of this dataset could not be read just now. Try again in a few minutes.",
   oneUnreadable: "This pipeline could not be read just now. Try again in a few minutes.",
   /**
@@ -56,11 +68,10 @@ export const PIPELINES_WORDS = {
   oneRefused: "This pipeline is not available to you: it needs rights you do not hold, or it is not one of this dataset's pipelines.",
   ended: refusalWords(401, undefined, ""),
   // The GOV.UK tree's page, which stands on its own (that tree has no Studio frame yet): the case is chosen on it.
-  casesLede: "Choose a case to see the pipelines that load its dataset.",
-  noCases: "You do not hold any case yet.",
-  casesUnreadable: "The list of your cases could not be read. Try again in a few minutes.",
-  noDataset: "This case loads into no dataset, so it has no pipelines.",
-  allCases: "All cases",
+  datasetsLede: "Choose a dataset to see the pipelines that load it.",
+  noDatasets: "Your unit has no dataset to load data into yet.",
+  datasetsUnreadable: "Your unit's datasets could not be read. Try again in a few minutes.",
+  allDatasets: "All datasets",
   back: "Back to Home",
   unavailable: {
     title: "The pipelines are not available",
@@ -78,8 +89,8 @@ export interface PipelineLink {
 }
 
 /** The address of one pipeline's page, or of the list when no pipeline is named. */
-export function pipelineHref(caseId: string, pipelineId?: string): string {
-  const query = new URLSearchParams(pipelineId === undefined ? { case: caseId } : { case: caseId, pipeline: pipelineId });
+export function pipelineHref(datasetId: string, pipelineId?: string): string {
+  const query = new URLSearchParams(pipelineId === undefined ? { dataset: datasetId } : { dataset: datasetId, pipeline: pipelineId });
   return `${PIPELINES_PATH}?${query.toString()}`;
 }
 
@@ -92,12 +103,12 @@ export function readRegistry(body: unknown): Pipeline[] | undefined {
  * The list's rows for `datasetId`: the dataset map's own rule (`mapRows`: this dataset's, no previous version, sorted by name), each
  * a link to its page.
  */
-export function pipelineLinks(registry: readonly Pipeline[], datasetId: string, caseId: string): PipelineLink[] {
+export function pipelineLinks(registry: readonly Pipeline[], datasetId: string): PipelineLink[] {
   return mapRows(registry, datasetId).map((row) => ({
     name: row.name,
     status: row.status,
     version: row.version,
-    href: pipelineHref(caseId, row.id),
+    href: pipelineHref(datasetId, row.id),
   }));
 }
 
@@ -144,6 +155,8 @@ export interface DrawnStep {
   heading: string;
   kind: string;
   name: string;
+  /** The kind as said beside the name, muted: `null` where it is the name ("Map", "Map"), so a step is never named twice (dfl 021). */
+  kindShown: string | null;
   fed: string;
 }
 
@@ -202,12 +215,15 @@ function drawingOf(graph: Graph): Drawing | null {
     joins: sorted.flatMap((froms, to) => froms.map((from) => joinPath(from, to))),
     steps: order.map((id, at) => {
       const node = nodes.get(id) as Graph["nodes"][number];
+      const kind = Object.hasOwn(KIND_NAMES, node.kind) ? (KIND_NAMES[node.kind] as string) : node.kind;
+      const name = nameOf(node.label);
       return {
         id,
         number: at + 1,
         heading: PIPELINES_WORDS.step(at + 1),
-        kind: Object.hasOwn(KIND_NAMES, node.kind) ? (KIND_NAMES[node.kind] as string) : node.kind,
-        name: nameOf(node.label),
+        kind,
+        name,
+        kindShown: kind.trim().toLowerCase() === name.trim().toLowerCase() ? null : kind,
         fed: PIPELINES_WORDS.fedBy(
           (sorted[at] as number[]).map((from) => ({ number: from + 1, name: nameOf((nodes.get(order[from] as string) as Graph["nodes"][number]).label) })),
         ),
@@ -218,6 +234,8 @@ function drawingOf(graph: Graph): Drawing | null {
 
 export interface DrawnPipeline {
   name: string;
+  /** The status in the list's words ("draft", "deployed"): the editor's toolbar tag (dfl 013). */
+  status: string;
   facts: string;
   stepsLabel: string;
   /** `null` for a pipeline with no step: said in words, with no drawing. */
@@ -225,7 +243,7 @@ export interface DrawnPipeline {
 }
 
 /**
- * One pipeline as the Conduit's own read of it answers (`GET /v1/investigations/{id}/ingest/recipes/{recipe_id}`, which reads a
+ * One pipeline as the Conduit's own read of it answers (`GET /v1/datasets/{id}/ingest/recipes/{recipe_id}`, which reads a
  * pipeline kept without a graph as its chain of stages). `"refused"` for one that is not this dataset's, or is a previous version;
  * `"unreadable"` for an answer that is not the pipeline that was asked for.
  */
@@ -240,6 +258,7 @@ export function readPipeline(body: unknown, datasetId: string, pipelineId: strin
   if (graph === undefined) return "unreadable";
   return {
     name: row.name,
+    status: row.status,
     facts: PIPELINES_WORDS.facts(row.status, row.version),
     stepsLabel: PIPELINES_WORDS.stepsLabel(row.name),
     drawing: drawingOf(graph),

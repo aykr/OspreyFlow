@@ -14,6 +14,7 @@ import type { Running } from "../../server/start.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer } from "../support/studioWorld.js";
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
+import { CRUMB_STOP, SEARCH_PAGE_BAR_STOPS, caseNavStops } from "../support/caseBar.js";
 
 const UNIT = "keyboard-unit";
 
@@ -52,31 +53,49 @@ const KEYBOARD_CASE: SearchCase = {
   ],
 };
 
+/** "Where from" is one stop (its chosen radio) and More filters the fold's summary; what is inside the fold is no stop while it is closed. */
+/** The page's own tabs come first: "In this case" is the current one (no stop), "Across your cases" a link. */
+export const FILTER_STOPS = ["a: Across your cases", "summary: Filter the results", "input: Everything", "summary: More filters"];
+
 /** The stops of the page before a search. */
 export const FIRST_TAB_ORDER = [
   "a: Skip to main content",
-  "button: Sign out",
-  "a: Your account",
-  "input: Words to search for",
-  "input: From date",
-  "input: To date",
+  "a: Home",
+  // The governing prototype (6 December 2026): the words are the frame's Search's, in the service navigation row, on this page too.
+  "input: Search this case",
   "button: Search",
+  "a: Your account",
+  "button: Sign out", ...SEARCH_PAGE_BAR_STOPS.filter((stop) => stop !== CRUMB_STOP), ...caseNavStops(null, { submitted: true, investigate: false }),
+  // The filters, beside the results: their own form, which keeps the words. "Where from" is one stop (the chosen radio); More filters is
+  // a native fold, closed, so the dates inside it are no stops until it is opened.
+  ...FILTER_STOPS,
+  "button: Filter",
   "a: Back to this case",
   "a: Back to Home",
   ...FOOTER_TAB_STOPS,
 ];
-/** The stops of the first page of results for "berth": the groups are one stop (the chosen one), each dataset a stop of its own. */
+/** The stops of the first page of results for "berth": each type's tick box, Where from, the fold, Filter, then each result's Choose box and name. */
 export const RESULTS_TAB_ORDER = [
   "a: Skip to main content",
-  "button: Sign out",
-  "a: Your account",
-  "input: Words to search for",
-  "input: All (23)",
-  "input: Quay ledger (12)",
-  "input: Gate camera log (11)",
-  "input: From date",
-  "input: To date",
+  "a: Home",
+  "input: Search this case",
   "button: Search",
+  "a: Your account",
+  "button: Sign out", ...SEARCH_PAGE_BAR_STOPS.filter((stop) => stop !== CRUMB_STOP), ...caseNavStops(null, { submitted: true, investigate: false }),
+  "a: Across your cases",
+  // FE5 (R97): How are these connected? stands above the filters (the prototype's order), then each result's Choose box before its row's
+  // own stops.
+  "button: How are these connected?",
+  "summary: Filter the results",
+  "input: Organisations (22)",
+  "input: People (1)",
+  "input: Everything",
+  "summary: More filters",
+  "button: Filter",
+  // The results' table is a scroll region, so a stop (named by its own label).
+  "div: Organisation: Results for ‘berth’",
+  // Each result of the first page: its Choose box, then its name, a link to the item.
+  ...Array.from({ length: 20 }, (_, i) => [`input: Choose Berth operator ${i + 1}`, `a: Berth operator ${i + 1}`, `a: Documents`]).flat(),
   "a: Next page",
   "a: Back to this case",
   "a: Back to Home",
@@ -132,15 +151,30 @@ export const searches = (conduit: SearchConduit): string[] => conduit.calls.map(
 /** Tab through the whole page once, naming each stop by its label (a field) or its text, until focus leaves the last stop. */
 export async function fieldTabOrder(page: Page): Promise<string[]> {
   const seen: string[] = [];
-  for (let i = 0; i < 40; i += 1) {
+  // Room for the results page's every stop, the case bar's Ask among them (0.7.5 batch 8): forty was its count before; FE5's Choose
+  // boxes and its button add twenty-one.
+  const walkToken = `walk-${Date.now()}-${Math.random()}`;
+  for (let i = 0; i < 100; i += 1) {
     await page.keyboard.press("Tab");
     const name = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null;
       if (!el || el === document.body) return "(page)";
-      const label = el instanceof HTMLInputElement ? el.labels?.[0]?.textContent : el.textContent;
-      return `${el.tagName.toLowerCase()}: ${(label ?? "").replace(/\s+/g, " ").trim()}`;
+      const label =
+        el instanceof HTMLInputElement ? el.labels?.[0]?.textContent : el.tagName === "DIV" && el.getAttribute("aria-label") ? el.getAttribute("aria-label") : el.textContent;
+      // A date's day, month and year (REQ-013) share their labels with the other date's: each is named with its group's legend too.
+      const legend = el instanceof HTMLInputElement && el.type === "text" ? el.closest("fieldset")?.querySelector("legend")?.textContent : undefined;
+      const said = (text: string | null | undefined): string => (text ?? "").replace(/\s+/g, " ").trim();
+      return `${el.tagName.toLowerCase()}: ${legend ? `${said(legend)}: ` : ""}${said(label)}`;
     });
-    if (name === "(page)" || seen.includes(name)) break;
+    // The element itself, not its name, says the walk has come round: the breadcrumb's place shares the navigation's name.
+    const again = await page.evaluate((token) => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el || el === document.body) return true;
+      if (el.getAttribute("data-tab-walked") === token) return true;
+      el.setAttribute("data-tab-walked", token);
+      return false;
+    }, walkToken);
+    if (name === "(page)" || again) break;
     seen.push(name);
   }
   return seen;

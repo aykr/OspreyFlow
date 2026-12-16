@@ -34,6 +34,7 @@ import { FRAME_READS } from "../support/frameRead.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { briefConduit, briefWorld } from "./caseBriefConduit.js";
 import type { BriefConduit, BriefConduitOptions, Call } from "./caseBriefConduit.js";
+import { withoutCaseBar } from "../support/caseBar.js";
 
 const CASE = "c-pier";
 const BRIEF = `/cases?case=${CASE}&brief=1`;
@@ -183,7 +184,8 @@ describe("a case's brief written by form (scenario CS, GR1g1)", () => {
     const w = await signedIn();
     const page = await getAs(w, BRIEF);
     expect(textOf(page.text)).toContain(BRIEF_WORDS.rule5);
-    expect(page.text).not.toMatch(/suggest/i);
+    // The brief's own words (the case bar's sentence that answers are suggested by AI is the frame's: 0.7.5 batch 8).
+    expect(withoutCaseBar(page.text)).not.toMatch(/suggest/i);
     w.conduit.calls.splice(0);
     await postAs(w, [["action", "brief-status"], ["requirement", "r-berth"], ["status", "answered"]]);
     expect(writeProblems(w.conduit.calls, "PUT", `${ROUTE}/requirements/r-berth/status`, { status: "answered" })).toEqual([]);
@@ -238,7 +240,11 @@ describe("a case's brief written by form (scenario CS, GR1g1)", () => {
   });
 
   it("CS94: access control, the case: another unit, no level, no such case: the 404 page on the page and each post; nothing more asked", async () => {
-    for (const [who, caseId] of [["elsewhere", CASE], ["outsider", CASE], ["author", "c-missing"]] as [string, string][]) {
+    // Another unit's reader holding work_cases (`outsider`): the 404 on the page and the post. One holding read_cases (`elsewhere`) is
+    // refused a write for the right before the case's gate (R90), so only their read is the 404 here.
+    const elsewhere = await signedIn("elsewhere");
+    expect(refusalProblems(await getAs(elsewhere, `/cases?case=${CASE}&brief=1`), await getAs(elsewhere, NOWHERE)), "elsewhere").toEqual([]);
+    for (const [who, caseId] of [["outsider", CASE], ["author", "c-missing"]] as [string, string][]) {
       const w = await signedIn(who);
       const unknown = await getAs(w, NOWHERE);
       w.conduit.calls.splice(0);
@@ -309,7 +315,8 @@ describe("a case's brief written by form (scenario CS, GR1g1)", () => {
     const w = await signedIn();
     const page = await getAs(w, BRIEF);
     expect(page.text.match(/<h1>/g)).toHaveLength(1);
-    expect(page.text).toContain('Mark as answered<span class="visually-hidden">: requirement 1</span>');
+    // Slice C4: a GOV.UK button, secondary, its words whole (the pack's button takes text alone).
+    expect(page.text).toMatch(/<button type="submit"[^>]*class="govuk-button govuk-button--secondary"[^>]*>\s*Mark as answered: requirement 1\s*<\/button>/);
     const refused = await postAs(w, [["action", "brief-add"], ["text", ""]]);
     expect(refused.text).toContain('<a href="#brief-add">A requirement cannot be empty.</a>');
     expect(refused.text).toContain('id="brief-add-error"');
@@ -331,7 +338,7 @@ describe("a case's brief written by form (scenario CS, GR1g1)", () => {
     const refused = await fetch(`${noRight.conduit.url}/v1/investigations/c-missing/brief/priority`, { method: "PUT", headers: { Authorization: `Bearer ${noRight.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ text: "x" }) });
     // The right before the case's gate: a 403 naming it, even for a case that does not exist.
     expect(refused.status).toBe(403);
-    expect(await refused.json()).toEqual({ detail: { error: "right_required", right: "share_case" } });
+    expect(await refused.json()).toEqual({ detail: { error: "right_required", right: "work_cases" } });
     // Without the anti-forgery token: refused before the page's handler, nothing asked.
     w.conduit.calls.splice(0);
     expect((await postAs(w, [["action", "brief-priority"], ["text", "x"]], null)).status).toBe(403);

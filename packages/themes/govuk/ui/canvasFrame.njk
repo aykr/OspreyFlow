@@ -1,0 +1,13 @@
+{#- Pattern 5, the canvas frame (ADR-155 decision 6; izi 008): what every canvas wears. The shared zoom and full-screen control (−, the
+    percentage, +, fit, full screen, each with its spoken name) with the words said once, here; `modules/canvas-zoom.ts` makes full screen
+    keep the marking, hide the side column behind "Show side column", and let Escape clear a selection before it leaves; the canvas's own
+    module fits the picture on open and keeps the legend off it. A page gives only its class (where the control lies) and `hidden: true`
+    for a server-drawn picture whose module shows the control. `fit` names what Fit brings back, where the canvas says it differently (the map's "Fit to the places"); `words` overrides all and is for a test.
+
+      {% from "ui/canvasFrame.njk" import canvasFrame %}
+      {{ canvasFrame({ classes: "live-graph__zoom" }) }}
+    -#}
+{% from "ui/canvasZoom.njk" import canvasZoom %}
+{% macro canvasFrame(p) -%}
+{{ canvasZoom({ classes: p.classes, hidden: p.hidden, words: p.words or { group: "Zoom", out: "Zoom out", in: "Zoom in", fit: p.fit or "Fit to view", full: "Full screen", exit: "Exit full screen", exitEsc: "Exit full screen (Esc)", showSide: "Show side column", hideSide: "Hide side column" } }) }}
+{%- endmacro %}

@@ -9,10 +9,11 @@
  *  - a role the giver cannot give offered, other grants dropped by a save, the preset sent short                        -> AP27, AP28, AP30
  *  - a refusal shown by its code or a right's identifier, the answers lost                                              -> AP29, AP31
  *  - on Entra ID, a field the deployment does not set drawn or sent                                                     -> AP32
- *  - a write by a person without the right told anything but the unknown path's page, or done without the token        -> AP33, AP35
+ *  - a write by a person without the right told anything but a page naming the right, or done without the token        -> AP33, AP35
  *  - a read asked twice                                                                                                 -> AP34
  */
 import type { Express } from "express";
+import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 import { withheldRights } from "@ospreyflow/glass-shared";
 import type * as Real from "@ospreyflow/glass-shared";
@@ -26,6 +27,8 @@ import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { FRAME_READS } from "../support/frameRead.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { rightRefusalProblems } from "../batch5/support/refusal.js";
+import { choicesOf } from "../batch5/support/read.js";
 import { BUILT_IN_RIGHTS, MANAGE_PEOPLE, account, adminConduit } from "./adminPeopleConduit.js";
 import type { Account, AdminConduit, AdminConduitOptions, Reader } from "./adminPeopleConduit.js";
 
@@ -54,16 +57,23 @@ interface World {
   conduit: AdminConduit;
   cookie: string;
   csrf: string;
+  /** The reader's own id, as the fixture's `GET /v1/me` gives it. */
+  self: string;
 }
 
-async function world(options: Partial<Omit<AdminConduitOptions, "readers">> & { reader?: Partial<Reader> } = {}): Promise<World> {
+async function world(
+  options: Partial<Omit<AdminConduitOptions, "readers">> & { reader?: Partial<Reader>; selfAccount?: Partial<Account> } = {},
+): Promise<World> {
   const token = bearer();
-  const { reader, ...rest } = options;
+  const self = `id-${token.slice(0, 6)}`;
+  const { reader, selfAccount, ...rest } = options;
+  const listed = rest.people ?? people();
   const conduit = await adminConduit({
     readers: [{ token, rights: [MANAGE_PEOPLE], clearance: "OFFICIAL-SENSITIVE", codes: ["OPEN"], ...reader }],
-    people: people(),
     custom: [{ id: "night-desk", name: "Night desk", rights: ["create_case"] }],
     ...rest,
+    // The reader's own account, under the id the fixture's `GET /v1/me` gives them (AD3e1 point 2).
+    people: selfAccount === undefined ? listed : [...listed, account({ username: "self.giver", name: "Self Giver", ...selfAccount, id: self })],
   });
   conduits.push(conduit);
   const app = createApp({
@@ -77,7 +87,7 @@ async function world(options: Partial<Omit<AdminConduitOptions, "readers">> & { 
   const cookie = cookieFrom(await request(app).get("/session/sign-in"));
   const home = await request(app).get("/").set("Cookie", cookie);
   conduit.calls.splice(0);
-  return { app, conduit, cookie, csrf: csrfFromPage(home.text) };
+  return { app, conduit, cookie, csrf: csrfFromPage(home.text), self };
 }
 
 const getAs = (w: World, path: string) => request(w.app).get(path).set("Cookie", w.cookie);
@@ -90,16 +100,9 @@ const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(
 const steady = (html: string): string => html.replace(/nonce="[^"]*"/g, 'nonce="N"').replace(/(name="csrf-token" content=|name="_csrf" value=)"[^"]*"/g, '$1"T"');
 const notFoundProblems = (a: { status: number; text: string }, b: { status: number; text: string }): string[] =>
   a.status === 404 && b.status === 404 && steady(a.text) === steady(b.text) ? [] : [`the answer (${a.status}) is not the page of a path nothing serves`];
+/** 0.7.5 batch 5: read as facts from the pack's markup (`test/batch5/support/read.ts`). */
 function boxes(html: string, name: string): { value: string; checked: boolean; disabled: boolean; label: string }[] {
-  const main = mainOf(html);
-  return [...main.matchAll(/<input\b([^>]*)>/g)]
-    .map((m) => m[1] as string)
-    .filter((a) => new RegExp(`\\sname="${name}"`).test(a) && /type="(?:checkbox|radio)"/.test(a))
-    .map((a) => {
-      const id = /id="([^"]*)"/.exec(a)?.[1] ?? "";
-      const label = new RegExp(`<label for="${id}">([^<]*)</label>`).exec(main)?.[1] ?? "";
-      return { value: /value="([^"]*)"/.exec(a)?.[1] ?? "", checked: /\schecked\b/.test(a), disabled: /\sdisabled\b/.test(a), label };
-    });
+  return choicesOf(html, name);
 }
 
 describe("a person's page (the govuk tree)", () => {
@@ -117,9 +120,10 @@ describe("a person's page (the govuk tree)", () => {
     }
   });
 
-  it("AP26: a person without the right: the list refused, the 404 page, nothing more asked", async () => {
+  // AX16 (0.7.5 batch 5, slice A11; REQ-044): a refusal for want of a right names the right (rightRefusalProblems).
+  it("AP26: a person without the right: the list refused, the missing right named, nothing more asked", async () => {
     const w = await world({ reader: { rights: ["administer_system"] } });
-    expect(notFoundProblems(await getAs(w, BLAKE), await getAs(w, NOWHERE))).toEqual([]);
+    expect(rightRefusalProblems(await getAs(w, BLAKE), "manage_people")).toEqual([]);
     expect(calls(w.conduit)).toEqual(["GET /v1/admin/people"]);
   });
 
@@ -139,6 +143,71 @@ describe("a person's page (the govuk tree)", () => {
     const ctx = { builtIn: BUILT_IN_RIGHTS, custom: [{ id: "night-desk", rights: ["create_case"] }], giver: new Set([MANAGE_PEOPLE]) };
     const held = ["analyst", "right:read_reports", "loader"];
     expect(roles.filter((r) => r.disabled).map((r) => r.value)).toEqual(roles.map((r) => r.value).filter((v) => !held.includes(v) && withheldRights([...held, v], held, ctx).length > 0));
+  });
+
+  it("APB1 (izi 049 B, p83): the person's facts are one summary list, not three paragraphs and a lone bullet; the role boxes are GOV.UK's small ones, under a small legend, so Roles heads one block", async () => {
+    const res = await getAs(await world(), BLAKE);
+    const d = new JSDOM(res.text, { url: "http://localhost/" }).window.document;
+    const rows = [...d.querySelectorAll("main .govuk-summary-list__row")].map((r) => [r.querySelector("dt")?.textContent?.trim(), r.querySelector("dd")?.textContent?.trim()]);
+    expect(rows.map((r) => r[0]).slice(0, 4)).toEqual(["Sign-in name", "Clearance", "Unit", "Status"]);
+    expect(rows[3]?.[1]).toBeTruthy();
+    // No lone bullet of the account's state stands before the first heading.
+    const firstH2 = d.querySelector("main h2") as Element;
+    const before = [...d.querySelectorAll("main ul")].filter((u) => (u.compareDocumentPosition(firstH2) & 4) !== 0 && !u.closest("nav"));
+    expect(before).toEqual([]);
+    expect(d.querySelectorAll("main .govuk-checkboxes--small").length).toBeGreaterThanOrEqual(2);
+    for (const name of ["roles", "super_user"]) {
+      const legend = d.querySelector(`main fieldset:has(input[name="${name}"]) .govuk-fieldset__legend`);
+      expect(legend?.className, name).toContain("govuk-fieldset__legend--s");
+    }
+  });
+
+  it("APC1 (izi 051, p83): the summary names Status as a tag and each of Clearance and Unit has a Change link to the access form; no field the person read does not carry is invented", async () => {
+    const res = await getAs(await world(), BLAKE);
+    const d = new JSDOM(res.text, { url: "http://localhost/" }).window.document;
+    const rows = [...d.querySelectorAll("main .govuk-summary-list__row")];
+    const keys = rows.map((r) => r.querySelector("dt")?.textContent?.trim());
+    expect(keys.slice(0, 4)).toEqual(["Sign-in name", "Clearance", "Unit", "Status"]);
+    expect(rows[3]?.querySelector(".govuk-tag"), "Status is a tag").not.toBeNull();
+    for (const key of ["Clearance", "Unit"]) {
+      const row = rows[keys.indexOf(key)] as Element;
+      expect(row.querySelector("a")?.getAttribute("href"), key).toBe("#access");
+    }
+    expect(keys, "the person read carries no email or last sign-in, so none is drawn").not.toContain("Email");
+    expect(keys).not.toContain("Last signed in");
+    expect(d.querySelector("main h2#access"), "the access form's heading is the target of Change").not.toBeNull();
+  });
+
+  it("APC2 (izi 051, p83): Disable, Reset sign-in and Remove sit in a Sign-in section and an Account section after what the person can reach, Remove still the warning button", async () => {
+    const res = await getAs(await world(), BLAKE);
+    const d = new JSDOM(res.text, { url: "http://localhost/" }).window.document;
+    const heads = [...d.querySelectorAll("main h2")].map((h) => h.textContent?.trim());
+    expect(heads.slice(0, 3)).toEqual(["Roles", "Access", "What Blake Sample can reach"]);
+    expect(heads.slice(3)).toEqual(["Sign-in", "Account"]);
+    const reach = d.querySelector("main h2#reach") as Element;
+    const buttons = [...d.querySelectorAll("main a.govuk-button")];
+    expect(buttons.length).toBeGreaterThanOrEqual(3);
+    for (const b of buttons) expect(reach.compareDocumentPosition(b) & 4, `${b.textContent?.trim()} follows the reach section`).toBe(4);
+    expect(buttons.some((b) => b.classList.contains("govuk-button--warning") && /Remove/.test(b.textContent ?? ""))).toBe(true);
+  });
+
+  it("APC3 (izi 051, p83; AD3e1 point 1): a handling code the person holds and the giver does not is drawn ticked, greyed, with the Kept words, and a save sends only what the giver ticked", async () => {
+    const people2 = [
+      account({ id: "p-morgan", username: "morgan.manager", name: "Morgan Manager", roles: ["osprey-admin"] }),
+      account({ id: "p-blake", username: "blake.sample", name: "Blake Sample", roles: ["analyst"], clearance: "OFFICIAL", org_unit: "unit-north", receivable_handling_codes: ["OPEN", "RESTRICTED"] }),
+    ];
+    const w = await world({ people: people2 });
+    const page = await getAs(w, BLAKE);
+    const d = new JSDOM(page.text, { url: "http://localhost/" }).window.document;
+    const held = d.querySelector('input[name="receivable_handling_codes"][value="RESTRICTED"]') as HTMLInputElement | null;
+    expect(held, "the code the giver lacks is drawn, not hidden").not.toBeNull();
+    expect(held?.disabled).toBe(true);
+    expect(held?.checked).toBe(true);
+    expect(textOf(mainOf(page.text))).toContain("Kept. You can't give or take away RESTRICTED, because you don't hold it.");
+    // A disabled box is not submitted; the Conduit keeps what the giver cannot give (`codes_kept`), so the page sends only the ticked ones.
+    const sent = await post(w, { action: "access", clearance: "OFFICIAL", org_unit: "unit-north", receivable_handling_codes: "OPEN" });
+    expect(sent.status).toBe(303);
+    expect(writes(w.conduit)).toEqual(['/v1/admin/people/p-blake/access {"clearance":"OFFICIAL","org_unit":"unit-north","receivable_handling_codes":["OPEN"]}']);
   });
 
   it("AP28: saving roles is one PUT with the ticked roles and the other grants kept, then a 303 and Saved. once", async () => {
@@ -165,7 +234,7 @@ describe("a person's page (the govuk tree)", () => {
       const sent = await post(w, fields);
       expect(sent.status, words).toBe(409);
       const main = mainOf(sent.text);
-      expect(main).toContain('class="error-summary"');
+      expect(main).toContain('class="govuk-error-summary"');
       expect(textOf(main)).toContain(words);
       expect(main).not.toMatch(/beyond_your_rights|locks_out_administrators|lead_leaves_team|service_account|manage_people|administer_system/);
       expect(writes(w.conduit).length).toBe(1);
@@ -186,7 +255,8 @@ describe("a person's page (the govuk tree)", () => {
     const w = await world();
     const page = await getAs(w, BLAKE);
     expect(boxes(page.text, "clearance").map((b) => [b.value, b.checked])).toEqual([["OFFICIAL", true], ["OFFICIAL-SENSITIVE", false]]);
-    expect(boxes(page.text, "receivable_handling_codes").map((b) => [b.value, b.checked])).toEqual([["OPEN", true]]);
+    // izi 051: the codes the giver does not hold are drawn too (greyed, kept as they stand), after the one they hold.
+    expect(boxes(page.text, "receivable_handling_codes").map((b) => [b.value, b.checked])).toEqual([["OPEN", true], ["RESTRICTED", false], ["PARTNER", false]]);
     const sent = await post(w, { action: "access", clearance: "OFFICIAL-SENSITIVE", org_unit: "unit-south", receivable_handling_codes: "OPEN" });
     expect(sent.status).toBe(303);
     expect(writes(w.conduit)).toEqual(['/v1/admin/people/p-blake/access {"clearance":"OFFICIAL-SENSITIVE","org_unit":"unit-south","receivable_handling_codes":["OPEN"]}']);
@@ -210,18 +280,26 @@ describe("a person's page (the govuk tree)", () => {
     expect(notFoundProblems(await post(v, { action: "access", clearance: "OFFICIAL" }), await getAs(v, NOWHERE))).toEqual([]);
   });
 
-  it("AP33: both writes by a person without the right are the 404 page", async () => {
+  // 0.7.5 batch 5 (slice A11; REQ-044): the right named, where it was the 404 page.
+  it("AP33: both writes by a person without the right name the right", async () => {
     for (const fields of [{ action: "roles", roles: ["analyst"] }, { action: "access", clearance: "OFFICIAL", org_unit: "unit-north" }] as Record<string, string | string[]>[]) {
       const w = await world({ reader: { rights: ["administer_system"] } });
-      expect(notFoundProblems(await post(w, fields), await getAs(w, NOWHERE)), String(fields["action"])).toEqual([]);
+      expect(rightRefusalProblems(await post(w, fields), "manage_people"), String(fields["action"])).toEqual([]);
       expect(writes(w.conduit)).toEqual([]);
+      // The security batch's S8 (AD3d): the write's own refusal, reached. The right withdrawn after the reads, the PUT is sent and refused
+      // by the Conduit, and that too names the right (batch 5's A11); the form drawn again, or the 404 page, is red here.
+      const late = await world({ rights_withdrawn_before_write: true });
+      const refused = await post(late, fields);
+      expect(writes(late.conduit).map((c) => c.split(" ")[0]), String(fields["action"])).toEqual([`/v1/admin/people/p-blake/${String(fields["action"])}`]);
+      expect(rightRefusalProblems(refused, "manage_people"), String(fields["action"])).toEqual([]);
     }
   });
 
   it("AP34: one render reads the people, the roles, the sign-in kind, the giver's details, the scheme and the rights, once each", async () => {
     const w = await world();
     expect((await getAs(w, BLAKE)).status).toBe(200);
-    expect(calls(w.conduit)).toEqual(["GET /v1/admin/people", "GET /v1/admin/roles", "GET /v1/admin/sign-in", "GET /v1/me", "GET /v1/handling-scheme", "GET /v1/me/rights", ...FRAME_READS]);
+    // R89 and R90: the units the unit is chosen from, then what the person can reach, once each after the offer.
+    expect(calls(w.conduit)).toEqual(["GET /v1/admin/people", "GET /v1/admin/roles", "GET /v1/admin/sign-in", "GET /v1/me", "GET /v1/handling-scheme", "GET /v1/me/rights", "GET /v1/admin/units", "GET /v1/admin/people/p-blake/reach", ...FRAME_READS]);
   });
 
   it("AP35: no anti-forgery token sends nothing; a post naming no write, or no listed person, is the 404 page", async () => {
@@ -244,9 +322,131 @@ describe("a person's page (the govuk tree)", () => {
     expect(strip(res.text)).not.toMatch(/<script\b(?![^>]*application\/json)|\son[a-z]+=|\sstyle=/);
   });
 
+  it("AP70: (cowork 019, p83; izi 051, 058) the person's lifecycle is a Sign-in section (Reset sign-in as a secondary button) and an Account section (Disable as a secondary button, Remove set apart as a warning)", async () => {
+    const w = await world();
+    const main = mainOf((await getAs(w, `/admin?section=people&person=p-blake`)).text);
+    const buttons = [...main.matchAll(/<a [^>]*class="govuk-button([^"]*)"[^>]*>\s*([^<]+?)\s*<\/a>/g)].map((m) => [m[2], m[1]]);
+    const said = (words: RegExp) => buttons.find(([t]) => words.test(t ?? ""));
+    expect(said(/^Disable/)?.[1]).toContain("govuk-button--secondary");
+    expect(said(/^Reset sign-in/)?.[1]).toContain("govuk-button--secondary");
+    expect(said(/^Remove/)?.[1]).toContain("govuk-button--warning");
+  });
+
+  it("AP71: (uxf 029 item 5, p83; izi 051 moves it) Remove is in the same row as Disable, set apart by its warning colour, not stacked under it; Reset sign-in is in the Sign-in section above", async () => {
+    const w = await world();
+    const main = mainOf((await getAs(w, `/admin?section=people&person=p-blake`)).text);
+    const row = [...main.matchAll(/<p[^>]*>((?:(?!<\/p>)[\s\S])*)<\/p>/g)].map((m) => m[1] ?? "").find((html) => /Disable/.test(html)) ?? "";
+    expect(row).toMatch(/Remove/);
+    expect(row).not.toMatch(/Reset sign-in/);
+  });
+
+  it("AP69: (cowork 019, p83) \"Roles\" is said once: the section's heading, then the boxes' own question", async () => {
+    const w = await world();
+    const page = await getAs(w, `/admin?section=people&person=p-blake`);
+    const text = mainOf(page.text).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(text).toContain(" Roles ");
+    expect(text).not.toMatch(/ Roles Roles /);
+    expect(mainOf(page.text)).toMatch(/<legend[^>]*>\s*Which roles they hold\s*<\/legend>/);
+  });
+
   it("AP37: the giver's own page offers the same forms (O-A2 (a)); the Conduit decides", async () => {
-    const w = await world({ people: [...people(), account({ id: "p-self", username: "self.giver", name: "Self Giver", roles: ["osprey-admin"] })] });
-    const own = await getAs(w, "/admin?section=people&person=p-self");
+    // AD3e1 point 2 (the security batch's S8): the person IS the reader (their `GET /v1/me` id), holding Admin, the only one who
+    // manages people. Both forms are drawn, and a save that takes Admin away is sent and said as the Conduit refuses it.
+    const blake = people().filter((p) => p.id === "p-blake");
+    const w = await world({ people: blake, selfAccount: { roles: ["osprey-admin"] } });
+    const own = await getAs(w, `/admin?section=people&person=${w.self}`);
+    expect(own.status).toBe(200);
     expect([...mainOf(own.text).matchAll(/<form\b/g)].length).toBe(2);
+    const saved = await post(w, { action: "roles", person: w.self, roles: ["analyst"] });
+    expect(writes(w.conduit)).toEqual([`/v1/admin/people/${w.self}/roles {"roles":["analyst"]}`]);
+    expect(saved.status).toBe(409);
+    expect(textOf(mainOf(saved.text))).toContain(ADMIN_PERSON_WORDS.locksOut);
+    expect(saved.text).not.toContain("locks_out_administrators");
+  });
+
+  // sol2 022 (p83's open note): the person's own page, as the refrozen prototype's Entra ID preview has it.
+  describe("where each value came from (sol2 022)", () => {
+    const entraBlake = (over: Partial<Account> = {}): Account[] => [
+      account({ id: "p-morgan", username: "morgan.manager", name: "Morgan Manager", roles: ["osprey-admin"] }),
+      account({ id: "p-blake", username: "blake.sample", name: "Blake Sample", roles: ["analyst"], clearance: "OFFICIAL", org_unit: "unit-north", receivable_handling_codes: ["OPEN"], ...over }),
+    ];
+    const rowsOf = (html: string): Record<string, { value: string; tag: string | null; link: string | null; linkText: string | null; hidden: string | null }> => {
+      const d = new JSDOM(html, { url: "http://localhost/" }).window.document;
+      const out: Record<string, { value: string; tag: string | null; link: string | null; linkText: string | null; hidden: string | null }> = {};
+      for (const r of d.querySelectorAll("main .govuk-summary-list:first-of-type .govuk-summary-list__row")) {
+        const a = r.querySelector("a");
+        out[r.querySelector("dt")?.textContent?.trim() ?? ""] = {
+          value: (r.querySelector("dd.govuk-summary-list__value")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+          tag: r.querySelector("dd.govuk-summary-list__value .govuk-tag")?.textContent?.trim() ?? null,
+          link: a?.getAttribute("href") ?? null,
+          linkText: a === null || a === undefined ? null : [...a.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim(),
+          hidden: a?.querySelector(".govuk-visually-hidden")?.textContent?.trim() ?? null,
+        };
+      }
+      return out;
+    };
+    const SOURCES = { clearance_source: "entra", org_unit_source: "default", handling_codes_source: "none" };
+
+    it("PS1: each value says where it came from as a tag, and a directory value's link is Where it comes from, to Sign-in and access, its field named in hidden text", async () => {
+      const w = await world({ sign_in_kind: "entra", administrator_sets: ["clearance", "org_unit", "handling_codes"], people: entraBlake(SOURCES) });
+      const rows = rowsOf((await getAs(w, BLAKE)).text);
+      expect(rows["Clearance"]).toMatchObject({ tag: "Directory", link: "/admin?section=sign-in-access", linkText: "Where it comes from", hidden: "Clearance" });
+      expect(rows["Unit"]).toMatchObject({ tag: "Default", link: "#access", linkText: "Change" });
+      expect(rows["Handling codes"]).toMatchObject({ tag: "Not set", link: "#access", linkText: "Change" });
+      const set = rowsOf((await getAs(await world({ sign_in_kind: "entra", administrator_sets: ["clearance"], people: entraBlake({ clearance_source: "administrator" }) }), BLAKE)).text);
+      expect(set["Clearance"]?.tag).toBe("Set here");
+    });
+
+    it("PS2: with no *_source on the read the summary is as it was: no tag, no Handling codes row, Change to the form", async () => {
+      const rows = rowsOf((await getAs(await world({ sign_in_kind: "entra", administrator_sets: ["clearance", "org_unit"], people: entraBlake() }), BLAKE)).text);
+      expect(Object.keys(rows).slice(0, 4)).toEqual(["Sign-in name", "Clearance", "Unit", "Status"]);
+      expect(rows["Clearance"]).toMatchObject({ tag: null, link: "#access", linkText: "Change" });
+      expect(rows["Unit"]?.tag).toBeNull();
+    });
+
+    it("PS3: a directory field is drawn disabled with its hint and a link to Sign-in and access; Default and Not set stay editable", async () => {
+      const w = await world({ sign_in_kind: "entra", administrator_sets: ["clearance", "org_unit", "handling_codes"], people: entraBlake(SOURCES) });
+      const page = await getAs(w, BLAKE);
+      const d = new JSDOM(page.text, { url: "http://localhost/" }).window.document;
+      const clearance = [...d.querySelectorAll<HTMLInputElement>("input[name=clearance]")];
+      expect(clearance.length).toBeGreaterThan(0);
+      expect(clearance.every((i) => i.disabled)).toBe(true);
+      const hint = [...d.querySelectorAll("#access-form .govuk-hint, form .govuk-hint")].find((h) => (h.textContent ?? "").includes("Comes from Microsoft Entra ID"));
+      expect((hint?.textContent ?? "").replace(/\s+/g, " ").trim()).toBe("Comes from Microsoft Entra ID, so it can't be changed here. Sign-in and access says where each value comes from.");
+      expect(hint?.querySelector("a")?.getAttribute("href")).toBe("/admin?section=sign-in-access");
+      expect([...d.querySelectorAll<HTMLInputElement>("input[name=org_unit]")].some((i) => !i.disabled)).toBe(true);
+      expect([...d.querySelectorAll<HTMLInputElement>("input[name=receivable_handling_codes]")].some((i) => !i.disabled)).toBe(true);
+      expect(page.text).not.toContain("OspreyFlow");
+    });
+
+    it("PS4: Save access never sends a directory-sourced field, and a post for an all-directory person is no write of this page", async () => {
+      const w = await world({ sign_in_kind: "entra", administrator_sets: ["clearance", "org_unit", "handling_codes"], people: entraBlake(SOURCES) });
+      await post(w, { action: "access", clearance: "OFFICIAL", org_unit: "unit-north", receivable_handling_codes: "OPEN" });
+      expect(writes(w.conduit)).toEqual(['/v1/admin/people/p-blake/access {"org_unit":"unit-north","receivable_handling_codes":["OPEN"]}']);
+      const all = await world({ sign_in_kind: "entra", administrator_sets: ["clearance"], people: entraBlake({ clearance_source: "entra" }) });
+      const res = await post(all, { action: "access", clearance: "OFFICIAL" });
+      expect(res.status).toBe(404);
+      expect(writes(all.conduit)).toEqual([]);
+    });
+
+    it("PS6 (sol2 025 item 9): with the product's own sign-in a person's page shows no Directory or Set here tag and no Where it comes from link; Default and Not set still show", async () => {
+      const w = await world({ people: entraBlake({ clearance_source: "entra", org_unit_source: "default", handling_codes_source: "none" }) });
+      const rows = rowsOf((await getAs(w, BLAKE)).text);
+      expect(rows["Clearance"]).toMatchObject({ tag: null, link: "#access", linkText: "Change" });
+      expect(rows["Unit"]?.tag).toBe("Default");
+      expect(rows["Handling codes"]?.tag).toBe("Not set");
+      const page = await getAs(await world({ people: entraBlake({ clearance_source: "entra" }) }), BLAKE);
+      expect(boxes(page.text, "clearance").every((b) => !b.disabled), "a Keycloak value is never drawn disabled").toBe(true);
+    });
+
+    it("PS5: Entra ID sign-in says the password and second step are managed there, with no reset link; Keycloak keeps its reset", async () => {
+      const entra = await getAs(await world({ sign_in_kind: "entra", administrator_sets: ["clearance"], people: entraBlake(SOURCES) }), BLAKE);
+      const text = textOf(mainOf(entra.text));
+      expect(text).toContain("Blake signs in with Microsoft Entra ID. Their password and second step are managed there, not here.");
+      expect(entra.text).not.toContain("reset=confirm");
+      const keycloak = await getAs(await world({ people: entraBlake() }), BLAKE);
+      expect(mainOf(keycloak.text)).toContain("reset=confirm");
+      expect(textOf(mainOf(keycloak.text))).not.toContain("managed there");
+    });
   });
 });

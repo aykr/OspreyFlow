@@ -27,6 +27,7 @@ import { BOARD_ACTIONS } from "@ospreyflow/glass-shared";
 import type { Express } from "express";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { PROVED_IN_BOARDS_SPEC, PROVED_IN_BOARD_MODULE_SPEC, splitProblems } from "./keyboard/boardActionsProved.js";
 import { BIG_STEP, MOVE_WORDS, OFFERED_BOARD_ACTIONS, PAUSE_MS, STEP, fractionOf, linkFormHref, moveQueue, nudge, sendMove } from "../../modules/board/move.js";
 import type { Clock, Place, Sent } from "../../modules/board/move.js";
 import { createApp } from "../../server/app.js";
@@ -115,7 +116,7 @@ afterEach(async () => {
 });
 async function world(given: { as?: string; rights?: string[]; viewer?: boolean; board?: Partial<Board> } = {}): Promise<World> {
   const token = bearer();
-  const reader: Reader = { token, id: given.as ?? ME, unit: UNIT, rights: given.rights ?? ["investigate", "draw_on_boards"], cases: [CASE], ...(given.viewer ? { viewerCases: [CASE] } : {}), clearance: "OFFICIAL" };
+  const reader: Reader = { token, id: given.as ?? ME, unit: UNIT, rights: given.rights ?? ["investigate", "submit_data"], cases: [CASE], ...(given.viewer ? { viewerCases: [CASE] } : {}), clearance: "OFFICIAL" };
   const options: BoardsConduitOptions = { readers: [reader], cases: [{ id: CASE, owning_unit: UNIT }], boards: [{ ...BOARD, ...given.board }], items: ITEMS.map((i) => ({ ...i })), links: [{ id: "l-1", type: "KNOWS", source: "n-trailer", target: "n-depot", marking: "OFFICIAL" }] };
   const conduit = await boardsConduit(options);
   conduits.push(conduit);
@@ -168,7 +169,8 @@ describe("the board module on the GOV.UK tree (scenario BD)", () => {
     expect((await putAs(w, { positions: { "n-trailer": { x: 0.3, y: 0.4 } } })).status).toBe(204);
     expect(w.options.boards[0]?.layout?.["n-trailer"]).toEqual({ x: 0.3, y: 0.4 });
     const again = await getAs(w, BOARD_PATH);
-    expect((dataOf(again.text)["items"] as { id: string; x: number; y: number }[]).find((i) => i.id === "n-trailer")).toEqual({ id: "n-trailer", x: 288, y: 192 });
+    // FE3: each item also says whether a dropped file may be its picture: a loaded item never.
+    expect((dataOf(again.text)["items"] as { id: string; x: number; y: number }[]).find((i) => i.id === "n-trailer")).toEqual({ id: "n-trailer", x: 288, y: 192, picture: false, withdraw: null });
   });
 
   it("BD103: a drag is sent on its drop, at once, and never before", async () => {
@@ -272,13 +274,14 @@ describe("the board module on the GOV.UK tree (scenario BD)", () => {
     w.conduit.calls.splice(0);
     const opened = await getAs(w, href);
     expect(opened.status).toBe(200);
-    expect(opened.text).toMatch(/<option value="n-trailer" selected>/);
-    expect(opened.text).toMatch(/<option value="n-crate" selected>/);
+    // The ends are radios since 0.7.5 (batch 3, REQ-006: a short choice), each end chosen.
+    expect(opened.text).toMatch(/name="source" type="radio" value="n-trailer" checked>/);
+    expect(opened.text).toMatch(/name="target" type="radio" value="n-crate" checked>/);
     expect(w.conduit.calls.filter((c) => c.method !== "GET")).toEqual([]);
     // An end not on the board is not chosen; a repeated or empty end is not the page's address.
     const stranger = await getAs(w, linkFormHref(form, "n-trailer", "n-nowhere"));
     expect(stranger.status).toBe(200);
-    expect(stranger.text).not.toMatch(/<option value="n-nowhere"/);
+    expect(stranger.text).not.toMatch(/value="n-nowhere"/);
     expect((await getAs(w, `${form}&source=n-trailer&source=n-depot`)).status).toBe(404);
     expect((await getAs(w, `${form}&source=`)).status).toBe(404);
     expect((await getAs(w, `/cases/boards?case=${CASE}&board=b-yard&source=n-trailer`)).status).toBe(404);
@@ -327,8 +330,24 @@ describe("the board module on the GOV.UK tree (scenario BD)", () => {
     expect(PAGE_REGISTRIES).toContain("BOARD_ACTIONS");
     for (const id of OFFERED_BOARD_ACTIONS) expect(BOARD_ACTIONS as readonly string[], id).toContain(id);
     expect(OFFERED_BOARD_ACTIONS).toEqual(expect.arrayContaining(["move-an-item-by-the-arrow-keys", "draw-a-link-from-the-selected-item-by-keyboard"]));
-    const spec = read(PAGES_DIR, "test", "govuk", "keyboard", "boards.spec.ts") + read(PAGES_DIR, "test", "govuk", "keyboard", "board-module.spec.ts");
-    expect(spec).toContain('assertAllCovered("BOARD_ACTIONS", OFFERED_BOARD_ACTIONS)');
+    // C-0414: each keyboard spec checks the ids it proves itself, and the two lists together are every id the page offers, each once.
+    const texts = { boards: read(PAGES_DIR, "test", "govuk", "keyboard", "boards.spec.ts"), module: read(PAGES_DIR, "test", "govuk", "keyboard", "board-module.spec.ts") };
+    expect(texts.boards).toContain('assertAllCovered("BOARD_ACTIONS", PROVED_IN_BOARDS_SPEC)');
+    expect(texts.module).toContain('assertAllCovered("BOARD_ACTIONS", PROVED_IN_BOARD_MODULE_SPEC)');
+    const lists = { boards: PROVED_IN_BOARDS_SPEC as readonly string[], module: PROVED_IN_BOARD_MODULE_SPEC as readonly string[] };
+    expect(splitProblems(OFFERED_BOARD_ACTIONS, lists, texts)).toEqual([]);
+    // The review's S3 (04:26): and every BOARD_ACTIONS id is in one spec's list or tabled as not yet offered, so an id neither offered nor
+    // tabled is named too (BD114 holds the same two sets apart).
+    const tabled = NOT_YET_OFFERED.filter((n) => n.registry === "BOARD_ACTIONS").map((n) => n.id);
+    expect([...lists.boards, ...lists.module, ...tabled].sort()).toEqual([...(BOARD_ACTIONS as readonly string[])].sort());
+    // Planted (rule 15), in the shapes the lists and the files really take: a new action offered and in neither list; an id in both; a
+    // proving case dropped from its own file; an id listed for the file that does not prove it.
+    expect(splitProblems([...OFFERED_BOARD_ACTIONS, "a-new-board-action"], lists, texts)).toEqual(["a-new-board-action is offered but in neither spec's list"]);
+    expect(splitProblems(OFFERED_BOARD_ACTIONS, { ...lists, boards: [...lists.boards, "move-an-item-by-the-arrow-keys"] }, texts)).toContain("move-an-item-by-the-arrow-keys is in both specs' lists");
+    const dropped = texts.module.replace('registerCovered("BOARD_ACTIONS", "arrange-the-board-by-keyboard")', "");
+    expect(splitProblems(OFFERED_BOARD_ACTIONS, lists, { ...texts, module: dropped })).toEqual(["arrange-the-board-by-keyboard is proved 0 times in board-module.spec.ts, not once"]);
+    const misplaced = { boards: [...lists.boards, "arrange-the-board-by-keyboard"], module: lists.module.filter((id) => id !== "arrange-the-board-by-keyboard") };
+    expect(splitProblems(OFFERED_BOARD_ACTIONS, misplaced, texts)).toEqual(["arrange-the-board-by-keyboard is proved 0 times in boards.spec.ts, not once"]);
   });
 
   it("BD114: every BOARD_ACTIONS id is offered or listed, never both, each listed one with the part that will offer it", () => {

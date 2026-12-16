@@ -22,6 +22,7 @@ import { FRAME_READS } from "../support/frameRead.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { rightRefusalProblems } from "../batch5/support/refusal.js";
 import { ADMINISTER_SYSTEM, RAW_FAILURE, statusBody, systemConduit } from "./adminSystemConduit.js";
 import type { SystemConduit, SystemConduitOptions } from "./adminSystemConduit.js";
 import type * as Real from "@ospreyflow/glass-shared";
@@ -95,9 +96,12 @@ describe("Admin › System (the govuk tree)", () => {
     const res = await getAs(await world(), SECTION);
     expect(res.status).toBe(200);
     const text = textOf(mainOf(res.text));
-    expect(text).toContain("Graph store: answered in 12 ms");
-    expect(text).toContain("Case store: not answering");
-    expect(text).toContain("Identity provider: The Conduit cannot act for people: run `ospreyflow repair-sign-in`");
+    // uxf 013 (p79, Major): each component says Up or Down as a coloured tag first, so a failing one stands out from a list of times.
+    expect(text).toContain("Graph store: Up answered in 12 ms");
+    expect(text).toContain("Case store: Down not answering");
+    expect(text).toContain("Identity provider: Down The Conduit cannot act for people: run `ospreyflow repair-sign-in`");
+    const tags = [...mainOf(res.text).matchAll(/<li>([^<]*?):\s*<strong class="govuk-tag([^"]*)">\s*(Up|Down)\s*<\/strong>/g)].map((m) => [m[1], m[3], /green/.test(m[2] as string) ? "green" : /red/.test(m[2] as string) ? "red" : "other"]);
+    expect(tags).toEqual([["Graph store", "Up", "green"], ["Case store", "Down", "red"], ["Identity provider", "Down", "red"]]);
     expect(rowsOf(res.text, "Models").map((r) => r[0])).toEqual(["extraction", "vision"]);
     expect(text).toContain("Anything that may not be sent runs on local-vision-synthetic.");
     const engines = rowsOf(res.text, "Engines");
@@ -112,9 +116,10 @@ describe("Admin › System (the govuk tree)", () => {
     expect(planted.text).not.toContain("sk-test-0000-synthetic");
   });
 
-  it("SY2: a person without the right: the status refused, the 404 page, and the setting not asked", async () => {
+  // 0.7.5 batch 5 (slice A11; REQ-044): a refusal for want of a right names the right, where it was the 404 page.
+  it("SY2: a person without the right: the status refused, the right named, and the setting not asked", async () => {
     const w = await world({ rights: ["manage_people"] });
-    expect(notFoundProblems(await getAs(w, SECTION), await getAs(w, NOWHERE))).toEqual([]);
+    expect(rightRefusalProblems(await getAs(w, SECTION), ADMINISTER_SYSTEM)).toEqual([]);
     expect(calls(w.conduit)).toEqual(["GET /v1/admin/system"]);
   });
 
@@ -161,9 +166,9 @@ describe("Admin › System (the govuk tree)", () => {
     expect(textOf(mainOf(refused.text))).not.toContain(ADMIN_SYSTEM_WORDS.notDone);
   });
 
-  it("SY7: the write by a person without the right is the 404 page", async () => {
+  it("SY7: the write by a person without the right names the right", async () => {
     const w = await world({ rights: ["operate_schedules"] });
-    expect(notFoundProblems(await post(w, { action: "owners", owners_may_be: "people_only" }), await getAs(w, NOWHERE))).toEqual([]);
+    expect(rightRefusalProblems(await post(w, { action: "owners", owners_may_be: "people_only" }), ADMINISTER_SYSTEM)).toEqual([]);
   });
 
   it("SY8: no anti-forgery token sends nothing; a post naming no write is the 404 page", async () => {

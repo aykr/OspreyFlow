@@ -40,7 +40,7 @@ import { cookieFrom, request } from "../support/http.js";
 import { noSessionEvents } from "../support/noSessionEvents.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
-import { casesConduit } from "./casesConduit.js";
+import { byRole, casesConduit } from "./casesConduit.js";
 import type { Case, CasesConduit, Reader } from "./casesConduit.js";
 import { LINK_NOT_FOUND, RIGHT_REQUIRED, changeOf, contactOf, eventOf, inspectorFixture, noteOf } from "./inspectorConduit.js";
 import type { InspectorReader, InspectorWorld, Recorded } from "./inspectorConduit.js";
@@ -59,7 +59,9 @@ export const STUB_CONFORMS_TO_THE_PACKAGE: [
   Conforms<Stub.InspectorView, ReturnType<typeof Real.linkInspection>>,
   Conforms<Parameters<typeof Stub.linkInspection>[0], Parameters<typeof Real.linkInspection>[0]>,
   Conforms<Parameters<typeof Stub.nodeInspection>[0], Parameters<typeof Real.nodeInspection>[0]>,
-] = [true, true, true, true, true, true, true, true, true, true];
+  // G4 GRAPH (d): the Matrix's Source words, shared with the Inspector's Provenance part.
+  Conforms<typeof Real.provenancePlain, typeof Stub.provenancePlain>,
+] = [true, true, true, true, true, true, true, true, true, true, true];
 
 const CASE = "c-depot";
 const UNIT = "depot-unit";
@@ -115,7 +117,7 @@ async function worlds(options: { readers?: (Omit<Partial<InspectorReader>, "leve
   const tokens = specs.map(() => bearer());
   const readers: InspectorReader[] = specs.map((s, i) => ({ token: tokens[i] as string, ...(s.level === null ? {} : { level: s.level ?? "viewer" }), rights: s.rights ?? ["investigate"] }));
   const caseReaders: Reader[] = readers.map((r) => ({ token: r.token, unit: UNIT, rights: r.rights ?? ["investigate"], levels: (r.level ? { [CASE]: r.level } : {}) as Reader["levels"] }));
-  const conduit = await casesConduit({ readers: caseReaders, cases: CASES, views: [] });
+  const conduit = await casesConduit(byRole({ readers: caseReaders, cases: CASES, views: [] }));
   conduits.push(conduit);
   const fixture = inspectorFixture({ caseId: CASE, readers, world: options.world ?? WORLD });
   const front = createServer((req, res) => {
@@ -151,9 +153,20 @@ async function worlds(options: { readers?: (Omit<Partial<InspectorReader>, "leve
 
 const getAs = (w: World, path: string) => request(w.app).get(path).set("Cookie", w.cookie);
 const unescape = (s: string): string => s.replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">");
-/** The inspector's box, as the server drew it. */
-const boxOf = (html: string): string => /<div class="inspector" id="inspector" data-inspector>([\s\S]*?)<\/section>/.exec(html)?.[1] ?? "";
-const partOf = (html: string, id: string): string => new RegExp(`<details class="govuk-details inspector__part" data-part="${id}" open>([\\s\\S]*?)</details>`).exec(boxOf(html))?.[1] ?? "";
+/** The inspector's box, as the server drew it. F07's empty mark (`data-inspector-empty`) is part of the opening tag asked for: with
+ * something selected the box has none (`empty` false), with no ask it has it (`empty` true); a box with the other is not found. */
+const MARKED = /<div class="inspector" id="inspector" data-inspector data-inspector-empty>([\s\S]*?)<\/section>/;
+const UNMARKED = /<div class="inspector" id="inspector" data-inspector>([\s\S]*?)<\/section>/;
+const boxOf = (html: string, empty = false): string => (empty ? MARKED : UNMARKED).exec(html)?.[1] ?? "";
+/** A part as the server drew it: Details and Links in this case an always-open section (N3), every other part a fold, closed at first and open
+ * only where it holds a form. */
+const partOf = (html: string, id: string): string => {
+  const box = boxOf(html);
+  const fold = new RegExp(`<details class="govuk-details inspector__part" data-part="${id}"[^>]*>([\\s\\S]*?)</details>`).exec(box);
+  if (fold) return fold[1] as string;
+  const open = new RegExp(`<div class="inspector__part inspector__part--open" data-part="${id}"[^>]*>([\\s\\S]*?)</div>\\s*(?=<(?:div class="inspector__part|p class="inspector__lead|ul class="govuk-list inspector__jumps|details class)|\\s*$)`).exec(box);
+  return open?.[1] ?? "";
+};
 const text = (html: string): string => unescape(textOf(html)).replace(/\s+/g, " ").trim();
 const hrefsOf = (html: string): string[] => [...html.matchAll(/href="([^"]*)"/g)].map((m) => unescape(m[1] as string));
 const itemsOf = (html: string): number => (html.match(/<li>/g) ?? []).length;
@@ -173,12 +186,14 @@ describe("the inspector's view model, which the module and the server both draw"
       asks: [],
     });
     const said = inspectionText(view).join("\n");
-    expect(view.heading).toBe("Harbour Freight Ltd, Organisation");
+    // PV-GRAPH item 5: "Type: name", its marking beside it, and its name said as a fact after its type (IG1, IG2).
+    expect(view.heading).toBe("Organisation: Harbour Freight Ltd");
+    expect(view.marking).toBe("OFFICIAL");
     const details = view.parts.find((p) => p.id === "details");
     expect(details?.facts).toEqual([
       { term: "Type", value: "Organisation" },
-      { term: "Marking", value: "OFFICIAL" },
       { term: "Name", value: "Harbour Freight Ltd" },
+      { term: "Marking", value: "OFFICIAL" },
       { term: "Registered number", value: "08812345" },
     ]);
     for (const hidden of ["Site ref", "depot:north:7", "Event id", "evt-1", "Message id", "n-supplier"]) expect(said).not.toContain(hidden);
@@ -421,7 +436,7 @@ describe("the server draws the inspector for an address with &link= or &node=", 
     const [alex] = await worlds();
     const res = await getAs(alex as World, PATH);
     expect(res.status).toBe(200);
-    expect(text(boxOf(res.text))).toBe(INSPECTOR_WORDS.nothing);
+    expect(text(boxOf(res.text, true))).toBe(INSPECTOR_WORDS.nothing);
     expect(res.text).toContain('data-panel-slot="inspector"');
     expect((alex as World).calls).toEqual([]);
   });

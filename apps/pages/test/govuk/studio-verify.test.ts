@@ -40,10 +40,10 @@ afterEach(async () => {
   while (open.length > 0) await open.pop()?.stop();
 });
 
-const page = (id: string): string => `/studio/verify?case=${CASE_ID}&pipeline=${id}`;
-const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\/div>\s*<\/main>/.exec(html)?.[1] ?? html;
+const page = (id: string): string => `/studio/verify?dataset=${DATASET}&pipeline=${id}`;
+const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\/div>\s*<div class="studio-after">/.exec(html)?.[1] ?? html;
 const summaryOf = (html: string): string => textOf(/<div class="govuk-error-summary__body">([\s\S]*?)<\/div><\/div>/.exec(html)?.[1] ?? "");
-const test = (w: World, pipeline: string, csrf?: string | false) => w.post("/studio/verify", { case: CASE_ID, pipeline, action: "test" }, csrf);
+const test = (w: World, pipeline: string, csrf?: string | false) => w.post("/studio/verify", { dataset: DATASET, pipeline, action: "test" }, csrf);
 const runs = (w: World) => w.conduit.calls.filter((c) => c.path.endsWith("/verify"));
 /** A table by its caption: its header cells and its body rows' cells, as words. */
 function tableOf(html: string, caption: string): { heads: string[]; rows: string[][] } {
@@ -59,9 +59,10 @@ describe("Verify on the GOV.UK tree, as tables (Scenario VF)", () => {
   it("VF1: the Test's counts in React's words, and Entities and Edges as tables with captions and headers", async () => {
     const w = await make();
     const before = placeOf((await w.get(page("r1"))).text);
-    expect(before).toContain('<h2 class="govuk-heading-l">Test <span class="govuk-caption-m">Calls into events</span></h2>');
-    expect(textOf(before)).toContain("A dry run over the profiled sample. Nothing is written, but an entity set to reference an existing one is looked up in the live graph, at your own clearance. Nothing is deployed until Test passes.");
-    expect(before).toMatch(/<button type="submit" class="govuk-button" name="action" value="test">Run the test<\/button>/);
+    // The prototype's `p:verify` (hand-off dfl 001, p60): its intro, the Pipeline choice and Test it; IS5g1's facts kept under the button.
+    expect(textOf(before)).toContain("A test reads the source and runs the pipeline without changing the dataset. Nothing loads until the test passes and you confirm.");
+    expect(textOf(before)).toContain("The test is a dry run over the profiled sample. Nothing is written, but an entity set to reference an existing one is looked up in the live graph, at your own clearance.");
+    expect(before).toMatch(/<button type="submit" class="govuk-button" name="action" value="test">Test it<\/button>/);
     const res = await test(w, "r1");
     expect(res.status).toBe(200);
     const p = placeOf(res.text);
@@ -73,7 +74,7 @@ describe("Verify on the GOV.UK tree, as tables (Scenario VF)", () => {
     const partial = await make({}, { r1: verifyReport({ sample_is_whole_source: false, rows_already_loaded: 7, values_masked: true }) });
     const pp = textOf(placeOf((await test(partial, "r1")).text));
     expect(pp).toContain("120 row(s) read — the source has more rows than were verified. · 4 deduplicated");
-    expect(pp).toContain("7 rows already loaded into this case, would be skipped");
+    expect(pp).toContain("7 rows already loaded into this dataset, would be skipped");
     expect(pp).toContain("You aren't cleared for this source's handling marking, so every value this run would create is shown shape-masked");
   });
 
@@ -130,12 +131,12 @@ describe("Verify on the GOV.UK tree, as tables (Scenario VF)", () => {
     expect(runs(w).map((c) => [c.method, c.body])).toEqual([["POST", ""]]);
     expect(seedOf(w.me).drafts.find((d) => d.recipe_id === "r1")?.verified_at).not.toBeNull();
     // Linked from Deploy's draft, and from the load rules' saved banner ("Run Test to see the alerts …").
-    const link = `<a class="govuk-link" href="/studio/verify?case=${CASE_ID}&amp;pipeline=r1">Test this pipeline</a>`;
-    expect(placeOf((await w.get(`/studio/publish?case=${CASE_ID}&pipeline=r1`)).text)).toContain(link);
+    const link = `<a class="govuk-link" href="/studio/verify?dataset=${DATASET}&amp;pipeline=r1">Test this pipeline</a>`;
+    expect(placeOf((await w.get(`/studio/publish?dataset=${DATASET}&pipeline=r1`)).text)).toContain(link);
     seedLoadRules(w.me, "r1", RULES());
-    const saved = await w.postPairs("/studio/load-rules", [["case", CASE_ID], ["pipeline", "r1"], ["apply", "rule-dupe"], ["hit-rule-dupe", "alert"]]);
+    const saved = await w.postPairs("/studio/load-rules", [["dataset", DATASET], ["pipeline", "r1"], ["apply", "rule-dupe"], ["hit-rule-dupe", "alert"]]);
     expect(saved.status).toBe(303);
-    expect(placeOf((await w.get(`/studio/load-rules?case=${CASE_ID}&pipeline=r1`)).text)).toContain(link);
+    expect(placeOf((await w.get(`/studio/load-rules?dataset=${DATASET}&pipeline=r1`)).text)).toContain(link);
   });
 
   it("VF6: each refusal the Test names by its code is React's sentence", async () => {
@@ -176,14 +177,12 @@ describe("Verify on the GOV.UK tree, as tables (Scenario VF)", () => {
   it("VF7: the Test is the person's: without the right, disabled with the reason and refused when posted; another unit's pipeline and none alike", async () => {
     const noRight = await make({ rights: ALL_RIGHTS });
     const p = placeOf((await noRight.get(page("r1"))).text);
-    expect(p).toMatch(/value="test" disabled aria-describedby="why-test">Run the test<\/button>\s*<p id="why-test" class="govuk-hint" data-why-not>You need Verify pipelines\./);
+    expect(p).toMatch(/value="test" disabled aria-describedby="why-test">Test it<\/button>\s*<p id="why-test" class="govuk-hint" data-why-not>You need Verify pipelines\./);
     const forged = await test(noRight, "r1");
     expect(runs(noRight)).toHaveLength(1);
     expect(forged.status).toBe(403);
     expect(textOf(placeOf(forged.text))).toBe("Testing this pipeline is not available to you: it needs rights you do not hold, or the dataset is not one of yours.");
-    // A viewer of the case: posted, refused.
-    const viewer = await make({ cases: [caseRow({ level: "viewer" })] });
-    expect((await test(viewer, "r1")).status).toBe(403);
+    // Through the dataset's own route no case level is asked (R102, FC14): a viewer's level is not a refusal any more.
     // Another unit's pipeline and none: one sentence, alike, and nothing run; one posted for either is refused by the Conduit.
     const w = await make();
     const plain = (html: string): string =>

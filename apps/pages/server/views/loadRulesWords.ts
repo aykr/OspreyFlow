@@ -10,6 +10,8 @@ export type OnHit = "alert" | "hold";
 export interface Rule {
   rule_id: string;
   name: string;
+  /** Which kind of rule; absent from a Conduit before it was said, read as not a pattern. */
+  kind?: string;
   words: string;
   scope: string;
   trigger: string;
@@ -35,13 +37,16 @@ export interface ChecksView {
 /** Each offered rule, attached or not, and what a hit does: the form's state. */
 export type Choice = Record<string, { on: boolean; onHit: OnHit }>;
 
+import { pickerWords } from "./pipelinePicker.js";
+
 export const LOAD_RULES_WORDS = {
-  title: "Ingest Studio · Load rules",
+  title: "Load data · Load rules",
+  picker: pickerWords("Set rules"),
   heading: "Load rules",
   intro:
     "Choose which rules judge this pipeline's loads and what a hit does here. Rules are written by analysts in Monitoring; here you attach them. A rule for the whole deployment applies to every pipeline.",
-  notChosen: " Nothing has been chosen yet, so every rule of the case judges these loads.",
-  noRules: "No rule of this case or the deployment judges loads yet.",
+  notChosen: " Nothing has been chosen yet, so every rule offered here judges these loads.",
+  noRules: "No rule of the deployment judges loads yet.",
   caption: "Rules this pipeline may be checked by",
   columns: ["Apply", "Rule", "Runs", "A hit here"],
   apply: (name: string) => `Apply ${name}`,
@@ -66,12 +71,24 @@ export const LOAD_RULES_WORDS = {
   unreadable: "The load rules could not be read. Try again in a few minutes.",
   refusedWhat: "Reading the load rules",
   failedWhat: "Saving the load rules",
-  back: "Back to the pipelines",
-  noDataset: "This case loads into no dataset, so it has no pipelines.",
+  back: "Back to the load rules",
+  // The frozen prototype's `p:rules` ("Pattern: list with settings"; hand-off dfl 001, p58): one Pipeline choice, then the pipeline's
+  // rules as a settings list, each with Change. The prototype's four rules are dataset-wide; the Conduit holds per-pipeline rules only.
+  listIntro: "Which rules judge a pipeline's loads, and what a hit does there. Rules are written by analysts in Monitoring; here you attach them to a pipeline.",
+  pipelineLabel: "Pipeline",
+  show: "Show its rules",
+  listHeading: (name: string) => `This pipeline's rules: ${name}`,
+  // dfl 002 (owner, 14 Dec 20:15): the prototype's first dataset-wide rule, true today as behaviour, said read-only (no setting, no Change).
+  rowsThatDontFit: "Rows that don't fit are refused and listed in the run.",
+  change: "Change",
+  settingOff: "Does not judge these loads",
+  settingOn: (runs: string, hit: string) => `Judges these loads ${runs}: a hit ${hit}`,
+  noDataset: "No dataset is open, so there are no pipelines to show.",
 } as const;
 
 const RUNS_WORDS: Record<string, string> = { pre_commit: "before each load commits", post_commit: "after each load commits" };
-export const runsWords = (trigger: string): string => RUNS_WORDS[trigger] ?? trigger;
+/** When a rule runs, in words; a pattern rule after each load is saved (R117, ADR-146 Amendment 9; the S4 review's S1). */
+export const runsWords = (trigger: string, kind?: string): string => (kind === "pattern" ? "after each load is saved" : (RUNS_WORDS[trigger] ?? trigger));
 
 /** The rule's scope, severity and status in words, as the screen says them under its name. */
 export function aboutRule(rule: Rule): string {

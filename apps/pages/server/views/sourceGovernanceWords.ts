@@ -97,10 +97,13 @@ export function governanceBody(form: GovernanceForm, storedHandling: Record<stri
 }
 
 /** What is still missing, in React's words (`GovernanceFields.tsx`'s `missing`); empty when the governance is complete. */
-export function missingOf(form: GovernanceForm): string[] {
+export function missingOf(form: GovernanceForm, { codeRequired = true }: { codeRequired?: boolean } = {}): string[] {
   const out: string[] = [];
   if (!form.classification) out.push("a classification");
-  if (!form.handling_code) out.push("a handling code");
+  // A governance edit does not ask for a handling code (the conductor's ruling Q1, ADR-140 Amendment 28): a source with none is saved
+  // with none, and the route refuses an edit that would remove one a source has (S-R1), so leaving it out never drops a code.
+  // Registering a source still asks for one, as it did.
+  if (codeRequired && !form.handling_code) out.push("a handling code");
   if (!form.originator.trim()) out.push("an originator");
   if (!form.owning_unit.trim()) out.push("an owning unit");
   if (!form.legal_basis.trim()) out.push("a legal basis");
@@ -116,9 +119,16 @@ export function offeredMarkings(levels: readonly string[], clearance: string | n
 }
 
 export const GOVERNANCE_WORDS = {
-  governanceTitle: "Ingest Studio · Edit governance",
-  defaultTitle: "Ingest Studio · Default marking",
+  governanceTitle: "Load data · Edit governance",
+  defaultTitle: "Load data · Default marking",
   editGovernance: "Edit governance",
+  /** The markings leaf's first link (hand-off 069), to the list of sources. */
+  changeSource: "Change source",
+  /** Markings and handling codes, under the heading (hand-off 075): which source, and how to set another's marking. */
+  showing: "Showing ",
+  howMarkings: ". To set another source's marking, choose Change source.",
+  /** Registering asks for these (`missingOf`): said on the label before the form is sent, the way the GOV.UK pattern marks a required field. */
+  required: "(required)",
   changeDefault: "Change the default marking",
   classification: "Classification",
   handlingCode: "Handling code",

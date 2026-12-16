@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560" role="img" aria-labelledby="t d">
+<title id="t">Where a person's clearance, unit and handling codes come from</title>
+<desc id="d">For each value the administrator chooses one source on Admin, Sign-in and access: the token from Entra, by a claim or by a group, or a value set in OspreyFlow on Admin, People. Where the chosen source gives nothing, the default applies if one is set; otherwise the person cannot sign in. The access check then hides anything marked above the person's clearance.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#4b4e4e"/></marker></defs>
+<rect width="1000" height="560" fill="#ffffff"/>
+<text x="24" y="34" font-family="Helvetica,Arial,sans-serif" font-size="20" font-weight="700" fill="#191b1c">Who decides a person's access: one source for each value</text>
+<text x="24" y="56" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#66696a">Clearance, unit and handling codes are each read from one place. The administrator chooses the place on Admin › Sign-in and access.</text>
+
+<text x="24" y="104" font-family="Menlo,Consolas,monospace" font-size="13" font-weight="700" fill="#8a6318">1  SOURCE</text>
+<rect x="24" y="120" width="230" height="64" rx="6" fill="#e8eced" stroke="#bbbebf"/>
+<text x="139" y="146" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="700" fill="#191b1c" text-anchor="middle">Entra token</text>
+<text x="139" y="166" font-family="Helvetica,Arial,sans-serif" font-size="12.5" fill="#4b4e4e" text-anchor="middle">read at each sign-in</text>
+<rect x="24" y="230" width="230" height="64" rx="6" fill="#e8eced" stroke="#bbbebf"/>
+<text x="139" y="256" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="700" fill="#191b1c" text-anchor="middle">Admin › People</text>
+<text x="139" y="276" font-family="Helvetica,Arial,sans-serif" font-size="12.5" fill="#4b4e4e" text-anchor="middle">set by an administrator</text>
+
+<rect x="330" y="106" width="200" height="40" rx="6" fill="#ffffff" stroke="#1d70b8" stroke-width="1.5"/>
+<text x="430" y="131" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#191b1c" text-anchor="middle">a claim (its name)</text>
+<rect x="330" y="158" width="200" height="40" rx="6" fill="#ffffff" stroke="#1d70b8" stroke-width="1.5"/>
+<text x="430" y="183" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#191b1c" text-anchor="middle">a group (the group table)</text>
+<rect x="330" y="242" width="200" height="40" rx="6" fill="#ffffff" stroke="#1d70b8" stroke-width="1.5"/>
+<text x="430" y="267" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#191b1c" text-anchor="middle">Set in OspreyFlow</text>
+<path d="M254,152 L330,126" stroke="#4b4e4e" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+<path d="M254,152 L330,178" stroke="#4b4e4e" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+<path d="M254,262 L330,262" stroke="#4b4e4e" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+
+<text x="610" y="104" font-family="Menlo,Consolas,monospace" font-size="13" font-weight="700" fill="#8a6318">2  THE VALUE</text>
+<rect x="610" y="150" width="190" height="96" rx="6" fill="#e8eced" stroke="#bbbebf"/>
+<text x="705" y="180" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="700" fill="#191b1c" text-anchor="middle">The person's value</text>
+<text x="705" y="202" font-family="Helvetica,Arial,sans-serif" font-size="12.5" fill="#4b4e4e" text-anchor="middle">their own value always wins;</text>
+<text x="705" y="220" font-family="Helvetica,Arial,sans-serif" font-size="12.5" fill="#4b4e4e" text-anchor="middle">one source for each value</text>
+<path d="M530,126 L610,180" stroke="#4b4e4e" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+<path d="M530,178 L610,196" stroke="#4b4e4e" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+<path d="M530,262 L610,222" stroke="#4b4e4e" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+
+<rect x="610" y="296" width="190" height="84" rx="6" fill="#fff7e6" stroke="#8a6318" stroke-width="1.5"/>
+<text x="705" y="322" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="700" fill="#191b1c" text-anchor="middle">The default</text>
+<text x="705" y="342" font-family="Helvetica,Arial,sans-serif" font-size="12.5" fill="#4b4e4e" text-anchor="middle">where the source gives nothing,</text>
+<text x="705" y="360" font-family="Helvetica,Arial,sans-serif" font-size="12.5" fill="#4b4e4e" text-anchor="middle">if one is set (else no sign-in)</text>
+<path d="M705,296 L705,248" stroke="#4b4e4e" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+<text x="716" y="276" font-family="Helvetica,Arial,sans-serif" font-size="12" fill="#4b4e4e">both empty</text>
+
+<text x="24" y="392" font-family="Menlo,Consolas,monospace" font-size="13" font-weight="700" fill="#8a6318">3  THE CHECK</text>
+<rect x="24" y="404" width="776" height="76" rx="6" fill="#e8eced" stroke="#bbbebf"/>
+<text x="412" y="432" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="700" fill="#191b1c" text-anchor="middle">The access check, inside every store query</text>
+<text x="412" y="456" font-family="Helvetica,Arial,sans-serif" font-size="13" fill="#4b4e4e" text-anchor="middle">marked above the person's clearance → hidden: not shown, not counted</text>
+<path d="M800,198 L860,198 L860,442 L800,442" stroke="#4b4e4e" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+
+<rect x="24" y="498" width="776" height="48" rx="6" fill="#ffffff" stroke="#bbbebf"/>
+<text x="38" y="520" font-family="Helvetica,Arial,sans-serif" font-size="12.5" fill="#4b4e4e">Switching a value's source back to Entra leaves the values set in OspreyFlow stored and unread, so switching again restores them.</text>
+<text x="38" y="537" font-family="Helvetica,Arial,sans-serif" font-size="12.5" fill="#4b4e4e">A change that would leave no administrator able to sign in is refused; a default above the deployment's ceiling is refused.</text>
+</svg>

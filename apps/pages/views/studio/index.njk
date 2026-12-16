@@ -1,0 +1,22 @@
+{#- The Studio's frame on its own, on the GOV.UK tree (slice GS0): the frame with no place open. With a dataset open (0.7.5 group 1; the
+    prototype's `studio` screen) it draws no step tracker (ADR-140 Amendment 29: the strip is the only sequence), only for the section to
+    do next its guide and one button (the steps' own pages are the strip's links above; the button is the tracker's one stop), which opens that step's action with the defaults its page offers, for the person to confirm (it
+    writes nothing: `server/views/studioTracker.ts`). Complete without a script. -#}
+{% extends "studio/frame.njk" %}
+{% set pageKey = "load-data" %}
+{% from "ui/button.njk" import button as trackerButton %}
+{% block place %}
+{% if tracker %}
+<section class="studio-tracker" aria-labelledby="studio-tracker-title">
+<h2 class="app-heading-m" id="studio-tracker-title">{{ trackerWords.heading }}</h2>
+{% if tracker.guide %}<div class="studio-tracker__guide" role="group" aria-label="The next step">
+<p class="app-body">{{ tracker.guide.text }}</p>
+{% if tracker.guide.action %}<p class="app-body">{{ trackerButton({ text: tracker.guide.action.text, href: tracker.guide.action.href }) }}</p>
+<p class="app-hint">{{ tracker.guide.action.hint }}</p>
+{% elif tracker.guide.needs %}<p class="app-body" role="note">{{ tracker.guide.needs }}</p>
+{% endif %}</div>
+{% elif tracker.allDone %}<p class="app-body">{{ tracker.allDone }}</p>
+{% endif %}
+</section>
+{% else %}{{ super() }}{% endif %}
+{% endblock %}

@@ -62,6 +62,7 @@ from schemas.admin import (
     OrganisationArrival,
     PersonAccessInput,
     PersonAccount,
+    PersonValueSource,
     RegisteredDashboard,
     SignInDelivery,
 )
@@ -69,20 +70,25 @@ from schemas.domain import Principal
 from schemas.rights import Right
 
 from .audit import AuditWriter
-from .custom_roles import PEOPLE_LOCK, people_managers, rights_on
+from .custom_roles import PEOPLE_LOCK, organisation_managers, people_managers, rights_on
 from .identity_admin import (
     CredentialCheck,
     DashboardExistsError,
+    FindsPeople,
     IdentityAdminRefused,
     PersonActionRefused,
     PersonExistsError,
     UnknownRoleError,
     allowed_role,
+    codes_kept,
     dashboard_slug,
 )
 
 #: The role the first administrators are given (`schemas.rights.ROLE_RIGHTS`).
 ADMIN_ROLE = "osprey-admin"
+#: ADR-145 Amendment 25 decision 3 (R126's E1): a first administrator's single grant of Manage the
+#: organisation, as Keycloak's first administrator holds it (`harness/first_admin.py`).
+ORGANISATION_GRANT = "right:manage_organisation"
 
 #: `ACCESS_FRESH` (imported above, `principal_auth`'s): how long a clearance, unit and handling
 #: codes read from a token are trusted for anything sent to the person (a transfer, a promotion's
@@ -321,7 +327,23 @@ def _person(
             else (row["access_read_at"] or _NEVER)
         ),
         guest=bool(row.get("guest")),
+        # ADR-148 Amendment 24: a clearance or unit with no value of their own (set here, or their
+        # last token's), which they sign in on only by the deployment's default.
+        access_unset=[f for f in ("clearance", "org_unit") if not held(f, f)],
+        # dfl 025: where each value comes from: set here, their token, or nowhere ("none", made
+        # "default" by the route that lists people where the default gives it).
+        clearance_source=_source(held("clearance", "clearance"), "clearance", by_administrator),
+        org_unit_source=_source(held("org_unit", "org_unit"), "org_unit", by_administrator),
+        handling_codes_source=_source(codes, "handling_codes", by_administrator),
     )
+
+
+def _source(value: Any, field: str, by_administrator: frozenset[str]) -> PersonValueSource:
+    """dfl 025: "administrator" or "entra" by the mapping in force where the person holds a value
+    (codes: any list, an empty one included), "none" where they hold none."""
+    if (value is None) if field == "handling_codes" else not value:
+        return "none"
+    return "administrator" if field in by_administrator else "entra"
 
 
 def _all_set(row: Mapping[str, Any], by_administrator: frozenset[str]) -> bool:
@@ -361,9 +383,9 @@ def _owner(
     unset = tuple(
         words for field, words in named if field in sets and not _all_set(row, frozenset({field}))
     )
-    if unset:
-        clearance, read_at = None, None
-    elif sets >= ADMINISTRATOR_FIELDS.keys():
+    # An unset value is said (`unset`), and the resolver refuses the run for it unless the
+    # deployment's default gives it (ADR-148 Amendment 24); what is held is kept for that.
+    if sets >= ADMINISTRATOR_FIELDS.keys():
         read_at = now or datetime.now(UTC)
     return StoredOwner(
         roles=tuple(row["roles"]),
@@ -458,6 +480,15 @@ class EntraPeopleStore:
     #: ADR-148 Amendment 15: which of ADMINISTRATOR_FIELDS the claim mapping sources from the
     #: administrator; the others are never written by Admin › People.
     by_administrator: frozenset[str] = frozenset()
+    #: ADR-148 Amendment 24 (dfl 024): the mapping in force, which an administrator may change;
+    #: `fresh` brings `by_administrator` up to date from it before each read that uses it.
+    live: Any = None
+
+    async def fresh(self) -> frozenset[str]:
+        """`by_administrator` as the mapping in force says now (the install's, without `live`)."""
+        if self.live is not None:
+            self.by_administrator = await self.live.sets()
+        return self.by_administrator
 
     @classmethod
     async def connect(
@@ -695,7 +726,7 @@ class EntraPeopleStore:
         if row is None:
             return None
         # Amendment 15: the values the administrator sets are this deployment's, never a token's.
-        return _owner(row, self.by_administrator)
+        return _owner(row, await self.fresh())
 
     # --- the install's first administrators ---------------------------------------------------
 
@@ -707,11 +738,14 @@ class EntraPeopleStore:
     ) -> list[str]:
         """The named object ids given the Admin role at this start, which the caller audits:
 
-        - one **not yet recorded**, with Admin (the install);
+        - one **not yet recorded**, with Admin and Manage the organisation (the install; ADR-145
+          Amendment 25 decision 3);
         - one already recorded, **only when nobody can manage people** (`people_managers` empty:
           no enabled person who has signed in holds `manage_people`, by their roles and the custom
-          roles' rights, both read inside the lock), Admin added to what they hold. Otherwise what
-          an administrator set stands, a named person's roles cleared on purpose included.
+          roles' rights, both read inside the lock), Admin added to what they hold, and Manage the
+          organisation too when nobody who has signed in holds it (`organisation_managers`).
+          Otherwise what an administrator set stands, a named person's roles cleared on purpose
+          included.
 
         Under `PEOPLE_LOCK`, the lock every change that could leave nobody able to manage people
         takes, so a start and such a change are never interleaved (the orchestrator's ruling,
@@ -731,30 +765,42 @@ class EntraPeopleStore:
             # sign in, so cannot manage anyone (`_person`'s `signed_in`).
             people = [_person(r, self.by_administrator) for r in rows]
             nobody_administers = not people_managers(people, custom)
+            # ADR-145 Amendment 25 decision 3: the install gives Manage the organisation with Admin;
+            # the way back in gives it again only when nobody (signed in) holds it either.
+            nobody_organises = not organisation_managers(people, custom)
             for oid in oids:
+                granted = [ADMIN_ROLE, ORGANISATION_GRANT]
                 added = await conn.fetchval(
                     "INSERT INTO entra_people (tenant_id, oid, roles, added_by) "
                     "VALUES ($1, $2, $3, 'install') ON CONFLICT (tenant_id, oid) DO NOTHING "
                     "RETURNING oid",
                     self.tenant_id,
                     oid,
-                    [ADMIN_ROLE],
+                    granted,
                 )
                 if added is None and nobody_administers:
-                    added = await conn.fetchval(
-                        "UPDATE entra_people SET roles = array_append(roles, $3) "
-                        "WHERE tenant_id = $1 AND oid = $2 AND NOT ($3 = ANY(roles)) RETURNING oid",
+                    granted = [ADMIN_ROLE, ORGANISATION_GRANT] if nobody_organises else [ADMIN_ROLE]
+                    held = await conn.fetchval(
+                        "SELECT roles FROM entra_people WHERE tenant_id = $1 AND oid = $2",
                         self.tenant_id,
                         oid,
-                        ADMIN_ROLE,
                     )
+                    granted = [r for r in granted if r not in (held or [])]
+                    if granted:
+                        added = await conn.fetchval(
+                            "UPDATE entra_people SET roles = roles || $3::text[] "
+                            "WHERE tenant_id = $1 AND oid = $2 RETURNING oid",
+                            self.tenant_id,
+                            oid,
+                            granted,
+                        )
                 if added is not None:
                     given.append(oid)
                     if audit is not None:
                         await audit.record(
                             principal=FIRST_ADMINISTRATORS_PRINCIPAL,
                             action=GRANT_ACTION,
-                            resolved_query={"user_id": oid, "roles": [ADMIN_ROLE]},
+                            resolved_query={"user_id": oid, "roles": granted},
                             result_cardinality=1,
                             conn=conn,
                         )
@@ -800,12 +846,42 @@ class EntraPeopleStore:
     # --- Admin › People -----------------------------------------------------------------------
 
     async def rows(self) -> list[PersonAccount]:
+        await self.fresh()
         async with self.pool.acquire() as conn:
             rows = await conn.fetch(PEOPLE_SQL, self.tenant_id)
         people = (_person(r, self.by_administrator) for r in rows)
         return sorted(people, key=lambda p: (p.username, p.id))
 
+    async def access_rows(self) -> list[dict[str, Any]]:
+        """Every person of this tenant as the table holds them, the token's values and the
+        administrator's apart, for Sign-in and access's check of a change (ADR-148 Amendment 24;
+        dfl 024): who would need a value, and whether an administrator could still sign in."""
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(PEOPLE_SQL, self.tenant_id)
+        return [dict(r) for r in rows]
+
+    async def copy_current(
+        self, conn: asyncpg.Connection, fields: Sequence[str], by: str
+    ) -> dict[str, int]:
+        """dfl 024's "copy current values": for each field switched to the administrator, each
+        person's last token value written as the value set here, overwriting what was set there
+        before; a person whose token carried none is left as they are. On the change's own
+        connection, inside its transaction. Returns how many were copied, by field."""
+        copied: dict[str, int] = {}
+        for field in fields:
+            column = ADMINISTRATOR_FIELDS[field]
+            seen = "receivable_handling_codes" if field == "handling_codes" else field
+            done = await conn.execute(
+                f"UPDATE entra_people SET {column} = {seen}, access_set_by = $2, "
+                f"access_set_at = now() WHERE tenant_id = $1 AND {seen} IS NOT NULL",
+                self.tenant_id,
+                by,
+            )
+            copied[field] = int(done.split()[-1])
+        return copied
+
     async def one(self, oid: str) -> PersonAccount:
+        await self.fresh()
         async with self.pool.acquire() as conn:
             row = await conn.fetchrow(f"{PEOPLE_SQL} AND p.oid = $2", self.tenant_id, oid)
         if row is None:
@@ -838,7 +914,7 @@ class EntraPeopleStore:
         sources from the administrator and given, in one transaction with its audit row. The
         limits are this store's, read here from `by`'s own row (rule 3, not only the route's).
         Another tenant's row is never read. Answers (before, after)."""
-        sets = self.by_administrator
+        sets = await self.fresh()
         async with self.pool.acquire() as conn, conn.transaction():
             # The setter as every read has them (Amendment 17): a guest refused while guests are not
             # admitted is not enabled to set anything, whatever their roles.
@@ -850,8 +926,17 @@ class EntraPeopleStore:
                 self.tenant_id, oid,
             )  # fmt: skip
             if target is None:
-                raise NoSuchPerson(f"{oid} is not in People and roles here")
+                raise NoSuchPerson(f"{oid} is not in People here")
             check_administrator_access(sets, setter, access, classification)
+            codes = access.receivable_handling_codes
+            if codes is not None and setter is not None:
+                # AD3e1 point 1 (a): the codes the person holds here that the setter cannot give
+                # (the setter's as this store holds them) are kept, never dropped.
+                codes = codes_kept(
+                    codes,
+                    _person(target, sets).receivable_handling_codes,
+                    _person(setter, sets).receivable_handling_codes,
+                )
             row = await conn.fetchrow(
                 "UPDATE entra_people SET "
                 "admin_clearance = COALESCE($3, admin_clearance), "
@@ -859,8 +944,7 @@ class EntraPeopleStore:
                 "admin_codes = COALESCE($5::text[], admin_codes), "
                 "access_set_by = $6, access_set_at = now() "
                 "WHERE tenant_id = $1 AND oid = $2 RETURNING *",
-                self.tenant_id, oid, access.clearance, access.org_unit,
-                access.receivable_handling_codes, by.id,
+                self.tenant_id, oid, access.clearance, access.org_unit, codes, by.id,
             )  # fmt: skip
             assert row is not None
             before, after = _person(target, sets), _person(row, sets)
@@ -890,10 +974,10 @@ class EntraPeopleStore:
             )
         if row is None:
             raise PersonExistsError(oid)
-        return _person(row, self.by_administrator)
+        return _person(row, await self.fresh())
 
 
-class EntraPeopleAdmin:
+class EntraPeopleAdmin(FindsPeople):
     """Admin › People's calls on Entra ID sign-in, answering what `IdentityAdmin` answers on
     Keycloak (the routes call either): roles and *Disable* written to the deployment's own store,
     everything Entra holds refused in words."""
@@ -954,13 +1038,15 @@ class EntraPeopleAdmin:
             return await self.store.add(oid, by)
         except PersonExistsError:
             raise PersonActionRefused(
-                "person_exists", f"{oid} is already in People and roles: give them roles there."
+                "person_exists", f"{oid} is already in People: give them roles there."
             ) from None
 
     async def invite(self, invite: InviteInput) -> SignInDelivery:
         raise _refused("People are not invited here.")
 
-    async def set_access(self, user_id: str, access: AccessInput) -> PersonAccount:
+    async def set_access(
+        self, user_id: str, access: AccessInput, *, givable: Iterable[str] | None = None
+    ) -> PersonAccount:
         raise _refused("A person's clearance, unit and handling codes are changed in Entra ID.")
 
     @property
@@ -981,6 +1067,8 @@ class EntraPeopleAdmin:
         within what the store holds for them (the store's own limits, rule 3), audited in the
         store's transaction. Without the fallback, refused in Entra's words before the store is
         asked, as before."""
+        if hasattr(self.store, "fresh"):
+            await self.store.fresh()
         if not self.by_administrator:
             raise _refused("A person's clearance, unit and handling codes are changed in Entra ID.")
         _before, after = await self.store.set_administrator_access(
@@ -1058,7 +1146,11 @@ GRANT_ACTION = "grant_first_administrator"
 
 
 async def open_people_store(
-    dsn: str, mapping: ClaimMapping, audit: AuditWriter, scheme: HandlingScheme | None = None
+    dsn: str,
+    mapping: ClaimMapping,
+    audit: AuditWriter,
+    scheme: HandlingScheme | None = None,
+    live: Any = None,
 ) -> EntraPeopleStore | None:
     """The people store, its first administrators seeded, for an Entra mapping; None otherwise.
     Refuses to start an Entra deployment that names no first administrator. Each Admin role the
@@ -1084,4 +1176,7 @@ async def open_people_store(
     except BaseException:
         await store.close()
         raise
+    # ADR-148 Amendment 24 (dfl 024): seeded by the install's mapping above, read by the mapping in
+    # force from here on.
+    store.live = live
     return store

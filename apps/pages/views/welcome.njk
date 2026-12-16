@@ -1,0 +1,30 @@
+{#- The Welcome before sign-in (0.7.5 foundation, slice H4; ADR-115 decision 8). The service's name, a link to sign in, the About section
+    when the deployment has it on, and the deployment's own help and status links. Signed out, nothing of anyone's and no call to the
+    Conduit; a signed-in visitor's frame reads their own places and marking (`places.ts`, `markingStrip.ts`), and the page itself
+    reads nothing. -#}
+{% extends "layout.njk" %}
+{% from "ui/tiles.njk" import tiles %}
+{% from "ui/button.njk" import button %}
+{% block content %}
+{% if signedIn %}
+{#- Cowork 019 (p03): signed in, the final prototype's Welcome: who they are, three things for their role, and the way home. -#}
+<h1>{{ words.welcomeTitle }}</h1>
+<p>{{ signedIn.hello }}{% if signedIn.as %} {{ signedIn.as }}{% endif %}</p>
+{% if signedIn.said %}<p>{{ signedIn.said }}</p>{% endif %}
+{% if signedIn.tiles.length %}<h2>{{ words.startHeading }}</h2>
+{{ tiles({ items: signedIn.tiles, columns: "thirds", headingLevel: 3 }) }}
+{% endif %}
+<p>{{ button({ text: words.goHome, href: "/" }) }}</p>
+<p>{{ words.again }}</p>
+{% else %}
+<h1>{{ frame.headerName or words.welcomeTitle }}</h1>
+<p>{{ words.welcomeLead }}</p>
+<p><a href="/session/sign-in">{{ words.signIn }}</a></p>
+{% endif %}
+{% if welcome.about %}<h2>{{ words.aboutHeading }}</h2>
+<p>{{ words.about }}</p>
+{% endif %}{% if welcome.accountHelp or welcome.serviceStatus %}<ul>
+{% if welcome.accountHelp %}<li><a href="{{ welcome.accountHelp }}" rel="noopener noreferrer">{{ words.accountHelp }}</a></li>{% endif %}
+{% if welcome.serviceStatus %}<li><a href="{{ welcome.serviceStatus }}" rel="noopener noreferrer">{{ words.serviceStatus }}</a></li>{% endif %}
+</ul>
+{% endif %}{% endblock %}

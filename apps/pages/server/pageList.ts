@@ -4,7 +4,7 @@
  * The foundation shipped it empty and tested with a throw-away page (`test/fixtures/pages.ts`).
  *
  * It is the one table of both trees' pages (ADR-152 decision 7; slice GR2a): each module names the tree or trees that serve it
- * (`trees`, the Default tree's alone when left out), and the service mounts the ones that name the tree it was started with
+ * (`trees`, the GOV.UK tree's when left out: the one tree since 0.7.5, slice D4), and the service mounts the ones that name the tree it was started with
  * (`OSPREY_PAGES_TREE`). `tree-govuk/routes.yaml` lists the paths of the pages that name `govuk`, and `test/govuk/help.test.ts`
  * (HP9) holds the two in step. Which slice made a page, and where it sits in its tree, is said by the page's own module and
  * scenario, not here.
@@ -25,13 +25,14 @@ import { studioDatasetMap } from "./datasetMap.js";
 import { alertQueue } from "./alertQueue.js";
 import { alertPage } from "./alert.js";
 import { help } from "./help.js";
+import { guideWalkthrough, guideWalkthroughPictures } from "./guideWalkthrough.js";
 import { loadRules } from "./loadRules.js";
 import { studioModel } from "./model.js";
 import { modelProposals } from "./modelProposals.js";
 import { publishPage } from "./publish.js";
-import { packTrends } from "./packTrends.js";
 import { caseSearchPage } from "./search.js";
-import { studioFrame, studioReleases } from "./studio.js";
+import { studioFrame, studioPublishExport } from "./studio.js";
+import { studioReleases } from "./releases.js";
 import { askPage } from "./ask.js";
 import { ownershipPage } from "./ownership.js";
 import { studioSources } from "./studioSources.js";
@@ -43,16 +44,17 @@ import { statementsPage } from "./statements.js";
 import { accountPage } from "./account.js";
 import { caseMapPage } from "./caseMap.js";
 import { sitePlansPage } from "./sitePlans.js";
-import { packsPage } from "./packs.js";
 import { publishedPage } from "./published.js";
+import { reportCanvasPage } from "./reportCanvas.js";
 import { rulesPage } from "./rules.js";
 import { watchesPage } from "./watches.js";
 import { strengthPage } from "./strength.js";
 import { trendsPage } from "./trends.js";
-import { studioMapStepGovuk, studioPipelineCanvasGovuk, studioPipelines, studioPipelinesGovuk, studioPreviewGovuk } from "./pipelines.js";
+import { studioMapStepGovuk, studioPipelineCanvasGovuk, studioPipelinesGovuk, studioPreviewGovuk } from "./pipelines.js";
 import { studioRuns } from "./runs.js";
 import { studioPromotions } from "./promotions.js";
 import { studioDrawnMerge } from "./drawnMerge.js";
+import { studioCloudStorage } from "./cloudStorage.js";
 import { studioExternal } from "./external.js";
 import { studioVerify } from "./verify.js";
 import { timelinePage } from "./timeline.js";
@@ -62,25 +64,30 @@ import { connectionsPage } from "./connections.js";
 import { pathsPage } from "./paths.js";
 import { patternsPage } from "./patterns.js";
 import { screeningLists } from "./screeningLists.js";
+import { stepGuide } from "./stepGuide.js";
 import { studioConnect } from "./studioConnect.js";
 import { assessmentPage } from "./assessment.js";
 import { caseHistoryPage } from "./caseHistory.js";
+import { caseDocumentsPage } from "./caseDocuments.js";
+import { submittedPage } from "./submitted.js";
+import { studioReviewSubmitted } from "./reviewSubmitted.js";
 
 export const PAGES: readonly PageModule[] = [
   studioFrame,
   studioReleases,
+  studioPublishExport,
   studioDatasetMap,
   studioModel,
   help,
+  guideWalkthrough,
+  guideWalkthroughPictures,
   admin,
   alertMonitoring,
-  packTrends,
   casesPage,
   boardsPage,
   alertQueue,
   caseSearchPage,
   askPage,
-  studioPipelines,
   studioPipelinesGovuk,
   documentPage,
   ownershipPage,
@@ -94,8 +101,8 @@ export const PAGES: readonly PageModule[] = [
   sitePlansPage,
   dataFeeds,
   alertPage,
-  packsPage,
   publishedPage,
+  reportCanvasPage,
   rulesPage,
   watchesPage,
   strengthPage,
@@ -110,6 +117,7 @@ export const PAGES: readonly PageModule[] = [
   studioPromotions,
   studioDrawnMerge,
   studioExternal,
+  studioCloudStorage,
   studioVerify,
   studioSources,
   timelinePage,
@@ -119,7 +127,11 @@ export const PAGES: readonly PageModule[] = [
   pathsPage,
   patternsPage,
   screeningLists,
+  stepGuide,
   studioConnect,
   assessmentPage,
   caseHistoryPage,
+  submittedPage,
+  caseDocumentsPage,
+  studioReviewSubmitted,
 ];

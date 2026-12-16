@@ -29,8 +29,6 @@
  * finds nothing in the real one (AC18, rule 15).
  */
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -54,6 +52,8 @@ import { FRAME_READS, GLASS_PLACE_HREFS } from "../support/frameRead.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { UNKNOWN_BEARER, askConduit, askWorld } from "./askConduit.js";
 import type { Answer, AskConduit, AskConduitOptions, World } from "./askConduit.js";
+import { closedAddress } from "./pageChecks.js";
+import { withoutCaseBar } from "../support/caseBar.js";
 
 // The compiled service is checked against `server/types/glassShared.d.ts`; this holds each declaration the page added to the package's
 // own, so that a shape the package changes and the stub still has as it was fails `npm run typecheck`.
@@ -88,7 +88,7 @@ afterEach(async () => {
 interface Options extends Partial<Omit<AskConduitOptions, "readers">> {
   /** Which of the world's readers is signed in. */
   as?: string;
-  tree?: "govuk" | "default";
+  tree?: "govuk";
   conduitUrl?: string;
   unknownBearer?: boolean;
 }
@@ -143,17 +143,10 @@ async function manyPages(first: unknown): Promise<(sent: unknown) => Promise<{ s
   };
 }
 
-async function closedAddress(): Promise<string> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return `http://127.0.0.1:${port}`;
-}
-
 // ------------------------------------------------------------------------------------------------ reading a page
 
-const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
+// The case bar is the frame's, as the sign-out is (0.7.5 batch 8): this page's own checks are of its own content.
+const strip = (html: string): string => withoutCaseBar(html).replace(/<!--[\s\S]*?-->/g, "");
 const attr = (tag: string, name: string): string | undefined => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 /** The two things that differ between two renders of the same thing: the script nonce and the session's anti-forgery token. */
 const steady = (html: string): string =>
@@ -187,7 +180,10 @@ function focusable(html: string): Stop[] {
     if (tag === "a" && attr(attrs, "href") === undefined) continue;
     if (attr(attrs, "tabindex") === "-1") continue;
     const href = attr(attrs, "href");
-    stops.push({ tag, href: href === undefined ? undefined : unescape(href), text: unescape(textOf(m[3] ?? "")) });
+    // As a screen reader names it: its own label for one that carries it (0.7.5 slice A1: the pack's button takes its words as text, so a
+    // control's question is in its `aria-label`, where a visually hidden part of its words was before).
+    const named = attr(attrs, "aria-label");
+    stops.push({ tag, href: href === undefined ? undefined : unescape(href), text: unescape(named ?? textOf(m[3] ?? "")) });
   }
   return stops;
 }
@@ -224,10 +220,12 @@ function structureProblems(html: string): string[] {
 
 /** The page's stops, in order: the skip link, the frame's sign-out and account link, the way back to the case, the way back to Home,
  * the frame's footer (AC13). */
-const STOPS = ["#main", ...GLASS_PLACE_HREFS, "Sign out", "/account", `/cases?case=${CASE}`, "/", ...FOOTER_HREFS];
+const STOPS = ["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", `/cases?case=${CASE}`, "/", ...FOOTER_HREFS];
 /** The Viewer's stops on the world's conversation (slice GA1e): each answer with items carries *Save as a view*, its name and its button,
  * between the frame's account link and the way back. A pin added to, not rewritten (the owner's rule 5 widening). */
-const VIEWER_STOPS = ["#main", ...GLASS_PLACE_HREFS, "Sign out", "/account", "", "Save as a view for “Who is Vance linked to?”", "", "Save as a view for “Where is the Kestrel mentioned?”", `/cases?case=${CASE}`, "/", ...FOOTER_HREFS];
+// 0.7.5 slice A1: the view's name is named for a screen reader by its question too (the pack's field, its `aria-label`).
+// FC1 (C-0154, Q1 (a)): a Viewer is offered no action under an answer (Save as a view is the cap page's alone).
+const VIEWER_STOPS = ["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", `/cases?case=${CASE}`, "/", ...FOOTER_HREFS];
 const stopProblems = (html: string, want: string[] = STOPS): string[] => {
   const made = focusable(html).map((s) => s.href ?? s.text);
   return JSON.stringify(made) === JSON.stringify(want) ? [] : [`the page's stops are ${JSON.stringify(made)}, not ${JSON.stringify(want)}`];
@@ -267,7 +265,7 @@ function inOrderProblems(text: string, words: string[]): string[] {
 
 const ASKED = (when: string): string => `Asked on ${utcStampOf(when)}`;
 // An accepted proposal is inferred, never confirmed (rule 5): slice GA1c says so in its state.
-const STATE = { pending: "proposed by the model, not yet reviewed", accepted: "accepted, inferred", rejected: "rejected" };
+const STATE = { pending: "proposed by the model, not yet reviewed", accepted: "accepted, inferred", rejected: "rejected", placed: "placed on a board" };
 const PROPOSED = "Proposed by the model";
 const PROPOSAL_NOTE = "A proposal is the model's suggestion, not a fact. Accepting one adds it to the case as inferred, not as confirmed.";
 
@@ -287,7 +285,7 @@ const EXPECTED: Record<string, string[]> = {
     ASKED("2026-09-02T09:30:00Z"),
     "The ledger names berth four [1].",
     "It does not say who used it [2].",
-    "Answered by this deployment's own model (qwen2.5-test)",
+    "Answered by this deployment's own model (granite4-test)",
     "Read: 2 documents, 0 items and 0 links; 1 document has no text to read.",
     "Draws on",
     "Quay ledger, March",
@@ -315,7 +313,7 @@ const EXPECTED: Record<string, string[]> = {
     "What did the debrief say?",
     ASKED("2026-10-03T07:10:00Z"),
     "The debrief names the night shift [1].",
-    "Answered by this deployment's own model (qwen2.5-test)",
+    "Answered by this deployment's own model (granite4-test)",
     "Read: 1 document, 0 items and 0 links.",
     "Draws on",
     "Harbour master's debrief",
@@ -327,7 +325,7 @@ const EXPECTED: Record<string, string[]> = {
     "Sources found in the case",
     "[S-1] VANCE, Callum",
     "Person · Sounds like 'Kestrel'",
-    "Answered by this deployment's own model (qwen2.5-case-test)",
+    "Answered by this deployment's own model (granite4-case-test)",
     "Read from the whole case: 3 matches found in the case: 1 document whole, 1 document by the passage found and 1 other record. Whole case finds things by their names and words, not by what they mean.",
   ],
 };
@@ -394,7 +392,11 @@ function identifiers(world: World): string[] {
 const idProblems = (html: string): string[] => {
   // A proposal's id is a review form's hidden value (slice GA1c, AC43), never the page's words.
   // An answer's id is its actions' hidden value (slice GA1e, AC67), never the page's words.
-  const page = strip(html).replace(/<input type="hidden" name="candidate" value="[^"]*">/g, "").replace(/<input type="hidden" name="answer_id" value="[^"]*">/g, "");
+  // A marker's link (0.7.5 slice A3, REQ-004) is the page's own address with the answer's id and the marker's place, never an item's id.
+  const page = strip(html)
+    .replace(/<input type="hidden" name="candidate" value="[^"]*">/g, "")
+    .replace(/<input type="hidden" name="answer_id" value="[^"]*">/g, "")
+    .replace(/ href="\/cases\/ask\?case=[^"&]*&amp;answer=[^"&]*&amp;marker=[gs][0-9]+#marker"/g, "");
   const found = identifiers(WORLD).filter((id) => page.includes(id)).map((id) => `the page holds ${JSON.stringify(id)}`);
   const caseElsewhere = page.split(`href="/cases?case=${CASE}"`).join("");
   if (caseElsewhere.includes(CASE)) found.push("the case's id is on the page outside the link back to it");
@@ -421,7 +423,8 @@ const callProblems = (made: string[], want: string[]): string[] => (JSON.stringi
 
 // ------------------------------------------------------------------------------------------------ the sources
 
-const SOURCES = ["server/ask.ts", "server/views/askWords.ts", "tree-govuk/ask.njk"];
+// 0.7.5 slice A1: the template moved to `views/`, on the pack's components.
+const SOURCES = ["server/ask.ts", "server/views/askWords.ts", "views/ask.njk"];
 const sourcesOfThePage = (): { name: string; text: string }[] => SOURCES.map((name) => ({ name, text: read(PAGES_DIR, name) }));
 const withoutComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\/|\/\/.*$|\{#[\s\S]*?#\}/gm, "");
 /** The page does not choose what is drawn: no call in its code removes, cuts, sorts or turns a row round (decision 5; rule 3). */
@@ -445,6 +448,8 @@ const OTHER: Record<Model, Record<string, unknown>> = {
     id: "q-renamed", author: "acct-other", author_name: "Someone Else", question: "Another question?", answer: "Another answer.",
     citations: [], candidates: [], unplaced: 9, created_at: "2025-01-03T04:05:00Z", graph_citations: [], engine: "openai",
     model: "another-model", read: null, search_citations: [],
+    // FC10 (the owner's ruling of 9 December): the world's pending proposal said to be already in the dataset changes its state words.
+    in_dataset: ["cand-pending"],
   },
   Citation: { document_id: "doc-renamed", title: "Another title" },
   ExtractionCandidateRecord: {
@@ -452,6 +457,7 @@ const OTHER: Record<Model, Record<string, unknown>> = {
     model: "stanza:9", locator: "char span 5-9", excerpt_hash: "b".repeat(64), handling: { classification: "TOP SECRET" }, status: "rejected",
     owning_unit: "another-unit", created_by: "acct-other", created_at: "2025-01-03T04:05:00Z", reviewed_by: "acct-other",
     reviewed_at: "2025-01-03T04:05:00Z", node_id: "n-renamed", dataset_id: "ds-renamed", view_id: "v-renamed",
+    placed_board_id: "b-renamed", placed_item_id: "i-renamed", review_reason: "another reason",
   },
   GraphCitation: { number: 7, label: "[G-7]", node_ids: ["n-renamed"], link_ids: ["l-renamed"], about: "Something else" },
   SearchCitation: { number: 7, label: "[S-7]", name: "Another record", type: "Vessel", why: "Another reason", node_ids: ["n-renamed"] },
@@ -464,9 +470,9 @@ const OTHER: Record<Model, Record<string, unknown>> = {
 /** The fields each model lets be null, which the route then sends as null (`test_govuk_ask_scenario.py` holds this to the
  * models' own annotations): drawn from when null, and no other field is (AC10). */
 const NULLABLE: Record<Model, string[]> = {
-  QuestionAnswer: ["author_name", "engine", "model", "read"],
+  QuestionAnswer: ["author", "author_name", "engine", "model", "read"],
   Citation: ["title"],
-  ExtractionCandidateRecord: ["reviewed_by", "reviewed_at", "node_id", "dataset_id", "view_id"],
+  ExtractionCandidateRecord: ["created_by", "reviewed_by", "reviewed_at", "node_id", "dataset_id", "view_id", "placed_board_id", "placed_item_id", "review_reason"],
   GraphCitation: [],
   SearchCitation: [],
   ReadSummary: ["first_selected", "limited_reason"],
@@ -584,6 +590,17 @@ describe("a case's Ask & Chat on the GOV.UK tree (scenario AC)", () => {
     expect(mainText((await pageAs("senior", one)).text)).toContain("1 of the model's claims could not be matched to what it read");
   });
 
+  it("AC4b: a proposal placed on a board from the document's findings (FC10) is said so, by its state, with no board of anyone's (landing C3's re-check)", async () => {
+    const sent = askWorld().sent.senior;
+    const first = (sent.flatMap((a) => a.candidates) as unknown as Record<string, unknown>[])[0] as Record<string, unknown>;
+    first["status"] = "placed";
+    const res = await pageAs("senior", sent);
+    expect(res.status).toBe(200);
+    expect(mainText(res.text)).toContain("placed on a board");
+    expect(mainText(res.text)).not.toContain("undefined");
+    expect(proposalProblems(res.text, sent)).toEqual([]);
+  });
+
   it("AC5: a citation sent without a title, or with a blank one, is 'a document with no title', never its id", async () => {
     for (const title of [null, "", "   "]) {
       const sent = askWorld().sent.senior;
@@ -621,11 +638,21 @@ describe("a case's Ask & Chat on the GOV.UK tree (scenario AC)", () => {
   });
 
   it("AC8: no level, another unit, no such case, no right to investigate: the very page of a path nothing serves, after the one read", async () => {
+    // 0.7.5 slice A2 (REQ-044; the F1 look's finding 3): the right to investigate is no longer the not-found page but says the right, a
+    // 403. The route checks it before the case's gate, so it is the same for a case that does not exist: it reveals nothing of the case.
+    for (const address of [CASE, "c-no-such-case"]) {
+      const w = await signedIn({ as: "no-right" });
+      const res = await getAs(w, pageOf(address));
+      expect(res.status, address).toBe(403);
+      expect(mainText(res.text), address).toContain("You need the right “Investigate” to read a case's conversation with the model. Ask an administrator to give it to you.");
+      expect(mainText(res.text), address).not.toContain("If you typed the web address, check it is correct");
+      // The way back from the refusal is read for (`wayBack.ts`): the person's rights, true whatever the case.
+      expect(calls(w.conduit), address).toEqual([`GET /v1/investigations/${address}/questions`, "GET /v1/me/rights"]);
+    }
     for (const [as, address, key] of [
       ["unshared", CASE, "unshared"],
       ["elsewhere", CASE, "elsewhere"],
       ["senior", "c-no-such-case", "no_case"],
-      ["no-right", CASE, "no_right"],
     ] as const) {
       const w = await signedIn({ as });
       const unknown = await getAs(w, NOWHERE);
@@ -689,7 +716,7 @@ describe("a case's Ask & Chat on the GOV.UK tree (scenario AC)", () => {
         tried += 1;
       }
     }
-    expect(tried).toBe(14 + 2 + 18 + 5 + 6 + 13);
+    expect(tried).toBe(15 + 2 + 21 + 5 + 6 + 13);
     const wrong: [Model, string, unknown][] = [
       ["QuestionAnswer", "created_at", "yesterday"],
       ["QuestionAnswer", "unplaced", 1.5],
@@ -697,6 +724,7 @@ describe("a case's Ask & Chat on the GOV.UK tree (scenario AC)", () => {
       ["QuestionAnswer", "engine", 4],
       ["QuestionAnswer", "read", []],
       ["QuestionAnswer", "citations", null],
+      ["QuestionAnswer", "in_dataset", [1]],
       ["ExtractionCandidateRecord", "status", "confirmed"],
       ["ExtractionCandidateRecord", "confidence", "high"],
       ["ExtractionCandidateRecord", "properties", []],
@@ -758,7 +786,7 @@ describe("a case's Ask & Chat on the GOV.UK tree (scenario AC)", () => {
     // A Viewer's page, to whom it is still read-only: an Editor's form is AC30's (slice GA1b).
     const res = await pageAs("junior");
     expect(structureProblems(res.text)).toEqual([]);
-    // Slice GA1e: the Viewer's *Save as a view* forms come before the ways back (AC70).
+    // Slice GA1e: no action for a Viewer since FC1 (AC59).
     expect(stopProblems(res.text, VIEWER_STOPS)).toEqual([]);
     expect(focusable(res.text).map((s) => s.text).slice(-FOOTER_HREFS.length - 2, -FOOTER_HREFS.length)).toEqual(["Back to the case", "Back to Home"]);
   });
@@ -767,7 +795,13 @@ describe("a case's Ask & Chat on the GOV.UK tree (scenario AC)", () => {
     const res = await pageAs("senior");
     expect(scriptsOffProblems(res.text)).toEqual([]);
     expect(res.text).toMatch(/<script type="application\/json" id="page-data"[^>]*>\{"page":"ask"\}<\/script>/);
-    expect(mainOf(res.text)).not.toMatch(/<details\b/);
+    // Nothing folded that only a script could open: no answer is folded at all, and the one fold is the help beside the question's form
+    // (0.7.5 slice A1, REQ-034), the pack's details component, a native element a browser opens with no script.
+    const folds = [...mainOf(res.text).matchAll(/<details\b([^>]*)>([\s\S]*?)<\/details>/g)];
+    expect(folds.map((f) => unescape(textOf(/<summary\b[^>]*>([\s\S]*?)<\/summary>/.exec(f[2] as string)?.[1] ?? "")))).toEqual(["Help with asking a question"]);
+    const conversation = /<ol>[\s\S]*<\/ol>/.exec(mainOf(res.text))?.[0] ?? "";
+    expect(conversation).toContain("<h2>");
+    expect(conversation).not.toMatch(/<details\b/);
   });
 
   it("AC15: every field of the six models is drawn or named as left out; a drawn field changes the page and a left-out one does not", async () => {
@@ -789,13 +823,7 @@ describe("a case's Ask & Chat on the GOV.UK tree (scenario AC)", () => {
     }
   });
 
-  it("AC17: the GOV.UK tree serves the page and the Default tree does not; the lists name it; its words are British and the shared ones imported", async () => {
-    const w = await signedIn({ tree: "default" });
-    const unknown = await getAs(w, NOWHERE);
-    const res = await getAs(w, THE_PAGE);
-    expect(res.status).toBe(404);
-    expect(steady(res.text)).toBe(steady(unknown.text));
-    expect(calls(w.conduit)).toEqual([]);
+  it("AC17: the GOV.UK tree serves the page; the lists name it; its words are British and the shared ones imported", async () => {
     const page = PAGES.find((p) => p.path === PATH);
     expect(page?.id).toBe("ask-chat");
     expect(page?.trees).toEqual(["govuk"]);
@@ -822,7 +850,7 @@ describe("a case's Ask & Chat on the GOV.UK tree (scenario AC)", () => {
     it("AC18: the conversation's check fails for the engine left out, an answer skipped or out of order, what was read left out", async () => {
       const html = await real();
       const sent = WORLD.sent.senior;
-      expect(conversationProblems(planted(html, "Answered by this deployment&#39;s own model (qwen2.5-test)", ""), sent)).not.toEqual([]);
+      expect(conversationProblems(planted(html, "Answered by this deployment&#39;s own model (granite4-test)", ""), sent)).not.toEqual([]);
       expect(conversationProblems(planted(html, "Read: 1 document, 0 items and 0 links.", ""), sent)).not.toEqual([]);
       const entries = entriesOf(html);
       expect(conversationProblems(planted(html, `<li>${entries[0] as string}`, ""), sent)).not.toEqual([]);
@@ -855,7 +883,7 @@ describe("a case's Ask & Chat on the GOV.UK tree (scenario AC)", () => {
       const unknown = await getAs(w, NOWHERE);
       const refused = await getAs(w, THE_PAGE);
       expect(refusalProblems({ status: 403, text: refused.text }, unknown)).not.toEqual([]);
-      expect(refusalProblems({ status: 404, text: refused.text.replace("That page could not be found.", "You do not have access to this case.") }, unknown)).not.toEqual([]);
+      expect(refusalProblems({ status: 404, text: refused.text.replace("If you typed the web address, check it is correct.", "You do not have access to this case.") }, unknown)).not.toEqual([]);
       expect(failedProblems({ status: 200, text: empty })).not.toEqual([]);
       expect(callProblems([THE_READ, THE_READ], [THE_READ])).not.toEqual([]);
     });
@@ -893,8 +921,8 @@ describe("a case's Ask & Chat on the GOV.UK tree (scenario AC)", () => {
       const sources = sourcesOfThePage();
       const change = (name: string, how: (text: string) => string): { name: string; text: string }[] => sources.map((s) => (s.name === name ? { ...s, text: how(s.text) } : s));
       expect(choosingProblems(change("server/views/askWords.ts", (t) => `${t}\nconst x = [1].filter(Boolean);\n`))).not.toEqual([]);
-      expect(choosingProblems(change("tree-govuk/ask.njk", (t) => t.replace("in view.entries %}", "in view.entries | reverse %}")))).not.toEqual([]);
-      expect(choosingProblems(change("tree-govuk/ask.njk", (t) => `${t}\n{% if proposal.status == "pending" %}{% endif %}`))).not.toEqual([]);
+      expect(choosingProblems(change("views/ask.njk", (t) => t.replace("in view.entries %}", "in view.entries | reverse %}")))).not.toEqual([]);
+      expect(choosingProblems(change("views/ask.njk", (t) => `${t}\n{% if proposal.status == "pending" %}{% endif %}`))).not.toEqual([]);
       expect(SHARED_WRITING.some((written) => change("server/views/askWords.ts", (t) => `${t}\nconst s = "marked by hand";`).some((s) => s.text.includes(written)))).toBe(true);
     });
 

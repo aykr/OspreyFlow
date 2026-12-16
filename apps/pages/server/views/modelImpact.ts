@@ -31,6 +31,8 @@ export interface VersionRow {
   packs: Record<string, number>;
   extensions: string[];
   made_live_by: string | null;
+  /** The display name the Conduit read adds; never the id in its place. */
+  made_live_by_name: string | null;
   made_live_at: string | null;
   reverted_from: number | null;
 }
@@ -49,7 +51,7 @@ export function readVersions(json: unknown): VersionRow[] | undefined {
     const nullableString = (x: unknown): boolean => x === null || x === undefined || typeof x === "string";
     if (
       typeof v["version"] !== "number" || (v["state"] !== "live" && v["state"] !== "previous") || !okPacks || extensions === undefined ||
-      !nullableString(v["made_live_by"]) || !nullableString(v["made_live_at"]) ||
+      !nullableString(v["made_live_by"]) || !nullableString(v["made_live_by_name"]) || !nullableString(v["made_live_at"]) ||
       (v["reverted_from"] !== null && v["reverted_from"] !== undefined && typeof v["reverted_from"] !== "number")
     ) return undefined;
     rows.push({
@@ -58,6 +60,7 @@ export function readVersions(json: unknown): VersionRow[] | undefined {
       packs: packs as Record<string, number>,
       extensions,
       made_live_by: typeof v["made_live_by"] === "string" ? v["made_live_by"] : null,
+      made_live_by_name: typeof v["made_live_by_name"] === "string" ? v["made_live_by_name"] : null,
       made_live_at: typeof v["made_live_at"] === "string" ? v["made_live_at"] : null,
       reverted_from: typeof v["reverted_from"] === "number" ? v["reverted_from"] : null,
     });

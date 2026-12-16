@@ -537,7 +537,8 @@ def _apply_update(
             file=sys.stderr,
         )
         return 1
-    # v0.6.0 is installed fresh (`harness.fresh_only`): an earlier deployment never moves onto it.
+    # The baseline is installed fresh (`harness.fresh_only`, v0.7.5): an earlier deployment never
+    # moves onto it.
     if (why := fresh_only.refusal(current, tag)) is not None:
         print(f"ospreyflow: {why} Nothing was changed.", file=sys.stderr)
         return 1
@@ -861,7 +862,12 @@ def real_host(
             [*python, "-m", "scripts.refresh", "--files-only"],
             "bring the files up to date",
         )
-        changed = json.loads(said.splitlines()[-1])
+        lines = said.splitlines()
+        # ADR-095 Amendment 4: the files step's notices of retired models, echoed as said.
+        for line in lines[:-1]:
+            if line.startswith("refresh: models."):
+                print(line, flush=True)
+        changed = json.loads(lines[-1])
         return {str(k): bool(v) for k, v in changed.items()}
 
     def identity(tag: str) -> Identity:

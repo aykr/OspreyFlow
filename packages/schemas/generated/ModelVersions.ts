@@ -4,6 +4,7 @@ export type Version = number;
 export type State = "draft" | "live" | "previous";
 export type Extensions = string[];
 export type PrincipalId = string;
+export type MadeLiveByName = string | null;
 export type MadeLiveAt = string | null;
 export type RevertedFrom = number | null;
 export type Versions = ModelVersionSummary[];
@@ -27,6 +28,7 @@ export interface ModelVersionSummary {
   packs?: Packs;
   extensions?: Extensions;
   made_live_by?: PrincipalId | null;
+  made_live_by_name?: MadeLiveByName;
   made_live_at?: MadeLiveAt;
   reverted_from?: RevertedFrom;
   [k: string]: unknown;

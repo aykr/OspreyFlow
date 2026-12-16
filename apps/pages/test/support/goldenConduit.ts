@@ -213,8 +213,31 @@ const REQUEST_ORDER_ROUTES = new Set(["alert-work-route"]);
 /** The reads the GOV.UK shell makes around every page (the frame, and Home at sign-in), never a page's own route. */
 const SHELL_READS: ReadonlySet<string> = new Set(["/v1/me", "/v1/me/rights", "/v1/me/needs-you", "/v1/investigations", "/v1/handling-scheme"]);
 
+/** Requests sent as POST that write nothing, so move no golden file's world on (its writes are counted by the rest): a sentence
+ * compiled to its words and pattern (`compile_rule_sentence`: "reads nothing from a store"; the rule editor's draft page, ADR-146
+ * Amendment 9). A real write is never one of these: the route's own docstring and its golden hold it. */
+const PURE_POSTS: readonly RegExp[] = [/^\/v1\/investigations\/[^/]+\/rules\/sentence\/compile$/];
+const moves = (method: string, path: string): boolean => method !== "GET" && !PURE_POSTS.some((p) => p.test(path));
+
+/**
+ * What a page's frame reads beside its route's goldens (WP-DS item 3: Load data's frame, around the held rows' page): asked only for a
+ * request no golden answers, by the reader whose bearer it came with; `undefined` leaves it a miss.
+ */
+export type Beside = (method: string, path: string, reader: string) => { status: number; body: unknown } | undefined;
+
+/**
+ * The case list the frame reads to name the case in Where you are (R223 P2: Connection strength now draws the case bar), for a world whose
+ * goldens hold no list: the one case, in the route's list shape (`id`, `name`). Asked only where no golden answers, so a golden's own wins.
+ */
+export const caseListBeside = (id: string, name: string): Beside => (method, path) =>
+  method === "GET" && path === "/v1/investigations" ? { status: 200, body: [{ id, name }] } : undefined;
+
 /** A server over one route's goldens, or several routes' (a page that reads the figures and the person's rights asks both). */
-export async function goldenConduit(routeIds: string | readonly string[], tokens: Record<string, string>): Promise<GoldenConduit> {
+export async function goldenConduit(
+  routeIds: string | readonly string[],
+  tokens: Record<string, string>,
+  options: { beside?: Beside } = {},
+): Promise<GoldenConduit> {
   /** Each request's answers, with the golden file each is from and how many of that file's writes came before it. */
   const answers = new Map<string, { file: string; step: number; answer: Omit<GoldenAnswer, "writtenBy"> }[]>();
   const steps = new Map<string, number>();
@@ -233,7 +256,7 @@ export async function goldenConduit(routeIds: string | readonly string[], tokens
       const key = keyOf(file.reader, answer.method, answer.path, answer.query, answer.json === undefined ? "" : canonical(answer.json));
       answers.set(key, [...(answers.get(key) ?? []), { file: name, step, answer }]);
       ordered.set(key, [...(ordered.get(key) ?? []), answer]);
-      if (answer.method !== "GET") step += 1;
+      if (moves(answer.method, answer.path)) step += 1;
     }
   }
   /** The answer recorded at the point its file's world is now at (of two files that answer it there, the last read); a write moves
@@ -248,7 +271,7 @@ export async function goldenConduit(routeIds: string | readonly string[], tokens
     const now = (answers.get(key) ?? []).filter((entry) => steps.get(entry.file) === entry.step);
     const chosen = now[now.length - 1];
     if (chosen === undefined) return undefined;
-    if (chosen.answer.method !== "GET") steps.set(chosen.file, chosen.step + 1);
+    if (moves(chosen.answer.method, chosen.answer.path)) steps.set(chosen.file, chosen.step + 1);
     return chosen.answer;
   };
   const readerOf = new Map(Object.entries(tokens).map(([reader, token]) => [token, reader]));
@@ -301,6 +324,8 @@ export async function goldenConduit(routeIds: string | readonly string[], tokens
       if (target.pathname.includes(fragment)) return reply(res, 500, { detail: "Internal Server Error" });
     }
     const answer = answerFor(keyOf(reader, method, target.pathname, target.searchParams, sentKey(text)));
+    const besides = answer === undefined ? options.beside?.(method, target.pathname, reader) : undefined;
+    if (besides !== undefined) return reply(res, besides.status, besides.body);
     if (!answer) {
       conduit.misses.push(seen);
       return reply(res, 404, { detail: "Not Found" });

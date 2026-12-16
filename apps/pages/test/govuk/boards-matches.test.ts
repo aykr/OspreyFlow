@@ -22,7 +22,7 @@
  * Each check is red against the real page or calls with one thing changed (BD70, rule 15). The keyboard and scripts-off cases are
  * `keyboard/boards.spec.ts` BK11 and `scripts-off/boards.spec.ts` BO5 (BD68).
  */
-import { FRAME_READS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
 import type { Express } from "express";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -36,10 +36,11 @@ import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { LEVEL_REFUSAL, NOT_CREATOR, NOT_FOUND_BOARD, boardsConduit, rightRefusal } from "./boardsConduit.js";
 import type { Assertion, Board, BoardsConduit, BoardsConduitOptions, Call, Item, Reader } from "./boardsConduit.js";
+import { withoutCaseBar } from "../support/caseBar.js";
 
 const TAG = "Suggested, not yet decided";
-const MORE = "More looked alike than are shown here.";
-const NONE = "Nothing drawn here looks like a loaded item.";
+const MORE = "More drawn items may match than are shown here.";
+const NONE = "No drawn item on this board looks like an item already in the case's data.";
 const DOES_NOTHING = "A suggestion does nothing by itself. Same keeps a link in this case; nothing is merged.";
 const YOURS = "Yes: you are alerted when a load looks like it";
 
@@ -97,7 +98,7 @@ interface WorldOptions extends Partial<Omit<BoardsConduitOptions, "readers">> {
 async function world(options: WorldOptions = {}): Promise<World> {
   const token = bearer();
   const { rights, viewerCases, clearance, ...rest } = options;
-  const reader: Reader = { token, id: ALEX, unit: UNIT, rights: rights ?? ["investigate", "draw_on_boards"], cases: [CASE], viewerCases: viewerCases ?? [], clearance: clearance ?? "OFFICIAL-SENSITIVE" };
+  const reader: Reader = { token, id: ALEX, unit: UNIT, rights: rights ?? ["investigate", "submit_data"], cases: [CASE], viewerCases: viewerCases ?? [], clearance: clearance ?? "OFFICIAL-SENSITIVE" };
   const conduitOptions: BoardsConduitOptions = { readers: [reader], cases: [{ id: CASE, owning_unit: UNIT }], boards: BOARDS, items: ITEMS, links: [], matches: MATCHES, unwatched: ["d-tall"], ...rest };
   const conduit = await boardsConduit(conduitOptions);
   conduits.push(conduit);
@@ -123,7 +124,8 @@ const lines = (calls: readonly Call[]): string[] => calls.map((c) => `${c.method
 const writes = (calls: readonly Call[]): Call[] => calls.filter((c) => c.method !== "GET");
 const base = `/v1/investigations/${CASE}`;
 
-const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
+// The case bar is the frame's, as the sign-out is (0.7.5 batch 8): this page's own checks are of its own content.
+const strip = (html: string): string => withoutCaseBar(html).replace(/<!--[\s\S]*?-->/g, "");
 const unescape = (s: string): string => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(strip(html))?.[1] ?? "";
 const mainText = (html: string): string => unescape(textOf(mainOf(html)));
@@ -144,19 +146,19 @@ const bannerOf = (html: string): string | undefined =>
   /<div class="govuk-notification-banner govuk-notification-banner--success" role="alert"[\s\S]*?<p class="govuk-notification-banner__heading">([\s\S]*?)<\/p>/.exec(mainOf(html))?.[1]?.trim().replace(/&#39;/g, "'");
 
 /** The part *Looks like a loaded item*: its main HTML, from its heading to the next second-level heading. */
-const matchPart = (html: string): string => /<h2>Looks like a loaded item<\/h2>([\s\S]*?)(?=<h2>|$)/.exec(mainOf(html))?.[1] ?? "";
+const matchPart = (html: string): string => /<h2>Suggested matches in the case&#39;s data<\/h2>([\s\S]*?)(?=<h2>|$)/.exec(mainOf(html))?.[1] ?? "";
 /** Each suggestion said: its sentence and whether it carries the tag. */
 const said = (html: string): { text: string; tagged: boolean }[] =>
   [...matchPart(html).matchAll(/<li class="board-match">([\s\S]*?)<\/li>/g)].map((m) => ({
     text: unescape(textOf((m[1] as string).replace(/<strong class="govuk-tag govuk-tag--grey">[\s\S]*?<\/strong>/, "").replace(/<a\b[\s\S]*?<\/a>/g, ""))).trim(),
-    tagged: new RegExp(`<strong class="govuk-tag govuk-tag--grey">${TAG}</strong>`).test(m[1] as string),
+    tagged: new RegExp(`<strong class="govuk-tag govuk-tag--grey">\\s*${TAG}\\s*</strong>`).test(m[1] as string),
   }));
 /** The drawn items table's Watched column, by the item's label. */
 const watched = (html: string): Record<string, string> => {
-  const table = /<caption class="caption">Drawn items on this board<\/caption>([\s\S]*?)<\/table>/.exec(mainOf(html))?.[1] ?? "";
+  const table = /<caption\b[^>]*>Drawn items on this board<\/caption>([\s\S]*?)<\/table>/.exec(mainOf(html))?.[1] ?? "";
   return Object.fromEntries(
-    [...table.matchAll(/<tr><th scope="row">([\s\S]*?)<p>[\s\S]*?<\/th>([\s\S]*?)<\/tr>/g)].map((r) => {
-      const cells = [...(r[2] as string).matchAll(/<td>([\s\S]*?)<\/td>/g)].map((c) => unescape(textOf(c[1] as string)).trim());
+    [...table.matchAll(/<tr\b[^>]*>\s*<th scope="row"[^>]*>([\s\S]*?)<p>[\s\S]*?<\/th>([\s\S]*?)<\/tr>/g)].map((r) => {
+      const cells = [...(r[2] as string).matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map((c) => unescape(textOf(c[1] as string)).trim());
       return [unescape(textOf(r[1] as string)).trim(), cells[3] ?? "(no cell)"];
     }),
   );
@@ -200,7 +202,7 @@ describe("a board's drawn watches and its matches on the GOV.UK tree (scenario B
     const w = await world();
     const res = await getAs(w, boardOf());
     expect(res.status).toBe(200);
-    expect(suggestionProblems(res.text, ["R. Halloran looks like Rory Halloran (the same passport_number, 100%)", "Tall man looks like Tallis (a name alike, 80%)"])).toEqual([]);
+    expect(suggestionProblems(res.text, ["R. Halloran may be the same as Rory Halloran, an item in the case's data (the same passport number, 100%)", "Tall man may be the same as Tallis, an item in the case's data (a name alike, 80%)"])).toEqual([]);
   });
 
   it("BD57: the route's more is said as the React sentence, and nothing promises the next ones", async () => {
@@ -228,7 +230,7 @@ describe("a board's drawn watches and its matches on the GOV.UK tree (scenario B
     w.conduit.calls.splice(0);
     const asked = await getAs(w, same?.href ?? "");
     expect(asked.status).toBe(200);
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, `GET ${base}/boards/b-quay/matches`, ...FRAME_READS]);
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, `GET ${base}/boards/b-quay/matches`, ...CASE_FRAME_READS]);
     expect(h1Of(asked.text)).toBe("R. Halloran is Rory Halloran?");
     expect(mainText(asked.text)).toContain("R. Halloran is Rory Halloran: this keeps a link in this case. Nothing is merged and neither item is changed. It cannot be undone here; withdrawing the drawn item takes it with it.");
     const form = formsOf(asked.text)[0];
@@ -241,8 +243,19 @@ describe("a board's drawn watches and its matches on the GOV.UK tree (scenario B
     expect(w.conduit.audits).toEqual([{ action: "decide_board_match", board_id: "b-quay", drawn: "d-halloran", loaded: "n-rory", same: true }]);
     const after = await getAs(w, boardOf());
     expect(bannerOf(after.text)).toBe("Kept: R. Halloran is Rory Halloran. Nothing is merged.");
-    expect(said(after.text).map((s) => s.text)).not.toContain("R. Halloran looks like Rory Halloran (the same passport_number, 100%)");
+    expect(said(after.text).map((s) => s.text)).not.toContain("R. Halloran may be the same as Rory Halloran, an item in the case's data (the same passport number, 100%)");
     expect(bannerOf((await getAs(w, boardOf())).text)).toBeUndefined();
+  });
+
+  // FE3 (the Undo review's S1): a match decided is the last thing done on the board, so the Arrange before it is no longer Undo's.
+  it("BD59a: a match decided after an Arrange leaves nothing to undo", async () => {
+    const w = await world();
+    expect((await postAs(w, boardOf(), { _csrf: w.csrf, action: "arrange", layout: "tidy", top: "0" })).status).toBe(303);
+    expect((await getAs(w, boardOf())).text).toContain('id="board-undo"');
+    const asked = await getAs(w, decideOf(true, "d-halloran", "n-rory"));
+    const form = formsOf(asked.text)[0];
+    expect((await postAs(w, form?.action ?? "", form?.hidden ?? {})).status).toBe(303);
+    expect((await getAs(w, boardOf())).text).not.toContain('id="board-undo"');
   });
 
   it("BD60: Not the same sends same: false as a JSON boolean, and the banner says they are kept apart", async () => {
@@ -260,7 +273,7 @@ describe("a board's drawn watches and its matches on the GOV.UK tree (scenario B
     const w = await world();
     const unknown = await getAs(w, NOWHERE);
     const shift = await getAs(w, boardOf("b-shift"));
-    expect(said(shift.text).map((s) => s.text)).toEqual(["Night crew looks like Crewe (a name alike, 86%)"]);
+    expect(said(shift.text).map((s) => s.text)).toEqual(["Night crew may be the same as Crewe, an item in the case's data (a name alike, 86%)"]);
     expect(linksOf(shift.text).filter((l) => l.href.includes("&decide="))).toEqual([]);
     expect(formsOf(shift.text)).toEqual([]);
     expect(notFoundProblems(await getAs(w, decideOf(true, "d-crew", "n-crewe", "b-shift")), unknown)).toEqual([]);
@@ -337,7 +350,7 @@ describe("a board's drawn watches and its matches on the GOV.UK tree (scenario B
   it("BD66: one render asks the board, its matches, the drawn watches and /v1/me once each; a part that fails says so and the rest is drawn", async () => {
     const w = await world();
     await getAs(w, boardOf());
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, `GET ${base}/boards/b-quay/matches`, `GET ${base}/drawn-watches`, "GET /v1/me", `GET ${base}/boards/b-quay/pictures`, `GET ${base}/boards/b-quay/promotions`, ...FRAME_READS]);
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, `GET ${base}/boards/b-quay/matches`, `GET ${base}/drawn-watches`, "GET /v1/me", `GET ${base}/boards/b-quay/pictures`, `GET ${base}/boards/b-quay/promotions`, `GET ${base}/submissions`, `GET ${base}/documents`, ...CASE_FRAME_READS]);
     for (const options of [{ matches_answer: { status: 500, body: {} } }, { matches_no_answer: true }, { matches_answer: { status: 200, body: { suggestions: "x", more: false } } }] as WorldOptions[]) {
       const f = await world(options);
       const res = await getAs(f, boardOf());
@@ -441,7 +454,7 @@ describe("a board's drawn watches and its matches on the GOV.UK tree (scenario B
     const unrighted = await world({ rights: [] });
     expect(await ask(unrighted.reader.token, "GET", matches.replace(w.conduit.url, ""))).toEqual({ status: 401, body: { detail: "token is missing required claim: subject ('sub')" } });
     expect((await fetch(`${unrighted.conduit.url}${matches}`, { headers: { Authorization: `Bearer ${unrighted.reader.token}` } })).status).toBe(403);
-    expect(await (await fetch(`${unrighted.conduit.url}${matches}`, { method: "POST", headers: { Authorization: `Bearer ${unrighted.reader.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ _csrf: "t" }) })).json()).toEqual(rightRefusal("draw_on_boards"));
+    expect(await (await fetch(`${unrighted.conduit.url}${matches}`, { method: "POST", headers: { Authorization: `Bearer ${unrighted.reader.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ _csrf: "t" }) })).json()).toEqual(rightRefusal("submit_data"));
     const viewer = await world({ viewerCases: [CASE] });
     expect((await fetch(`${viewer.conduit.url}${matches}`, { headers: { Authorization: `Bearer ${viewer.reader.token}` } })).status).toBe(200);
     expect(await (await fetch(`${viewer.conduit.url}${matches}`, { method: "POST", headers: { Authorization: `Bearer ${viewer.reader.token}`, "Content-Type": "application/json" }, body: JSON.stringify(good) })).json()).toEqual(LEVEL_REFUSAL);
@@ -466,10 +479,10 @@ describe("a board's drawn watches and its matches on the GOV.UK tree (scenario B
     it("BD70: the suggestions' check fails for the tag left out, the loaded node's id printed, a suggestion dropped", async () => {
       const w = await world();
       const real = (await getAs(w, boardOf())).text;
-      const want = ["R. Halloran looks like Rory Halloran (the same passport_number, 100%)", "Tall man looks like Tallis (a name alike, 80%)"];
+      const want = ["R. Halloran may be the same as Rory Halloran, an item in the case's data (the same passport number, 100%)", "Tall man may be the same as Tallis, an item in the case's data (a name alike, 80%)"];
       expect(suggestionProblems(real, want)).toEqual([]);
       for (const planted of [
-        real.replace(`<strong class="govuk-tag govuk-tag--grey">${TAG}</strong>`, ""),
+        real.replace(new RegExp(`<strong class="govuk-tag govuk-tag--grey">\\s*${TAG}\\s*</strong>`), ""),
         real.replace("</main>", "<p>n-rory</p></main>"),
         real.replace(/<li class="board-match">[\s\S]*?<\/li>/, ""),
       ]) {
@@ -496,7 +509,7 @@ describe("a board's drawn watches and its matches on the GOV.UK tree (scenario B
       const w = await world();
       const real = (await getAs(w, boardOf())).text;
       expect(watched(real)["Night crew"]).toBe("Yes");
-      const planted = real.replace(/(<th scope="row">Night crew<p>[\s\S]*?<\/th>(?:<td>[\s\S]*?<\/td>){3})<td>Yes<\/td>/, `$1<td>${YOURS}</td>`);
+      const planted = real.replace(/(<th scope="row"[^>]*>Night crew<p>[\s\S]*?<\/th>(?:\s*<td\b[^>]*>[\s\S]*?<\/td>){3}\s*)<td\b([^>]*)>Yes<\/td>/, `$1<td$2>${YOURS}</td>`);
       expect(planted).not.toBe(real);
       expect(watched(planted)["Night crew"]).not.toBe("Yes");
       expect(real.replace("</main>", `<p>${BLAKE}</p></main>`)).toMatch(/acct-/);

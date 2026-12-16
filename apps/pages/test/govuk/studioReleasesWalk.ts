@@ -11,14 +11,14 @@ import { expect } from "@playwright/test";
 import type { Download, Locator, Page } from "@playwright/test";
 
 import type { FakeConduit } from "../support/fakeConduit.js";
-import { CASE_ID, openStudio } from "./studioServer.js";
+import { CASE_ID, DATASET, openStudio } from "./studioServer.js";
 
-export const PAGE = `/studio/releases?case=${CASE_ID}`;
-export const DRAFTS = "Everything imported is a draft. Make the model live in 1 Model when it is ready.";
+export const PAGE = `/studio/publish-export?dataset=${DATASET}`;
+export const DRAFTS = "Everything imported is a draft. Make the model live on its own page when it is ready.";
 
 export async function openReleases(page: Page, base: string): Promise<void> {
   await openStudio(page, base, PAGE);
-  await expect(page.getByRole("heading", { name: "Export" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Export", exact: true })).toBeVisible();
 }
 
 /** Presses a control with the keyboard: focused, then Enter (or Space). A disabled control takes neither, so it is waited for. */
@@ -29,7 +29,8 @@ export async function press(target: Locator, key = "Enter"): Promise<void> {
 }
 
 /** Reaches a control by Tab alone, from where focus is, or says it cannot be reached. */
-export async function tabTo(page: Page, target: Locator, limit = 40): Promise<void> {
+// 60: R125's three leaves added three stops to the side navigation before the page's own.
+export async function tabTo(page: Page, target: Locator, limit = 60): Promise<void> {
   for (let i = 0; i < limit; i += 1) {
     await page.keyboard.press("Tab");
     if (await target.evaluate((el) => el === document.activeElement)) return;

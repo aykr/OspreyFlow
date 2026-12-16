@@ -1,0 +1,51 @@
+{#- Change the purpose and questions (0.7.5 group 7; scenario CP), a partial of `cases.njk` for the case's Author holding `work_cases`: the purpose in one
+    form, each question in a form of its own (Save question, Remove question), and one more question in a last; every form a plain post of one
+    write, complete without a script. A problem is said in the summary and against its own field, the words typed kept. The words are
+    `server/views/casePurposeWords.ts`'s. -#}
+{% from "ui/button.njk" import button %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/textField.njk" import textField %}
+<p>{{ view.name }}</p>
+<h1>{{ purposeWords.editTitle }}</h1>
+{% if problem %}{{ errorSummary({ title: purposeWords.problem, errors: [{ text: problem.text, href: ("#field-" + which) if not (which == "add" and purposeSection.purpose.questions.length >= 20) else none }] }) }}
+{% endif %}<form method="post" action="/cases" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="purpose">
+<input type="hidden" name="case" value="{{ caseId }}">
+<div class="govuk-form-group{% if problem and which == 'purpose' %} govuk-form-group--error{% endif %}">
+<label class="govuk-label govuk-label--m" for="field-purpose">{{ purposeWords.purposeLabel }}</label>
+<p id="field-purpose-hint" class="govuk-hint">{{ purposeWords.purposeHint }}</p>
+{% if problem and which == 'purpose' %}<p class="govuk-error-message">{{ purposeWords.errorPrefix }} {{ problem.text }}</p>
+{% endif %}<textarea class="govuk-textarea" id="field-purpose" name="text" rows="4" aria-describedby="field-purpose-hint">{% if problem and which == 'purpose' %}{{ typed }}{% else %}{{ purposeSection.purpose.purpose }}{% endif %}</textarea>
+</div>
+{{ button({ text: purposeWords.savePurpose }) }}
+</form>
+<h2>{{ purposeWords.questionsHeading }}</h2>
+<p class="govuk-hint">{{ purposeWords.questionHint }}</p>
+{% for q in purposeSection.purpose.questions %}<form method="post" action="/cases" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="case" value="{{ caseId }}">
+<input type="hidden" name="question" value="{{ q.id }}">
+<div class="govuk-form-group{% if problem and which == q.id %} govuk-form-group--error{% endif %}">
+<label class="govuk-label" for="field-{{ q.id }}">{{ purposeWords.questionLabel(q.n) }}</label>
+{% if problem and which == q.id %}<p class="govuk-error-message">{{ purposeWords.errorPrefix }} {{ problem.text }}</p>
+{% endif %}<input class="input govuk-input" id="field-{{ q.id }}" name="text" type="text" value="{% if problem and which == q.id %}{{ typed }}{% else %}{{ q.text }}{% endif %}">
+</div>
+<button class="govuk-button govuk-button--secondary" name="action" value="edit-question" type="submit">{{ purposeWords.saveQuestion }}<span class="govuk-visually-hidden">{{ purposeWords.removeHidden(q.n) }}</span></button>
+<button class="govuk-button govuk-button--warning" name="action" value="remove-question" type="submit" formnovalidate>{{ purposeWords.removeQuestion }}<span class="govuk-visually-hidden">{{ purposeWords.removeHidden(q.n) }}</span></button>
+</form>
+{% endfor %}{% if purposeSection.purpose.questions.length < 20 %}<form method="post" action="/cases" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="case" value="{{ caseId }}">
+<div class="govuk-form-group{% if problem and which == 'add' %} govuk-form-group--error{% endif %}">
+<label class="govuk-label govuk-label--m" for="field-add">{{ purposeWords.addLabel }}</label>
+<p id="field-add-hint" class="govuk-hint">{{ purposeWords.addHint }}</p>
+{% if problem and which == 'add' %}<p class="govuk-error-message">{{ purposeWords.errorPrefix }} {{ problem.text }}</p>
+{% endif %}<input class="input govuk-input" id="field-add" name="text" type="text" value="{% if problem and which == 'add' %}{{ typed }}{% endif %}" aria-describedby="field-add-hint">
+</div>
+<button class="govuk-button" name="action" value="add-question" type="submit">{{ purposeWords.addButton }}</button>
+</form>
+{% else %}<p class="govuk-hint">{{ purposeWords.full }}</p>
+{% endif %}<p><a href="{{ settingsHref }}">{{ purposeWords.toSettings }}</a></p>
+<p><a href="/cases">{{ words.toCases }}</a></p>
+<p><a href="/">{{ words.back }}</a></p>

@@ -1,0 +1,18 @@
+{#- The editor's own macros (dfl 009: moved here from `pipeline-editor.njk` so that its drawers can be drawn beside the canvas, in
+    `pipeline-side.njk`, as well as in the editor): a choice among few or many, and the working copy carried in every form. -#}
+{% from "ui/radios.njk" import radios as editorRadios %}
+{#- A choice among few is radios, among many a select (REQ-006; batch 1, slice 17: the editor's page now keeps every every-page
+    rule): `options` [{ value, label }], `noneWords` the words of an empty first choice, or none; `most` the most choices drawn as
+    radios, six unless a narrower place asks fewer (dfl 021: the panel beside the canvas, five). -#}
+{% macro choice(id, name, label, options, value, hint, noneWords, most) %}{% set count = options.length + (1 if noneWords else 0) %}{% if count <= (most or 6) %}{%- set items = [] -%}{%- if noneWords -%}{%- set items = (items.push({ value: "", text: noneWords, checked: not value }), items) -%}{%- endif -%}{%- for opt in options -%}{%- set items = (items.push({ value: opt.value, text: opt.label, checked: value and opt.value == value }), items) -%}{%- endfor -%}{{ editorRadios({ name: name, id: id, legend: label, hint: hint, items: items }) }}{% else %}<div class="govuk-form-group"><label class="govuk-label" for="{{ id }}">{{ label }}</label>{% if hint %}<div class="govuk-hint" id="{{ id }}-hint">{{ hint }}</div>{% endif %}<select class="govuk-select" id="{{ id }}" name="{{ name }}"{% if hint %} aria-describedby="{{ id }}-hint"{% endif %}>{% if noneWords %}<option value="">{{ noneWords }}</option>{% endif %}{% for opt in options %}<option value="{{ opt.value }}"{% if value and opt.value == value %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}</select></div>{% endif %}{% endmacro %}
+{% macro carried(ed) %}<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="dataset" value="{{ datasetId }}">
+<input type="hidden" name="pipeline" value="{{ pipelineId }}">
+<input type="hidden" name="mode" value="{{ ed.mode }}">
+<input type="hidden" name="working" value="{{ ed.working }}">
+<input type="hidden" name="base" value="{{ ed.base }}">
+<input type="hidden" name="changes" value="{{ ed.changes }}">
+<input type="hidden" name="template" value="{{ ed.targets.template }}">
+<input type="hidden" name="baseTemplate" value="{{ ed.targets.baseTemplate }}">
+<input type="hidden" name="unmapped" value="{{ ed.unmapped }}">
+{% endmacro %}

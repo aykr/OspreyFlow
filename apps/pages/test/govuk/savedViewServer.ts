@@ -24,6 +24,9 @@ import type { Running } from "../../server/start.js";
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer } from "../support/studioWorld.js";
+// A saved view is answered on the case's level alone: its bar offers no About this case (R54 review M1).
+import { CASE_BAR_STOPS, NAV_SEARCH_STOPS, caseNavStops } from "../support/caseBar.js";
+import { GLASS_PLACE_STOPS } from "../support/frameRead.js";
 
 const UNIT = "keyboard-unit";
 const ME = "acct-k";
@@ -60,19 +63,27 @@ export const SMALL_PATH = `/cases/views?case=${CASE}&view=k-small`;
 export const FORTY_PATH = `/cases/views?case=${CASE}&view=k-forty`;
 export const BIG_PATH = `/cases/views?case=${CASE}&view=k-big`;
 /** With scripts off: the skip links, the sign-out, each of the Matrix's column headings (its sort links), the ways back. The frame (FRM1)
- * adds the account link after the sign-out and the footer's two links last; this reader's rights open no place. */
+ * adds the account link after the sign-out and the footer's two links last; this reader's `investigate` opens Analyse networks. */
 export const TABLES_TAB_ORDER = [
   "a: Skip to main content",
-  "button: Sign out",
-  "a: Your account",
+  "a: Home",
+  ...GLASS_PLACE_STOPS,
+  ...NAV_SEARCH_STOPS, "a: Your account",
+  "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true, analyse: true }),
   "a: Skip to the Matrix",
-  ...["Name", "Type", "Marking", "Provenance", "Links in view", "Link", "From", "To", "Marking", "Provenance"].map((h) => `a: ${h}`),
+  // Each table is a scroll region, so a stop before its sorting links (the region's name is the table's caption and its position).
+  "div: Items in this view, 6. Sorted by name, A to Z. Rows 1 to 6 of 6.",
+  ...["Name", "Type", "Marking", "Source", "Links in view"].map((h) => `a: ${h}`),
+  "div: Links in this view, 4. Sorted by link, A to Z. Rows 1 to 4 of 4.",
+  ...["Link", "From", "To", "Marking", "Source"].map((h) => `a: ${h}`),
+  "div: Each item of this view, and when it was first seen",
+  // C-0154 Q3: a saved view's page links no map (GM12); the ways back follow the tables.
   "a: Back to this case",
   "a: Back to Home",
   ...FOOTER_TAB_STOPS,
 ];
 /** With the graph drawn: the zoom buttons, the canvas, then each Matrix grid once (its first row's name), and the ways back. */
-export const GRAPH_TAB_ORDER = ["a: Skip to main content", "button: Sign out", "a: Your account", "a: Skip to the Matrix", "button: Zoom in", "button: Zoom out", "button: Fit to view", "div: The saved view as a graph", "th: Hale, Rowan", "th: Moored at", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const GRAPH_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true, analyse: true }), "a: Skip to the Matrix", "button: Zoom in", "button: Zoom out", "button: Fit to view", "div: The saved view as a graph", "div: Items in this view, 6. Sorted by name, A to Z. Rows 1 to 6 of 6.", "th: Hale, Rowan", "div: Links in this view, 4. Sorted by link, A to Z. Rows 1 to 4 of 4.", "th: Moored at", "div: Each item of this view, and when it was first seen", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 export interface SavedViewServer {
   base: string;
@@ -93,7 +104,9 @@ export async function withSavedView(
 ): Promise<void> {
   const token = bearer();
   const conduit = await savedViewConduit({
-    readers: [{ token, id: ME, unit: UNIT, cases: [CASE], clearance: "OFFICIAL" }],
+    // The one reader the real route admits: `open_case_view` takes `investigate` (CASE_GRAPH_READS, R103), so a reader without it is
+    // never shown a saved view, and R121 (a reader known to lack it is offered no graph link) would hide the case row from one here.
+    readers: [{ token, id: ME, unit: UNIT, cases: [CASE], clearance: "OFFICIAL", rights: ["investigate"] }],
     cases: [{ id: CASE, owning_unit: UNIT }],
     views: VIEWS,
     items: [...LINE, ...FORTY, ...BIG],

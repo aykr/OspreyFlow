@@ -46,6 +46,16 @@
   --brass-press:#a97427;
   --brass-ink:#141517;
 
+  /* The main action on a page (N9, R242 and R246): the brass under the OspreyFlow brand; the GOV.UK brand's block gives it GOV.UK's
+     green. The sign-in page's Continue is its first user. --action-shadow is the button's lower edge, which only GOV.UK draws. */
+  --action:var(--brass);
+  --action-hover:var(--brass-hover);
+  --action-press:var(--brass-press);
+  --action-ink:var(--brass-ink);
+  --action-shadow:transparent;
+  /* The grey band a service names itself in, under the organisation's bar (the sign-in page; ADR-132 Amendment 5, reversed by N9). */
+  --surface-band:var(--surface-panel);
+
   /* Semantic */
   --error:#e2695f;
   --warning:#d9a63f;
@@ -83,6 +93,16 @@
   --div-5:#8cadc4; --div-6:#4e94c3; --div-7:#0079b8;
 
   --overlay-shadow:0 8px 24px -8px rgba(0,0,0,.7);
+
+  /* Map palette (0.7.5 batch 7, piece 1; R31: "colours become map tokens in the design-system pack"). The case map's basemap and its
+     own shapes draw only these, read from the page's stylesheet by name (`apps/pages/modules/map/caseMapLogic.ts`). Land, parks,
+     water and buildings apart from each other; main roads apart from lanes; labels on a halo at 4.5:1. Each theme block defines all. */
+  --map-land:#161a1b; --map-park:#1c2a21; --map-wood:#1a271e; --map-water:#0a3537; --map-water-line:#1d575a;
+  --map-building:#2b2f30; --map-building-edge:#3a3e3f; --map-building-side:#202425;
+  --map-road-major:#5a4a2a; --map-road-major-casing:#090d0e; --map-road:#3a3e3f; --map-road-casing:#101314; --map-road-minor:#2b2f30;
+  --map-rail:#66696a; --map-boundary:#66696a;
+  --map-label:#e8eced; --map-label-halo:#101314; --map-label-water:#5de1e8;
+  --map-place-edge:#101314; --map-shape:#202425; --map-shape-edge:#a2a5a6;
 
   /* Focus (ADR-132): the ring every interactive element draws, read from tokens so a deployment
      brand can replace it. Under the OspreyFlow brand it is the brass at 2px, 2px out (DESIGN.md §8). */
@@ -167,6 +187,15 @@
   --div-5:#8cb0ca; --div-6:#478ebc; --div-7:#006aaa;
 
   --overlay-shadow:0 6px 20px -6px rgba(25,27,28,.18);
+
+  /* Map palette, light (0.7.5 batch 7, piece 1): the approved sketch's (case_map_sketch_v0.4.html), the owner's "exactly as I had
+     envisioned". */
+  --map-land:#f4f1ea; --map-park:#cfe3c4; --map-wood:#bcd7b0; --map-water:#b5d0e8; --map-water-line:#8db4d9;
+  --map-building:#ddd5c8; --map-building-edge:#b9ae9d; --map-building-side:#cfc5b4;
+  --map-road-major:#fff6d6; --map-road-major-casing:#b1b4b6; --map-road:#ffffff; --map-road-casing:#cecece; --map-road-minor:#ffffff;
+  --map-rail:#6f777b; --map-boundary:#8a8f91;
+  --map-label:#0b0c0c; --map-label-halo:#ffffff; --map-label-water:#1d4e7a;
+  --map-place-edge:#ffffff; --map-shape:#e9e6df; --map-shape-edge:#3d4447;
 }
 
 /* Deployment brand: GOV.UK (ADR-132, DESIGN.md §11). Chosen per deployment in osprey.yaml
@@ -183,6 +212,10 @@
   --brass:#1d70b8; --brass-hover:#0f385c; --brass-press:#0f385c; --brass-ink:#ffffff;
   --error:#ca3535; --success:#0f7a52;
 
+  /* GOV.UK's green button and its lower edge (the Design System's own button colours), and its light grey service band (N9). */
+  --action:#00703c; --action-hover:#005a30; --action-press:#002d18; --action-ink:#ffffff; --action-shadow:#002d18;
+  --surface-band:#f3f2f1;
+
   /* A 3px yellow outline with a 2px dark inner shadow, the Design System's focus state. */
   --focus:#ffdd00; --focus-ink:#0b0c0c; --focus-width:3px; --focus-offset:0;
 
@@ -192,6 +225,15 @@
   --r-control:0; --r-panel:0; --r-overlay:0;
   /* GOV.UK tags are square too (ADR-132). */
   --r-chip:0;
+
+  /* Map palette, GOV.UK (always light) (0.7.5 batch 7, piece 1): the approved sketch's (case_map_sketch_v0.4.html), the owner's "exactly as I had
+     envisioned". */
+  --map-land:#f4f1ea; --map-park:#cfe3c4; --map-wood:#bcd7b0; --map-water:#b5d0e8; --map-water-line:#8db4d9;
+  --map-building:#ddd5c8; --map-building-edge:#b9ae9d; --map-building-side:#cfc5b4;
+  --map-road-major:#fff6d6; --map-road-major-casing:#b1b4b6; --map-road:#ffffff; --map-road-casing:#cecece; --map-road-minor:#ffffff;
+  --map-rail:#6f777b; --map-boundary:#8a8f91;
+  --map-label:#0b0c0c; --map-label-halo:#ffffff; --map-label-water:#1d4e7a;
+  --map-place-edge:#ffffff; --map-shape:#e9e6df; --map-shape-edge:#3d4447;
 }
 
 /* The GOV.UK typeface, only with the GOV.UK identity switch on **and** on a gov.uk address (`appearance.govuk_identity`,
@@ -201,6 +243,27 @@
    with the switch off holds no GDS Transport file at all. `--govuk-typeface` is the same face for GOV.UK Frontend's own
    stylesheet, whose font stacks a build with the switch on writes as `var(--govuk-typeface,)arial,sans-serif`
    (`apps/workspace/scripts/sync_govuk_assets.mjs`): defined only here, so off gov.uk those stacks fall back to arial too. */
+/* The maps a person may choose under a case's places (0.7.5 group 4, B2 FE8; the final prototype's Choose a map). Each is set on the
+   map region itself (`data-basemap`, `views/case-map.njk`) and on its card's picture, and the module reads its tokens from there, so
+   these win over every theme's own map block inside the map and nowhere else. Streets is the theme's own palette, unchanged; A site plan
+   draws over Streets. Plain: outlines only, easiest to read over. High contrast: a dark ground and strong lines. */
+[data-basemap="plain"] {
+  --map-land:#ffffff; --map-park:#e3ebdd; --map-wood:#dbe5d3; --map-water:#d9e6f2; --map-water-line:#a9c3dc;
+  --map-building:#ebebeb; --map-building-edge:#b1b4b6; --map-building-side:#dcdcdc;
+  --map-road-major:#ffffff; --map-road-major-casing:#b1b4b6; --map-road:#ffffff; --map-road-casing:#c8c8c8; --map-road-minor:#ffffff;
+  --map-rail:#b1b4b6; --map-boundary:#b1b4b6;
+  --map-label:#0b0c0c; --map-label-halo:#ffffff; --map-label-water:#1d4e7a;
+  --map-place-edge:#ffffff; --map-shape:#f3f2f1; --map-shape-edge:#505a5f;
+}
+[data-basemap="contrast"] {
+  --map-land:#0b0c0c; --map-park:#1e3a22; --map-wood:#183020; --map-water:#0b3a5c; --map-water-line:#5694ca;
+  --map-building:#2e3133; --map-building-edge:#ffffff; --map-building-side:#1d1f20;
+  --map-road-major:#ffdd00; --map-road-major-casing:#6f777b; --map-road:#ffdd00; --map-road-casing:#505a5f; --map-road-minor:#ffdd00;
+  --map-rail:#ffffff; --map-boundary:#ffffff;
+  --map-label:#ffffff; --map-label-halo:#0b0c0c; --map-label-water:#9fd6ff;
+  --map-place-edge:#0b0c0c; --map-shape:#2e3133; --map-shape-edge:#ffdd00;
+}
+
 [data-brand="govuk"][data-govuk-typeface="on"] { --ui:"GDS Transport",arial,sans-serif; --govuk-typeface:"GDS Transport",; }
 
 /* GOV.UK type on the GOV.UK brand's pages (ADR-132, the owner's ruling 3; DESIGN.md §11): the

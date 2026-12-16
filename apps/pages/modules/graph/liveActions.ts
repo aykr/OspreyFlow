@@ -14,6 +14,7 @@ export const LIVE_ACTION_WORDS = {
   sortFailed: "The links could not be sorted just now. Try again in a few minutes.",
   legend: "Legend",
   moveLegend: "Move the legend",
+  showLinks: (label: string): string => `Show ${label} links`,
   shown: "shown",
   leftOut: "left out",
 } as const;
@@ -58,11 +59,11 @@ export const SELECTION_LIVE_ACTIONS = [
   "menu-folds-types-with-no-links-and-opens-them-in-place",
   "delete-hides-selected-link",
   "show-hidden-links-by-keyboard",
-  "save-selected-as-a-view-from-the-selection-bar",
-  "save-selected-as-a-view-from-a-selected-nodes-menu",
+  "remove-selected-from-the-case-from-the-selection-bar",
+  "remove-selected-from-the-case-from-a-selected-nodes-menu",
 ] as const;
 
-/** GG2g2's arranging ids, each with its case in `keyboard/live-graph.spec.ts` (LA1 to LA7). Clustered bubbles and what they group by
+/** GG2g2's arranging ids, each with its case in `keyboard/live-graph.spec.ts` (LA1 to LA8). Clustered bubbles and what they group by
  * waits for GG2g3, whose communities are its second grouping. */
 export const ARRANGE_LIVE_ACTIONS = [
   "move-the-selection-with-shift-and-arrows",
@@ -72,6 +73,8 @@ export const ARRANGE_LIVE_ACTIONS = [
   "layout-menu-chooses-force-directed-tree",
   "delete-removes-selected-nodes",
   "clear-view-by-keyboard",
+  // The owner's look at 17:08, item 4: the toolbar's less-used tools under More, opened by Enter, closed by Escape (LA8).
+  "open-and-close-the-toolbars-more-by-keyboard",
 ] as const;
 
 /** GG2g3's group ids, each with its case in `keyboard/live-graph.spec.ts` (LG1 to LG5). */
@@ -90,7 +93,7 @@ export const SUPPRESSION_LIVE_ACTIONS = ["menu-item-mark-for-suppression"] as co
 export const LABEL_LIVE_ACTIONS = ["labels-menu-by-keyboard", "legend-says-which-value-icon-means-what-by-keyboard"] as const;
 
 /** GG3h's select-what-is-lit ids, each with its case in `keyboard/live-graph.spec.ts` (LT1 to LT3). */
-export const LIT_LIVE_ACTIONS = ["select-what-is-lit-then-save-as-a-view-by-keyboard", "undo-select-what-is-lit-by-keyboard", "undo-select-what-is-lit-from-the-selections-menu"] as const;
+export const LIT_LIVE_ACTIONS = ["select-what-is-lit-then-remove-from-the-case-by-keyboard", "undo-select-what-is-lit-by-keyboard", "undo-select-what-is-lit-from-the-selections-menu"] as const;
 
 /** GG4g2's pathfinder ids, each with its case in `keyboard/live-graph.spec.ts` (LF1 to LF4). */
 export const PATH_LIVE_ACTIONS = ["menu-item-find-paths", "path-selector-cycles-highlighted-path", "overlay-dismiss-pathfinder-result", "overlay-dismiss-pathfinder-error"] as const;
@@ -100,8 +103,9 @@ export const PICTURE_LIVE_ACTIONS = ["menu-item-set-picture", "icons-menu-by-key
 /** GG4i3's match strictness and its explanation, each with its case in `keyboard/live-graph.spec.ts` (RS16a to RS16c). */
 export const RESOLUTION_LIVE_ACTIONS = ["match-strictness-by-keyboard", "menu-item-explain-cluster", "overlay-dismiss-cluster-explain"] as const;
 
-/** GG2h3's manual link and split of two selected items, each with its case in `keyboard/live-graph.spec.ts` (LR1 and LR2). */
-export const RESOLVE_LIVE_ACTIONS = ["menu-item-manual-link", "menu-item-manual-split"] as const;
+/** GG2h3's manual split of two selected items, with its case in `keyboard/live-graph.spec.ts` (LR2). Its manual link went to the board as
+ * *Same as…* (C-2309), and LR1 with it. */
+export const RESOLVE_LIVE_ACTIONS = ["menu-item-manual-split"] as const;
 
 /** The `LINK_MENU_ACTIONS` ids the live page offers (GG2h3: a same-as link's menu and its reason box), each with its case in
  * `keyboard/live-graph.spec.ts` (LR3 to LR8). */
@@ -128,8 +132,15 @@ export const NOT_OFFERED_LINK_MENU_ACTIONS: Readonly<Record<string, string>> = {
   "put-the-emails-on-the-canvas-from-the-link-menu": "unowned",
 };
 
+/** FC4's Provenance in an item's menu (C-2135), with its case in `keyboard/live-graph.spec.ts` (LF0). */
+export const PROVENANCE_LIVE_ACTIONS = ["menu-item-provenance"] as const;
+
+/** FC9's ways to a board from an item's menu (R94 (2)), to a holder of Submit data, each with its case in `keyboard/live-graph.spec.ts`
+ * (LB1, LB2). */
+export const BOARD_LIVE_ACTIONS = ["menu-item-add-to-a-board", "menu-item-attach-evidence"] as const;
+
 /** Every `CANVAS_ACTIONS` id the live page offers. */
-export const OFFERED_LIVE_ACTIONS = [...READ_ONLY_LIVE_ACTIONS, ...EXPANSION_LIVE_ACTIONS, ...SELECTION_LIVE_ACTIONS, ...ARRANGE_LIVE_ACTIONS, ...GROUP_LIVE_ACTIONS, ...SUPPRESSION_LIVE_ACTIONS, ...LABEL_LIVE_ACTIONS, ...LIT_LIVE_ACTIONS, ...PATH_LIVE_ACTIONS, ...PICTURE_LIVE_ACTIONS, ...RESOLUTION_LIVE_ACTIONS, ...RESOLVE_LIVE_ACTIONS] as const;
+export const OFFERED_LIVE_ACTIONS = [...BOARD_LIVE_ACTIONS, ...READ_ONLY_LIVE_ACTIONS, ...EXPANSION_LIVE_ACTIONS, ...SELECTION_LIVE_ACTIONS, ...ARRANGE_LIVE_ACTIONS, ...GROUP_LIVE_ACTIONS, ...SUPPRESSION_LIVE_ACTIONS, ...LABEL_LIVE_ACTIONS, ...LIT_LIVE_ACTIONS, ...PATH_LIVE_ACTIONS, ...PICTURE_LIVE_ACTIONS, ...RESOLUTION_LIVE_ACTIONS, ...RESOLVE_LIVE_ACTIONS, ...PROVENANCE_LIVE_ACTIONS] as const;
 
 /** The `MATRIX_ACTIONS` ids the live Matrix offers (the brief's item 8 and 9); `expand-from-a-row-by-keyboard` is a write, GG2f1's. */
 export const OFFERED_LIVE_MATRIX_ACTIONS = ["selection-carried-to-the-canvas", "canvas-selection-carried-to-the-matrix", "show-a-row-on-the-graph-by-keyboard", "sort-links-by-strength-and-rarity-by-keyboard"] as const;
@@ -188,7 +199,7 @@ export type LegendPosition = "top-right" | "bottom-right" | "bottom-left" | "top
 const POSITIONS: readonly LegendPosition[] = ["top-right", "bottom-right", "bottom-left", "top-left"];
 
 export interface Legend {
-  readonly types: readonly { type: string; label: string; shown: boolean }[];
+  readonly types: readonly { type: string; label: string; shown: boolean; count: number }[];
   readonly folded: boolean;
   readonly position: LegendPosition;
   fold(): Legend;
@@ -200,7 +211,8 @@ export interface Legend {
 /** The legend's state over the link types drawn: each type once, by its label, shown until left out. */
 export function legendOf(types: readonly string[], folded = false, position: LegendPosition = "top-right", leftOut: readonly string[] = []): Legend {
   const distinct = [...new Set(types)].sort((a, b) => linkTypeName(a, []).localeCompare(linkTypeName(b, []), "en-GB"));
-  const rows = distinct.map((type) => ({ type, label: linkTypeName(type, []), shown: !leftOut.includes(type) }));
+  // G4 GRAPH (d, row 7): each type with how many of its links are on the graph, as the design's legend shows it.
+  const rows = distinct.map((type) => ({ type, label: linkTypeName(type, []), shown: !leftOut.includes(type), count: types.filter((t) => t === type).length }));
   return {
     types: rows,
     folded,

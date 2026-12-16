@@ -31,6 +31,9 @@
             "identifier": "07700900444",
             "identifier_canonical": true,
             "identifier_typed": "07700 900444",
+            "investigation_id": null,
+            "look_in": "any",
+            "match": "exact",
             "owner_id": "analyst-watch-fixed",
             "review_date": "2027-01-25",
             "status": "active",
@@ -39,6 +42,14 @@
             "stopped_why": null,
             "unreachable_in_a_row": 0
           }
+        ],
+        "kinds": [
+          "Device",
+          "Endpoint",
+          "Location",
+          "Organisation",
+          "Person",
+          "Vehicle"
         ]
       },
       "method": "GET",
@@ -55,6 +66,9 @@
         "identifier": "07700900111",
         "identifier_canonical": true,
         "identifier_typed": "07700 900111",
+        "investigation_id": "case-watching",
+        "look_in": "any",
+        "match": "exact",
         "owner_id": "analyst-watch-fixed",
         "review_date": "2027-03-01",
         "status": "active",
@@ -103,6 +117,9 @@
             "identifier": "07700900444",
             "identifier_canonical": true,
             "identifier_typed": "07700 900444",
+            "investigation_id": null,
+            "look_in": "any",
+            "match": "exact",
             "owner_id": "analyst-watch-fixed",
             "review_date": "2027-01-25",
             "status": "active",
@@ -119,6 +136,9 @@
             "identifier": "07700900111",
             "identifier_canonical": true,
             "identifier_typed": "07700 900111",
+            "investigation_id": "case-watching",
+            "look_in": "any",
+            "match": "exact",
             "owner_id": "analyst-watch-fixed",
             "review_date": "2027-03-01",
             "status": "active",
@@ -127,6 +147,14 @@
             "stopped_why": null,
             "unreachable_in_a_row": 0
           }
+        ],
+        "kinds": [
+          "Device",
+          "Endpoint",
+          "Location",
+          "Organisation",
+          "Person",
+          "Vehicle"
         ]
       },
       "method": "GET",
@@ -178,6 +206,9 @@
             "identifier": "07700900444",
             "identifier_canonical": true,
             "identifier_typed": "07700 900444",
+            "investigation_id": null,
+            "look_in": "any",
+            "match": "exact",
             "owner_id": "analyst-watch-fixed",
             "review_date": "2027-01-25",
             "status": "active",
@@ -194,6 +225,9 @@
             "identifier": "07700900111",
             "identifier_canonical": true,
             "identifier_typed": "07700 900111",
+            "investigation_id": "case-watching",
+            "look_in": "any",
+            "match": "exact",
             "owner_id": "analyst-watch-fixed",
             "review_date": "2027-03-01",
             "status": "active",
@@ -202,6 +236,14 @@
             "stopped_why": null,
             "unreachable_in_a_row": 0
           }
+        ],
+        "kinds": [
+          "Device",
+          "Endpoint",
+          "Location",
+          "Organisation",
+          "Person",
+          "Vehicle"
         ]
       },
       "method": "GET",

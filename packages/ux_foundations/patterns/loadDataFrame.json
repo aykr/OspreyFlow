@@ -1,0 +1,70 @@
+{
+  "params": {
+    "steps": {
+      "title": "Load data, in order:",
+      "label": "Load data, in order",
+      "steps": [
+        {
+          "n": 1,
+          "caption": "What a dataset holds",
+          "label": "Domain model",
+          "href": "/studio/model",
+          "current": false,
+          "status": "Done"
+        },
+        {
+          "n": 2,
+          "caption": "Where data comes from",
+          "label": "Data sources",
+          "href": "/studio/sources",
+          "current": true
+        },
+        {
+          "n": 3,
+          "caption": "Map, test and set rules",
+          "label": "Data mappings",
+          "href": "/studio/pipelines",
+          "current": false
+        }
+      ]
+    },
+    "bar": {
+      "dataset": {
+        "label": "Dataset",
+        "name": "Prison Intelligence Dataset (synthetic demo)"
+      },
+      "access": {
+        "text": "Who can work on it",
+        "href": "/studio?view=access",
+        "current": false
+      }
+    },
+    "guide": {
+      "label": "Guide to this step",
+      "lead": "Step 2.",
+      "text": "Register the sources this dataset will read. Each carries its marking and how often it refreshes.",
+      "action": {
+        "text": "Do this step for me",
+        "action": "/studio/step-guide",
+        "fields": {
+          "dataset": "prison-intelligence",
+          "step": "model"
+        },
+        "csrf": "sample"
+      }
+    }
+  },
+  "shows": [
+    "Load data, in order:",
+    "Domain model",
+    "Data sources",
+    "Data mappings",
+    "Done",
+    "Dataset",
+    "Prison Intelligence Dataset (synthetic demo)",
+    "Who can work on it",
+    "Step 2.",
+    "Register the sources this dataset will read. Each carries its marking and how often it refreshes.",
+    "Do this step for me"
+  ]
+}

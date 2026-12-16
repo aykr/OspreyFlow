@@ -2,13 +2,14 @@
 // rule 13; scenario CS13, CS25 and CS60): the same pages, the same stops in the same order, and each link and form still does what it
 // says, because the page needs no script. `../keyboard/cases.spec.ts` is the same walk with scripts on. New case (slice GR1b; scenario
 // CS41): every field is shown and the form posts with no script. The saved views (slice GR1d): a view is saved, shared and deleted by
-// plain forms. The settings page (slice GR1f1; scenario CS72): CO6 follows its link and walks it with no script. Changing what a case
+// plain forms. The settings page (slice GR1f1; scenario CS69): CO6 follows its link and walks it with no script. Changing what a case
 // reads (slice GR1f3; scenario CS84): CO7 chooses a dataset and sends the change with no script.
 import { expect, test } from "@playwright/test";
 
 import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
-import { ASKING_TAB_ORDER, CASE_TAB_ORDER, LIST_TAB_ORDER, SETTINGS_TAB_ORDER, VIEWS_TAB_ORDER, caseTabOrder, openCases, withCases } from "../casesServer.js";
+import { AUTHOR_CASE_TAB_ORDER, BEFORE_CONTENTS, CASE_TAB_ORDER, KEYBOARD_CASES, LIST_TAB_ORDER, SETTINGS_TAB_ORDER, caseTabOrder, openCases, tabFromTop, withCases } from "../casesServer.js";
+import { focusThenEnter } from "../focusThenEnter.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -20,12 +21,12 @@ test.beforeEach(async ({ context }) => {
 test.use({ javaScriptEnabled: false });
 
 test.describe("the places in the header with scripts switched off (slice HM2; scenario FR33)", () => {
-  test("PO1: Enter on the Glass in the header opens the cases list from a case's page, with no script", async ({ page }) => {
+  test("PO1: Enter on Analyse networks in the header opens the cases list from a case's page, with no script", async ({ page }) => {
     await withCases(assets, async (base) => {
       await openCases(page, base, "/cases?case=k-harbour");
-      await expect(page.getByRole("region", { name: "Where you are" })).toHaveText("You are in the Glass · Harbour watch");
-      await page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "The Glass" }).focus();
-      await page.keyboard.press("Enter");
+      // The place by its task name (H1); the banner under its own heading.
+      await expect(page.locator(".app-context-bar__where")).toHaveText("Where you are: Analyse networks › Harbour watch");
+      await focusThenEnter(page, page.getByRole("navigation", { name: "Places" }).getByRole("link", { name: "Analyse networks" }));
       await expect(page).toHaveURL(new RegExp(`^${base}/cases$`));
     });
   });
@@ -38,43 +39,45 @@ test.describe("the cases page with scripts switched off", () => {
       await expect(page.getByRole("table", { name: "Your cases" }).getByRole("row")).toHaveCount(3);
       expect(await tabOrder(page)).toEqual(LIST_TAB_ORDER);
       await openCases(page, base, "/cases?case=k-harbour");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Harbour watch");
+      // The case's page is About this case, its name the caption above the heading (R54).
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("About this case");
+      await expect(page.locator("[data-case-caption]")).toHaveText("Harbour watch");
       await expect(page.getByText("A saved trend")).toBeVisible();
-      expect(await caseTabOrder(page)).toEqual(VIEWS_TAB_ORDER);
-      await openCases(page, base, "/cases?case=k-harbour&delete=kv-night");
-      expect(await caseTabOrder(page)).toEqual(ASKING_TAB_ORDER);
+      expect(await caseTabOrder(page)).toEqual(AUTHOR_CASE_TAB_ORDER);
     });
   });
 
-  test("CO2: a case's link and the ways back work by Enter with no script", async ({ page }) => {
+  test("CO2: a case's link, its About this case and the ways back work by Enter with no script (R54)", async ({ page }) => {
     await withCases(assets, async (base) => {
       await openCases(page, base);
-      await page.getByRole("link", { name: "Ferry routes" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ferry routes");
+      // The hidden words name the case: "About this case for Ferry routes" (the R54 review's W4).
+      await focusThenEnter(page, page.getByRole("link", { name: "About this case for Ferry routes", exact: true }));
+      await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?case=k-ferry$`));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("About this case");
       await expect(page.getByText("This case has no brief yet.")).toBeVisible();
-      await page.getByRole("link", { name: "Back to your cases" }).focus();
-      await page.keyboard.press("Enter");
+      await focusThenEnter(page, page.getByRole("link", { name: "Back to your cases" }));
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your cases");
+      // The case's name opens its graph (R54). Last, after the case's own page.
+      await focusThenEnter(page, page.getByRole("link", { name: "Ferry routes", exact: true }));
+      await expect(page).toHaveURL(new RegExp(`^${base}/cases/graph\\?case=k-ferry$`));
     });
   });
 
   test("CO3: each of the contents' links works by Enter with no script, and a case with no step says so", async ({ page }) => {
     await withCases(assets, async (base) => {
       await openCases(page, base, "/cases?case=k-harbour");
-      for (const [name, part] of [["About this case", "about"], ["Brief", "brief"]] as const) {
-        await page.getByRole("link", { name, exact: true }).focus();
-        await page.keyboard.press("Enter");
+      // The facts' part is Case details, the page itself About this case (R54).
+      for (const [name, part] of [["Case details", "about"], ["Brief", "brief"]] as const) {
+        await focusThenEnter(page, page.getByRole("link", { name, exact: true }));
         await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?case=k-harbour#${part}$`));
         await expect(page.locator(":target")).toHaveText(name);
       }
-      await page.getByRole("link", { name: "History" }).focus();
-      await page.keyboard.press("Enter");
+      // The contents' History, by its target: the case's part link to the whole case's History page is "Case history" (FS7), so the two names differ (WCAG 2.4.4).
+      await focusThenEnter(page, page.getByRole("link", { name: "History", exact: true }).and(page.locator('[href="#history"]')));
       await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?case=k-harbour#history$`));
       await expect(page.locator(":target")).toHaveText("History");
-      await page.getByRole("link", { name: "Saved views", exact: true }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.locator(":target")).toHaveText("Saved views");
+      // R146: no save form, and no contents link to one.
+      await expect(page.getByRole("link", { name: "Save a view", exact: true })).toHaveCount(0);
       await expect(page.getByRole("table", { name: "Changes to this case, in the order the case records them" }).getByRole("rowheader")).toHaveText(["Seeded", "Edited the brief"]);
       await openCases(page, base, "/cases?case=k-ferry");
       await expect(page.getByText("Nothing has changed in this case yet.")).toBeVisible();
@@ -87,84 +90,145 @@ test.describe("the cases page with scripts switched off", () => {
       assets,
       async (base) => {
         await openCases(page, base);
-        await page.getByRole("link", { name: "New case" }).focus();
-        await page.keyboard.press("Enter");
-        await expect(page.getByRole("textbox", { name: "Name of the new dataset" })).toBeVisible();
+        await focusThenEnter(page, page.getByRole("button", { name: "New case" }));
+        // R86: no field makes a dataset; the case names one of the unit's, chosen by Space.
+        await expect(page.getByRole("textbox", { name: "Name of the new dataset" })).toHaveCount(0);
         await expect(page.getByRole("radio", { name: "Gate camera log" })).toBeVisible();
         await expect(page.getByRole("checkbox")).toHaveCount(3);
         await expect(page.getByText("With no box ticked: Bespoke POLE (the core model)")).toBeVisible();
         await page.getByRole("textbox", { name: "Case name" }).focus();
         await page.keyboard.type("No script");
-        await page.getByRole("button", { name: "Create case" }).focus();
-        await page.keyboard.press("Enter");
-        await expect(page.getByRole("heading", { level: 1 })).toHaveText("No script");
-        await expect(page.getByRole("alert")).toContainText("Case made. Its data is loaded in the Ingest Studio");
-        await expect(page.getByRole("link", { name: "Open the Ingest Studio" })).toBeVisible();
+        await page.getByRole("radio", { name: "Gate camera log" }).focus();
+        await page.keyboard.press("Space");
+        await focusThenEnter(page, page.getByRole("button", { name: "Create case" }));
+        // The case's page is About this case, its name the caption above the heading (R54).
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("About this case");
+        await expect(page.locator("[data-case-caption]")).toHaveText("No script");
+        await expect(page.getByRole("alert")).toContainText("Case made.");
       },
       "creator",
     );
   });
 
-  test("CO5 (CS60): with no script a view is saved, shared and deleted by its forms, each saying what was done", async ({ page }) => {
+  test("CO14 (ND1, ND2): with no script Start a drawing is whole: its link is followed by Enter, every field is shown, and a drawing makes its case", async ({ page }) => {
+    await withCases(
+      assets,
+      async (base) => {
+        await openCases(page, base, "/cases?new=1");
+        await focusThenEnter(page, page.getByRole("link", { name: "Start a drawing" }));
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Start a drawing");
+        await expect(page.getByRole("textbox", { name: "What are you drawing?" })).toBeVisible();
+        await expect(page.getByRole("radio", { name: "Gate camera log" })).toBeVisible();
+        await page.getByRole("textbox", { name: "What are you drawing?" }).focus();
+        await page.keyboard.type("No script drawing");
+        await page.getByRole("radio", { name: "Gate camera log" }).focus();
+        await page.keyboard.press("Space");
+        await focusThenEnter(page, page.getByRole("button", { name: "Start drawing" }));
+        // The keyboard reader holds no right to draw: the case is made, the board refused, and the person lands at the case's boards.
+        await expect(page).toHaveURL(new RegExp(`^${base}/cases/boards\\?case=c-made-1`));
+      },
+      "creator",
+    );
+  });
+
+  test("CO15 (CP4): with no script the purpose page is whole: every field is shown, a purpose is saved by Enter on its button, and the sentence is said once", async ({ page }) => {
+    await withCases(
+      assets,
+      async (base) => {
+        await openCases(page, base, "/cases?case=k-harbour&settings=1&edit=purpose");
+        await expect(page.getByRole("textbox", { name: "What is this case for?" })).toBeVisible();
+        await expect(page.getByRole("textbox", { name: "Add a question" })).toBeVisible();
+        await page.getByRole("textbox", { name: "What is this case for?" }).focus();
+        await page.keyboard.type("Find the owner.");
+        await focusThenEnter(page, page.getByRole("button", { name: "Save the purpose" }));
+        await expect(page.getByRole("status")).toHaveText("The purpose was saved.");
+        await expect(page.getByRole("main")).toContainText("Find the owner.");
+      },
+      "sharer",
+    );
+  });
+
+  test("CO5 (CS60, CS126; R146): with no script no view can be saved: no form, no field, and the page says nothing of a saved view", async ({ page }) => {
     await withCases(assets, async (base) => {
       await openCases(page, base, "/cases?case=k-harbour");
-      await page.getByRole("textbox", { name: "Name" }).focus();
-      await page.keyboard.type("Spring arrivals");
-      for (const typed of ["1", "3", "2026"]) {
-        await page.keyboard.press("Tab");
-        await page.keyboard.type(typed);
-      }
-      await page.getByRole("button", { name: "Save the view" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("status")).toHaveText("Your view was saved. Only you can see it until you share it with the case.");
-      await page.getByRole("button", { name: /^Share with the case ?: Spring arrivals$/ }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("status")).toHaveText("Your view is now shared with the case.");
-      await page.getByRole("link", { name: "Delete Spring arrivals" }).focus();
-      await page.keyboard.press("Enter");
-      await page.getByRole("button", { name: "Delete the view" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("status")).toHaveText("Your view was deleted. Nothing else was deleted with it.");
-      await expect(page.getByRole("table", { name: "Saved views in this case" }).getByRole("rowheader")).toHaveText(["Night berths", "Shared manifests"]);
-      // A window that ends before it starts is said with no script, against the end date.
-      await page.getByRole("textbox", { name: "Name" }).focus();
-      await page.keyboard.type("Backwards");
-      for (const typed of ["2", "3", "2026", "1", "3", "2026"]) {
-        await page.keyboard.press("Tab");
-        await page.keyboard.type(typed);
-      }
-      await page.getByRole("button", { name: "Save the view" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("alert").getByRole("link", { name: "The end date must be the same as or after the start date" })).toBeVisible();
-      await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("Backwards");
+      await expect(page.getByRole("textbox", { name: "Name" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Save the view" })).toHaveCount(0);
+      // No list, and no share or delete (FC1, C-0154 Q1 (a)); no save's sentence (R146).
+      await expect(page.getByRole("table", { name: "Saved views in this case" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /Share with the case/ })).toHaveCount(0);
+      await expect(page.getByRole("status")).toHaveCount(0);
+      expect(await caseTabOrder(page)).toEqual(AUTHOR_CASE_TAB_ORDER);
     });
   });
-  test("CO6 (CS72): with no script the settings page is whole, its link and its way back work by Enter, and its stops come in order", async ({ page }) => {
-    await withCases(assets, async (base) => {
+  test("CO6 (CS69): with no script the settings page is whole, its link and its way back work by Enter, and its stops come in order", async ({ page }) => {
+    // The settings history is drawn only once the case has one, so this case gives its own, whatever ran before it (hand-off 093b).
+    const withHistory = KEYBOARD_CASES.map((c) =>
+      c.id === "k-harbour" ? { ...c, access: { authors: [], history: [{ changed_at: "2026-12-05T12:00:00Z", changed_by: "acct-k", action: "rename", subject: "Harbour watch", level: null }] } } : c,
+    );
+    await withCases(
+      assets,
+      async (base) => {
       await openCases(page, base, "/cases?case=k-harbour");
-      await page.getByRole("link", { name: "Settings and access" }).focus();
-      await page.keyboard.press("Enter");
+      await focusThenEnter(page, page.getByRole("link", { name: "Settings and access" }));
       await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?case=k-harbour&settings=1$`));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings and access");
-      await expect(page.getByText("These come from the dataset's domain model, and change there, in the Ingest Studio.")).toBeVisible();
-      await expect(page.getByText("Your level")).toBeVisible();
-      expect(await caseTabOrder(page)).toEqual(SETTINGS_TAB_ORDER);
-      await page.getByRole("link", { name: "Back to the case" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Harbour watch");
-    });
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Case settings");
+      // The prototype's screen: no domain models and no level here; who can work it, then the history.
+      await expect(page.getByText("These come from the dataset's domain model, and change there, in Load data.")).toHaveCount(0);
+      await expect(page.getByRole("main").getByText("Your level")).toHaveCount(0);
+      await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["What this case is for", "Who can work this case", "Case record", "History"]);
+      // The settings history is drawn in a scroll region (`ui/table.njk`, uxf 030), and with no script nothing can tell whether it
+      // overflows, so it is a stop after the dossiers link (hand-off 093); the case was given its history above.
+      await expect(page.getByRole("table", { name: "What has happened to this case's settings" })).toBeVisible();
+      const at = SETTINGS_TAB_ORDER.indexOf("a: Open the dossiers") + 1;
+      expect(await caseTabOrder(page)).toEqual([...SETTINGS_TAB_ORDER.slice(0, at), "div: What has happened to this case's settings", ...SETTINGS_TAB_ORDER.slice(at)]);
+      await focusThenEnter(page, page.getByRole("link", { name: "Back to the case" }));
+      // The way back opens the case's graph, which every reader of the case may open (the sweep, B8S1).
+      await expect(page).toHaveURL(new RegExp(`^${base}/cases/graph\\?case=k-harbour$`));
+      await expect(page.getByRole("heading", { level: 2, name: "Live graph: Harbour watch", exact: true })).toBeVisible();
+      },
+      "reader",
+      { cases: withHistory },
+    );
   });
   test("CO7 (CS84): with no script the change of what a case reads is chosen by Space and sent by Enter, and the page says what was done", async ({ page }) => {
     await withCases(
       assets,
       async (base) => {
         await openCases(page, base, "/cases?case=k-harbour&settings=1");
-        await page.getByRole("radio", { name: "Gate camera log · ds-k-gate" }).focus();
+        await page.getByRole("radio", { name: "Gate camera log" }).focus();
         await page.keyboard.press("Space");
-        await page.getByRole("button", { name: "Change the dataset" }).focus();
-        await page.keyboard.press("Enter");
+        await focusThenEnter(page, page.getByRole("button", { name: "Change the dataset" }));
         await expect(page.getByRole("status")).toHaveText("This case now reads Gate camera log.");
-        await expect(page.getByRole("list").filter({ hasText: "Gate camera log · ds-k-gate" })).toBeVisible();
+        await expect(page.getByRole("radio", { name: "Gate camera log" })).toBeChecked();
+      },
+      "sharer",
+    );
+  });
+  test("CO8 (CS64, R90, rule 13): Change name with no script: the link by Enter, the name replaced by keys, Save by Enter, said once; an emptied name is refused and its summary link reaches the field", async ({ page }) => {
+    await withCases(
+      assets,
+      async (base) => {
+        await openCases(page, base, "/cases?case=k-harbour&settings=1");
+        await focusThenEnter(page, page.getByRole("link", { name: "Change name" }));
+        await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?case=k-harbour&settings=1&edit=name$`));
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Change the case's name");
+        const field = page.getByRole("textbox", { name: "Name" });
+        await field.focus();
+        await page.keyboard.press("ControlOrMeta+a");
+        await page.keyboard.press("Delete");
+        await page.keyboard.press("Tab");
+        await expect(page.getByRole("button", { name: "Save" })).toBeFocused();
+        await page.keyboard.press("Enter");
+        // Refused in words, nothing sent: the summary's link takes the focus to the field.
+        await expect(page.getByRole("alert")).toContainText("Enter the case's name");
+        await focusThenEnter(page, page.getByRole("link", { name: "Enter the case's name" }));
+        await expect(field).toBeFocused();
+        await page.keyboard.type("Harbour night watch");
+        await page.keyboard.press("Tab");
+        await expect(page.getByRole("button", { name: "Save" })).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?case=k-harbour&settings=1$`));
+        await expect(page.getByRole("status").filter({ hasText: "The case is now called Harbour night watch." })).toHaveCount(1);
       },
       "sharer",
     );

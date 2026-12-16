@@ -12,14 +12,12 @@ import { isDay, isList, isNumber, isObject, isText, optional } from "./packTrend
 
 export const RULES_PATH = "/rules";
 
-/** The inventory's six filtered columns, in React's order, each with the name its filter field is sent under. */
+/** The filters, one for each words column the table shows (the final prototype's All alert rules: Rule, About, State; group 4, gap row 15),
+ * each with the name its filter field is sent under. Matched against the shown words alone. */
 export const FILTERED = [
-  { key: "name", label: "Name" },
-  { key: "maker", label: "Maker" },
-  { key: "source", label: "Source" },
-  { key: "dataset", label: "Dataset" },
-  { key: "owner", label: "Owner" },
-  { key: "state", label: "Draft or live" },
+  { key: "name", label: "Rule" },
+  { key: "about", label: "About" },
+  { key: "state", label: "State" },
 ] as const;
 export type FilterKey = (typeof FILTERED)[number]["key"];
 
@@ -34,19 +32,27 @@ export const CONNECTORS: Record<string, string> = {
 };
 
 export const RULES_WORDS = {
-  title: "What raises alerts",
-  lede: "Every rule of this case and every watch of yours, with when each last fired and how its alerts were closed.",
-  caption: "Every rule and watch",
+  // Batch 9 (R52): the place's list is "All alert rules", the tree's leaf; "Alert rules", never "What raises alerts" or plain "Rules".
+  title: "All alert rules",
+  // The final prototype's All alert rules (step 6): its heading, Write a new rule, then the table, no lede of its own.
+  caption: "Every alert rule of this case",
   shown: (shown: number, all: number): string => `${shown} of ${all} shown. Counts are of the alerts you can see.`,
-  columns: ["Name", "Maker", "Source", "Dataset", "Owner", "Draft or live", "Expires", "Last fired", "Alerts, 30 days", "Not of interest"],
-  filterLegend: "Filter the rules and watches",
+  // Batch 9 (R52): About, the types each row covers (`server/rulesAbout.ts`), after its name, as the walkthrough v0.5 draws it.
+  // The final prototype's five columns (step 6): Raised is the alerts of the last 30 days.
+  columns: ["Rule", "About", "State", "Severity", "Raised"],
+  filterLegend: "Filter the rules",
   filterHint: "Each filter keeps the rows whose words in that column hold what you type. It filters only what is shown here.",
   filterLabel: (column: string): string => `Filter by ${column.toLowerCase()}`,
   filterButton: "Filter",
-  clearFilters: "Show every rule and watch",
+  clearFilters: "Show every rule",
   rule: "Rule",
   watch: "Watch",
-  states: { live: "Live", draft: "Draft", stopped: "Stopped" } as Record<string, string>,
+  // The final prototype's state tags: a live rule is Deployed.
+  states: { live: "Deployed", draft: "Draft: never runs", stopped: "Stopped" } as Record<string, string>,
+  stateTag: { live: "govuk-tag--green", draft: "govuk-tag--grey", stopped: "govuk-tag--red" } as Record<string, string>,
+  severities: { high: "High", medium: "Medium", low: "Low" } as Record<string, string>,
+  changesLink: "Changes to rules",
+  heldLink: "Held rows",
   none: "—",
   never: "Never",
   noneClosed: "none closed",
@@ -54,17 +60,21 @@ export const RULES_WORDS = {
   suppressedLink: (day: string): string => `One alert suppressed until ${day}`,
   suppressed: (by: string, reason: string): string => ` by ${by}: ${reason}`,
   someone: "someone",
-  noSources: "Nothing raises alerts in this case yet.",
-  noneMatch: "No rule or watch matches the filters.",
+  // Batch 4, REQ-040: an empty inventory says what to do next, and the page links to it.
+  noSources: "No alert rule raises alerts in this case yet.",
+  noneMatch: "No alert rule matches the filters.",
   listsTitle: "Screening lists",
+  /** Batch 9: All alert rules links to the screening lists' own view (the tree's Screening lists leaf) instead of repeating them. */
+  listsLink: "Screening lists",
   listsLede:
     "Each list is read through its connector from a file in the ingest folder. A new version re-screens every customer against the " +
     "entries that changed, and raises an alert for each new match — a suggestion for a person to confirm, never a finding.",
-  listsStudio: "Lists are subscribed to and refreshed in the Ingest Studio's Sources, not here.",
+  // Batch 4, REQ-050: the place is "Load data" on screen (the glossary).
+  listsStudio: "Lists are subscribed to and refreshed in Load data's Sources, not here.",
   listsCaption: "Screening lists and their versions",
   listColumns: ["List", "Version", "Entries", "Last update", "State", "Schedule"],
   noLists: "No screening list is subscribed yet.",
-  notYetRead: "Not yet read: it is refreshed in the Ingest Studio's Sources.",
+  notYetRead: "Not yet read: it is refreshed in Load data's Sources.",
   upToDate: "Up to date with its last refresh.",
   byHand: "By hand only",
   refreshed: (words: string, next: string | undefined): string => `Refreshed ${words}${next ? `; next ${next}` : ""}`,
@@ -73,8 +83,9 @@ export const RULES_WORDS = {
   licence: (licence: string): string => `Licence: ${licence}`,
   closed: (note: string): string => `Closed list: ${note}.`,
   syntheticOnly: (note: string | undefined): string => `Synthetic lists only: ${note ?? "a real copy of this list is not read"}.`,
-  unreadable: "What raises alerts could not be read just now. Nothing is shown. Try again in a few minutes.",
+  unreadable: "The alert rules could not be read just now. Nothing is shown. Try again in a few minutes.",
   back: "Back to Home",
+  newRule: "Write a new rule",
 } as const;
 
 export const rulesHref = (caseId: string): string => `${RULES_PATH}?case=${encodeURIComponent(caseId)}`;
@@ -91,6 +102,14 @@ export interface SourceView {
   /** The rule's or watch's own id: only ever in a link's address (RM2a2: a rule's name opens its page). */
   id: string;
   cells: Record<FilterKey, string>;
+  /** The severity its alerts are raised at, in words (the route's own: group 4); "—" from a Conduit that sends none. */
+  severity: string;
+  /** The state as the route sends it, for its tag's colour. */
+  state: string;
+  /** Batch 9: the row's kind as the route sends it (`rule`, `hotlist`, `watched_pattern`), for its About; never drawn. */
+  kind: string;
+  /** Batch 9: the types the row covers, in words (`server/rulesAbout.ts`), set once its reads are made. */
+  about?: string;
   isWatch: boolean;
   stoppedWhy: string | undefined;
   suppressed: SuppressedView[];
@@ -124,7 +143,8 @@ function isSource(s: unknown): boolean {
     optional(s, "last_fired_at", isDay, true) &&
     optional(s, "alerts_30_days", isNumber) &&
     optional(s, "not_of_interest", isNumber, true) &&
-    optional(s, "suppressed", (list) => isList(list) && list.every(isSuppressed))
+    optional(s, "suppressed", (list) => isList(list) && list.every(isSuppressed)) &&
+    optional(s, "severity", ONE_OF(["low", "medium", "high"]))
   );
 }
 
@@ -136,14 +156,15 @@ export function readSources(body: unknown): SourceView[] | undefined {
     const share = s["not_of_interest"];
     return {
       id: s["id"] as string,
+      // The shown words columns, which the filters match (`about` set once its reads are made: `server/rulesAbout.ts`).
       cells: {
         name: s["name"] as string,
-        maker: named(s["maker_name"]),
-        source: s["source"] === "rule" ? RULES_WORDS.rule : RULES_WORDS.watch,
-        dataset: isText(s["dataset_id"]) ? s["dataset_id"] : RULES_WORDS.none,
-        owner: named(s["owner_name"]),
+        about: "",
         state: RULES_WORDS.states[s["state"] as string] as string,
       },
+      severity: isText(s["severity"]) ? (RULES_WORDS.severities[s["severity"]] as string) : RULES_WORDS.none,
+      state: s["state"] as string,
+      kind: s["kind"] as string,
       isWatch: s["source"] === "watch",
       stoppedWhy: s["state"] === "stopped" && isText(s["stopped_why"]) ? s["stopped_why"] : undefined,
       suppressed: ((s["suppressed"] as Record<string, unknown>[] | undefined) ?? []).map((q) => ({

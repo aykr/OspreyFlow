@@ -1,0 +1,24 @@
+{#- A board drawn as a picture, above its tables (slice GG4e1; ADR-143 C6; scenario BD48 to BD55), included by `boards.njk`. The
+    server writes it from the view model (`server/views/boardPicture.ts`): nothing here needs a script and nothing in it moves. It is
+    one image with a short name, with nothing in it a keyboard stops on; the tables below carry the content. Positions and sizes are
+    attributes of the SVG, and every colour and dash is a class (`packages/design/primitives.css`): the page service's policy allows no inline
+    style (ADR-152 decision 8). It holds no id of any item or link, and each label is escaped text. The lines come first, so an item
+    stands over the ends of its links. A board too large to draw is said, and no part of it is drawn (rule 2). -#}
+{% if view.picture.kind == "picture" %}
+{% from "ui/canvasFrame.njk" import canvasFrame %}
+<div class="canvas-region" id="board-region">
+<div class="canvas-region__tools" hidden>{{ canvasFrame({ classes: "canvas-region__zoom" }) }}</div>
+<div class="canvas-region__scroll">
+<svg class="board-picture" role="img" aria-label="{{ words.pictureName }}" viewBox="0 0 {{ view.picture.width }} {{ view.picture.height }}" focusable="false">
+<rect class="board-picture__surface" x="0" y="0" width="{{ view.picture.width }}" height="{{ view.picture.height }}"/>
+{% for line in view.picture.lines %}<line class="board-picture__line{% if line.drawn %} board-picture__line--drawn{% endif %}" x1="{{ line.x1 }}" y1="{{ line.y1 }}" x2="{{ line.x2 }}" y2="{{ line.y2 }}"/>
+{% endfor %}{% for item in view.picture.items %}<rect class="board-picture__item{% if item.drawn %} board-picture__item--drawn{% endif %}{% if item.stand %} board-picture__item--{{ item.stand }}{% endif %}" x="{{ item.left }}" y="{{ item.top }}" width="{{ view.picture.box.width }}" height="{{ view.picture.box.height }}"/><text class="board-picture__label" x="{{ item.x }}" y="{{ item.y - 8 }}">{{ item.label }}</text><text class="board-picture__type" x="{{ item.x }}" y="{{ item.y + 14 }}">{{ item.typeLine }}</text>
+{% endfor %}</svg>
+</div>
+</div>
+<ul class="board-key" aria-label="{{ words.keyLabel }}">{% for k in words.key %}<li><span class="board-key__swatch board-key__swatch--{{ k.stand }}"></span>{{ k.text }}</li>
+{% endfor %}</ul>
+{% if standsUnread %}<p>{{ words.standsUnread }}</p>
+{% endif %}{% elif view.picture.kind == "too-large" %}
+<p>{{ words.pictureTooLarge }}</p>
+{% endif %}

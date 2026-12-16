@@ -18,7 +18,7 @@
  *  - each check above red against the real page with one thing changed                                                   -> EX21
  *  - a field neither drawn nor named as left out                                                                           -> EX22
  */
-import { FRAME_READS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
 import { GLASS_PLACE_STOPS } from "../support/frameRead.js";
 import { readFileSync } from "node:fs";
@@ -26,10 +26,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { casePartLinks } from "../../server/views/casePartsWords.js";
 
 import { PAGES } from "../../server/pageList.js";
 import { caseView } from "../../server/views/casesWords.js";
-import { CENSUS, REQUIRED } from "../../server/views/exploreWords.js";
+import { CENSUS, CONNECTIONS_WORDS, REQUIRED } from "../../server/views/exploreWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import { request } from "../support/http.js";
 import { SAME_NODE, wireNode } from "./exploreConduit.js";
@@ -116,12 +117,12 @@ describe("Find connections on the GOV.UK tree (scenario EX)", () => {
     const blank = await getAs(w, q(ROUTE_CASE));
     expect(blank.status).toBe(200);
     // The page's first render asks only for the case itself (its gate), and draws the form.
-    expect(calls(w.conduit)).toEqual([GATE(ROUTE_CASE), ...FRAME_READS]);
-    expect(focusable(blank.text).map((s) => `${s.tag}: ${s.text}`).slice(3)).toEqual(["input: ", "input: ", "button: Find matches", "a: Find paths", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(calls(w.conduit)).toEqual([GATE(ROUTE_CASE), ...CASE_FRAME_READS]);
+    expect(focusable(blank.text).map((s) => `${s.tag}: ${s.text}`).slice(4 + GLASS_PLACE_STOPS.length)).toEqual(["input: ", "input: ", "button: Find matches", "a: Find paths", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS]);
     w.conduit.calls.splice(0);
     const matched = await getAs(w, q(ROUTE_CASE, { from_name: "halloran", to_name: "clearwater", step: "match" }));
     expect(matched.status).toBe(200);
-    expect(calls(w.conduit)).toEqual([SUGGEST(ROUTE_CASE, "halloran"), SUGGEST(ROUTE_CASE, "clearwater"), ...FRAME_READS]);
+    expect(calls(w.conduit)).toEqual([SUGGEST(ROUTE_CASE, "halloran"), SUGGEST(ROUTE_CASE, "clearwater"), ...CASE_FRAME_READS]);
     expect(radiosOf(matched.text, "from")).toEqual([
       { label: "R. Halloran (Endpoint)", value: "r-halloran" },
       { label: "Halloran Logistics (Person)", value: "r-halloran-2" },
@@ -135,7 +136,7 @@ describe("Find connections on the GOV.UK tree (scenario EX)", () => {
     const found = await getAs(w, q(ROUTE_CASE, FIND("r-halloran", "r-clearwater")));
     expect(found.status).toBe(200);
     expect(bodyProblems(calls(w.conduit), [CONNECT(ROUTE_CASE, "r-halloran", "r-clearwater")])).toEqual([]);
-    expect(calls(w.conduit)).toHaveLength(1 + FRAME_READS.length);
+    expect(calls(w.conduit)).toHaveLength(1 + CASE_FRAME_READS.length);
     expect(mainText(found.text)).toContain("R. Halloran and Clearwater Freight are 2 degrees apart.");
     expect(routeGroups(found.text)).toEqual([{ heading: "At 2 degrees", said: [], routes: [TWO] }]);
     expect(linksOf(found.text).map((l) => l.text)).toContain("Show routes at 3 degrees");
@@ -166,7 +167,7 @@ describe("Find connections on the GOV.UK tree (scenario EX)", () => {
     expect(next?.href).toBe(`${q(ROUTE_CASE, FIND("r-halloran", "r-clearwater", { upto: "4" }))}#routes`);
     w.conduit.calls.splice(0);
     const four = await getAs(w, q(ROUTE_CASE, FIND("r-halloran", "r-clearwater", { upto: "4" })));
-    expect(calls(w.conduit)).toHaveLength(3 + FRAME_READS.length);
+    expect(calls(w.conduit)).toHaveLength(3 + CASE_FRAME_READS.length);
     expect(routeGroups(four.text).at(-1)).toEqual({ heading: "At 4 degrees", said: ["No route at exactly 4 degrees."], routes: [] });
     const eight = await getAs(w, q(ROUTE_CASE, FIND("r-halloran", "r-clearwater", { upto: "8" })));
     expect(routeGroups(eight.text).map((g) => g.heading)).toEqual(["At 2 degrees", "At 3 degrees", "At 4 degrees", "At 5 degrees", "At 6 degrees", "At 7 degrees", "At 8 degrees"]);
@@ -174,7 +175,7 @@ describe("Find connections on the GOV.UK tree (scenario EX)", () => {
     // A widening no further than the fewest is the fewest alone.
     w.conduit.calls.splice(0);
     const same = await getAs(w, q(ROUTE_CASE, FIND("r-halloran", "r-clearwater", { upto: "2" })));
-    expect(calls(w.conduit)).toHaveLength(1 + FRAME_READS.length);
+    expect(calls(w.conduit)).toHaveLength(1 + CASE_FRAME_READS.length);
     expect(routeGroups(same.text)).toHaveLength(1);
   });
 
@@ -229,10 +230,15 @@ describe("Find connections on the GOV.UK tree (scenario EX)", () => {
         expect(calls(w.conduit), caseId).toHaveLength(1);
       }
     }
+    // A reader of the case without the right to investigate (the routes' own 403 right_required): told which right, a 403, and shown
+    // nothing the routes hold, no match and no route; never the 404 page (REQ-044; the sweep, B8S1). The case itself was already
+    // answered for this reader (its gate), so saying the right tells nothing of it.
     const unrighted = await world({ rights: [] });
-    const nowhere = await getAs(unrighted, NOWHERE);
     for (const step of [{ from_name: "halloran", to_name: "clearwater", step: "match" }, FIND("r-halloran", "r-clearwater")]) {
-      expect(refusalProblems(await getAs(unrighted, q(ROUTE_CASE, step)), nowhere)).toEqual([]);
+      const res = await getAs(unrighted, q(ROUTE_CASE, step));
+      expect(res.status, JSON.stringify(step)).toBe(403);
+      expect(mainText(res.text)).toContain(CONNECTIONS_WORDS.noRight);
+      expect(mainText(res.text)).not.toMatch(/Halloran|Clearwater|Which is From|degrees? apart/);
     }
     const queries = [
       "",
@@ -322,6 +328,25 @@ describe("Find connections on the GOV.UK tree (scenario EX)", () => {
     expect(mainText(res.text)).toContain(refusalWords(401, undefined, ""));
   });
 
+  it("EX23 (PV-GRAPH item 5): the Inspector's Relationships: the form with From filled in, only the case's gate asked, nothing matched", async () => {
+    const w = await world();
+    w.conduit.calls.splice(0);
+    const res = await getAs(w, q(ROUTE_CASE, { from_name: "R. Halloran" }));
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('id="connections-from" name="from_name"');
+    expect(res.text).toMatch(/id="connections-from"[^>]*value="R\. Halloran"/);
+    expect(res.text).toMatch(/id="connections-to"[^>]*value=""/);
+    expect(calls(w.conduit)).toEqual([GATE(ROUTE_CASE), ...CASE_FRAME_READS]);
+    expect(structureProblems(res.text, [FORM])).toEqual([]);
+    // A To alone, or a From with an end chosen, is still not an address the page takes.
+    const unknown = await getAs(w, NOWHERE);
+    for (const extra of [{ to_name: "clearwater" }, { from_name: "halloran", from: "r-halloran" }] as Record<string, string>[]) {
+      w.conduit.calls.splice(0);
+      expect(refusalProblems(await getAs(w, q(ROUTE_CASE, extra)), unknown), JSON.stringify(extra)).toEqual([]);
+      expect(calls(w.conduit), JSON.stringify(extra)).toEqual([]);
+    }
+  });
+
   it("EX18: each step is whole in structure, needs no script, and its stops come in order", async () => {
     const w = await world();
     for (const step of [{}, { from_name: "halloran", to_name: "clearwater", step: "match" }, FIND("r-halloran", "r-clearwater", { upto: "3" }), FIND("r-halloran", "r-lonely")]) {
@@ -332,8 +357,10 @@ describe("Find connections on the GOV.UK tree (scenario EX)", () => {
     const matched = await getAs(w, q(ROUTE_CASE, { from_name: "halloran", to_name: "clearwater", step: "match" }));
     expect(focusable(matched.text).map((s) => `${s.tag}: ${s.text}`)).toEqual([
       "a: Skip to main content",
-      "button: Sign out",
+      "a: Home",
+      ...GLASS_PLACE_STOPS,
       "a: Your account",
+      "button: Sign out",
       "input: ",
       "input: ",
       "button: Find matches",
@@ -347,15 +374,10 @@ describe("Find connections on the GOV.UK tree (scenario EX)", () => {
       ...FOOTER_TAB_STOPS,
     ]);
     const found = await getAs(w, q(ROUTE_CASE, FIND("r-halloran", "r-clearwater")));
-    expect(focusable(found.text).map((s) => `${s.tag}: ${s.text}`).slice(3)).toEqual(["input: ", "input: ", "button: Find matches", "a: Show routes at 3 degrees", "a: Find paths", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(focusable(found.text).map((s) => `${s.tag}: ${s.text}`).slice(4 + GLASS_PLACE_STOPS.length)).toEqual(["input: ", "input: ", "button: Find matches", "a: Show routes at 3 degrees", "a: Find paths", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS]);
   });
 
-  it("EX19: the GOV.UK tree serves the page and the Default tree does not; the lists and the case page name it", async () => {
-    const d = await world({ tree: "default" });
-    const res = await getAs(d, q(ROUTE_CASE));
-    expect(res.status).toBe(404);
-    expect(withoutNonce(res.text)).toBe(withoutNonce((await getAs(d, NOWHERE)).text));
-    expect(calls(d.conduit)).toEqual([]);
+  it("EX19: the GOV.UK tree serves the page; the lists and the case page name it", async () => {
     const page = PAGES.find((p) => p.path === PATH);
     expect(page?.id).toBe("find-connections");
     expect(page?.trees).toEqual(["govuk"]);
@@ -366,10 +388,11 @@ describe("Find connections on the GOV.UK tree (scenario EX)", () => {
       { id: ROUTE_CASE, name: "Supplier routes", created_at: "2026-10-02T09:05:00Z", created_by: "acct", owning_unit: UNIT, domains: [], datasets: [] },
       { priority: "", requirements: [] },
       [],
-      [{ id: ROUTE_CASE, name: "Supplier routes", created_at: "2026-10-02T09:05:00Z", created_by: "acct", domains: [], tab_hidden: false, datasets: [], dataset_ids: [], level: "viewer" }],
+      [{ id: ROUTE_CASE, name: "Supplier routes", created_at: "2026-10-02T09:05:00Z", created_by: "acct", created_by_name: null, domains: [], tab_hidden: false, datasets: [], dataset_ids: [], level: "viewer" }],
     );
     expect(view?.connections).toBe(q(ROUTE_CASE));
-    expect(read(PAGES_DIR, "tree-govuk", "cases.njk")).toContain('<p><a href="{{ view.connections }}">{{ words.connections }}</a></p>');
+    // Slice C1: the case page's link comes from casePartsWords.ts and the pages served (case-parts.test.ts).
+    expect(casePartLinks("c", new Set(["/cases/connections"])).flatMap((g) => g.links.map((l) => l.href))).toEqual(["/cases/connections?case=c"]);
     const g = await world();
     for (const method of ["post", "put", "patch", "delete"] as const) {
       const r = await request(g.app)[method](q(ROUTE_CASE)).set("Cookie", g.cookie).set("X-CSRF-Token", g.csrf).type("form").send({ _csrf: g.csrf, from: "r-halloran", to: "r-clearwater" });
@@ -381,7 +404,7 @@ describe("Find connections on the GOV.UK tree (scenario EX)", () => {
   it("EX20: each read as the person with nothing of the browser's; markup drawn as text; a hidden end answers as an unknown one", async () => {
     const w = await world();
     const res = await getAs(w, q(ROUTE_CASE, { from_name: "<b>hal</b>", to_name: "clearwater", step: "match" })).set("Origin", "http://example.invalid").set("Referer", "http://example.invalid/x");
-    expect(w.conduit.calls).toHaveLength(2 + FRAME_READS.length);
+    expect(w.conduit.calls).toHaveLength(2 + CASE_FRAME_READS.length);
     for (const call of w.conduit.calls) {
       expect(call.headers["authorization"]).toBe(`Bearer ${w.reader.token}`);
       for (const header of ["cookie", "origin", "referer", "x-csrf-token"]) expect(call.headers[header], header).toBeUndefined();
@@ -479,3 +502,12 @@ function failedProblems(html: string): string[] {
   if (/<(ol|fieldset)\b|id="routes"/.test(main)) found.push("a failed read draws routes or matches");
   return found;
 }
+
+describe("the Case tab on How are these connected (izi 039)", () => {
+  it("CHP3: the connections page sits under Case, so the Case tab is marked current", async () => {
+    const w = await world();
+    const res = await getAs(w, q(ROUTE_CASE));
+    expect(res.status).toBe(200);
+    expect(/app-case-nav__case--here/.test(res.text), "Connections: the Case tab is marked current (uxf 024, izi 039)").toBe(true);
+  });
+});

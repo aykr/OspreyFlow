@@ -51,17 +51,17 @@ afterEach(async () => {
   while (open.length > 0) await open.pop()?.stop();
 });
 
-const LIST = `/studio/publish?case=${CASE_ID}`;
+const LIST = `/studio/publish?dataset=${DATASET}`;
 const page = (id: string): string => `${LIST}&pipeline=${id}`;
 const REFUSED = "Reading this pipeline is not available to you: it needs rights you do not hold, or the dataset is not one of yours.";
 const NOT_TESTED = "This draft hasn't passed Test since its last edit — run Test again before deploying.";
 
-const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\/div>\s*<\/main>/.exec(html)?.[1] ?? html;
+const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\/div>\s*<div class="studio-after">/.exec(html)?.[1] ?? html;
 const summaryOf = (html: string): string => textOf(/<div class="govuk-error-summary__body">([\s\S]*?)<\/div><\/div>/.exec(html)?.[1] ?? "");
 const bannerOf = (html: string): string => textOf(/<div class="govuk-notification-banner__content">([\s\S]*?)<\/div>/.exec(html.slice(html.indexOf("<main")))?.[1] ?? "");
 const buttonsOf = (html: string): string[] => [...placeOf(html).matchAll(/<button type="submit" class="govuk-button"[^>]*>([^<]*)<\/button>/g)].map((m) => m[1] as string);
 const writes = (w: World) => w.conduit.calls.filter((c) => c.method === "POST" && /\/ingest\/recipes\/[^/]+\/(publish|run)$/.test(c.path));
-const act = (w: World, pipeline: string, action: string, csrf?: string | false) => w.post("/studio/publish", { case: CASE_ID, pipeline, action }, csrf);
+const act = (w: World, pipeline: string, action: string, csrf?: string | false) => w.post("/studio/publish", { dataset: DATASET, pipeline, action }, csrf);
 
 describe("Publish on the GOV.UK tree (Scenario PB)", () => {
   it("PB1: a draft offers Deploy as vN and Deploy and run now; a deployed pipeline says deploying neither runs nor schedules, and offers Run now", async () => {
@@ -69,7 +69,8 @@ describe("Publish on the GOV.UK tree (Scenario PB)", () => {
     const res = await w.get(page("r1"));
     expect(res.status).toBe(200);
     const place = placeOf(res.text);
-    expect(place).toMatch(/<h2 class="govuk-heading-l">Deploy <span class="govuk-caption-m">Calls into events<\/span><\/h2>/);
+    expect(place).toMatch(/<h2 class="govuk-heading-m">Calls into events<\/h2>/);
+    expect(place, "the page's name is the frame's h1, said once (hand-off 025)").not.toMatch(/<h2[^>]*>\s*Deploy\b/);
     expect(place).toContain('<strong class="govuk-tag">Draft</strong>');
     expect(buttonsOf(res.text)).toEqual(["Deploy as v3", "Deploy and run now"]);
     expect(textOf(place)).not.toMatch(/schedul(e|ed) (it|now)|runs? it now/i);
@@ -79,28 +80,71 @@ describe("Publish on the GOV.UK tree (Scenario PB)", () => {
     expect(textOf(dp)).toContain("Deploying commits a version; it does not run it or schedule it.");
     expect(textOf(dp)).toContain("Runs on the file Test checked. If that file has changed since, or the source is another file, Run says so and loads nothing: run Test again first.");
     // Run now, and the schedule's Update (slice IS5e2: the schedule is on a deployed pipeline's page).
-    expect(buttonsOf(deployed.text)).toEqual(["Run now", "Update schedule"]);
+    // sol2 006: Test, then load replaces Run now (the pipeline choice, then the one button), and the schedule is under it.
+    expect(buttonsOf(deployed.text)).toEqual(["Test, then load", "Update schedule"]);
     // Needing attention: React's words, and nothing to deploy or run here (Reopen is IS5e3's); its schedule may still be set (IS5e2).
     const flagged = await w.get(page("r-flag"));
     expect(textOf(placeOf(flagged.text))).toContain("This pipeline needs attention: the ontology has changed since it was deployed");
     expect(buttonsOf(flagged.text)).toEqual(["Update schedule"]);
-    // With no pipeline chosen: the dataset's pipelines as links, none of another dataset.
+    // sol2 006: with no pipeline in the address the page opens on the first deployed one (else the first), so there is no list of links.
     const list = await w.get(LIST);
-    const links = [...placeOf(list.text).matchAll(/<li><a class="govuk-link" href="([^"]*)">([^<]*)<\/a><\/li>/g)].map((m) => [m[1], m[2]]);
-    expect(links).toEqual([
-      [`/studio/publish?case=${CASE_ID}&amp;pipeline=r1`, "Calls into events — draft (v3)"],
-      [`/studio/publish?case=${CASE_ID}&amp;pipeline=r2`, "Subscribers — deployed (v2)"],
+    expect(list.status).toBe(303);
+    expect(list.headers["location"]).toBe(`/studio/publish?dataset=${DATASET}&pipeline=r2`);
+    // One Pipeline choice holds the dataset's pipelines and none of another dataset's; the open one is selected.
+    const choice = placeOf(deployed.text);
+    expect(choice).toMatch(/<label[^>]*>\s*Pipeline\s*<\/label>/);
+    const options = [...choice.matchAll(/<option value="([^"]*)"( selected)?[^>]*>([^<]*)<\/option>/g)].map((m) => [m[1], m[2] !== undefined, (m[3] as string).trim()]);
+    expect(options).toEqual([
+      ["r1", false, "Calls into events"],
+      ["r2", true, "Subscribers"],
     ]);
-    expect(list.text).toMatch(/aria-current="page">3 Pipelines<\/a>/);
+    expect(choice).toContain(">Choose pipeline</button>");
+    expect(choice).not.toContain("All pipelines");
+    expect(deployed.text).toContain('<strong class="app-side-nav__current" aria-current="page">Run now and schedules</strong>');
+  });
+
+  it("PB-S3a (sol2 006): Test, then load posts the Test, then the run, in that order, and one banner names both", async () => {
+    const w = await make({ rights: [...ALL_RIGHTS, "verify_pipelines"] });
+    const done = await act(w, "r2", "test-load");
+    expect(done.status).toBe(303);
+    expect(w.conduit.calls.filter((c) => c.method === "POST" && /\/ingest\/recipes\/r2\/(verify|run)$/.test(c.path)).map((c) => c.path.split("/").pop())).toEqual(["verify", "run"]);
+    const after = bannerOf((await w.get(page("r2"))).text);
+    expect(after).toContain("Tested, then loaded.");
+    expect(after).toContain("Rows read: 120");
+  });
+
+  it("PB-S3b (sol2 006): a Test the Conduit refuses stops the load: the run is never sent, and the refusal is said", async () => {
+    // The default person holds no `verify_pipelines`: the Test is refused, as the real route refuses it.
+    const w = await make();
+    const refused = await act(w, "r2", "test-load");
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(w.conduit.calls.filter((c) => c.method === "POST" && /\/ingest\/recipes\/r2\/run$/.test(c.path))).toEqual([]);
+    expect(textOf(refused.text)).not.toContain("Tested, then loaded.");
+  });
+
+  it("PB-S4 (sol2 011): the page's one h1 is the leaf's name, Run now and schedules, for a deployed pipeline and a draft alike (it said Deploy)", async () => {
+    const w = await make();
+    for (const id of ["r2", "r1"]) {
+      const html = (await w.get(page(id))).text;
+      expect([...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => textOf(m[1] ?? ""))).toEqual(["Run now and schedules"]);
+      expect(/<title>[^<]*Run now and schedules/.test(html)).toBe(true);
+    }
+  });
+
+  it("PB-S3c (sol2 006): a draft is chosen on the same page, with its Deploy buttons and no Test, then load", async () => {
+    const w = await make();
+    const res = await w.get(page("r1"));
+    expect(buttonsOf(res.text)).toEqual(["Deploy as v3", "Deploy and run now"]);
+    expect(placeOf(res.text)).not.toContain("Test, then load");
   });
 
   it("PB2: Deploy posts one publish carrying the draft's own schedule and no other, then says the version deployed", async () => {
     const w = await make();
     const done = await act(w, "r1", "deploy");
     expect(done.status).toBe(303);
-    expect(done.headers["location"]).toBe(`/studio/publish?case=${CASE_ID}&pipeline=r1`);
+    expect(done.headers["location"]).toBe(`/studio/publish?dataset=${DATASET}&pipeline=r1`);
     expect(writes(w).map((c) => [c.path, JSON.parse(c.body)])).toEqual([
-      [`/v1/investigations/${CASE_ID}/ingest/recipes/r1/publish`, { schedule_cron: null, schedule_watch: null, schedule_timezone: null }],
+      [`/v1/datasets/${DATASET}/ingest/recipes/r1/publish`, { schedule_cron: null, schedule_watch: null, schedule_timezone: null }],
     ]);
     expect(writes(w)[0]?.headers["authorization"]).toBe(`Bearer ${w.me.token}`);
     const after = await w.get(page("r1"));
@@ -136,11 +180,11 @@ describe("Publish on the GOV.UK tree (Scenario PB)", () => {
     const w = await make();
     const done = await act(w, "r2", "run");
     expect(done.status).toBe(303);
-    expect(writes(w).map((c) => [c.path, JSON.parse(c.body)])).toEqual([[`/v1/investigations/${CASE_ID}/ingest/recipes/r2/run`, { source_location: null }]]);
-    expect(done.headers["location"]).toBe(`/studio/publish?case=${CASE_ID}&pipeline=r2`);
+    expect(writes(w).map((c) => [c.path, JSON.parse(c.body)])).toEqual([[`/v1/datasets/${DATASET}/ingest/recipes/r2/run`, { source_location: null }]]);
+    expect(done.headers["location"]).toBe(`/studio/publish?dataset=${DATASET}&pipeline=r2`);
     const said = bannerOf((await w.get(page("r2"))).text);
     expect(said).toBe(
-      "Ran: load load-7. Rows read: 120 Nodes created: 40 Nodes referenced: 12 Edges created: 75 Rows rejected: 1 Rows held for review: 2 — a reviewer releases or rejects them on the Runs tab or in Monitoring › Held rows Repeated caller held 2 rows for review.",
+      "Ran: load load-7. Rows read: 120 Nodes created: 40 Nodes referenced: 12 Edges created: 75 Rows rejected: 1 Rows held for review: 2 — a reviewer releases or rejects them in Runs, from the run that held them Repeated caller held 2 rows for review.",
     );
     const withheld = await make({}, { ...SEED(), reports: { r2: report({ withheld: true, rows_read: 0, nodes_created: 0, edges_created: 0, rejections: [], rows_held: 0, rule_notes: [] }) } });
     await act(withheld, "r2", "run");
@@ -156,7 +200,7 @@ describe("Publish on the GOV.UK tree (Scenario PB)", () => {
     expect(summaryOf(refused.text)).toBe("This source is marked above your clearance, so you can't load it. A loader cleared for its marking must run it.");
     for (const word of ["SECRET", "OFFICIAL-SENSITIVE", "TOP SECRET"]) expect(refused.text).not.toContain(word);
     // The pipeline's page is still drawn under it.
-    expect(buttonsOf(refused.text)).toEqual(["Run now", "Update schedule"]);
+    expect(buttonsOf(refused.text)).toEqual(["Test, then load", "Update schedule"]);
   });
 
   it("PB7: each other refusal is said in the screen's or the Conduit's words, never as a fault to try again", async () => {
@@ -233,7 +277,7 @@ describe("Publish on the GOV.UK tree (Scenario PB)", () => {
     const noRun = await make({ rights: ALL_RIGHTS.filter((r) => r !== "run_pipelines") });
     expect(placeOf((await noRun.get(page("r1"))).text)).toMatch(/value="deploy-run" disabled aria-describedby="why-deploy-run">Deploy and run now<\/button>\s*<p id="why-deploy-run" class="govuk-hint" data-why-not>You need Run pipelines\./);
     expect(placeOf((await noRun.get(page("r1"))).text)).toMatch(/<button type="submit" class="govuk-button" name="action" value="deploy">Deploy as v3<\/button>/);
-    expect(placeOf((await noRun.get(page("r2"))).text)).toMatch(/value="run" disabled aria-describedby="why-run">Run now<\/button>/);
+    expect(placeOf((await noRun.get(page("r2"))).text)).toMatch(/value="test-load" disabled aria-describedby="why-test-load">Test, then load<\/button>/);
     const forgedRun = await act(noRun, "r2", "run");
     expect(writes(noRun)).toHaveLength(1);
     expect(forgedRun.status).toBe(403);
@@ -255,11 +299,7 @@ describe("Publish on the GOV.UK tree (Scenario PB)", () => {
     const plain = (html: string): string =>
       html.replace(/nonce="[^"]*"/g, "").replace(/<meta name="csrf-token" content="[^"]*">/, "").replace(/name="_csrf" value="[^"]*"/g, "").split("r-elsewhere").join("r-none");
     expect(plain(elsewhere.text)).toBe(plain(nowhere.text));
-    // A viewer of the case: the draft reads, and a deploy posted is refused by the Conduit.
-    const viewer = await make({ cases: [caseRow({ level: "viewer" })] });
-    const asViewer = await act(viewer, "r1", "deploy");
-    expect(writes(viewer)).toHaveLength(1);
-    expect(asViewer.status).toBe(403);
+    // Through the dataset's own route no case level is asked (R102, FC14): a viewer's level is not a refusal any more.
   });
 
   it("PB9: an action without its anti-forgery token is refused, and the Conduit is never asked", async () => {

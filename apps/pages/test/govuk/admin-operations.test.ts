@@ -26,6 +26,7 @@ import { FRAME_READS } from "../support/frameRead.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { rightRefusalProblems } from "../batch5/support/refusal.js";
 import { OPERATE_SCHEDULES, operationsConduit, rollupBody, runView, scheduleBody } from "./adminOperationsConduit.js";
 import type { OperationsConduit, OperationsConduitOptions } from "./adminOperationsConduit.js";
 import type * as Real from "@ospreyflow/glass-shared";
@@ -145,6 +146,12 @@ describe("Admin › Operations (the govuk tree)", () => {
     expect(waiting?.rows[0]?.[3]).toBe("8 days Overdue");
     expect(waiting?.rows[1]?.[3]).toBe("1 day");
     expect(peopleProblems(res.text)).toEqual([]);
+    // uxf 013 (p76): the field holds the setting that is saved (the sentence above it says it), not an empty box.
+    const field = /<input[^>]*id="alert-days"[^>]*>/.exec(mainOf(res.text))?.[0] ?? "";
+    expect(field).toMatch(/value="\d+"/);
+    const saved = /Reviewers and administrators are alerted after (\d+) days?/.exec(textOf(mainOf(res.text)))?.[1];
+    expect(saved).toBeDefined();
+    expect(field).toContain(`value="${saved}"`);
     // Not recorded yet: none can wait, and no table.
     const none = await getAs(await world({ ageing: { alert_after_days: 5, rules: [], waiting: [], promotions_recorded: false } }), SECTION);
     expect(textOf(mainOf(none.text))).toContain(ADMIN_OPERATIONS_WORDS.notRecorded);
@@ -155,9 +162,11 @@ describe("Admin › Operations (the govuk tree)", () => {
     expect(peopleProblems(planted)).not.toEqual([]);
   });
 
+  // 0.7.5 batch 5 (slice A11; REQ-044): a refusal for want of a right now names the right (rightRefusalProblems); "the 404 page" in this
+  // title stays true only for an item the person may not see, a write the section has not, or a refusal that is not the right's.
   it("OP2: a person without the right: the ageing is refused, the 404 page, and nothing else is asked", async () => {
     const w = await world({ rights: ["manage_people"] });
-    expect(notFoundProblems(await getAs(w, SECTION), await getAs(w, NOWHERE))).toEqual([]);
+    expect(rightRefusalProblems(await getAs(w, SECTION), "operate_schedules")).toEqual([]);
     expect(calls(w.conduit)).toEqual(["GET /v1/admin/operations/ageing"]);
   });
 

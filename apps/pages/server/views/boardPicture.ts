@@ -1,7 +1,7 @@
 /**
  * A board drawn as a picture on its GOV.UK page (slice GG4e1; ADR-143 C6 and decision 4; ADR-152 decisions 5 and 8; scenario BD48 to
  * BD55): where each item stands, where each link's two ends are, and how tall the surface is. Pure: nothing here is a call, and no place
- * worked out here is written anywhere. The template (`tree-govuk/board-picture.njk`) writes what this gives, as attributes of an SVG;
+ * worked out here is written anywhere. The template (`views/board-picture.njk`) writes what this gives, as attributes of an SVG;
  * every colour and dash is a class of `packages/design/primitives.css`, which the pages' stylesheet is built from.
  *
  * **Drawn from the items given and from nothing else** (rule 3). The items and links are those the route sent this reader. A stored place
@@ -14,12 +14,12 @@
  * `clamp`). 0, 0 is a stored place like any other.
  *
  * **An item with no stored place** (a reference of a board made from a selection or a view, which saves no layout) stands on a grid:
- * columns 160 apart and rows 120 apart, filled left to right in the order sent, the first row 120 below the lowest stored place (at the
+ * columns 192 apart and rows 120 apart, filled left to right in the order sent, the first row 120 below the lowest stored place (at the
  * top when no item has one). When the grid does not fit, the surface grows taller; no item is moved onto another or left out (the
  * conductor's second answer of 28 November 2026).
  *
- * **Past 500 items no picture is drawn**, and the page says so (rule 2: never a part of the board). An item's box is 96 by 40, so one kept
- * at 0.05 or 0.95 is whole on the surface; a label longer than the box takes is cut with a mark, as the React board cuts one, and is
+ * **Past 500 items no picture is drawn**, and the page says so (rule 2: never a part of the board). An item's box is 160 by 52 (the prototype's), so a centre is kept
+ * far enough from every side for the box to be whole on the surface, as well as within 0.05 and 0.95; a label longer than the box takes is cut with a mark, as the React board cuts one, and is
  * whole in its table.
  */
 const SURFACE_WIDTH = 960;
@@ -27,23 +27,28 @@ const SURFACE_HEIGHT = 480;
 /** The surface's stored height (slice GG4e2): a place is kept as a fraction of it, as the React board keeps it; a picture grown
  * taller for its unplaced items keeps the same stored height. */
 export const BOARD_SURFACE_HEIGHT = SURFACE_HEIGHT;
-const GRID_COLUMN = 160;
+const GRID_COLUMN = 192;
 const GRID_ROW = 120;
 const PICTURE_LIMIT = 500;
-const ITEM_WIDTH = 96;
-const ITEM_HEIGHT = 40;
+const ITEM_WIDTH = 160;
+const ITEM_HEIGHT = 52;
 /** The most characters, by code point, written on an item's box. */
-const LABEL_LIMIT = 15;
+const LABEL_LIMIT = 20;
 
 export interface Place {
   x: number;
   y: number;
 }
 
+/** Where an item stands (the prototype's Board screen): in the dataset, or one a person added on a board, then verified, rejected or merged. */
+export type Stand = "dataset" | "added" | "verified" | "rejected" | "merged";
+
 export interface PictureNode {
   id: string;
   label: string;
   drawn: boolean;
+  /** The item's type, said on its box under its name. */
+  type?: string;
 }
 
 export interface PictureLink {
@@ -60,6 +65,9 @@ export interface PictureItem {
   top: number;
   label: string;
   drawn: boolean;
+  /** The line under the name: the type, and where the item stands once the submissions were read (`withStands`). */
+  typeLine: string;
+  stand: Stand | undefined;
 }
 
 export interface PictureLine {
@@ -78,7 +86,7 @@ export type BoardPicture =
 const rounded = (value: number): number => Math.round(value * 100) / 100;
 
 /** A stored fraction on a side of the surface, kept where the React board keeps it. */
-const onSide = (value: number, side: number): number => rounded(Math.min(0.95, Math.max(0.05, value)) * side);
+const onSide = (value: number, side: number, half: number): number => rounded(Math.min(side - half, Math.max(half, Math.min(0.95, Math.max(0.05, value)) * side)));
 
 function written(label: string): string {
   const characters = [...label];
@@ -92,10 +100,15 @@ export function boardPicture(nodes: readonly PictureNode[], links: readonly Pict
   const stored = new Map<string, Place>();
   for (const node of nodes) {
     const kept = Object.hasOwn(layout, node.id) ? layout[node.id] : undefined;
-    if (kept !== undefined) stored.set(node.id, { x: onSide(kept.x, SURFACE_WIDTH), y: onSide(kept.y, SURFACE_HEIGHT) });
+    if (kept !== undefined) stored.set(node.id, { x: onSide(kept.x, SURFACE_WIDTH, ITEM_WIDTH / 2), y: onSide(kept.y, SURFACE_HEIGHT, ITEM_HEIGHT / 2) });
   }
+  // A stored layout that stands items on each other (a board saved with every item at one place) cannot be read, so the picture draws every item
+  // on the grid instead, as an item with no stored place; nothing is written (hand-off 008: the board opens with every item in view).
+  const placed = [...stored.values()];
+  const piled = placed.some((p, i) => placed.some((q, k) => k > i && Math.abs(p.x - q.x) < ITEM_WIDTH * 0.25 && Math.abs(p.y - q.y) < ITEM_HEIGHT * 0.25));
+  if (piled) stored.clear();
   const firstRow = stored.size === 0 ? GRID_ROW / 2 : [...stored.values()].reduce((lowest, place) => Math.max(lowest, place.y), 0) + GRID_ROW;
-  const columns = SURFACE_WIDTH / GRID_COLUMN;
+  const columns = Math.floor(SURFACE_WIDTH / GRID_COLUMN);
   const places = new Map<string, Place>();
   let onGrid = 0;
   let height = SURFACE_HEIGHT;
@@ -107,7 +120,7 @@ export function boardPicture(nodes: readonly PictureNode[], links: readonly Pict
       height = Math.max(height, rounded(place.y + GRID_ROW / 2));
     }
     places.set(node.id, place);
-    return { x: place.x, y: place.y, left: rounded(place.x - ITEM_WIDTH / 2), top: rounded(place.y - ITEM_HEIGHT / 2), label: written(node.label), drawn: node.drawn };
+    return { x: place.x, y: place.y, left: rounded(place.x - ITEM_WIDTH / 2), top: rounded(place.y - ITEM_HEIGHT / 2), label: written(node.label), drawn: node.drawn, typeLine: written(node.type ?? ""), stand: undefined };
   });
   const lines: PictureLine[] = [];
   for (const link of links) {

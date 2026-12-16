@@ -3,9 +3,11 @@
 export type Query = string;
 export type Limit = number;
 export type Group = string | null;
+export type Groups = string[] | null;
 export type Datasets = string[] | null;
 export type DateFrom = string | null;
 export type DateTo = string | null;
+export type Where = "everything" | "dataset" | "added";
 export type Page = number;
 export type PageSize = number | null;
 
@@ -16,6 +18,7 @@ export interface SearchPageRequest {
   query: Query;
   limit?: Limit;
   group?: Group;
+  groups?: Groups;
   filters?: SearchFilters;
   page?: Page;
   page_size?: PageSize;
@@ -25,5 +28,6 @@ export interface SearchFilters {
   datasets?: Datasets;
   date_from?: DateFrom;
   date_to?: DateTo;
+  where?: Where;
   [k: string]: unknown;
 }

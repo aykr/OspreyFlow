@@ -1,0 +1,602 @@
+{
+ "gazetteer": {
+  "entities": [
+   {
+    "name": "Person",
+    "cls": "Person",
+    "fresh": false
+   },
+   {
+    "name": "Endpoint",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Device",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Location",
+    "cls": "Location",
+    "fresh": false
+   },
+   {
+    "name": "Organisation",
+    "cls": "Organisation",
+    "fresh": false
+   },
+   {
+    "name": "Event",
+    "cls": "Event",
+    "fresh": false
+   },
+   {
+    "name": "Document",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Vehicle",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Asset",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Alert",
+    "cls": "Event",
+    "fresh": false
+   }
+  ],
+  "links": [
+   {
+    "name": "COMMUNICATED_WITH",
+    "from": "Endpoint",
+    "to": "Endpoint",
+    "fresh": false
+   },
+   {
+    "name": "USES",
+    "from": "Person",
+    "to": "Endpoint",
+    "fresh": false
+   },
+   {
+    "name": "USES",
+    "from": "Person",
+    "to": "Device",
+    "fresh": false
+   },
+   {
+    "name": "USES",
+    "from": "Organisation",
+    "to": "Endpoint",
+    "fresh": false
+   },
+   {
+    "name": "USES",
+    "from": "Organisation",
+    "to": "Device",
+    "fresh": false
+   },
+   {
+    "name": "VERIFIED_BY",
+    "from": "Person",
+    "to": "Document",
+    "fresh": false
+   },
+   {
+    "name": "VERIFIED_BY",
+    "from": "Organisation",
+    "to": "Document",
+    "fresh": false
+   },
+   {
+    "name": "PRESENT_AT",
+    "from": "Person",
+    "to": "Location",
+    "fresh": false
+   },
+   {
+    "name": "PRESENT_AT",
+    "from": "Device",
+    "to": "Location",
+    "fresh": false
+   },
+   {
+    "name": "PRESENT_AT",
+    "from": "Vehicle",
+    "to": "Location",
+    "fresh": false
+   },
+   {
+    "name": "KEEPER_OF",
+    "from": "Person",
+    "to": "Vehicle",
+    "fresh": false
+   },
+   {
+    "name": "HOLDS",
+    "from": "Device",
+    "to": "Document",
+    "fresh": false
+   },
+   {
+    "name": "HOLDS",
+    "from": "Endpoint",
+    "to": "Document",
+    "fresh": false
+   },
+   {
+    "name": "HOLDS",
+    "from": "Person",
+    "to": "Document",
+    "fresh": false
+   },
+   {
+    "name": "HOLDS",
+    "from": "Organisation",
+    "to": "Document",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Person",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Organisation",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Vehicle",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Device",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Location",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Asset",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Endpoint",
+    "fresh": false
+   },
+   {
+    "name": "ASSOCIATE_OF",
+    "from": "Person",
+    "to": "Person",
+    "fresh": false
+   },
+   {
+    "name": "FAMILY_OF",
+    "from": "Person",
+    "to": "Person",
+    "fresh": false
+   },
+   {
+    "name": "MEMBER_OF",
+    "from": "Person",
+    "to": "Organisation",
+    "fresh": false
+   },
+   {
+    "name": "TRANSACTED",
+    "from": "Asset",
+    "to": "Asset",
+    "fresh": false
+   },
+   {
+    "name": "TRANSACTED",
+    "from": "Asset",
+    "to": "Endpoint",
+    "fresh": false
+   },
+   {
+    "name": "TRANSACTED",
+    "from": "Endpoint",
+    "to": "Asset",
+    "fresh": false
+   },
+   {
+    "name": "TRANSACTED",
+    "from": "Endpoint",
+    "to": "Endpoint",
+    "fresh": false
+   },
+   {
+    "name": "PAIRED_WITH",
+    "from": "Endpoint",
+    "to": "Device",
+    "fresh": false
+   }
+  ]
+ },
+ "pid": {
+  "entities": [
+   {
+    "name": "Person",
+    "cls": "Person",
+    "fresh": false
+   },
+   {
+    "name": "Endpoint",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Device",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Location",
+    "cls": "Location",
+    "fresh": false
+   },
+   {
+    "name": "Organisation",
+    "cls": "Organisation",
+    "fresh": false
+   },
+   {
+    "name": "Event",
+    "cls": "Event",
+    "fresh": false
+   },
+   {
+    "name": "Document",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Vehicle",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Asset",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Alert",
+    "cls": "Event",
+    "fresh": false
+   },
+   {
+    "name": "Incident",
+    "cls": "Event",
+    "fresh": false
+   },
+   {
+    "name": "Establishment",
+    "cls": "Organisation",
+    "fresh": false
+   },
+   {
+    "name": "SimCard",
+    "cls": "Object"
+   }
+  ],
+  "links": [
+   {
+    "name": "COMMUNICATED_WITH",
+    "from": "Endpoint",
+    "to": "Endpoint",
+    "fresh": false
+   },
+   {
+    "name": "USES",
+    "from": "Person",
+    "to": "Endpoint",
+    "fresh": false
+   },
+   {
+    "name": "USES",
+    "from": "Person",
+    "to": "Device",
+    "fresh": false
+   },
+   {
+    "name": "USES",
+    "from": "Organisation",
+    "to": "Endpoint",
+    "fresh": false
+   },
+   {
+    "name": "USES",
+    "from": "Organisation",
+    "to": "Device",
+    "fresh": false
+   },
+   {
+    "name": "VERIFIED_BY",
+    "from": "Person",
+    "to": "Document",
+    "fresh": false
+   },
+   {
+    "name": "VERIFIED_BY",
+    "from": "Organisation",
+    "to": "Document",
+    "fresh": false
+   },
+   {
+    "name": "PRESENT_AT",
+    "from": "Person",
+    "to": "Location",
+    "fresh": false
+   },
+   {
+    "name": "PRESENT_AT",
+    "from": "Device",
+    "to": "Location",
+    "fresh": false
+   },
+   {
+    "name": "PRESENT_AT",
+    "from": "Vehicle",
+    "to": "Location",
+    "fresh": false
+   },
+   {
+    "name": "KEEPER_OF",
+    "from": "Person",
+    "to": "Vehicle",
+    "fresh": false
+   },
+   {
+    "name": "HOLDS",
+    "from": "Device",
+    "to": "Document",
+    "fresh": false
+   },
+   {
+    "name": "HOLDS",
+    "from": "Endpoint",
+    "to": "Document",
+    "fresh": false
+   },
+   {
+    "name": "HOLDS",
+    "from": "Person",
+    "to": "Document",
+    "fresh": false
+   },
+   {
+    "name": "HOLDS",
+    "from": "Organisation",
+    "to": "Document",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Person",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Organisation",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Vehicle",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Device",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Location",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Asset",
+    "fresh": false
+   },
+   {
+    "name": "DEPICTS",
+    "from": "Document",
+    "to": "Endpoint",
+    "fresh": false
+   },
+   {
+    "name": "ASSOCIATE_OF",
+    "from": "Person",
+    "to": "Person",
+    "fresh": false
+   },
+   {
+    "name": "FAMILY_OF",
+    "from": "Person",
+    "to": "Person",
+    "fresh": false
+   },
+   {
+    "name": "MEMBER_OF",
+    "from": "Person",
+    "to": "Organisation",
+    "fresh": false
+   },
+   {
+    "name": "TRANSACTED",
+    "from": "Asset",
+    "to": "Asset",
+    "fresh": false
+   },
+   {
+    "name": "TRANSACTED",
+    "from": "Asset",
+    "to": "Endpoint",
+    "fresh": false
+   },
+   {
+    "name": "TRANSACTED",
+    "from": "Endpoint",
+    "to": "Asset",
+    "fresh": false
+   },
+   {
+    "name": "TRANSACTED",
+    "from": "Endpoint",
+    "to": "Endpoint",
+    "fresh": false
+   },
+   {
+    "name": "PAIRED_WITH",
+    "from": "Endpoint",
+    "to": "Device",
+    "fresh": false
+   },
+   {
+    "name": "USED_AS",
+    "from": "Vehicle",
+    "to": "Event",
+    "fresh": false
+   },
+   {
+    "name": "USED_AS",
+    "from": "Device",
+    "to": "Event",
+    "fresh": false
+   },
+   {
+    "name": "USED_AS",
+    "from": "Asset",
+    "to": "Event",
+    "fresh": false
+   },
+   {
+    "name": "USED_AS",
+    "from": "Endpoint",
+    "to": "Event",
+    "fresh": false
+   },
+   {
+    "name": "ROLE_IN",
+    "from": "Person",
+    "to": "Event",
+    "fresh": false
+   },
+   {
+    "name": "ROLE_IN",
+    "from": "Person",
+    "to": "Incident",
+    "fresh": false
+   },
+   {
+    "name": "ROLE_IN",
+    "from": "Organisation",
+    "to": "Event",
+    "fresh": false
+   },
+   {
+    "name": "ROLE_IN",
+    "from": "Organisation",
+    "to": "Incident",
+    "fresh": false
+   },
+   {
+    "name": "SHARED_CELL_WITH",
+    "from": "Person",
+    "to": "Person",
+    "fresh": false
+   },
+   {
+    "name": "CO_DEFENDANT_OF",
+    "from": "Person",
+    "to": "Person",
+    "fresh": false
+   },
+   {
+    "name": "IN_CONFLICT_WITH",
+    "from": "Person",
+    "to": "Person",
+    "fresh": false
+   },
+   {
+    "name": "VISITED",
+    "from": "Person",
+    "to": "Person",
+    "fresh": false
+   },
+   {
+    "name": "HELD_AT",
+    "from": "Person",
+    "to": "Establishment",
+    "fresh": false
+   },
+   {
+    "name": "PART_OF",
+    "from": "Location",
+    "to": "Location",
+    "fresh": false
+   },
+   {
+    "name": "PART_OF",
+    "from": "Location",
+    "to": "Establishment",
+    "fresh": false
+   },
+   {
+    "name": "ADJOINS",
+    "from": "Location",
+    "to": "Location",
+    "fresh": false
+   },
+   {
+    "name": "USED_BY",
+    "from": "Location",
+    "to": "Location",
+    "fresh": false
+   },
+   {
+    "name": "OCCURRED_AT",
+    "from": "Incident",
+    "to": "Location",
+    "fresh": false
+   },
+   {
+    "name": "PASSES_ITEMS_TO",
+    "from": "Person",
+    "to": "Person",
+    "fresh": false
+   }
+  ]
+ }
+}

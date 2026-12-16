@@ -3,42 +3,47 @@
     this page). No script. The words are `server/views/batchWords.ts`'s. -#}
 {% extends "layout.njk" %}
 {% block content %}
-<h1>{{ title }}</h1>
+<h1 class="govuk-heading-l">{{ title }}</h1>
 {% if view.kind == "form" %}
 {% if view.counted %}
-<div class="govuk-inset-text" id="add-counts" role="status"><p>{{ view.counted.said }}</p></div>
+<div class="govuk-inset-text" id="add-counts" role="status"><p class="govuk-body">{{ view.counted.said }}</p></div>
 {% if view.counted.addThem %}<form method="post" action="{{ view.action }}">
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="step" value="add">
-<button type="submit" class="btn">{{ view.counted.addThem }}</button>
-</form>{% else %}<p>{{ words.nothingToAdd }}</p>{% endif %}
-<p><a href="{{ view.startAgain }}">{{ words.startAgain }}</a></p>
+<button type="submit" class="govuk-button">{{ view.counted.addThem }}</button>
+</form>{% else %}<p class="govuk-body">{{ words.nothingToAdd }}</p>{% endif %}
+<p class="govuk-body"><a class="govuk-link" href="{{ view.startAgain }}">{{ words.startAgain }}</a></p>
 {% else %}
-<p>{{ words.lede }}</p>
+<p class="govuk-body">{{ words.lede }}</p>
+<p class="govuk-body">{{ words.notRead }}</p>
 <form method="post" action="{{ view.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="step" value="count">
-<label class="label" for="add-identifiers">{{ words.label }}</label>
-<p id="add-identifiers-hint">{{ words.hint }}</p>
-<textarea class="input" id="add-identifiers" name="identifiers" rows="10" aria-describedby="add-identifiers-hint"></textarea>
-<p><input type="checkbox" id="add-with-links" name="with_links" value="yes"> <label for="add-with-links">{{ words.withLinks }}</label></p>
-<button type="submit" class="btn">{{ words.count }}</button>
+<div class="govuk-form-group">
+<label class="govuk-label govuk-label--m" for="add-identifiers">{{ words.label }}</label>
+<p class="govuk-hint" id="add-identifiers-hint">{{ words.hint }}</p>
+<textarea class="govuk-textarea" id="add-identifiers" name="identifiers" rows="6" aria-describedby="add-identifiers-hint"></textarea>
+</div>
+<div class="govuk-form-group"><div class="govuk-checkboxes govuk-checkboxes--small" data-module="govuk-checkboxes"><div class="govuk-checkboxes__item">
+<input class="govuk-checkboxes__input" type="checkbox" id="add-with-links" name="with_links" value="yes">
+<label class="govuk-label govuk-checkboxes__label" for="add-with-links">{{ words.withLinks }}</label>
+</div></div></div>
+<button type="submit" class="govuk-button">{{ words.count }}</button>
 </form>
 {% endif %}
-<p><a href="{{ view.toGraph }}">{{ words.toGraph }}</a></p>
+<p class="govuk-body"><a class="govuk-link" href="{{ view.toGraph }}">{{ words.toGraph }}</a></p>
 {% elif view.kind == "cap" %}
 <div class="govuk-error-summary" role="alert"><h2>{{ words.capTitle }}</h2><p>{{ view.says }}</p><p>{{ words.nothingAdded }}</p></div>
-<p><a href="{{ view.saveSmaller }}">{{ words.saveSmaller }}</a></p>
-<p><a href="{{ view.again }}">{{ words.fewer }}</a></p>
-<p><a href="{{ view.toGraph }}">{{ words.toGraph }}</a></p>
+<p class="govuk-body"><a class="govuk-link" href="{{ view.again }}">{{ words.fewer }}</a></p>
+<p class="govuk-body"><a class="govuk-link" href="{{ view.toGraph }}">{{ words.toGraph }}</a></p>
 {% elif view.kind == "said" %}
 <div class="govuk-error-summary" role="alert"><p>{{ view.says }}</p></div>
-<p><a href="{{ view.again }}">{{ words.startAgain }}</a></p>
-<p><a href="{{ view.toGraph }}">{{ words.toGraph }}</a></p>
+<p class="govuk-body"><a class="govuk-link" href="{{ view.again }}">{{ words.startAgain }}</a></p>
+<p class="govuk-body"><a class="govuk-link" href="{{ view.toGraph }}">{{ words.toGraph }}</a></p>
 {% elif view.kind == "ended" %}
 <div class="govuk-error-summary" role="alert"><p>{{ ended }}</p></div>
 {% else %}
-{% if view.toGraph %}<p><a href="{{ view.toGraph }}">{{ words.toGraph }}</a></p>{% endif %}
+{% if view.toGraph %}<p class="govuk-body"><a class="govuk-link" href="{{ view.toGraph }}">{{ words.toGraph }}</a></p>{% endif %}
 {% endif %}
-<p><a href="/">{{ words.back }}</a></p>
+<p class="govuk-body"><a class="govuk-link" href="/">{{ words.back }}</a></p>
 {% endblock %}

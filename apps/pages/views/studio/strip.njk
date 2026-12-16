@@ -1,0 +1,3 @@
+{#- Load data's strip: the seven sections, in order, each its page on this dataset (`server/views/loadDataNav.ts`); the open page's section marked. One partial for the frame and for the pages that draw their own frame (the Pipeline editor); the drawing is the pack's `ui/loadDataFrame.njk` (UX foundations, pattern 1). Needs `f.nav` and `navWords`. -#}
+{% from "ui/loadDataFrame.njk" import loadDataSteps, loadDataGuide %}
+{% if f.nav %}{{ loadDataSteps({ title: navWords.stepsTitle, label: navWords.stepsLabel, steps: f.nav.steps }) }}{% endif %}{% if f.guide %}{{ loadDataGuide(f.guide) }}{% endif %}

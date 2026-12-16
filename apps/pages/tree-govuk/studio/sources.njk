@@ -4,6 +4,7 @@
     "Files added to the dataset", *Add files*, a link to the case's add-a-file form (GG3e). A refusal is one sentence; a read that failed, or an answer the page cannot read whole, is an error summary and never
     "none". Complete without a script. The words are `server/views/studioSourcesWords.ts`'s. -#}
 {% extends "studio/frame.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block place %}
 {% if not f.datasetId %}
 <p class="govuk-body">{{ sw.noDataset }}</p>
@@ -12,22 +13,24 @@
 {% elif sv.kind == "unreadable" %}
 <div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ sv.problem }}</p></div></div>
 {% elif sv.kind == "list" %}
+{% include "studio/sources-registered-banner.njk" %}
 <p class="govuk-body">{{ sw.intro }}</p>
 {% if sv.rows | length == 0 %}<h2 class="govuk-heading-m">{{ sw.caption }}</h2>
 <p class="govuk-body">{{ sw.noSources }}</p>
-{% else %}<table class="govuk-table">
+{% else %}{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--m">{{ sw.caption }}</caption>
-<thead class="govuk-table__head"><tr class="govuk-table__row">{% for c in sw.columns %}<th scope="col" class="govuk-table__header">{{ c }}</th>{% endfor %}</tr></thead>
+<thead class="govuk-table__head"><tr class="govuk-table__row">{% for c in sw.columns %}<th scope="col" class="govuk-table__header">{{ c }}</th>{% endfor %}<th scope="col" class="govuk-table__header"><span class="govuk-visually-hidden">{{ sw.registrationHeader }}</span></th></tr></thead>
 <tbody class="govuk-table__body">
-{% for r in sv.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header"><a class="govuk-link" href="{{ r.href }}">{{ r.name }}</a></th>{% for cell in r.cells %}<td class="govuk-table__cell">{{ cell }}</td>{% endfor %}</tr>
+{% for r in sv.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{% if r.href %}<a class="govuk-link" href="{{ r.href }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</th><td class="govuk-table__cell">{{ r.file }}</td><td class="govuk-table__cell">{% if r.columnsHref %}<a class="govuk-link" href="{{ r.columnsHref }}">{{ sw.columnsLink }}<span class="govuk-visually-hidden"> of {{ r.name }}</span></a>{% else %}{{ sw.notYet }}{% endif %}</td><td class="govuk-table__cell">{{ r.marking or "\u2014" }}</td><td class="govuk-table__cell">{{ r.refresh or "\u2014" }}</td><td class="govuk-table__cell">{% if r.registerHref %}<a class="govuk-button govuk-button--secondary govuk-!-margin-bottom-0" role="button" draggable="false" data-module="govuk-button" href="{{ r.registerHref }}">{{ sw.register }}<span class="govuk-visually-hidden"> {{ r.file }}</span></a>{% else %}<strong class="govuk-tag">{{ sw.registered }}</strong>{% endif %}</td></tr>
 {% endfor %}</tbody>
-</table>
+</table>{% endcall %}
 {% endif %}
+{% include "studio/sources-unregistered.njk" %}
 <p class="govuk-body"><a class="govuk-link" href="{{ sv.registerHref }}">{{ rw.register }}</a></p>
 <p class="govuk-body"><a class="govuk-link" href="{{ sv.listsHref }}">{{ rw.screeningLists }}</a></p>
 <p class="govuk-body"><a class="govuk-link" href="{{ sv.connectHref }}">{{ rw.startPipeline }}</a></p>
-<h2 class="govuk-heading-m">{{ rw.addFilesHeading }}</h2>
+{% if sv.addFilesHref %}<h2 class="govuk-heading-m">{{ rw.addFilesHeading }}</h2>
 <p class="govuk-body">{{ rw.addFilesNote }}</p>
 <p class="govuk-body"><a class="govuk-link" href="{{ sv.addFilesHref }}">{{ rw.addFiles }}</a></p>
-{% endif %}
+{% endif %}{% endif %}
 {% endblock %}

@@ -20,13 +20,35 @@
  */
 import { TYPOLOGY_LABELS } from "@ospreyflow/glass-shared";
 
+/** A right as the page says it: `investigate` is "the right to investigate", `trace_ownership` "the right to trace ownership". */
+export const rightWords = (right: string): string => `the right to ${right.replace(/_/g, " ")}`;
+
+/** The right a 403 `right_required` names (`require_right` in `services/api/app.py`), when it is a right's plain code; else `undefined`. */
+export function rightRequired(body: unknown): string | undefined {
+  const detail = isObject(body) ? body["detail"] : undefined;
+  if (!isObject(detail) || detail["error"] !== "right_required") return undefined;
+  const right = detail["right"];
+  return typeof right === "string" && /^[a-z][a-z_]{0,63}$/.test(right) ? right : undefined;
+}
+
 /** One page of results, the React results page's size (`apps/workspace/src/search/SearchResults.tsx`, `RESULTS_PAGE_SIZE`). */
 export const PAGE_SIZE = 20;
 
 export const SEARCH_WORDS = {
-  title: "Search this case",
-  errorTitle: "Error: Search this case",
+  // The governing prototype's search screen (6 December 2026): the page is the results; the words are the frame's Search's.
+  title: "Search results",
+  /** The page's own leaf in Where you are, after the case (the final prototype: "Analyse networks › ‹case› › Search results"). */
+  whereHere: "Search results",
+  // Slice DS: each result links to its item's documents, the dossier page, when the service serves it.
+  documents: "Documents",
+  dossier: (name: string): string => `Documents that mention ${name}`,
+  errorTitle: "Error: Search results",
   lede: "Search the records this case reads. This page only shows what is found.",
+  againFor: (q: string): string => `For “${q}”. To search again, use the search bar at the top of the page.`,
+  againNone: "Search this case with the search bar at the top of the page.",
+  filters: "Show",
+  filterPanel: "Filter the results",
+  filter: "Filter",
   words: "Words to search for",
   group: "Group",
   all: "All",
@@ -35,7 +57,8 @@ export const SEARCH_WORDS = {
   keptDataset: (n: number): string => `A dataset you chose (${n}), not offered with these results`,
   from: "From date",
   to: "To date",
-  dateHint: "Year, month and day, for example 2026-11-30",
+  // REQ-013: each date is a day, a month and a year, side by side, under its legend (the pack's date input, which names the parts).
+  dateHint: "For example, 30 11 2026",
   search: "Search",
   results: "Results",
   limited: "Results are limited.",
@@ -43,7 +66,30 @@ export const SEARCH_WORDS = {
   foundInGroup: (count: string, group: string): string => `Found ${count} in all groups. This table lists one group: ${group}.`,
   dated: (earliest: string, latest: string): string => `The matches are dated from ${earliest} to ${latest}.`,
   caption: (query: string): string => `Results for ‘${query}’`,
-  columns: ["Result", "Type", "Why it matched", "Passage", "Date", "Datasets"],
+  // The prototype's Search results: one table for each type, so the type is the heading and no column. The last column holds the
+  // action (Show, or Add to the graph) and has no heading of its own.
+  columns: ["Name", "Why it matched", "Source", "Marking", "On the graph"],
+  actionColumn: "Action",
+  onGraph: { yes: "Yes", no: "No", added: "Added in this case" },
+  show: "Show",
+  showLabel: (name: string): string => `Show ${name} on the graph`,
+  whereFrom: "Where from",
+  whereOptions: [
+    { value: "everything", label: "Everything" },
+    { value: "dataset", label: "The dataset only" },
+    { value: "added", label: "Added in this case only" },
+  ],
+  moreFilters: "More filters",
+  clearance: "You see only what your clearance and codes allow; nothing hints at the rest.",
+  noResults: (q: string): string =>
+    `No results for “${q}” in this case. Check the spelling, try part of a name or number, or look across your cases. You see only what your clearance and codes allow.`,
+  // 0.7.5 group 2 (the prototype's Search results): two tabs, "In this case" here and "Across your cases", which looks at case names alone
+  // (the cases page's own search), and the results under a heading for each type.
+  tabsLabel: "Where to search",
+  tabHere: "In this case",
+  tabAcross: "Across your cases",
+  groupCaption: (type: string, caption: string): string => `${type}: ${caption}`,
+  groupHeading: (type: string, n: number): string => `${type} (${n})`,
   noName: "No name",
   noPassage: "No passage",
   noDate: "No date",
@@ -51,6 +97,8 @@ export const SEARCH_WORDS = {
   unnamedDataset: "A dataset not named here",
   none: "No results match this search.",
   nonePage: "There are no results on this page.",
+  /** REQ-040: an empty result's next step, a search begun again. */
+  again: "Start a new search",
   pages: "Pages",
   previous: "Previous page",
   next: "Next page",
@@ -61,14 +109,17 @@ export const SEARCH_WORDS = {
     longWords: (max: number): string => `The words to search for must be ${max} characters or fewer`,
     words: "The words to search for were refused",
     group: "Choose a group from the list",
-    from: "Enter the From date as year, month and day, for example 2026-11-30",
-    to: "Enter the To date as year, month and day, for example 2026-11-30",
+    from: "The From date must be a real date, for example 30 11 2026",
+    to: "The To date must be a real date, for example 30 11 2026",
     datasets: "Choose fewer datasets",
     otherDataset: "A chosen dataset is not one of this case's datasets. Untick it and search again.",
     page: "That page of results cannot be asked for",
     other: "The search was refused. Check the words and the filters, then search again.",
   },
   unreadable: "The search's results could not be read just now. Nothing is shown, and nothing has changed. Try again in a few minutes.",
+  // REQ-044: a search refused for want of a right says which, in words, and whom to ask; never "Page not found".
+  needsRight: (right: string): string => `Searching a case needs ${rightWords(right)}, which your account does not hold.`,
+  askForRight: (right: string): string => `Ask an administrator to give you ${rightWords(right)}.`,
   toCase: "Back to this case",
   back: "Back to Home",
 } as const;
@@ -76,9 +127,9 @@ export const SEARCH_WORDS = {
 /** Each model the page reads: the fields it draws from and the fields it leaves out (Scenario SP names the same). */
 export const CENSUS = {
   SearchPageResponse: { drawn: ["nodes", "query", "limited", "limited_reason", "total", "counts_exact", "groups", "filters", "page", "more", "results"], left: ["source", "page_size"] },
-  SearchResult: { drawn: ["node_ids", "type", "match", "passage", "date", "datasets"], left: ["is_document"] },
-  SearchMatch: { drawn: ["why", "field"], left: ["band"] },
-  PassagePart: { drawn: ["text", "match"], left: [] },
+  SearchResult: { drawn: ["node_ids", "type", "match", "datasets", "marking", "on_graph", "held"], left: ["is_document", "passage", "date"] },
+  SearchMatch: { drawn: ["why"], left: ["band", "field"] },
+  PassagePart: { drawn: [], left: ["text", "match"] },
   SearchGroup: { drawn: ["key", "label", "count"], left: [] },
   OfferedFilters: { drawn: ["datasets", "dates"], left: [] },
   DatasetFilter: { drawn: ["id", "name", "count"], left: [] },
@@ -95,32 +146,71 @@ export const REQUIRED = Object.fromEntries(Object.entries(CENSUS).map(([model, {
 // to, so a value added to a model fails that test, not a reader's page.
 export const BANDS = ["identifier", "name_exact", "name_words", "name_sounds", "name_typo", "mention_phrase", "mention_words", "mention_some"] as const;
 export const SOURCES = ["index", "fallback"] as const;
+/** `SearchResult.on_graph` and `SearchFilters.where`: the models' own values. */
+export const ON_GRAPH = ["yes", "no", "added"] as const;
+export const WHERE = ["everything", "dataset", "added"] as const;
 
 // ------------------------------------------------------------------------------------------------ what was asked
+
+/** A date of the filter as the form sends it (REQ-013): its day, month and year, each as typed. */
+export interface DateParts {
+  day: string;
+  month: string;
+  year: string;
+}
+
+export const NO_DATE: DateParts = { day: "", month: "", year: "" };
+
+/** The names a date's parts have in the address: `from-day`, `from-month`, `from-year`, and the same for `to`. */
+export const datePartNames = (end: "from" | "to"): Record<keyof DateParts, string> => ({ day: `${end}-day`, month: `${end}-month`, year: `${end}-year` });
+
+/**
+ * The one date the route is sent for a date's parts, as it was sent when the form had one box for it: empty when no part is typed
+ * (no filter), otherwise year, month and day joined by hyphens, a month or a day of one digit given its leading zero and the space
+ * around each part taken off. Nothing else is checked here: a part missing, or not a number, makes a date the route refuses, and its
+ * refusal is said beside the date (rule: what the route refuses is refused by the route).
+ */
+export function dateOf(parts: DateParts): string {
+  const day = parts.day.trim();
+  const month = parts.month.trim();
+  const year = parts.year.trim();
+  if (day === "" && month === "" && year === "") return "";
+  const two = (part: string): string => (/^\d$/.test(part) ? `0${part}` : part);
+  return [year, two(month), two(day)].join("-");
+}
 
 /** The search as the address says it: each value as typed, kept in the form whatever the Conduit answers. */
 export interface Chosen {
   q: string;
-  /** Empty for every group. */
+  /** Empty for every group (an address of the old form; the filter box's ticks are `types`). */
   group: string;
+  /** The types ticked in "Show"; none given is every type. */
+  types: string[];
+  /** "Where from": one of `WHERE`. */
+  where: string;
   datasets: string[];
-  from: string;
-  to: string;
+  from: DateParts;
+  to: DateParts;
   page: string;
 }
 
-export const NOTHING_CHOSEN: Chosen = { q: "", group: "", datasets: [], from: "", to: "", page: "" };
+export const NOTHING_CHOSEN: Chosen = { q: "", group: "", types: [], where: "everything", datasets: [], from: NO_DATE, to: NO_DATE, page: "" };
 
-/** The body of `POST /v1/investigations/{id}/search` (`SearchPageRequest`). A filter left empty is not sent; nothing typed is cut,
- * trimmed or checked here, so that what the route refuses is refused by the route. */
+/** The body of `POST /v1/investigations/{id}/search` (`SearchPageRequest`). A filter left empty is not sent; nothing typed is cut
+ * or checked here, so that what the route refuses is refused by the route. */
 export function requestBody(chosen: Chosen): Record<string, unknown> {
   const filters: Record<string, unknown> = {};
+  const from = dateOf(chosen.from);
+  const to = dateOf(chosen.to);
   if (chosen.datasets.length > 0) filters["datasets"] = chosen.datasets;
-  if (chosen.from !== "") filters["date_from"] = chosen.from;
-  if (chosen.to !== "") filters["date_to"] = chosen.to;
+  if (from !== "") filters["date_from"] = from;
+  if (to !== "") filters["date_to"] = to;
+  if (chosen.where !== "everything") filters["where"] = chosen.where;
   // A page that is not a whole number goes as written, for the route to refuse.
   const page = chosen.page === "" ? 1 : /^\d{1,15}$/.test(chosen.page) ? Number(chosen.page) : chosen.page;
-  return { query: chosen.q, group: chosen.group === "" ? null : chosen.group, filters, page, page_size: PAGE_SIZE };
+  const body: Record<string, unknown> = { query: chosen.q, group: chosen.group === "" ? null : chosen.group, filters, page, page_size: PAGE_SIZE };
+  if (chosen.types.length > 0) body["groups"] = chosen.types;
+  return body;
 }
 
 /** The address of one page of this search: the case, then each thing chosen.
@@ -130,9 +220,13 @@ export function requestBody(chosen: Chosen): Record<string, unknown> {
 export function searchHref(caseId: string, chosen: Chosen, page: number): string {
   const query = new URLSearchParams({ case: caseId, q: chosen.q });
   if (chosen.group !== "") query.set("group", chosen.group);
+  for (const type of chosen.types) query.append("type", type);
+  if (chosen.where !== "everything") query.set("where", chosen.where);
   for (const dataset of chosen.datasets) query.append("dataset", dataset);
-  if (chosen.from !== "") query.set(`from`, chosen.from);
-  if (chosen.to !== "") query.set("to", chosen.to);
+  for (const [end, parts] of [[`from`, chosen.from], ["to", chosen.to]] as const) {
+    const names = datePartNames(end);
+    if (dateOf(parts) !== "") for (const part of ["day", "month", "year"] as const) query.set(names[part], parts[part]);
+  }
   query.set("page", String(page));
   return `/cases/search?${query.toString()}`;
 }
@@ -153,6 +247,9 @@ interface Result {
   passage: { text: string; match: boolean }[];
   date: string | null;
   datasets: string[];
+  marking: string;
+  onGraph: (typeof ON_GRAPH)[number];
+  held: boolean;
 }
 
 export interface SearchResponse {
@@ -209,13 +306,16 @@ function passageOf(body: unknown): { text: string; match: boolean } | undefined 
 
 function resultOf(body: unknown): Result | undefined {
   if (!isObject(body)) return undefined;
-  const { node_ids, type, match, passage, date, datasets, is_document } = body;
+  const { node_ids, type, match, passage, date, datasets, is_document, marking, on_graph, held } = body;
   if (!isTexts(node_ids) || node_ids.length === 0 || !isText(type) || !isTextOrNull(date) || !isTexts(datasets) || !isFlag(is_document)) return undefined;
+  if (!isText(marking) || !isFlag(held)) return undefined;
+  const onGraph = ON_GRAPH.find((known) => known === on_graph);
+  if (onGraph === undefined) return undefined;
   if (!isObject(match)) return undefined;
   const { band, why, field } = match;
   if (!BANDS.some((known) => known === band) || !isText(why) || !isTextOrNull(field)) return undefined;
   const parts = eachOf(passage, passageOf);
-  return parts === undefined ? undefined : { node_ids, type, why, field, passage: parts, date, datasets };
+  return parts === undefined ? undefined : { node_ids, type, why, field, passage: parts, date, datasets, marking, onGraph, held };
 }
 
 function groupOf(body: unknown): { key: string; label: string; count: number } | undefined {
@@ -304,24 +404,35 @@ export interface ResultRow {
   name: string;
   type: string;
   why: string;
-  passage: { text: string; match: boolean }[];
-  date: string;
+  /** The datasets it is in, by name (the prototype's Source). */
   datasets: string[];
+  marking: string;
+  /** "Yes", "No" or "Added in this case". */
+  onGraph: string;
+  /** Held by the case's graph: the action is Show; otherwise Add to the graph. */
+  held: boolean;
+  /** True when this item has been added in this case and not yet merged: the prototype draws it as a tag. */
+  added: boolean;
 }
 
 export interface ErrorLine {
   /** The id of the part of the form the line links to. */
-  field: "search-words" | "search-group" | "search-datasets" | "search-from" | "search-to";
+  field: "case-bar-q" | "search-type" | "search-datasets" | "search-from-day" | "search-to-day";
   message: string;
 }
 
 export interface Form {
   caseId: string;
   q: string;
-  from: string;
-  to: string;
-  groups: Option[];
+  from: DateParts;
+  to: DateParts;
+  /** "Show": a tick box for each type the route counted, all ticked when none was chosen. */
+  types: Option[];
+  /** "Where from": Everything, the dataset only, or added in this case only. */
+  where: Option[];
   datasets: Option[];
+  /** "More filters" (the dates and the datasets) is open when one is set, or one was refused. */
+  moreOpen: boolean;
   /** The message beside each field the Conduit refused, by the field's id. */
   errors: Record<string, string>;
 }
@@ -329,11 +440,15 @@ export interface Form {
 export interface ResultsView {
   kind: "results";
   limited: string | undefined;
-  summary: string;
+  /** The summary line's bold part ("12 results") and the rest of its sentence (the prototype's wording). */
+  count: string;
+  summaryRest: string;
   dated: string | undefined;
   caption: string;
   rows: ResultRow[];
   nothing: string | undefined;
+  /** REQ-040: where "Start a new search" goes when there is nothing to show: this case's search, nothing chosen. */
+  again: string;
   page: string;
   previous: string | undefined;
   next: string | undefined;
@@ -341,7 +456,14 @@ export interface ResultsView {
   add?: { action: string } | undefined;
 }
 
-export type SearchView = ResultsView | { kind: "form" } | { kind: "refused"; errors: ErrorLine[] } | { kind: "ended" } | { kind: "unreadable" };
+export type SearchView =
+  | ResultsView
+  | { kind: "form" }
+  | { kind: "refused"; errors: ErrorLine[] }
+  | { kind: "ended" }
+  | { kind: "unreadable" }
+  /** REQ-044: the search refused for want of a right, said with the right and whom to ask. */
+  | { kind: "needsRight"; happened: string; todo: string };
 
 const counted = (n: number, exact: boolean): string => `${exact ? "" : "about "}${n.toLocaleString("en-GB")}`;
 const countedResults = (n: number, exact: boolean): string => `${counted(n, exact)} ${n === 1 ? "result" : "results"}`;
@@ -358,27 +480,26 @@ const options = (name: string, given: { value: string; label: string }[], chosen
  */
 export function formOf(caseId: string, chosen: Chosen, response?: SearchResponse, errors: ErrorLine[] = []): Form {
   const exact = response?.counts_exact ?? true;
-  const groups: { value: string; label: string }[] = [];
-  if (response) {
-    groups.push({ value: "", label: `${SEARCH_WORDS.all} (${counted(response.total, exact)})` });
-    for (const group of response.groups) groups.push({ value: group.key, label: `${group.label} (${counted(group.count, exact)})` });
-  }
-  if (chosen.group !== "" && !groups.some((g) => g.value === chosen.group)) {
-    if (!response) groups.push({ value: "", label: SEARCH_WORDS.all });
-    groups.push({ value: chosen.group, label: groupWords(chosen.group) });
-  }
+  // The ticks: a type for each group the route counted (counts whole, whatever is ticked); a type ticked and not offered stays, so
+  // that sending it again asks the same and the person can untick it. None chosen is every type, so every box is ticked.
+  const ticked = chosen.types.length > 0 ? chosen.types : chosen.group !== "" ? [chosen.group] : undefined;
+  const types: { value: string; label: string }[] = (response?.groups ?? []).map((g) => ({ value: g.key, label: `${g.label} (${counted(g.count, exact)})` }));
+  for (const kept of ticked ?? []) if (!types.some((t) => t.value === kept)) types.push({ value: kept, label: groupWords(kept) });
   const datasets = (response?.datasets ?? []).map((d) => ({ value: d.id, label: d.count === null ? d.name : `${d.name} (${counted(d.count, exact)})` }));
   let kept = 0;
   for (const id of chosen.datasets) {
     if (!datasets.some((d) => d.value === id)) datasets.push({ value: id, label: SEARCH_WORDS.keptDataset((kept += 1)) });
   }
+  const dateSet = dateOf(chosen.from) !== "" || dateOf(chosen.to) !== "";
   return {
     caseId,
     q: chosen.q,
     from: chosen.from,
     to: chosen.to,
-    groups: options("group", groups, (value) => value === chosen.group),
+    types: options("type", types, (value) => ticked === undefined || ticked.includes(value)),
+    where: options("where", [...SEARCH_WORDS.whereOptions], (value) => value === chosen.where),
     datasets: options("dataset", datasets, (value) => chosen.datasets.includes(value)),
+    moreOpen: dateSet || chosen.datasets.length > 0 || errors.some((e) => e.field === "search-from-day" || e.field === "search-to-day" || e.field === "search-datasets"),
     errors: Object.fromEntries(errors.map((e) => [e.field, e.message])),
   };
 }
@@ -396,15 +517,23 @@ function datasetNames(ids: string[], names: Map<string, string>): string[] {
   return out;
 }
 
-export function resultsView(caseId: string, chosen: Chosen, response: SearchResponse): ResultsView {
+export function resultsView(caseId: string, chosen: Chosen, response: SearchResponse, caseName: string | null = null): ResultsView {
   const names = new Map(response.datasets.map((d) => [d.id, d.name]));
-  const total = countedResults(response.total, response.counts_exact);
-  const group = response.groups.find((g) => g.key === chosen.group)?.label ?? groupWords(chosen.group);
+  // The route's counts stay whole whatever types are ticked (so each box says how many it would show); the line says how many the ticked
+  // types hold, from those same counts of the route's: the page counts nothing of its own.
+  const ticked = chosen.types.length > 0 ? chosen.types : chosen.group !== "" ? [chosen.group] : undefined;
+  const shown = ticked === undefined ? response.total : response.groups.reduce((sum, g) => (ticked.includes(g.key) ? sum + g.count : sum), 0);
+  const total = countedResults(shown, response.counts_exact);
   const { dates } = response;
+  // The prototype's summary: "N results for “…” in <case>, from <dataset> and what has been added in this case. You see only what your
+  // clearance and codes allow; nothing hints at the rest." A case whose name cannot be read is "this case".
+  const from = response.datasets.length === 0 ? "" : `, from ${response.datasets.map((d) => d.name).join(" and ")} and what has been added in this case`;
+  const summaryRest = ` for “${response.query}” in ${caseName ?? "this case"}${from}. ${SEARCH_WORDS.clearance}`;
   return {
     kind: "results",
     limited: response.limited ? [SEARCH_WORDS.limited, ...(response.limited_reason === null ? [] : [response.limited_reason])].join(" ") : undefined,
-    summary: chosen.group === "" ? SEARCH_WORDS.found(total) : SEARCH_WORDS.foundInGroup(total, group),
+    count: total,
+    summaryRest,
     dated: dates !== null && dates.earliest !== null && dates.latest !== null ? SEARCH_WORDS.dated(dates.earliest, dates.latest) : undefined,
     caption: SEARCH_WORDS.caption(response.query),
     rows: response.results.map((result) => ({
@@ -412,12 +541,16 @@ export function resultsView(caseId: string, chosen: Chosen, response: SearchResp
       node: result.node_ids[0] as string,
       name: nameOf(response.nodes.get(result.node_ids[0] as string) as ReadNode),
       type: result.type,
-      why: result.field === null ? result.why : `${result.why} (${result.field})`,
-      passage: result.passage,
-      date: result.date ?? SEARCH_WORDS.noDate,
+      // The route says the real reason, the property that matched ("Site reference", "Family name, sounds like 'Smyth'").
+      why: result.why,
       datasets: datasetNames(result.datasets, names),
+      marking: result.marking,
+      onGraph: SEARCH_WORDS.onGraph[result.onGraph],
+      held: result.held,
+      added: result.onGraph === "added",
     })),
-    nothing: response.results.length > 0 ? undefined : response.page === 1 ? SEARCH_WORDS.none : SEARCH_WORDS.nonePage,
+    nothing: response.results.length > 0 ? undefined : response.page === 1 ? SEARCH_WORDS.noResults(response.query) : SEARCH_WORDS.nonePage,
+    again: `/cases/search?${new URLSearchParams({ case: caseId }).toString()}`,
     page: SEARCH_WORDS.page(response.page),
     previous: response.page > 1 ? searchHref(caseId, chosen, response.page - 1) : undefined,
     // Only the route's `more` says there is another page: never worked out from a count.
@@ -441,17 +574,18 @@ function listedError(entry: unknown): ErrorLine {
   const where = Array.isArray(loc) ? (loc as unknown[]) : [];
   const [, field, inner] = where;
   if (field === "query") {
-    if (type === "string_too_short") return { field: "search-words", message: SEARCH_WORDS.errors.noWords };
+    if (type === "string_too_short") return { field: "case-bar-q", message: SEARCH_WORDS.errors.noWords };
     const max = isObject(ctx) ? ctx["max_length"] : undefined;
     const message = type === "string_too_long" && isCount(max) ? SEARCH_WORDS.errors.longWords(max) : SEARCH_WORDS.errors.words;
-    return { field: "search-words", message };
+    return { field: "case-bar-q", message };
   }
-  if (field === "group") return { field: "search-group", message: SEARCH_WORDS.errors.group };
-  if (field === "filters" && inner === "date_from") return { field: `search-from`, message: SEARCH_WORDS.errors.from };
-  if (field === "filters" && inner === "date_to") return { field: "search-to", message: SEARCH_WORDS.errors.to };
+  if (field === "group" || field === "groups") return { field: "search-type", message: SEARCH_WORDS.errors.group };
+  // A refused date is linked to its first field, the day (GOV.UK's date input), which shows the date's own message.
+  if (field === "filters" && inner === "date_from") return { field: `search-from-day`, message: SEARCH_WORDS.errors.from };
+  if (field === "filters" && inner === "date_to") return { field: "search-to-day", message: SEARCH_WORDS.errors.to };
   if (field === "filters" && inner === "datasets") return { field: "search-datasets", message: SEARCH_WORDS.errors.datasets };
-  if (field === "page") return { field: "search-words", message: SEARCH_WORDS.errors.page };
-  return { field: "search-words", message: SEARCH_WORDS.errors.other };
+  if (field === "page") return { field: "case-bar-q", message: SEARCH_WORDS.errors.page };
+  return { field: "case-bar-q", message: SEARCH_WORDS.errors.other };
 }
 
 /** The lines of the error summary for the route's 422; at least one, whatever its shape. */
@@ -459,9 +593,9 @@ export function refusalErrors(body: unknown): ErrorLine[] {
   const detail = isObject(body) ? body["detail"] : undefined;
   if (Array.isArray(detail) && detail.length > 0) return (detail as unknown[]).map(listedError);
   if (isText(detail)) {
-    if (TOO_DEEP.test(detail)) return [{ field: "search-words", message: capitalised(detail) }];
-    if (detail === DATES_BACKWARDS) return [{ field: `search-from`, message: capitalised(detail) }];
+    if (TOO_DEEP.test(detail)) return [{ field: "case-bar-q", message: capitalised(detail) }];
+    if (detail === DATES_BACKWARDS) return [{ field: `search-from-day`, message: capitalised(detail) }];
     if (detail.startsWith(NOT_A_DATASET)) return [{ field: "search-datasets", message: SEARCH_WORDS.errors.otherDataset }];
   }
-  return [{ field: "search-words", message: SEARCH_WORDS.errors.other }];
+  return [{ field: "case-bar-q", message: SEARCH_WORDS.errors.other }];
 }

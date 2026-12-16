@@ -15,8 +15,11 @@ import socket
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
+
+import yaml
 
 MIN_MEMORY_GB = 16.0
 #: ADR-114 Amendment 33 decision 6: a Small on a server of your own asks for 30 GiB as Docker
@@ -27,6 +30,14 @@ MAX_MAP_COUNT = 262144
 #: The platforms the releases are built for (`.github/workflows/release.yml`).
 RELEASE_ARCHITECTURES = ("x86_64", "amd64")
 MIN_DISK_GB = 60.0
+#: OpenSearch's own defaults, `cluster.routing.allocation.disk.watermark.flood_stage` and `...high`
+#: (R228, item 6): the share of a disk in use at which it stops writing, and starts moving shards.
+#: **A copy of `harness/preflight/disk.py`'s two constants and its projection** (this package may
+#: not import the checkout's harness: ADR-114 decision 3); `tests/cli/test_doctor_disk_share.py`
+#: fails if they ever differ.
+OPENSEARCH_FLOOD_STAGE = 0.95
+OPENSEARCH_HIGH_WATERMARK = 0.90
+PROJECTED_GROWTH_BYTES = 20 * 1024**3
 #: The front proxy's, for the Lite address `http://ospreyflow.localhost` (ADR-114 Amendment 4): the
 #: only port a Lite deployment publishes to other machines.
 LITE_PORTS = (80,)
@@ -47,14 +58,97 @@ def lite_ports(product: Path) -> tuple[int, ...]:
 
 _CLOUD_CLI = {"aws": ("aws", "AWS"), "azure": ("az", "Azure")}
 
-#: ADR-135 Amendment 1 decision 3: the extraction model on an NVIDIA GPU when `osprey.yaml` names
-#: none (`schemas.deployment.GPU_EXTRACTION_MODEL`; `test_gpu.py` holds the two to each other).
-GPU_EXTRACTION_MODEL = "qwen2.5:14b-instruct"
-SMALLER_EXTRACTION_MODEL = "qwen2.5:7b-instruct"
-#: Decision 4: the GPU memory the 14b asks for; below it, a warning naming the 7b. 14 GiB as
-#: measured on the first server, 4 November 2026: the 14b at 32k context with its KV cache at q8_0
-#: used 12.0 GiB of the GPU (`nvidia-smi`), and Ollama reported 14 GB.
-MIN_GPU_MEMORY_GIB = 14
+#: ADR-095 Amendment 3: the model catalogue, read with PyYAML alone (the CLI imports no `schemas`,
+#: ADR-114 decision 3) from beside this file: the CLI is installed editable from its checkout
+#: (`install.sh`), whose `packages/schemas/` holds the one catalogue the deployment reads.
+CATALOGUE_FILE = Path(__file__).resolve().parents[2] / "packages/schemas/model_catalogue.yaml"
+
+
+class CatalogueUnreadable(Exception):
+    """The model catalogue could not be read: said in words where a check needs it."""
+
+
+@cache
+def _catalogue() -> dict[str, Any]:
+    """The catalogue, read the first time a GPU check needs it and never when the CLI starts (the
+    review of M step 1, S4), so a missing or broken file stops nothing else."""
+    try:
+        document = yaml.safe_load(CATALOGUE_FILE.read_text(encoding="utf-8"))
+        document["gpu_defaults"]["extraction"]
+        return dict(document)
+    except (OSError, yaml.YAMLError, TypeError, KeyError) as exc:
+        raise CatalogueUnreadable(
+            f"The model catalogue ({CATALOGUE_FILE}) could not be read ({type(exc).__name__}), so "
+            "the GPU's model is not known. The checkout is incomplete: fetch it again (git status "
+            "in the product folder shows what is missing)."
+        ) from exc
+
+
+def gpu_extraction_model() -> str:
+    """ADR-135 Amendment 1 decision 3: the extraction model on an NVIDIA GPU when `osprey.yaml`
+    names none, the catalogue's GPU default (`schemas.deployment.GPU_EXTRACTION_MODEL` reads the
+    same)."""
+    return str(_catalogue()["gpu_defaults"]["extraction"])
+
+
+def smaller_extraction_model() -> str:
+    """The model named when the GPU is too small: the catalogue's default without one."""
+    return str(_catalogue()["defaults"]["extraction"])
+
+
+def min_gpu_memory_gb(model: str) -> int | None:
+    """Decision 4: the GPU memory `model` asks for, in GB as a card is sold, the catalogue's
+    `needs_gpu_gb`; below it, a warning naming the smaller model. R129: small-h asks for 24 GB, and
+    tiny-h, the default with a GPU and without one, for none. (The 14b of earlier releases asked
+    for 14 GiB, measured on the first server on 4 November 2026.)"""
+    entry = next((m for m in _catalogue()["models"] if m["name"] == model), None)
+    needs = entry.get("needs_gpu_gb") if entry else None
+    return int(needs) if needs else None
+
+
+#: The jobs `osprey.yaml` names a model for (`models.<job>`).
+_CHOSEN_JOBS = ("ask", "extraction", "vision", "transcription", "embedding")
+
+
+def retired_model_checks(config: Mapping[str, object]) -> list[Check]:
+    """ADR-095 Amendment 4 (C-0320): one warning for each model `osprey.yaml` names that this
+    release no longer ships, which runs the catalogue's successor; nothing is rewritten. Read with
+    PyYAML, as the rest of doctor reads the file; an unreadable catalogue is the GPU check's to
+    say, so here it is no warning."""
+    models = config.get("models")
+    if not isinstance(models, Mapping):
+        return []
+    try:
+        retired = _catalogue().get("retired") or {}
+    except CatalogueUnreadable:
+        return []
+    checks: list[Check] = []
+    for job in _CHOSEN_JOBS:
+        named = models.get(job)
+        if isinstance(named, str) and named in retired:
+            checks.append(
+                Check(
+                    "retired-model",
+                    True,
+                    f"models.{job} names {named}, which this release no longer ships; it runs "
+                    f"{retired[named]}. Remove the line from osprey.yaml to stop this notice.",
+                    warn=True,
+                )
+            )
+    return checks
+
+
+def __getattr__(name: str) -> object:
+    """The three values as the module's names, read when asked (PEP 562), never at import."""
+    if name == "GPU_EXTRACTION_MODEL":
+        return gpu_extraction_model()
+    if name == "SMALLER_EXTRACTION_MODEL":
+        return smaller_extraction_model()
+    if name == "MIN_GPU_MEMORY_GB":
+        return min_gpu_memory_gb(gpu_extraction_model())
+    raise AttributeError(name)
+
+
 #: One line per GPU — its name, its memory in MiB and the driver's version — as the test server's
 #: answered: `NVIDIA GeForce RTX 5060 Ti, 16311, 595.99.02`.
 NVIDIA_SMI_QUERY = ("--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits")
@@ -70,9 +164,11 @@ _DRIVER_FIX = (
 @dataclass(frozen=True)
 class GpuPlan:
     """ADR-135 Amendment 1: the local engine on an NVIDIA GPU, and the extraction model it will run
-    there (the 14b, unless `osprey.yaml` names another)."""
+    there (the catalogue's GPU default, unless `osprey.yaml` names another). `unreadable` says why
+    the catalogue could not be read, where the plan needed it."""
 
-    extraction: str = GPU_EXTRACTION_MODEL
+    extraction: str
+    unreadable: str | None = None
 
 
 def gpu_plan(config: Mapping[str, object]) -> GpuPlan | None:
@@ -83,7 +179,14 @@ def gpu_plan(config: Mapping[str, object]) -> GpuPlan | None:
         return None
     models = config.get("models")
     named = models.get("extraction") if isinstance(models, Mapping) else None
-    return GpuPlan(str(named) if named else GPU_EXTRACTION_MODEL)
+    try:
+        # ADR-095 Amendment 4: a retired name reads as not named, as the schema reads it (review2's
+        # S1), so the GPU is checked for the model that will run, not the one the file once named.
+        if named and str(named) not in (_catalogue().get("retired") or {}):
+            return GpuPlan(str(named))
+        return GpuPlan(gpu_extraction_model())
+    except CatalogueUnreadable as exc:
+        return GpuPlan("", unreadable=str(exc))
 
 
 @dataclass(frozen=True)
@@ -140,6 +243,7 @@ class Probes(Protocol):
     def docker_info(self) -> dict[str, object] | None: ...
     def compose_version(self) -> str | None: ...
     def free_disk_gb(self, path: Path) -> float: ...
+    def disk_usage(self, path: Path) -> tuple[int, int, int]: ...
     def port_free(self, port: int) -> bool: ...
     def ours(self, port: int) -> bool: ...
     def kube_context(self) -> str | None: ...
@@ -205,6 +309,18 @@ class SystemProbes:
                 found[name] = state
         return found
 
+    def submissions_waiting(self) -> int | None:
+        """Review3's second S2: how many submitted items the running Conduit's start-up sync left
+        without their handlings (viewable by no one), or None where no deployment answers."""
+        if self._compose is None:
+            return None
+        text = self._run(
+            [*self._compose, "exec", "-T", "api", "python", "-m",
+             "services.api.submission_handlings", "status"]
+        )  # fmt: skip
+        word, _, count = (text or "").strip().partition(" ")
+        return int(count) if word == "waiting" and count.isdigit() else None
+
     def kube_context(self) -> str | None:
         """The context `kubectl` uses, when the cluster behind it answers."""
         context = self._run(["kubectl", "config", "current-context"])
@@ -220,6 +336,13 @@ class SystemProbes:
         while not probe.exists() and probe != probe.parent:
             probe = probe.parent
         return shutil.disk_usage(probe).free / 1e9
+
+    def disk_usage(self, path: Path) -> tuple[int, int, int]:
+        probe = path
+        while not probe.exists() and probe != probe.parent:
+            probe = probe.parent
+        usage = shutil.disk_usage(probe)
+        return usage.total, usage.used, usage.free
 
     def port_free(self, port: int) -> bool:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -416,7 +539,69 @@ def _docker_checks(probes: Probes, product: Path) -> list[Check]:
             "" if roomy else "Free up disk space, or move the checkout to a larger drive.",
         )
     )
+    total, used, _free = probes.disk_usage(product)
+    if (share := disk_share_check(total, used)) is not None:
+        checks.append(share)
     return checks
+
+
+def disk_share_check(total: int, used: int) -> Check | None:
+    """R228, item 6: the share of this computer's disk in use once the install's projected growth
+    is added, against OpenSearch's own watermarks: refused at the flood stage (it stops writing, and
+    the search index fails with a 403), a warning at the high one. The same verdict as the harness's
+    preflight (`harness/preflight/disk.py`), which reads the container runtime's own filesystem when
+    `ospreyflow install` applies; this reads the disk the checkout is on, so the answer comes before
+    anything is asked or built."""
+    after = used + PROJECTED_GROWTH_BYTES
+    share = after / total if total > 0 else 0.0
+    percent = f"{share * 100:.0f}%"
+
+    def to_free(limit: float) -> int:
+        return max(1, -(-(after - int(total * limit)) // 10**9))
+
+    if share >= OPENSEARCH_FLOOD_STAGE:
+        return Check(
+            "disk-share", False,
+            f"The disk would be {percent} full after the build; OpenSearch stops writing at "
+            f"{OPENSEARCH_FLOOD_STAGE * 100:.0f}%.",
+            f"Free about {to_free(OPENSEARCH_FLOOD_STAGE)} GB, then run the install again.",
+        )  # fmt: skip
+    if share >= OPENSEARCH_HIGH_WATERMARK:
+        return Check(
+            "disk-share", True,
+            f"The disk would be {percent} full after the build; OpenSearch starts moving shards "
+            f"away at {OPENSEARCH_HIGH_WATERMARK * 100:.0f}% and stops writing at "
+            f"{OPENSEARCH_FLOOD_STAGE * 100:.0f}%.",
+            f"Free about {to_free(OPENSEARCH_HIGH_WATERMARK)} GB to stay clear of the high "
+            "watermark. The install goes on.",
+            warn=True,
+        )  # fmt: skip
+    return None  # nothing to say: the doctor's passing lines stay as they were
+
+
+#: Machine names an arm64 computer reports: `arm64` on macOS, `aarch64` on Linux.
+ARM64_MACHINES = ("arm64", "aarch64")
+
+
+def arm64_checks() -> list[Check]:
+    """0.7.5 item 9c: an arm64 computer (Apple Silicon, or an arm64 Linux machine) runs images
+    that have no arm64 build under emulation, which is slower. A warning, not a stop. **General
+    on purpose**: the pinned image list records no per-image architecture, so no image is named,
+    and nothing asks a registry. Said by `ospreyflow doctor` and by `install`'s checks, so it is
+    known before a long build, not found during it. Nothing on any other machine."""
+    if platform.machine().lower() not in ARM64_MACHINES:
+        return []
+    mac = platform.system() == "Darwin"
+    return [
+        Check(
+            "architecture-arm64",
+            True,
+            ("This Mac is Apple Silicon" if mac else "This computer is arm64")
+            + ": images without an arm64 build run under emulation, which is slower.",
+            "Nothing to do. The first build and start take longer than on an x86-64 computer.",
+            warn=True,
+        )
+    ]
 
 
 def _port_check(probes: Probes, port: int) -> Check:
@@ -454,6 +639,29 @@ def model_key_checks(states: Mapping[str, str] | None) -> list[Check]:
     ]
 
 
+def submission_handlings_checks(waiting: int | None) -> list[Check]:
+    """Review3's second S2: a submitted item whose markings the Conduit could not read at its start
+    is shown to no one, its adder included, until a later start reads them. Said with how many, as
+    a warning (it stops nothing). Nothing where no deployment answered."""
+    if waiting is None:
+        return []
+    if waiting == 0:
+        return [Check("submission-handlings", True, "every submitted item's markings are known")]
+    items = "submitted item is" if waiting == 1 else "submitted items are"
+    its = "its marking" if waiting == 1 else "their markings"
+    return [
+        Check(
+            "submission-handlings",
+            False,
+            f"{waiting} {items} waiting for {its}, and shown to no one until the Conduit reads "
+            f"{'it' if waiting == 1 else 'them'}",
+            fix="restart the deployment (ospreyflow stop, then ospreyflow start) so the Conduit "
+            "reads them again; if the number stays, a unit may be missing from Admin › Units",
+            warn=True,
+        )
+    ]
+
+
 def run_doctor(
     mode: str,
     probes: Probes,
@@ -465,6 +673,7 @@ def run_doctor(
     gpu: GpuPlan | None = None,
     joins_by_email: bool = False,
     model_states: Mapping[str, str] | None = None,
+    submissions_waiting: int | None = None,
 ) -> list[Check]:
     """Every check for `mode`, in the order a person should fix them. `ports` are a deployment's
     own when it is not the checkout's (ADR-138: one installed by name, at an address of its own).
@@ -473,12 +682,16 @@ def run_doctor(
     `joins_by_email`: the installed `osprey.yaml` joins organisation arrivals by email ("Step 33"),
     warned of as the answers' own setting is."""
     checks = _mode_checks(mode, probes, product=product, cloud=cloud, ports=ports, server=server)
+    if mode == "lite":
+        checks += arm64_checks()
     if gpu is not None and (mode == "lite" or server is not None):
         # A cloud's servers have no GPU: the answers and the schema refuse one there.
         checks += gpu_checks(probes, gpu)
     if joins_by_email and not any(c.name == "organisation-trust-email" for c in checks):
         checks.append(trust_email_check())
-    return checks + model_key_checks(model_states)
+    return (
+        checks + model_key_checks(model_states) + submission_handlings_checks(submissions_waiting)
+    )
 
 
 def _mode_checks(
@@ -746,7 +959,7 @@ TRUST_EMAIL_FIX = (
     "Keep it on only with the organisation's security officer's written sign-off that every "
     "address its provider gives is verified and cannot be changed by the person who holds it. "
     "Otherwise set trust_email: false (the default): a person whose email an account holds is "
-    "refused in words, and an administrator joins them in Admin, People and roles."
+    "refused in words, and an administrator joins them in Admin, People."
 )
 
 
@@ -858,9 +1071,10 @@ def _build_tools(probes: Probes, mode: str, cloud: str | None) -> list[Check]:
 def gpu_checks(probes: Probes, plan: GpuPlan) -> list[Check]:
     """ADR-135 Amendment 1 decision 4: before anything starts on the GPU — a Linux machine; the
     NVIDIA driver (`nvidia-smi` answers, and names the GPU and its memory); Docker able to run a
-    container on it (the Container Toolkit's `nvidia` runtime, or a CDI device); and, for the 14b,
-    14 GiB of GPU memory, below which it is a warning naming the 7b. OspreyFlow installs neither the
-    driver nor the toolkit."""
+    container on it (the Container Toolkit's `nvidia` runtime, or a CDI device); and, for a model
+    the catalogue marks with `needs_gpu_gb` (R129: small-h, 24 GB), that much GPU memory, below
+    which it is a warning naming the catalogue's default. OspreyFlow installs neither the driver
+    nor the toolkit."""
     system = probes.system()
     if system != "Linux":
         name = _SYSTEMS.get(system, system)
@@ -908,18 +1122,32 @@ def gpu_checks(probes: Probes, plan: GpuPlan) -> list[Check]:
                       _DRIVER_FIX)
             )  # fmt: skip
     checks.append(_gpu_docker_check(probes))
-    if gpus and plan.extraction == GPU_EXTRACTION_MODEL:
+    if plan.unreadable is not None:
+        checks.append(Check("gpu-memory", False, plan.unreadable))
+        return checks
+    try:
+        # The model the GPU will run, default or named: its catalogued need, where it has one (R129:
+        # small-h needs 24 GB; tiny-h, the default, asks for no check).
+        gpu_model = plan.extraction
+        needs = min_gpu_memory_gb(gpu_model)
+        smaller = smaller_extraction_model()
+    except CatalogueUnreadable as exc:
+        checks.append(Check("gpu-memory", False, str(exc)))
+        return checks
+    if gpus and needs is not None:
         total = sum(gib for _, gib, _ in gpus)
-        enough = total >= MIN_GPU_MEMORY_GIB
+        # The catalogue's need is in GB, as a card is sold (R129: "24 GB or more"); nvidia-smi's
+        # figure is in MiB, said here in GiB. A 24 GB card reports 23.99 GiB and is enough.
+        enough = total * 2**30 / 1e9 >= needs
         checks.append(
             Check(
                 "gpu-memory",
                 True,
-                f"The GPU has {total:.1f} GiB of memory; {GPU_EXTRACTION_MODEL} asks for at least "
-                f"{MIN_GPU_MEMORY_GIB} GiB" + ("." if enough else ", so it would run partly on "
+                f"The GPU has {total:.1f} GiB of memory; {gpu_model} asks for at least "
+                f"{needs} GB" + ("." if enough else ", so it would run partly on "
                 "the CPU."),
                 "" if enough else f"Name the smaller model, which runs on this GPU: "
-                f"models.extraction: {SMALLER_EXTRACTION_MODEL} in osprey.yaml (then ospreyflow "
+                f"models.extraction: {smaller} in osprey.yaml (then ospreyflow "
                 "apply).",
                 warn=not enough,
             )

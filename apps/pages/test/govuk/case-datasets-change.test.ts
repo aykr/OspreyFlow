@@ -24,7 +24,7 @@
  */
 import type { Express } from "express";
 import { afterEach, describe, expect, it } from "vitest";
-import { FROM_THE_DATASET, datasetLabel } from "@ospreyflow/glass-shared";
+import { FROM_THE_DATASET } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
 import type { IdentityProvider } from "../../server/identity.js";
@@ -37,8 +37,9 @@ import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { FRAME_READS } from "../support/frameRead.js";
 import { bearer, textOf } from "../support/studioWorld.js";
-import { DATASET_REFUSED, NOT_FOUND_CASE, casesConduit, datasetOf, rightRefusal } from "./casesConduit.js";
+import { DATASET_REFUSED, NOT_FOUND_CASE, byRole, casesConduit, datasetOf, rightRefusal } from "./casesConduit.js";
 import type { Case, CasesConduit, CasesConduitOptions, Reader, UnitDataset } from "./casesConduit.js";
+import { withoutCaseBar } from "../support/caseBar.js";
 
 const PATH = "/cases";
 const NOWHERE = "/nothing-is-served-here";
@@ -68,19 +69,20 @@ const blankBrief = { priority: "", requirements: [] };
 const CASES: Case[] = [
   { id: "c-harbour", name: "Wharf watch", created_at: "2026-08-01T09:05:00Z", created_by: "acct-author", owning_unit: UNIT, domains: ["fibo"], datasets: [{ id: "ds-quay", name: "Quay ledger" }], brief: blankBrief },
   { id: "c-home", name: "Home case", created_at: "2026-08-02T09:05:00Z", created_by: "acct-author", owning_unit: UNIT, domains: [], datasets: [{ id: "ds-home", name: "Home ledger" }], brief: blankBrief, home_of: "ds-home" },
-  { id: "c-unshared", name: "Unshared case", created_at: "2026-10-06T09:00:00Z", created_by: "acct-zed", owning_unit: UNIT, domains: [], datasets: [], brief: blankBrief },
+  // R90: a case the reader holds no level on is another unit's (a same-unit case is the reader's role's level).
+  { id: "c-unshared", name: "Unshared case", created_at: "2026-10-06T09:00:00Z", created_by: "acct-zed", owning_unit: "third-unit", domains: [], datasets: [], brief: blankBrief },
   { id: "c-elsewhere", name: "Elsewhere case", created_at: "2026-10-05T09:00:00Z", created_by: "acct-zed", owning_unit: "other-unit", domains: [], datasets: [], brief: blankBrief },
 ];
 
 type Who = "author" | "editor" | "authorNoShare";
 const READERS: Record<Who, Omit<Reader, "token">> = {
-  author: { unit: UNIT, rights: ["investigate", "share_case"], levels: { "c-harbour": "author", "c-home": "author", "c-elsewhere": "author" }, account: "acct-author" },
-  editor: { unit: UNIT, rights: ["investigate", "share_case"], levels: { "c-harbour": "editor" }, account: "acct-zed" },
+  author: { unit: UNIT, rights: ["investigate", "work_cases"], levels: { "c-harbour": "author", "c-home": "author" }, account: "acct-author" },
+  editor: { unit: UNIT, rights: ["investigate", "work_cases"], levels: { "c-harbour": "editor" }, account: "acct-zed" },
   authorNoShare: { unit: UNIT, rights: ["investigate"], levels: { "c-harbour": "author" }, account: "acct-anon" },
 };
 
 /** The radios' labels the author is offered, in the order `GET /v1/datasets` sends them (the unit's sources and composites, by name). */
-const OFFERED = ["Harbour logs 2026 · ds-logs", "Home ledger · ds-home", `${datasetLabel(ULID, "Port composite")}, a composite of 3 datasets`, "Quay ledger · ds-quay"];
+const OFFERED = ["Harbour logs 2026", "Home ledger", "Port composite, a composite of 3 datasets", "Quay ledger"];
 const OFFERED_IDS = ["ds-logs", "ds-home", ULID, "ds-quay"];
 
 interface Session {
@@ -103,7 +105,7 @@ async function world(answers: Partial<Omit<CasesConduitOptions, "readers">> = {}
     tokens.set(who, token);
     readers.push({ token, ...READERS[who], levels: { ...READERS[who].levels } });
   }
-  const conduit = await casesConduit({ readers, cases: CASES, datasets: DATASETS, ...answers });
+  const conduit = await casesConduit(byRole({ readers, cases: CASES, datasets: DATASETS, ...answers }));
   conduits.push(conduit);
   let next = "";
   const provider: IdentityProvider = {
@@ -142,11 +144,14 @@ const postAs = (w: World, s: Session, fields: Record<string, string | string[]>,
 const changeOf = (dataset: string | string[] | undefined, id = "c-harbour"): Record<string, string | string[]> => ({ action: "datasets", case: id, ...(dataset === undefined ? {} : { dataset }) });
 const calls = (c: CasesConduit): string[] => c.calls.map((call) => `${call.method} ${call.url}`);
 const writes = (c: CasesConduit): string[] => calls(c).filter((call) => !call.startsWith("GET "));
-const FIVE = (id: string): string[] => [`GET /v1/investigations/${id}`, "GET /v1/investigations", `GET /v1/investigations/${id}/datasets`, `GET /v1/investigations/${id}/access`, "GET /v1/me/rights"];
+/** 0.7.5 group 7: the settings page also reads the purpose, the dossiers and the saved results, after the rights. */
+const PURPOSE_READS = (id: string): string[] => [`GET /v1/investigations/${id}/purpose`, `GET /v1/investigations/${id}/dossiers`, `GET /v1/investigations/${id}/results`];
+const FIVE = (id: string): string[] => [`GET /v1/investigations/${id}`, "GET /v1/investigations", `GET /v1/investigations/${id}/datasets`, `GET /v1/investigations/${id}/access`, `GET /v1/investigations/${id}/access/history`, "GET /v1/me/rights"];
 
 // ------------------------------------------------------------------------------------------------ reading a page
 
-const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
+// The case bar is the frame's, as the sign-out is (0.7.5 batch 8): this page's own checks are of its own content.
+const strip = (html: string): string => withoutCaseBar(html).replace(/<!--[\s\S]*?-->/g, "");
 const tidy = (text: string): string => text.replace(/\s+/g, " ").replace(/ ([:,.])/g, "$1").trim();
 const attr = (tag: string, name: string): string | undefined => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 const withoutNonce = (html: string): string => html.replace(/nonce="[^"]*"/g, 'nonce="N"');
@@ -192,7 +197,7 @@ function formsOf(html: string): Form[] {
     typed += [...inner.matchAll(/<(select|textarea)\b/g)].length;
     const button = /<button\b[^>]*>([\s\S]*?)<\/button>/.exec(inner);
     const legend = /<legend\b[^>]*>([\s\S]*?)<\/legend>/.exec(inner);
-    const said = /<p id="change-says"[^>]*>([\s\S]*?)<\/p>/.exec(inner);
+    const said = /<(?:p|div) id="dataset-hint"[^>]*>([\s\S]*?)<\/(?:p|div)>/.exec(inner);
     return {
       method: attr(f[1] as string, "method") ?? "",
       action: attr(f[1] as string, "action") ?? "",
@@ -222,14 +227,12 @@ const statusOf = (html: string): string | undefined => {
   return found ? tidy(unescape(textOf(found[1] as string))) : undefined;
 };
 
-/** "Data this case reads": the list's items. */
+/** What the case reads (R90's Case settings): the summary's "Reads dataset" row, each dataset its label. */
 const readsOf = (html: string): string[] => {
-  const main = mainOf(html);
-  const start = main.indexOf('<h2 id="datasets">');
-  const end = main.indexOf("<h2", start + 4);
-  const part = main.slice(start, end === -1 ? main.length : end);
-  const list = /<ul>([\s\S]*?)<\/ul>/.exec(part)?.[1] ?? "";
-  return [...list.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((m) => tidy(unescape(textOf(m[1] as string))));
+  const row = /<dt class="govuk-summary-list__key">\s*Reads dataset\s*<\/dt>\s*<dd class="govuk-summary-list__value">([\s\S]*?)<\/dd>/.exec(mainOf(html))?.[1];
+  if (row === undefined) return [];
+  const text = tidy(unescape(textOf(row)));
+  return text === SETTINGS_WORDS.noDatasets ? [] : text.split(", ");
 };
 
 // ------------------------------------------------------------------------------------------------ the checks, each returning what is wrong
@@ -248,7 +251,7 @@ function formProblems(html: string, caseId: string, labels: string[], values: st
   if (f.radios.some((r) => r.name !== "dataset")) found.push("a radio is not named dataset");
   const on = f.radios.filter((r) => r.checked).map((r) => r.value);
   if (JSON.stringify(on) !== JSON.stringify([checked])) found.push(`the radios checked are ${JSON.stringify(on)}, not ${checked}`);
-  if (f.radios.some((r, i) => r.id !== `dataset-${i + 1}`)) found.push("a radio's id is not its place in the list");
+  if (f.radios.some((r, i) => r.id !== (i === 0 ? "dataset" : `dataset-${i + 1}`))) found.push("a radio's id is not its place in the list");
   if (f.legend !== SETTINGS_WORDS.chooseLegend) found.push(`the legend is ${JSON.stringify(f.legend)}`);
   if (f.says !== SETTINGS_WORDS.changeSays) found.push(`the form says ${JSON.stringify(f.says)}`);
   if (f.button !== SETTINGS_WORDS.changeButton) found.push(`the button says ${JSON.stringify(f.button)}`);
@@ -268,8 +271,8 @@ function problemProblems(html: string, text: string, linked: boolean): string[] 
   if (summary === undefined) return [`no error summary says ${JSON.stringify(text)}`];
   if (summary.title !== SETTINGS_WORDS.problem) found.push(`the summary is headed ${JSON.stringify(summary.title)}`);
   if (JSON.stringify(summary.problems.map((p) => p.text)) !== JSON.stringify([text])) found.push(`the summary says ${JSON.stringify(summary.problems)}`);
-  if (linked && summary.problems[0]?.href !== "#dataset-1") found.push("the summary's problem does not link to the first radio");
-  if (linked && !/<p id="change-error"[^>]*>[\s\S]*?<\/p>/.test(mainOf(html))) found.push("the problem is not said beside the choice");
+  if (linked && summary.problems[0]?.href !== "#dataset") found.push("the summary's problem does not link to the first radio");
+  if (linked && !/<p id="dataset-error"[^>]*>[\s\S]*?<\/p>/.test(mainOf(html))) found.push("the problem is not said beside the choice");
   if (!/<title>Error: /.test(html)) found.push("the title does not say Error:");
   return found;
 }
@@ -317,7 +320,7 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
     expect(sent.headers["authorization"]).toBe(`Bearer ${s.token}`);
     const after = await getAs(w, s, settingsOf("c-harbour"));
     expect(statusOf(after.text)).toBe(SETTINGS_WORDS.nowReads("Harbour logs 2026"));
-    expect(readsOf(after.text)).toEqual(["Harbour logs 2026 · ds-logs"]);
+    expect(readsOf(after.text)).toEqual(["Harbour logs 2026"]);
     // Said once.
     expect(statusOf((await getAs(w, s, settingsOf("c-harbour"))).text)).toBeUndefined();
     // The name is the route's answer's, never the posted id's: an answer naming another dataset is what the page says.
@@ -335,6 +338,16 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
     const s4 = await w4.as("author");
     await postAs(w4, s4, changeOf("ds-logs"));
     expect(statusOf((await getAs(w4, s4, settingsOf("c-home"))).text)).toBeUndefined();
+  });
+
+  it("CS75b (uxf 012): two datasets of one name are told apart by their ids, and only those two; no other name carries one", async () => {
+    const twin = { id: ULID, name: "Quay ledger", owning_unit: UNIT } as UnitDataset;
+    const body = [...DATASETS.filter((d) => d.owning_unit === UNIT && d.kind !== "drawn" && d.kind !== "composite"), twin].map(datasetOf);
+    const w = await world({ datasets_answer: { status: 200, body } });
+    const res = await getAs(w, await w.as("author"), settingsOf("c-harbour"));
+    const labels = formsOf(res.text)[0]?.radios.map((r) => r.label) ?? [];
+    expect(labels).toEqual(expect.arrayContaining(["Quay ledger · ds-quay", "Quay ledger · …" + ULID.slice(-5), "Harbour logs 2026", "Home ledger"]));
+    expect(labels.filter((l) => l.includes(" · "))).toHaveLength(2);
   });
 
   it("CS75: one radio for each dataset sent, in its order, by datasetLabel, the current one checked, the id in a value alone", async () => {
@@ -380,7 +393,7 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
     expect(mainText(res.text)).not.toContain("holds the dataset's reports");
     expect(mainText(res.text)).not.toContain("home_case_kept");
     expect(formsOf(res.text)[0]?.radios.filter((r) => r.checked).map((r) => r.value)).toEqual(["ds-quay"]);
-    expect(readsOf(res.text)).toEqual(["Home ledger · ds-home"]);
+    expect(readsOf(res.text)).toEqual(["Home ledger"]);
   });
 
   it("CS78: the dataset refusal and any refusal the page did not foresee are said in its words, never as could not be read", async () => {
@@ -406,18 +419,18 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
     }
   });
 
-  it("CS79: the domain models are said and never offered; no call carries domains", async () => {
+  it("CS79: the domain models are never offered here, nor said (the prototype's screen: the case's About page says them); no call carries domains", async () => {
     const w = await world();
     const s = await w.as("author");
     const res = await getAs(w, s, settingsOf("c-harbour"));
-    expect(mainText(res.text)).toContain(FROM_THE_DATASET);
+    expect(mainText(res.text)).not.toContain(SETTINGS_WORDS.domainsFrom);
     expect(mainOf(res.text)).not.toMatch(/name="domains?"|value="(fibo|niem|stix)"/);
     for (const form of formsOf(res.text)) expect(Object.keys(form.hidden)).not.toContain("domains");
     await postAs(w, s, { ...changeOf("ds-logs"), domains: "stix" });
     for (const call of w.conduit.calls) expect(call.body).not.toContain("domains");
   });
 
-  it("CS80: the form is offered to the Author holding share_case alone; anyone else's hand post is said, or is the 404 page", async () => {
+  it("CS80: the form is offered to the Author holding work_cases alone; anyone else's hand post is said, or is the 404 page", async () => {
     const w = await world();
     for (const who of ["editor", "authorNoShare"] as const) {
       const s = await w.as(who);
@@ -469,7 +482,7 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
 
   it("CS82: the fixture refuses as the route does, in its order, and keeps the change", async () => {
     const readers: Reader[] = (Object.keys(READERS) as Who[]).map((who) => ({ token: `token-${who}`, ...READERS[who] }));
-    const c = await casesConduit({ readers, cases: CASES, datasets: DATASETS });
+    const c = await casesConduit(byRole({ readers, cases: CASES, datasets: DATASETS }));
     conduits.push(c);
     const put = async (id: string, token: string | undefined, body: unknown): Promise<{ status: number; body: unknown }> => {
       const res = await fetch(`${c.url}/v1/investigations/${id}/datasets`, { method: "PUT", headers: { "Content-Type": "application/json", ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) });
@@ -478,8 +491,8 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
     expect((await fetch(`${c.url}/v1/investigations/c-harbour/datasets`, { method: "POST" })).status).toBe(405);
     expect((await put("c-harbour", undefined, { dataset_ids: ["ds-logs"] })).status).toBe(401);
     // The right before the case's gate: refused for a case that does not exist as for one that does.
-    expect(await put("c-nothing", "token-authorNoShare", { dataset_ids: ["ds-logs"] })).toEqual({ status: 403, body: rightRefusal("share_case") });
-    expect(await put("c-harbour", "token-authorNoShare", { dataset_ids: ["ds-logs"] })).toEqual({ status: 403, body: rightRefusal("share_case") });
+    expect(await put("c-nothing", "token-authorNoShare", { dataset_ids: ["ds-logs"] })).toEqual({ status: 403, body: rightRefusal("work_cases") });
+    expect(await put("c-harbour", "token-authorNoShare", { dataset_ids: ["ds-logs"] })).toEqual({ status: 403, body: rightRefusal("work_cases") });
     expect(await put("c-unshared", "token-author", { dataset_ids: ["ds-logs"] })).toEqual({ status: 404, body: NOT_FOUND_CASE });
     expect(await put("c-elsewhere", "token-author", { dataset_ids: ["ds-logs"] })).toEqual({ status: 404, body: NOT_FOUND_CASE });
     expect((await put("c-harbour", "token-editor", { dataset_ids: ["ds-logs"] })).status).toBe(403);
@@ -501,10 +514,10 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
     const w = await world();
     const author = await w.as("author");
     await getAs(w, author, settingsOf("c-harbour"));
-    expect(calls(w.conduit)).toEqual([...FIVE("c-harbour"), "GET /v1/datasets", ...FRAME_READS]);
+    expect(calls(w.conduit)).toEqual([...FIVE("c-harbour"), ...PURPOSE_READS("c-harbour"), "GET /v1/datasets", ...FRAME_READS]);
     const editor = await w.as("editor");
     await getAs(w, editor, settingsOf("c-harbour"));
-    expect(calls(w.conduit)).toEqual([...FIVE("c-harbour"), ...FRAME_READS]);
+    expect(calls(w.conduit)).toEqual([...FIVE("c-harbour"), ...PURPOSE_READS("c-harbour"), ...FRAME_READS]);
     // A failed or unreadable datasets read: could not be read, with no form.
     for (const answers of [{ datasets_answer: { status: 500, body: "boom" } }, { datasets_no_answer: true }, { datasets_answer: { status: 200, body: [{ id: "ds-logs" }] } }]) {
       const wf = await world(answers);
@@ -540,11 +553,15 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
     const refused = await postAs(w, s, changeOf(undefined));
     expect(pageProblems(refused.text)).toEqual([]);
     expect(headings(mainOf(page.text)).map((h) => `${h.level} ${h.text}`)).toEqual([
+      // The prototype's screen (izi 032, 037): the summary under the heading, what the case is for (its questions under it), who can work it, the
+      // change form, the case record, then the history.
       `1 ${SETTINGS_WORDS.title}`,
-      `2 ${SETTINGS_WORDS.datasetsHeading}`,
-      `3 ${SETTINGS_WORDS.changeHeading}`,
-      `2 ${SETTINGS_WORDS.domainsHeading}`,
-      `2 ${SETTINGS_WORDS.accessHeading}`,
+      "2 What this case is for",
+      "3 Questions this case should answer",
+      `2 ${SETTINGS_WORDS.whoHeading}`,
+      `2 ${SETTINGS_WORDS.changeHeading}`,
+      "2 Case record",
+      `2 ${SETTINGS_WORDS.historyHeading}`,
     ]);
   });
 
@@ -555,9 +572,11 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
       const real = (await getAs(w, s, settingsOf("c-harbour"))).text;
       const ok = (html: string): string[] => formProblems(html, "c-harbour", OFFERED, OFFERED_IDS, "ds-quay");
       expect(ok(real)).toEqual([]);
-      const radios = [...mainOf(real).matchAll(/<div><input type="radio"[\s\S]*?<\/div>/g)].map((m) => m[0]);
+      const radios = [...mainOf(real).matchAll(/<div class="govuk-radios__item">[\s\S]*?<\/div>/g)].map((m) => m[0]);
       expect(radios).toHaveLength(4);
-      const joined = radios.join("\n");
+      // The run of items as served, from the first item's start to the last's end (GOV.UK's radios put whitespace between them).
+      const run = (html: string, items: string[]): string => html.slice(html.indexOf(items[0] as string), html.indexOf(items[items.length - 1] as string) + (items[items.length - 1] as string).length);
+      const joined = run(real, radios);
       // The radios reversed; one left out. Sorted by their label: on an answer the route sent in another order than the store's (the
       // store's own order is by name, so a sort could not show itself on it).
       expect(ok(real.replace(joined, [...radios].reverse().join("\n")))).not.toEqual([]);
@@ -565,33 +584,35 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
       const other = (await getAs(w2, await w2.as("author"), settingsOf("c-harbour"))).text;
       const okOther = (html: string): string[] => formProblems(html, "c-harbour", [...OFFERED].reverse(), [...OFFERED_IDS].reverse(), "ds-quay");
       expect(okOther(other)).toEqual([]);
-      const otherRadios = [...mainOf(other).matchAll(/<div><input type="radio"[\s\S]*?<\/div>/g)].map((m) => m[0]);
+      const otherRadios = [...mainOf(other).matchAll(/<div class="govuk-radios__item">[\s\S]*?<\/div>/g)].map((m) => m[0]);
       const sorted = [...otherRadios].sort((a, b) => (tidy(textOf(a)) < tidy(textOf(b)) ? -1 : 1));
-      expect(okOther(other.replace(otherRadios.join("\n"), sorted.join("\n")))).not.toEqual([]);
+      expect(run(other, otherRadios)).toContain(otherRadios[1] as string);
+      expect(okOther(other.replace(run(other, otherRadios), sorted.join("\n")))).not.toEqual([]);
       expect(ok(real.replace(radios[0] as string, ""))).not.toEqual([]);
       // An id out of a label; a typed field; another checked; a domains field; the token's field gone; the sentence gone.
-      expect(ok(real.replace("Harbour logs 2026 · ds-logs", "Harbour logs 2026"))).not.toEqual([]);
+      expect(ok(real.replace("Harbour logs 2026", "Harbour logs 2026 · ds-logs"))).not.toEqual([]);
       expect(ok(real.replace("</fieldset>", '</fieldset><label for="typed">Id</label><input id="typed" name="dataset" type="text">'))).not.toEqual([]);
       expect(ok(real.replace(" checked", "").replace('value="ds-logs"', 'value="ds-logs" checked'))).not.toEqual([]);
       expect(ok(real.replace('<input type="hidden" name="action" value="datasets">', '<input type="hidden" name="action" value="datasets"><input type="hidden" name="domains" value="stix">'))).not.toEqual([]);
       expect(ok(real.replace(SETTINGS_WORDS.changeSays.replace(/'/g, "&#39;"), ""))).not.toEqual([]);
       // The ULID drawn in words.
       expect(idProblems(real, OFFERED_IDS)).toEqual([]);
-      expect(idProblems(real.replace("…0V9WB", ULID), OFFERED_IDS)).not.toEqual([]);
+      expect(idProblems(real.replace("Port composite", "Port composite " + ULID), OFFERED_IDS)).not.toEqual([]);
       // A problem: in the Conduit's words, unlinked, not beside the choice, no Error: in the title.
       const refused = (await postAs(w, s, changeOf(undefined))).text;
       expect(problemProblems(refused, SETTINGS_WORDS.chooseOne, true)).toEqual([]);
       expect(problemProblems(refused.replace(`>${SETTINGS_WORDS.chooseOne}</a>`, ">dataset_ids: Input should be a valid list</a>"), SETTINGS_WORDS.chooseOne, true)).not.toEqual([]);
-      expect(problemProblems(refused.replace('href="#dataset-1"', 'href="#main"'), SETTINGS_WORDS.chooseOne, true)).not.toEqual([]);
-      expect(problemProblems(refused.replace(/<p id="change-error"[^>]*>[\s\S]*?<\/p>/, ""), SETTINGS_WORDS.chooseOne, true)).not.toEqual([]);
+      expect(problemProblems(refused.replace('href="#dataset"', 'href="#main"'), SETTINGS_WORDS.chooseOne, true)).not.toEqual([]);
+      expect(problemProblems(refused.replace(/<p id="dataset-error"[^>]*>[\s\S]*?<\/p>/, ""), SETTINGS_WORDS.chooseOne, true)).not.toEqual([]);
       expect(problemProblems(refused.replace("<title>Error: ", "<title>"), SETTINGS_WORDS.chooseOne, true)).not.toEqual([]);
       // The page: a script, a handler, a radio with no label, the radios out of their fieldset, a stop out of order.
       expect(pageProblems(real.replace("</main>", '<script src="/x.js"></script></main>'))).not.toEqual([]);
-      expect(pageProblems(real.replace("<button ", '<button onclick="x()" '))).not.toEqual([]);
-      expect(pageProblems(real.replace(/<label class="label" for="dataset-2">/, '<label class="label">'))).not.toEqual([]);
+      // The page's own first button (the frame's Search, before the main landmark since FE1, is the frame's).
+      expect(pageProblems(real.replace(/(<main\b[\s\S]*?)<button /, '$1<button onclick="x()" '))).not.toEqual([]);
+      expect(pageProblems(real.replace(/<label class="govuk-label govuk-radios__label" for="dataset-2">/, '<label class="govuk-label govuk-radios__label">'))).not.toEqual([]);
       expect(pageProblems(real.replace(/<\/?fieldset\b[^>]*>/g, "").replace(/<legend\b[\s\S]*?<\/legend>/, ""))).not.toEqual([]);
-      expect(pageProblems(real.replace('<input type="radio"', '<input tabindex="3" type="radio"'))).not.toEqual([]);
-      expect(pageProblems(real.replace("<h3", "<h4").replace("</h3>", "</h4>"))).not.toEqual([]);
+      expect(pageProblems(real.replace('<input class="govuk-radios__input"', '<input tabindex="3" class="govuk-radios__input"'))).not.toEqual([]);
+      expect(pageProblems(real.replace(/<h2 id="change">([\s\S]*?)<\/h2>/, "<h4 id=\"change\">$1</h4>"))).not.toEqual([]);
     });
   });
 });

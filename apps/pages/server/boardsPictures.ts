@@ -18,6 +18,7 @@
  * chose, unchanged, and says the route's refusal in its own words. A choice is offered from the board's own image Documents, as the React
  * editor offers one; a picture of another board or the case's files waits for GG3e.
  */
+import { keepUndo } from "./boardsArrange.js";
 import type { Request, Response } from "express";
 
 import { v1 } from "./conduit.js";
@@ -25,13 +26,16 @@ import type { Call } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { DrawContext } from "./boardsDraw.js";
 import { UploadRefusal, drainBody, readUploadForm } from "./upload.js";
-import { BOARDS_WORDS, boardHref, boardsHref } from "./views/boardsWords.js";
+import { BOARDS_WORDS, boardHref, boardsHref, cannotView } from "./views/boardsWords.js";
 import type { BoardView, OwnItem } from "./views/boardsWords.js";
 
 declare module "express-session" {
   interface SessionData {
     /** The item a picture page was asked for, by name: what the banner after it says (slice GG4f2). */
     picturing?: { board: string; node: string; label: string };
+    /** FE3 (R94): the reader's own items on the board last drawn for them, by element id, with their names: what the banner after a file
+     * dropped on one of them says, the board's own copy of the upload form having named no item. */
+    dropping?: { board: string; labels: Record<string, string> };
   }
 }
 
@@ -106,7 +110,7 @@ async function answered(ctx: DrawContext, call: Call, node: string, kept: Kept, 
   const code = isObject(reply.json) ? reply.json["error"] : undefined;
   if (reply.status === 403) {
     if (code === "not_the_boards_creator" || code === "not_your_item") return ctx.notFound();
-    return ctx.render(BOARDS_WORDS.cannotDraw, { kind: "cannot", says: BOARDS_WORDS.cannotDraw, toBoards: boardsHref(ctx.caseId) }, 403);
+    return ctx.render(BOARDS_WORDS.cannotDraw, cannotView(BOARDS_WORDS.cannotDraw, reply.json, boardsHref(ctx.caseId)), 403);
   }
   if (reply.status === 404) return ctx.notFound();
   const field: Problem["field"] = chose ? "choose-marking" : "marking";
@@ -141,9 +145,16 @@ async function answered(ctx: DrawContext, call: Call, node: string, kept: Kept, 
   if (reply.status !== 201) return ctx.unreadable();
   const key = `${ctx.caseId}\n${ctx.boardId}`;
   const asked = ctx.req.session.picturing;
-  const label = asked !== undefined && asked.board === key && asked.node === node ? asked.label : "The item";
+  // FE3 (R94): a file dropped on the board is sent by the board's own copy of this form, so no picture page named the item: the board's
+  // last view kept its own items' names for it (`dropping`). Nothing is read back on the post.
+  const dropped = ctx.req.session.dropping;
+  const label = asked !== undefined && asked.board === key && asked.node === node ? asked.label : dropped !== undefined && dropped.board === key ? (dropped.labels[node] ?? "The item") : "The item";
   ctx.req.session.boardSaid = { board: key, words: BOARDS_WORDS.pictureAdded(label) };
+  // The last thing done on the board: Undo's step is forgotten (the Undo review's S1).
+  keepUndo(ctx, undefined);
   delete ctx.req.session.picturing;
+  // Used once, as `picturing` is: the board's next view keeps them again (the FE3 review's S8).
+  delete ctx.req.session.dropping;
   ctx.res.redirect(303, boardHref(ctx.caseId, ctx.boardId));
 }
 

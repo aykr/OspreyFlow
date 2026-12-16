@@ -21,22 +21,24 @@
 {% endif %}
 {% if cv.problem %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><ul class="govuk-list govuk-error-summary__list">{% for p in cv.problem %}<li>{{ p }}</li>{% endfor %}</ul></div></div>
 {% endif %}
-<h2 class="govuk-heading-l">{{ cw.heading }}{% if cv.pipelineId %} <span class="govuk-caption-m">{{ cv.form.label }}</span>{% endif %}</h2>
+{#- The page's name is the frame's h1 (hand-off 021): said once. A saved draft names itself under it. -#}
+{% if cv.pipelineId %}<h2 class="govuk-heading-m">{{ cv.form.label }}</h2>{% endif %}
 <p class="govuk-body">{{ cw.intro }}</p>
-<form method="post" action="{{ cv.uploadAction }}" enctype="multipart/form-data" novalidate>
-<input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<div class="govuk-form-group"><label class="govuk-label govuk-label--s" for="connect-file-upload">{{ cw.chooseFile }} {{ cw.fromComputer }}</label>
-<div id="connect-file-upload-hint" class="govuk-hint">{{ cw.fromComputerHint }}</div>
-<input class="govuk-file-upload" id="connect-file-upload" name="file" type="file" aria-describedby="connect-file-upload-hint"{% if cv.whyFile %} disabled{% endif %}></div>
-{{ gated(cw.uploadButton, cv.whyFile, "connect-upload") }}
-</form>
 <form method="post" action="/studio/connect" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
 {% if cv.pipelineId %}<input type="hidden" name="pipeline" value="{{ cv.pipelineId }}">{% endif %}
 {{ field("connect-label", "label", cw.label, cv.form.label, cw.labelHint) }}
 <div class="govuk-form-group"><fieldset class="govuk-fieldset"{% if cv.greyed %} aria-describedby="connect-greyed"{% endif %}><legend class="govuk-fieldset__legend govuk-fieldset__legend--m">{{ cw.connector }}</legend>
 {% if cv.greyed %}<div id="connect-greyed" class="govuk-hint">{{ cw.greyed }}</div>{% endif %}
+{#- The upload is one of the kinds (hand-off 069): its controls stand here and belong to the upload's own form (`form=`), drawn after this one, since a form cannot hold another. The token comes first among them: the route reads it before the file. -#}
+<h3 class="govuk-heading-s">{{ cw.fromComputer }}</h3>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}" form="connect-upload-form">
+<div class="govuk-form-group"><label class="govuk-label" for="connect-file-upload">{{ cw.fromComputer }}</label>
+<div id="connect-file-upload-hint" class="govuk-hint">{{ cw.fromComputerHint }}</div>
+<input class="govuk-file-upload" id="connect-file-upload" name="file" type="file" form="connect-upload-form" aria-describedby="connect-file-upload-hint"{% if cv.whyFile %} disabled{% endif %}></div>
+<button type="submit" class="govuk-button govuk-button--secondary" form="connect-upload-form"{% if cv.whyFile %} disabled aria-describedby="why-connect-upload"{% endif %}>{{ cw.uploadButton }}</button>
+{% if cv.whyFile %}<p id="why-connect-upload" class="govuk-hint" data-why-not>{{ cv.whyFile }}</p>{% endif %}
 {% for g in cv.connectors %}<h3 class="govuk-heading-s">{{ g.group }}</h3>
 <div class="govuk-radios govuk-radios--small">{% for c in g.entries %}<div class="govuk-radios__item"><input class="govuk-radios__input" id="{{ c.id }}" name="connector_profile" type="radio" value="{{ c.value }}"{% if c.checked %} checked{% endif %}{% if c.disabled %} disabled{% endif %}>
 <label class="govuk-label govuk-radios__label" for="{{ c.id }}">{{ c.label }}</label></div>
@@ -96,5 +98,6 @@
 {% if cv.notReady %}<p class="govuk-body">{{ cw.notReady }}</p>{% endif %}
 {% if cv.profileHref %}<p class="govuk-body"><a class="govuk-link" href="{{ cv.profileHref }}">{{ cv.continueWord }}</a></p>{% endif %}
 </form>
+<form id="connect-upload-form" method="post" action="{{ cv.uploadAction }}" enctype="multipart/form-data" novalidate></form>
 {% endif %}
 {% endblock %}

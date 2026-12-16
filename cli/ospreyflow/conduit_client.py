@@ -162,12 +162,12 @@ def release_export(
             raise CommandRefused(f"The bundle names a file outside its folder ({path}).")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
-    say(f"Exported {len(body['files'])} files to {out}.")
-    if body.get("left_out"):
-        say(
-            f"{body['left_out']} published pipeline(s) are marked above what you may view, so they "
-            "are not in this release."
-        )
+    # C1 (the owner, 5 December 2026, wording (a)): no number at all, not even of the files
+    # written. Then the same words whatever was left out, as Studio › Releases says them: a count
+    # would tell of what the person may not view (rule 3; the security batch's S9). An older
+    # Conduit's `left_out` is not read.
+    say(f"Exported the release to {out}.")
+    say("Any published pipeline marked above what you may view is not in it.")
     return 0
 
 

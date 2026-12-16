@@ -137,13 +137,13 @@ export function formFrom(fields: Record<string, string>, units: string[]): Conne
 export const blankRecordedAs = (levels: readonly string[]): string => (levels.includes("PUBLIC") ? "PUBLIC" : (levels[0] ?? "PUBLIC"));
 
 export const CONNECT_WORDS = {
-  title: "Ingest Studio · Connect",
+  title: "Load data · Connect a source",
   heading: "Connect",
   bannerTitle: "Success",
   intro: "Connect asks three things of every source: where the data is, the handling marking on it, and the legal basis for processing it.",
-  label: "Label",
+  label: "Name",
   labelHint: "For example, Carrier A — call detail records",
-  connector: "Connector",
+  connector: "What kind of source is it?",
   notYet: " (not yet available)",
   greyed: "Greyed formats have no connector built yet.",
   where: "Where is the data?",
@@ -156,9 +156,8 @@ export const CONNECT_WORDS = {
   filesUnreadable: "The files on the server could not be read just now.",
   uploaded: ", uploaded",
   uploaded_: (name: string) => `Uploaded ${name}: it is chosen below as where the data is. Save to keep it.`,
-  fromComputer: "From your computer",
-  fromComputerHint: "The file is uploaded to the ingest folder, then chosen as where the data is.",
-  chooseFile: "Choose file…",
+  fromComputer: "Upload a file",
+  fromComputerHint: "From your computer",
   uploadButton: "Upload the file",
   uploadWhat: "Uploading the file",
   marking: "Handling marking",

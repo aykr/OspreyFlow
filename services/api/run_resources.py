@@ -19,13 +19,16 @@ admin, the sweep and the scheduler. Only what `RecipeRunDeps` names, and what bu
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from services.api.dataset_types_graph import DatasetTypesGraph
 from services.api.list_connector import ParquetListRows, PostgresListStore
 from services.api.sources import PostgresSourceStore
 from services.api.target_models import PostgresTargetModelStore, core_types_of
+from services.ingest.ceiling import DeploymentCeiling
 from services.ingest.staging import ObjectStorageConfig
 from valkey.asyncio import Valkey
 
@@ -43,6 +46,7 @@ from principal_auth import ClaimMapping
 from schemas.domain import OntologySchema
 
 from . import rule_editor
+from .access_sources import AccessSourcesStore, LiveSources, checked_installed_default
 from .alerts import AlertStore
 from .analytics_store import Close, open_analytics
 from .audit import AuditWriter
@@ -120,6 +124,9 @@ class RunResources:
     analytics: AnalyticsPort
     close_analytics: Close
     media: MediaStore
+    #: A person's own (`conduit_common.s3`, R222): pictures and documents a person waits on wait 5 s
+    #: and try twice, never a run's two and a half minutes. Built here, as every store is.
+    person_media: MediaStore
     recogniser: RecogniseStanzaAdapter
     recogniser_for: RecogniserFor
     online_geocode: OnlineGeocode | None
@@ -133,6 +140,15 @@ class RunResources:
     recipe_repo_root: Path = RECIPES_REPO_ROOT
     #: ADR-148 Amendment 8: on Entra ID sign-in, the people store the resolver reads roles from.
     people_store: EntraPeopleStore | None = None
+    #: ADR-148 Amendment 24: the default clearance and unit, and where each value comes from.
+    access_sources: AccessSourcesStore | None = None
+    live_sources: LiveSources | None = None
+    #: B1 (ADR-140 Amendment 24, draft, decision 6): the graph's dataset types, told of a *Make
+    #: live* and of each run's dataset.
+    dataset_types: DatasetTypesGraph | None = None
+    #: R46: the client the live stream subscribes on, with no read timeout (`subscription_kwargs`).
+    #: `None` only where a caller builds resources by hand; the stream then falls back to `valkey`.
+    valkey_subscriptions: Valkey | None = None
 
     @property
     def watch_reach(self) -> DatasetReach:
@@ -192,6 +208,7 @@ class RunResources:
             run_quotas=self.run_quotas,
             influencers=self.influencers,
             target_models=self.target_models,
+            dataset_types=self.dataset_types,
             staging_storage=self.staging_storage,
             list_store=self.list_store,
             sources=self.sources,
@@ -207,6 +224,8 @@ class RunResources:
         """Closes everything `build_run_resources` opened."""
         await self.arcadedb_client.aclose()
         await self.valkey.aclose()
+        if self.valkey_subscriptions is not None:
+            await self.valkey_subscriptions.aclose()
         await self.audit.close()
         await self.patterns_store.close()
         await self.hotlists_store.close()
@@ -229,6 +248,8 @@ class RunResources:
         await self.principal_resolver.aclose()
         if self.people_store is not None:
             await self.people_store.close()
+        if self.access_sources is not None:
+            await self.access_sources.close()
         await self.close_analytics()
 
 
@@ -241,12 +262,16 @@ async def build_run_resources(config: ApiConfig) -> RunResources:
     ontology = load_deployment_ontology()
     # ADR-099: the services write through `DatasetStampingGraph`, so whatever the Conduit writes
     # for a case belongs to the case's dataset (`dataset_scope.py`).
-    graph: GraphPort = cast(
-        GraphPort, stamping(GraphArcadeDBAdapter(arcadedb_client, handling_scheme))
-    )
+    # B1 (ADR-140 Amendment 24, draft, decision 6): every schema applied carries each dataset's
+    # live types too; they are learnt once the model store is open, below.
+    dataset_types = DatasetTypesGraph(GraphArcadeDBAdapter(arcadedb_client, handling_scheme))
+    graph: GraphPort = cast(GraphPort, stamping(cast(GraphPort, dataset_types)))
     await graph.apply_schema(ontology)
 
     valkey = Valkey(**config.valkey.client_kwargs())
+    # R46: subscriptions wait on a quiet channel for as long as a live graph is open; they get a
+    # client of their own with no read timeout, so the ordinary client keeps its 5 seconds.
+    valkey_subscriptions = Valkey(**config.valkey.subscription_kwargs())
     audit = await AuditWriter.connect(config.postgres.dsn)
     patterns_store = await PatternStore.connect(config.postgres.dsn)
     hotlists_store = await HotlistStore.connect(config.postgres.dsn)
@@ -276,8 +301,12 @@ async def build_run_resources(config: ApiConfig) -> RunResources:
         core_types=core_types_of(
             [e.name for e in core.entity_types], [e.name for e in core.edge_types]
         ),
+        # ADR-140 Amendment 24 (draft) decision 1: a link's ends may name a pack's entity type too.
+        entity_types=frozenset(e.name for e in ontology.entity_types),
     )
-    staging_storage = ObjectStorageConfig.from_env()
+    for live in await target_models.all_live():
+        await dataset_types.learn(live.dataset_id, live.extensions)
+    staging_storage = ObjectStorageConfig.from_env(profile="background")
     list_store = await PostgresListStore.connect(config.postgres.dsn)
     sources = await PostgresSourceStore.connect(config.postgres.dsn)
     # L3.6: a command-line load runs the drawn watches on its dataset, as the Conduit's do.
@@ -301,7 +330,9 @@ async def build_run_resources(config: ApiConfig) -> RunResources:
     cast(DatasetStampingGraph, graph).after_write(explore_cache.invalidate_prefix)
 
     # ADR-094: where a content item's file is kept; never the graph.
-    media = open_media_store()
+    # A run's own (`conduit_common.s3`): ingest and jobs wait out a quiet store.
+    media = open_media_store(profile="background")
+    person_media = open_media_store(profile="interactive")
     # ADR-098 decision 2: the fast recogniser, the `ner` sidecar.
     recogniser = RecogniseStanzaAdapter(RecogniserConfig.from_env())
     # ADR-108 phase C: the pipeline runner's recogniser lookup and the online geocoding
@@ -314,8 +345,19 @@ async def build_run_resources(config: ApiConfig) -> RunResources:
     jobs = JobQueue(valkey)
     # ADR-148 Amendment 8: the deployment's claim mapping; on Entra ID, roles from the people store.
     claim_mapping = ClaimMapping.from_env()
+    # ADR-148 Amendment 24: the default a person with no clearance or unit is given at sign-in,
+    # read only for such a person, the install's starting one given once ever; and where each value
+    # comes from, which an administrator may change from the install's (dfl 024).
+    access_sources = await AccessSourcesStore.connect(
+        config.postgres.dsn,
+        pool=audit.pool,
+        installed=checked_installed_default(
+            os.environ, handling_scheme, DeploymentCeiling.from_env(handling_scheme)
+        ),
+    )
+    live_sources = LiveSources(claim_mapping, access_sources)
     people_store = await open_people_store(
-        config.postgres.dsn, claim_mapping, audit, handling_scheme
+        config.postgres.dsn, claim_mapping, audit, handling_scheme, live_sources
     )
     principal_resolver = PrincipalResolver(
         config,
@@ -323,6 +365,8 @@ async def build_run_resources(config: ApiConfig) -> RunResources:
         role_source=people_store,
         # ADR-148 Amendment 10: the dashboard identities, in the same store.
         dashboard_source=people_store,
+        default_access=access_sources,
+        mapping_source=live_sources,
     )
 
     return RunResources(
@@ -332,6 +376,7 @@ async def build_run_resources(config: ApiConfig) -> RunResources:
         arcadedb_client=arcadedb_client,
         graph=graph,
         valkey=valkey,
+        valkey_subscriptions=valkey_subscriptions,
         audit=audit,
         patterns_store=patterns_store,
         hotlists_store=hotlists_store,
@@ -348,6 +393,7 @@ async def build_run_resources(config: ApiConfig) -> RunResources:
         datasets_store=datasets_store,
         investigations=investigations,
         target_models=target_models,
+        dataset_types=dataset_types,
         staging_storage=staging_storage,
         list_store=list_store,
         sources=sources,
@@ -355,6 +401,7 @@ async def build_run_resources(config: ApiConfig) -> RunResources:
         analytics=analytics,
         close_analytics=close_analytics,
         media=media,
+        person_media=person_media,
         recogniser=recogniser,
         recogniser_for=recogniser_for,
         online_geocode=online_geocode,
@@ -362,5 +409,7 @@ async def build_run_resources(config: ApiConfig) -> RunResources:
         jobs=jobs,
         principal_resolver=principal_resolver,
         people_store=people_store,
+        access_sources=access_sources,
+        live_sources=live_sources,
         board_items=board_items,
     )

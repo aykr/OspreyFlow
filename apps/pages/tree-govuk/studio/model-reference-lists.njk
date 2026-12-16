@@ -5,6 +5,7 @@
     away and a sentence says why. A problem is an error summary; a refusal is one sentence. Complete without a script. The words are
     `server/views/modelLiveWords.ts`'s. -#}
 {% extends "studio/frame.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block place %}
 {% if rv.kind == "lists" and rv.banner %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="lists-banner-title">
 <div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="lists-banner-title">{{ liveWords.bannerTitle }}</h2></div>
@@ -18,26 +19,26 @@
 {% elif rv.kind == "unreadable" %}
 <div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ liveWords.listsUnreadable }}</p></div></div>
 {% elif rv.kind == "lists" %}
-<section aria-labelledby="lists-heading">
-<h2 class="govuk-heading-m" id="lists-heading">{{ liveWords.listsHeading }}</h2>
-<p class="govuk-body">{{ liveWords.listsIntro }}</p>
-{% if rv.rows | length %}<table class="govuk-table">
+<section aria-label="{{ liveWords.listsHeading }}">
+{% if rv.adding and not rv.readOnly %}{% else %}<p class="govuk-body">{{ liveWords.listsIntro }}</p>
+{% if not rv.readOnly %}<a class="govuk-button govuk-button--secondary" role="button" draggable="false" data-module="govuk-button" href="/studio/model?dataset={{ f.datasetId }}&amp;view=lists&amp;add=1">{{ liveWords.addOpen }}</a>{% endif %}
+{% if rv.rows | length %}{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--s">{{ liveWords.listsCaption }}</caption>
 <thead class="govuk-table__head">
 <tr class="govuk-table__row">{% for column in liveWords.listsColumns %}<th scope="col" class="govuk-table__header">{{ column }}</th>{% endfor %}
 </tr>
 </thead>
 <tbody class="govuk-table__body">
-{% for row in rv.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ row.name }}</th><td class="govuk-table__cell">{{ row.key }}</td><td class="govuk-table__cell">{{ row.version }}</td>
+{% for row in rv.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ row.name }}</th><td class="govuk-table__cell">{{ liveWords.listKind }}</td><td class="govuk-table__cell">{{ row.rowCount }}</td><td class="govuk-table__cell">{{ row.usedBy }}</td><td class="govuk-table__cell">{{ row.changed }}</td>
 </tr>
 {% endfor %}</tbody>
-</table>
+</table>{% endcall %}
 {% else %}<p class="govuk-body">{{ liveWords.noLists }}</p>
 {% endif %}
 <p class="govuk-body">{% if rv.subscribed %}{{ liveWords.subscribed(rv.subscribed) }}{% else %}{{ rv.subscribedNote }}{% endif %}</p>
 {% if not rv.readOnly %}{% if rv.files %}{% for row in rv.rows %}<form method="post" action="/studio/model" class="list-rows">
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="action" value="list-rows">
 <input type="hidden" name="list" value="{{ row.id }}">
 <div class="govuk-form-group">
@@ -50,9 +51,9 @@
 <button type="submit" class="govuk-button govuk-button--secondary">{{ liveWords.rowsButton(row.name) }}</button>
 </form>
 {% endfor %}{% elif rv.filesNote %}<p class="govuk-body">{{ rv.filesNote }}</p>
-{% endif %}<form method="post" action="/studio/model" id="add-list" novalidate>
+{% endif %}{% endif %}{% endif %}{% if rv.adding and not rv.readOnly %}<form method="post" action="/studio/model" id="add-list" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="action" value="add-list">
 <fieldset class="govuk-fieldset">
 <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ liveWords.addLegend }}</legend>
@@ -65,9 +66,8 @@
 <input class="govuk-input govuk-!-width-one-half" type="text" id="list-key" name="key_column" value="{{ rv.typed.key }}">
 </div>
 </fieldset>
-<button type="submit" class="govuk-button">{{ liveWords.addButton }}</button>
+<div class="govuk-button-group"><button type="submit" class="govuk-button">{{ liveWords.addButton }}</button><a class="govuk-link" href="/studio/model?dataset={{ f.datasetId }}&amp;view=lists">{{ liveWords.addCancel }}</a></div>
 </form>
 {% endif %}</section>
 {% endif %}
-{% if back %}<p class="govuk-body"><a class="govuk-link" href="{{ back }}">{{ liveWords.back }}</a></p>{% endif %}
 {% endblock %}

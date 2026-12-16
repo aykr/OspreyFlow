@@ -38,7 +38,7 @@ import { conduitFor, v1 } from "./conduit.js";
 import type { Conduit } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
-import { HISTORY_WORDS, REFUSAL_WORDS, graphHref, historyHref, refusalOf, restoreLimitOf, restoresIn, rowsOf, stepsOf } from "./views/caseHistoryWords.js";
+import { HISTORY_WORDS, REFUSAL_WORDS, graphHref, historyHref, refusalOf, restoreLimitOf, restoresIn, rowsOf, stepsOf, stepWords } from "./views/caseHistoryWords.js";
 import type { RestoreRefusal } from "./views/caseHistoryWords.js";
 import { caseHref, investigationOf } from "./views/casesWords.js";
 import { refusalWords } from "./views/studioWords.js";
@@ -132,7 +132,7 @@ async function historyGet(req: Request, res: Response): Promise<void> {
   res.render(ASK, {
     title: HISTORY_WORDS.askTitle,
     words: HISTORY_WORDS,
-    view: { kind: "ask", text: HISTORY_WORDS.asks(step.label, step.when), caseId, stepId: step.id, toHistory: historyHref(caseId) },
+    view: { kind: "ask", text: HISTORY_WORDS.asks(stepWords(step.label), step.when), caseId, stepId: step.id, toHistory: historyHref(caseId) },
   });
 }
 
@@ -163,7 +163,7 @@ async function historyPost(req: Request, res: Response): Promise<void> {
     return;
   }
   // Past the working-set cap the route refuses with its typed `limit_exceeded` and writes nothing (rule 2): said with its figures and its
-  // three options, never a 404 and never a restore done.
+  // two options (R146), never a 404 and never a restore done.
   if (reply.status === 409 && typeof reply.json === "object" && reply.json !== null && (reply.json as Record<string, unknown>)["error"] === "limit_exceeded") {
     const limit = restoreLimitOf(reply.json);
     if (limit === undefined) return failed();

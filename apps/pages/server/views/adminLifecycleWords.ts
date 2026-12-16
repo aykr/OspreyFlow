@@ -41,12 +41,14 @@ export const ADMIN_LIFECYCLE_WORDS = {
     `${n === 1 ? "A case" : `${n} cases`} of your unit ${n === 1 ? "has" : "have"} no Author: nobody can share ${n === 1 ? "it" : "them"}, or answer for ${n === 1 ? "it" : "them"}.`,
   authorFor: (caseName: string): string => `Author for ${caseName}`,
   nameAnAuthor: (caseName: string): string => `Name an Author of ${caseName}`,
+  // R90: an Author is named in Admin › Cases (Change Author, behind Administer system), no longer from People.
+  nameInCases: "Name an Author in Admin › Cases",
   authorChoice: "Choose someone",
   authorNamed: (name: string, caseName: string): string => `${name} is now an Author of ${caseName}.`,
   hasAnAuthor: (caseName: string): string => `${caseName} has an Author already: its Authors name another.`,
   chooseAuthor: (caseName: string): string => `Choose who is to be an Author of ${caseName}.`,
   errorTitle: "There is a problem",
-  backToPeople: "Back to People and roles",
+  backToPeople: "Back to People",
   notDone: "That could not be done just now. Nothing has changed. Try again in a few minutes.",
 } as const;
 

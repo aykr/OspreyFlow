@@ -172,12 +172,12 @@ async def main() -> int:  # pragma: no cover - exercised as a process, not in-pr
     from .assessments import JudgementStore
     from .audit import AuditWriter
     from .batch_expansion import BatchExpandBindings
-    from .case_views import PostgresCaseViewStore
     from .config import ApiConfig, PostgresConfig
     from .datasets import PostgresDatasetStore
     from .investigations import InvestigationStore
     from .jobs import JobQueue
-    from .worker import JobWorker
+    from .target_models import PostgresTargetModelStore, core_types_of
+    from .worker import JobWorker, worker_graph
 
     # Built the same way `app.py`'s own `lifespan` builds them — deliberately the same
     # construction rather than a second one, so a worker and the Conduit never disagree about the
@@ -185,22 +185,32 @@ async def main() -> int:  # pragma: no cover - exercised as a process, not in-pr
     config = ApiConfig.from_env()
     arcadedb = ArcadeDBClient(ArcadeDBConfig.from_env(database="ospreyflow"))
     await arcadedb.create_database_if_absent()
-    graph = GraphArcadeDBAdapter(arcadedb, load_uk_le_scheme())
-    await graph.apply_schema(load_default_ontology())
+    # The security batch's S9 (batch 1's item 4): every dataset's live types, as the Conduit's
+    # graph carries them, learnt at start and again before each job.
+    core = load_default_ontology()
+    target_models = await PostgresTargetModelStore.connect(
+        PostgresConfig.from_env().dsn,
+        core_types=core_types_of(
+            [e.name for e in core.entity_types], [e.name for e in core.edge_types]
+        ),
+        entity_types=frozenset(e.name for e in core.entity_types),
+    )
+    graph, learn_live = await worker_graph(
+        GraphArcadeDBAdapter(arcadedb, load_uk_le_scheme()), core, target_models
+    )
 
     client = Valkey(**config.valkey.client_kwargs())
     queue = JobQueue(client)
-    worker = JobWorker(client, queue, graph, consumer_name=consumer_name())
+    worker = JobWorker(client, queue, graph, consumer_name=consumer_name(), before_each=learn_live)
     # The case layers come from the dataset store, read at each run (a layer made since counts).
     datasets = await PostgresDatasetStore.connect(PostgresConfig.from_env().dsn)
     # The alerts' repoint journal (ADR-109 Amendment 11): what a job replaces, alerts follow.
     alerts = await AlertStore.connect(PostgresConfig.from_env().dsn)
     # The supersede job flags the judgements citing a corrected node, as the Conduit's does.
     judgements = await JudgementStore.connect(PostgresConfig.from_env().dsn)
-    # ADR-151: the batch expansion checks its requester's level, saves its view and audits both.
+    # ADR-151: the batch expansion checks its requester's level and audits its run (R146: no view).
     investigations = await InvestigationStore.connect(PostgresConfig.from_env().dsn)
     batch = BatchExpandBindings(
-        views=await PostgresCaseViewStore.connect(PostgresConfig.from_env().dsn),
         investigations=lambda: investigations,
         datasets=datasets,
         jobs=queue,
@@ -251,6 +261,7 @@ async def main() -> int:  # pragma: no cover - exercised as a process, not in-pr
         await alerts.close()
         await judgements.close()
         await datasets.close()
+        await target_models.close()
     logger.info("worker %s: stopped", consumer_name())
     return 0
 

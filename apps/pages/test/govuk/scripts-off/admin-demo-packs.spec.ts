@@ -1,5 +1,5 @@
 // Admin › Demo packs by keyboard alone, with scripts switched off (slice AD3w; `CLAUDE.md` rule 13; scenario DP6). The section is read-only, so
-// the case is its stops: the skip link, the sign-out, the side navigation's links, each pack's links, the way back; a command is text, not
+// the case is its stops: the skip link, the sign-out, the way back to Admin, each pack's links, the way back; a command is text, not
 // a stop. No `page.mouse`, no `.click()`. The service is started for the `govuk` tree against invented packs (`../adminDemoPacksConduit.ts`).
 import { expect, test } from "@playwright/test";
 
@@ -12,6 +12,7 @@ import type { Running } from "../../../server/start.js";
 import { FOOTER_TAB_STOPS } from "../../support/footerStops.js";
 import { generateSecret } from "../../support/secret.js";
 import { bearer } from "../../support/studioWorld.js";
+import { focusThenEnter } from "../focusThenEnter.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -58,29 +59,30 @@ async function withPacks(run: (base: string) => Promise<void>): Promise<void> {
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 test.describe("Admin › Demo packs with scripts switched off", () => {
-  test("DP6: Tab reaches the skip link, the sign-out, the side navigation's links, each pack's links and the way back", async ({ page }) => {
+  test("DP6: Tab reaches the skip link, the sign-out, the way back to Admin, each pack's links and the way back", async ({ page }) => {
     await withPacks(async (base) => {
       await page.goto(`${base}/session/sign-in`);
       await page.goto(`${base}/admin?section=demo-packs`);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Admin: Demo packs");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Demo packs");
       expect(await tabOrder(page)).toEqual([
         "a: Skip to main content",
+        "a: Home",
         "a: Admin",
-        "button: Sign out",
+        "a: Search", "input: ", "button: Search",
         "a: Your account",
-        "a: Datasets",
-        "a: Connections",
-        "a: System",
-        "a: Themes",
-        "a: Grading scheme",
-        "a: Demo packs",
+        "button: Sign out", "a: Admin", "a: Admin",
         "a: Loaded, in “Supplier orders demo”.",
+        // The two commands are scroll regions, so each is a stop (a focusable pre).
+        "pre: ospreyflow demo add supplier-orders",
         "a: Download Depot's file (opens in a new tab), 12 MB, then give its path in the command",
+        "pre: ospreyflow demo add depot-mail --file <the downloaded depot-mail-synthetic.tar.gz>",
         "a: Back to Home",
         ...FOOTER_TAB_STOPS,
       ]);
-      await page.getByRole("link", { name: "Demo packs", exact: true }).focus();
-      await page.keyboard.press("Enter");
+      // The Admin frame's way back by Enter, then the section's card on the index by Enter (the 6 December prototype).
+      await focusThenEnter(page, page.getByRole("link", { name: "Admin", exact: true }).last());
+      await expect(page).toHaveURL(new RegExp(`^${escaped(base)}/admin$`));
+      await focusThenEnter(page, page.getByRole("main").getByRole("link", { name: "Demo packs", exact: true }));
       await expect(page).toHaveURL(new RegExp(`^${escaped(base)}/admin\\?section=demo-packs$`));
     });
   });

@@ -272,11 +272,14 @@ export function datasetChoiceLabel(dataset: Dataset): string {
  * change of packs through a case (409 `packs_from_the_model`), so neither offers one. */
 export const FROM_THE_DATASET = "These come from the dataset's domain model, and change there, in the Ingest Studio.";
 
-/** A dataset as the Glass names it: its name and its id, so two that read alike are told apart
- * (ADR-099 Amendment 6). An id of twelve characters or fewer (the seeds' `enron`) is shown whole;
- * a longer one (a ULID) by its last five. */
-export function datasetLabel(id: string, name: string): string {
-  return `${name} · ${id.length <= 12 ? id : `\u2026${id.slice(-5)}`}`;
+/** A dataset as the Glass names it: its name, and its id only when two of the reader's datasets share a name, so they can be told
+ * apart (ADR-099 Amendment 18, which replaces decision 4 of Amendment 6; the owner's word of 14 December 2026). `all` is the reader's
+ * datasets as the page already holds them. A clash ignores case and spacing, as the unit's unique-name rule does. An id of twelve
+ * characters or fewer (the seeds' `enron`) is shown whole; a longer one (a ULID) by its last five. */
+export function datasetLabel(id: string, name: string, all: readonly { id: string; name: string }[] = []): string {
+  const same = (text: string): string => text.trim().replace(/\s+/g, " ").toLowerCase();
+  const clash = all.some((other) => other.id !== id && same(other.name) === same(name));
+  return clash ? `${name} \u00b7 ${id.length <= 12 ? id : `\u2026${id.slice(-5)}`}` : name;
 }
 
 /** Renames a case (its Author only: the Conduit decides). */

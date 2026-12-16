@@ -1,0 +1,25 @@
+{#- Studio › Data sources › Cloud storage and other services, on the GOV.UK tree (hand-off 065; scenario CS): the services an administrator has declared,
+    by name and kind, read-only. No key, no form: a key is set in Admin › Connections and never shown back. Complete without a script. The words
+    are `server/views/cloudStorageWords.ts`'s. -#}
+{% extends "studio/frame.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/emptyState.njk" import emptyState %}
+{% block place %}
+{% if cv.kind == "none" %}{% if cv.problem %}<p class="govuk-body">{{ cv.problem }}</p>{% endif %}
+{% elif cv.kind == "refused" %}<p class="govuk-body" role="note">{{ cv.problem }}</p>
+{% elif cv.kind == "unreadable" %}<p class="govuk-body" role="alert">{{ cv.problem }}</p>
+{% else %}
+<p class="govuk-body">{{ cw.intro }}</p>
+{% if cv.rows | length == 0 %}{{ emptyState({ text: cw.empty }) }}
+{% else %}{% call listTableFrame(cw.caption) %}<table class="govuk-table">
+<caption class="govuk-table__caption govuk-visually-hidden">{{ cw.caption }}</caption>
+<thead class="govuk-table__head"><tr class="govuk-table__row">{% for c in cw.columns %}<th scope="col" class="govuk-table__header">{{ c }}</th>{% endfor %}</tr></thead>
+<tbody class="govuk-table__body">
+{% for r in cv.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ r.name }}</th><td class="govuk-table__cell">{{ r.kind }}</td></tr>
+{% endfor %}</tbody>
+</table>{% endcall %}
+{% endif %}
+{% endif %}
+{% if cv.kind == "list" %}<p class="govuk-body">{{ cw.keysLead }}{% if cv.adminHref %}<a class="govuk-link" href="{{ cv.adminHref }}">{{ cw.adminLink }}</a>{% else %}{{ cw.adminLink }}{% endif %}{{ cw.keysTail }}</p>
+{% endif %}
+{% endblock %}

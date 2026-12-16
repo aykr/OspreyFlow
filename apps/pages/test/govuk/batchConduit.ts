@@ -8,7 +8,7 @@
  *    one 404 `investigation_not_found`; below the route's level, 403 with the gate's `detail`: the start and the add are Editor, the read
  *    Viewer);
  *  - the start's body is `BatchExpansionInput`, `extra="forbid"`: an unknown key, a `request` without a list `node_ids`, a `depth` outside
- *    1 to 4 or a `name` outside 1 to 200 characters is 422; one already queued or running for the same person in the case is 409
+ *    1 to 4, or a `name` (R146: no view is saved, so it is an unknown key) is 422; one already queued or running for the same person in the case is 409
  *    `batch_expansion_running` with the route's `detail` and its id (ADR-151 decision 2);
  *  - a job read: another person's, another case's and a made-up one are one 404 `batch_expansion_not_found` (decision 4);
  *  - the add's body is `AddByIdentifiersRequest` (a list of strings, `confirm`, `with_links`); more than 5,000 once split is 413
@@ -19,7 +19,7 @@ import { createServer, request as forward } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { casesConduit } from "./casesConduit.js";
+import { byRole, casesConduit } from "./casesConduit.js";
 import type { CasesConduitOptions } from "./casesConduit.js";
 
 export type Level = "viewer" | "editor" | "author";
@@ -31,7 +31,7 @@ export const BATCH_NOT_FOUND = { error: "batch_expansion_not_found" };
 // ADR-151's own sentences (`services/api/batch_expansion.py`).
 export const QUEUED_WORDS = "Waiting for the batch expansion to start.";
 export const RUNNING_WORDS = "A batch expansion of yours is already running in this case, so another was not started. Follow that one, or wait for it to finish.";
-export const FAILED_WORDS = "The batch expansion could not finish, and nothing was saved. Try again, or narrow the expansion.";
+export const FAILED_WORDS = "The batch expansion could not finish, and nothing was kept. Try again, or narrow the expansion.";
 
 export interface BatchReader {
   token: string;
@@ -46,7 +46,6 @@ export interface Job {
   caseId: string;
   state: "queued" | "running" | "done" | "refused" | "failed";
   words: string;
-  view?: { id: string; name: string } | null;
   nodes?: number | null;
   links?: number | null;
   refusal?: { code: string; cap_kind?: string | null; cap?: number | null; would_be?: number | null } | null;
@@ -62,7 +61,7 @@ export interface Recorded {
 export interface BatchWorld {
   jobs: Job[];
   /** What the add-by-identifiers count says, per call; `records` defaults to `found`. */
-  counts?: { found: number; matched_nothing?: number; repeated?: number; undecided?: number; records?: number };
+  counts?: { found: number; matched_nothing?: number; repeated?: number; undecided?: number; records?: number; unread?: number };
   /** A confirmed add past the cap. */
   addCap?: { cap: number; wouldBe: number };
   /** An answer for a job's read in place of the store's own (a body missing a field). */
@@ -84,7 +83,6 @@ export function batchFixture(options: { caseId: string; readers: BatchReader[]; 
     id: job.id,
     state: job.state,
     words: job.words,
-    view: job.view === undefined || job.view === null ? null : { id: job.view.id, case_id: job.caseId, name: job.view.name, created_by: "acct-reader", created_at: "2026-11-29T10:00:00Z", shared: false, items: [] },
     nodes: job.nodes ?? null,
     links: job.links ?? null,
     refusal: job.refusal ?? null,
@@ -134,26 +132,24 @@ export function batchFixture(options: { caseId: string; readers: BatchReader[]; 
         const read = pieces(asked["identifiers"]).length;
         if (read > 5000) return send(413, { error: "too_many_identifiers", cap: 5000, received: read, message: `${read.toLocaleString("en-GB")} identifiers were given; one request reads at most 5,000. Nothing was added. Split the list and add it in parts.` });
         const c = world.counts ?? { found: read };
-        const counts = { read, found: c.found, matched_nothing: c.matched_nothing ?? read - c.found, repeated: c.repeated ?? 0, undecided: c.undecided ?? 0, records: c.records ?? c.found };
-        if (asked["confirm"] === true && world.addCap) return send(409, { error: "limit_exceeded", cap_kind: "nodes", cap: world.addCap.cap, would_be: world.addCap.wouldBe, options: ["save_as_view", "filter", "promote_to_batch"] });
+        const counts = { read, found: c.found, matched_nothing: c.matched_nothing ?? read - c.found, repeated: c.repeated ?? 0, undecided: c.undecided ?? 0, records: c.records ?? c.found, unread: c.unread ?? 0 };
+        if (asked["confirm"] === true && world.addCap) return send(409, { error: "limit_exceeded", cap_kind: "nodes", cap: world.addCap.cap, would_be: world.addCap.wouldBe, options: ["filter", "promote_to_batch"] });
         return send(200, { counts, added: asked["confirm"] === true ? { delta: { seq: 2, op: "add", nodes: [], edges: [] }, links_among: "not_asked", clusters: null } : null });
       }
       // The start: `BatchExpansionInput`, `extra="forbid"`.
       const request = asked?.["request"];
       const r = typeof request === "object" && request !== null && !Array.isArray(request) ? (request as Record<string, unknown>) : undefined;
       const depth = r?.["depth"] ?? 1;
-      const name = asked?.["name"];
       const types = r?.["edge_types"] ?? null;
       if (
         !asked ||
-        Object.keys(asked).some((key) => !["request", "justification", "name"].includes(key)) ||
+        Object.keys(asked).some((key) => !["request", "justification"].includes(key)) ||
         !r ||
         !isList(r["node_ids"]) ||
         typeof depth !== "number" ||
         depth < 1 ||
         depth > 4 ||
-        !(types === null || isList(types)) ||
-        !(name === undefined || name === null || (typeof name === "string" && name.length >= 1 && name.length <= 200))
+        !(types === null || isList(types))
       ) {
         return send(422, { detail: [{ msg: "Input should be valid" }] });
       }
@@ -169,7 +165,7 @@ export function batchFixture(options: { caseId: string; readers: BatchReader[]; 
 
 /** The cases fixture with the batch routes answered in front of it: one address for the page's server half, as the real Conduit has. */
 export async function batchConduit(options: { caseId: string; readers: BatchReader[]; world: BatchWorld; cases: CasesConduitOptions }) {
-  const cases = await casesConduit(options.cases);
+  const cases = await casesConduit(byRole(options.cases));
   const fixture = batchFixture(options);
   const front = createServer((req, res) => {
     const chunks: Buffer[] = [];

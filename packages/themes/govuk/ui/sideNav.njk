@@ -1,0 +1,47 @@
+{#- sideNav (0.7.5 batch 9, part T; ruling R52): label (the navigation's accessible name); title (words over the tree, the walkthrough
+    v0.4's "Rules and alerts"); caption (the page's caption, drawn over its heading); change (R109: { text, href }, a plain Change case under the title, or none); groups [{ heading, items [{ text, href,
+    current, mark }] }] (`mark`, a sign drawn after the leaf's words and hidden from a screen reader: Load data's ↗, FE9). The current leaf is marked with a bar and a grey fill, and a rule stands between the tree and the page (group 4, gap
+    row 13). Each group is its name, in bold, and the list of its leaves, which the name labels (aria-labelledby), in the order
+    given. A group's name is not a heading: the page's own heading stays the first in the main landmark, and the page's outline its own.
+    The current leaf is said, marked aria-current="page", and not linked; a leaf with no `href` is words alone. Plain links: no control
+    and no script.
+
+    Called as `{% call sideNav(p) %}…{% endcall %}`, the page's content stands beside the menu: the menu a quarter of the width on the
+    left, the content the rest, each column full width and the menu above on a narrow screen (GOV.UK Frontend's grid, no stylesheet of
+    the pack's own). With no group to draw, the content is drawn alone. Called as `{{ sideNav(p) }}`, the menu alone. -#}
+{% macro sideNavMenu(p) -%}
+<nav class="app-side-nav" aria-label="{{ p.label }}">
+{% if p.title %}<p class="govuk-body app-side-nav__title">{{ p.title }}</p>
+{% endif %}{#- R109: with a case chosen, a plain way to another case (`change`: { text, href }), outside the groups' leaves. -#}
+{% if p.change %}<p class="govuk-body-s app-side-nav__change"><a class="govuk-link" href="{{ p.change.href }}">{{ p.change.text }}</a></p>
+{% endif %}{% for group in p.groups %}<div class="app-side-nav__group govuk-!-font-weight-bold govuk-!-margin-bottom-2{% if not loop.first %} govuk-!-margin-top-6{% endif %}" id="side-nav-group-{{ loop.index }}">{% if group.href %}<a class="govuk-link" href="{{ group.href }}">{{ group.heading }}</a>{% elif group.current and not group.items.length %}<span aria-current="page">{{ group.heading }}</span>{% else %}{{ group.heading }}{% endif %}</div>
+{% if group.items.length %}<ul class="govuk-list" aria-labelledby="side-nav-group-{{ loop.index }}">
+{% for item in group.items %}<li>{% if item.current %}<strong class="app-side-nav__current" aria-current="page">{{ item.text }}{% if item.mark %}<span aria-hidden="true"> {{ item.mark }}</span>{% endif %}</strong>{% elif item.href %}<a class="govuk-link" href="{{ item.href }}">{{ item.text }}{% if item.mark %}<span aria-hidden="true"> {{ item.mark }}</span>{% endif %}</a>{% else %}{{ item.text }}{% endif %}</li>
+{% endfor %}</ul>
+{% endif %}{% endfor %}</nav>
+{%- endmacro %}
+{% macro subTabs(p) -%}
+<nav class="app-sub-tabs" aria-label="{{ p.label }}"><ul class="app-sub-tabs__list">
+{% for item in p.groups[0].items %}<li class="app-sub-tabs__item{% if item.current %} app-sub-tabs__item--current{% endif %}">{% if item.current %}<strong aria-current="page">{{ item.text }}</strong>{% elif item.href %}<a class="govuk-link" href="{{ item.href }}">{{ item.text }}</a>{% else %}{{ item.text }}{% endif %}</li>
+{% endfor %}</ul></nav>
+{%- endmacro %}
+{% macro sideNav(p) -%}
+{%- set drawn = p and p.groups and p.groups.length > 0 -%}
+{%- if caller and drawn and p.layout == "tabs" -%}
+{{ subTabs(p) }}
+{{ caller() }}
+{%- elif caller -%}
+{%- if drawn -%}
+{#- The one way a menu is hidden (0.7.5, the owner's ruling): `modules/side-nav.ts` makes Hide and Show from these words with the code the graph's and the map's columns share, and keeps the choice under one setting for every menu. With scripts off nothing here is a control: the menu is open. -#}
+{%- set w = p.words or {} -%}
+<div class="govuk-grid-row" data-side-nav data-label-title="{{ w.title or 'Menu' }}" data-name-width="{{ w.width or 'Width' }}" data-label-hide="{{ w.hide or 'Hide' }}" data-name-hide="{{ w.hideName or 'Hide the menu' }}" data-label-show="{{ w.show or 'Show' }}" data-name-show="{{ w.showName or 'Show the menu' }}"><div class="govuk-grid-column-one-quarter app-side-nav__column" data-side-nav-menu>{{ sideNavMenu(p) }}</div><div class="govuk-grid-column-three-quarters" data-side-nav-content>
+{% if p.caption %}<span class="govuk-caption-l">{{ p.caption }}</span>
+{% endif %}{{ caller() }}
+</div></div>
+{%- else -%}
+{{ caller() }}
+{%- endif -%}
+{%- elif drawn -%}
+{{ sideNavMenu(p) }}
+{%- endif -%}
+{%- endmacro %}

@@ -23,6 +23,10 @@
  *
  * It is the GOV.UK tree's alone for now: a GOV.UK page may exist before its Default twin (the owner, 24 November 2026).
  */
+import { safeReturnTo } from "./loginState.js";
+import { refusalWords } from "./views/studioWords.js";
+import { answerRefusal } from "./rulesRefused.js";
+import { showRulesAndAlerts } from "./rulesAndAlerts.js";
 import type { Request, Response } from "express";
 
 import { SessionEnded } from "./accessToken.js";
@@ -44,7 +48,7 @@ interface Settings {
 type View =
   | { kind: "table"; caption: string; caseName: string; rows: QueueRow[]; filters: FilterForm }
   | { kind: "cases"; cases: CaseLink[] }
-  | { kind: "empty" | "unreadable" | "message"; message: string; filters?: FilterForm }
+  | { kind: "empty" | "unreadable" | "message"; message: string; filters?: FilterForm; next?: { text: string; href: string } }
   | { kind: "wrong"; filters: FilterForm };
 
 /** RM1f: the filter form as the template draws it, a GET form to this page with the case and the chosen values. */
@@ -53,13 +57,16 @@ interface FilterForm {
   selects: Filters["selects"];
   olderThan: string;
   errors: string[];
+  /** A filter has been applied (the form was sent): the filters panel is open, as the pattern says. */
+  applied: boolean;
 }
 
 /** The status of a read, and its body when it was 200 and JSON: 0 for a Conduit that could not be reached. */
 async function readAs(conduit: Conduit, path: string, query?: Record<string, string>): Promise<{ status: number; json: unknown }> {
   try {
     const reply = await conduit(query === undefined ? { path } : { path, query });
-    return { status: reply.status, json: reply.status === 200 ? reply.json : undefined };
+    // Batch 4: a 403's body too, so a refusal about the person can be said (REQ-044).
+    return { status: reply.status, json: reply.status === 200 || reply.status === 403 ? reply.json : undefined };
   } catch (error) {
     if (error instanceof ConduitUnreachable) return { status: 0, json: undefined };
     throw error;
@@ -72,6 +79,7 @@ function notFound(res: Response): void {
 }
 
 function draw(res: Response, status: number, view: View): void {
+  // Batch 4: the template is `views/alert-queue.njk`, on the pack's components.
   res.status(status).render("alert-queue", { title: ALERT_QUEUE_WORDS.title, page: "alert-queue", words: ALERT_QUEUE_WORDS, q: view });
 }
 
@@ -93,7 +101,11 @@ async function alertQueueGet(req: Request, res: Response): Promise<void> {
   }
   // RM1f: the filters, read from the address; each value the route takes is sent to it as its own parameter, and the page filters nothing.
   const filters = readFilters(req.query as Record<string, unknown>);
-  const form = (errors: string[] = []): FilterForm => ({ caseId: caseId ?? "", selects: filters.selects, olderThan: filters.olderThan, errors });
+  const form = (errors: string[] = []): FilterForm => ({ caseId: caseId ?? "", selects: filters.selects, olderThan: filters.olderThan, errors, applied: errors.length > 0 || req.query["from"] === "form" });
+  // Batch 9: the tree's Alerts leaf follows the status filter (Open alerts by default, Closed alerts for closed; neither for all).
+  // Group 4, gap row 12: the all-cases page, where the navigation lands, draws the tree too, Open alerts current.
+  if (caseId === null) showRulesAndAlerts(req, res, null, filters.status === "closed" ? "alerts-closed" : "alerts-open");
+  else showRulesAndAlerts(req, res, caseId, filters.status === "closed" ? "alerts-closed" : filters.status === "active" ? "alerts-open" : null);
   if (caseId !== null && filters.wrong) {
     // A day count typed out of range: said before any call (Q1 (a)), never the route's 422.
     draw(res, 400, { kind: "wrong", filters: form([ALERT_QUEUE_WORDS.filters.olderWrong]) });
@@ -112,26 +124,35 @@ async function alertQueueGet(req: Request, res: Response): Promise<void> {
   if (caseId === null) {
     // No queue is read: only the cases the Conduit says the person holds, as links.
     const reply = await readAs(conduit, v1("investigations"));
+    if (reply.status === 401) return ended(req, res, reply.json);
     const cases = reply.status === 200 ? caseList(reply.json) : undefined;
     if (cases === undefined) draw(res, 502, { kind: "message", message: ALERT_QUEUE_WORDS.casesUnreadable });
     else if (cases.length === 0) draw(res, 200, { kind: "message", message: ALERT_QUEUE_WORDS.noCases });
-    else draw(res, 200, { kind: "cases", cases: caseLinks(cases) });
+    else draw(res, 200, { kind: "cases", cases: caseLinks(cases, filters.status === "closed", req.query["show"] === "mine") });
     return;
   }
   // The queue and the case's name, as the person, at once: the name is for the caption and the Case column and decides nothing.
   const [queue, cases] = await Promise.all([readAs(conduit, v1("investigations", caseId, "alert-queue"), filters.sent), readAs(conduit, v1("investigations"))]);
+  if (queue.status === 401 || cases.status === 401) return ended(req, res, queue.status === 401 ? queue.json : cases.json);
   if (queue.status >= 400 && queue.status < 500) {
-    notFound(res);
+    // Batch 4, REQ-044: a refusal about the person is named; any other is the page of a path nothing serves (rule 3).
+    answerRefusal(res, queue.status, queue.json, { text: ALERT_QUEUE_WORDS.allCases, href: QUEUE_PATH });
     return;
   }
   const rows = queue.status === 200 ? queueRows(queue.json) : undefined;
   if (rows === undefined) {
-    draw(res, 502, { kind: "unreadable", message: ALERT_QUEUE_WORDS.unreadable, filters: form() });
+    // Batch 4, REQ-041: the filters are offered only where there is something to filter, or a filter to change.
+    draw(res, 502, { kind: "unreadable", message: ALERT_QUEUE_WORDS.unreadable, ...(filters.filtered ? { filters: form() } : {}) });
     return;
   }
   if (rows.length === 0) {
     // React's sentence for a filtered queue with nothing in it; the queue's own when nothing was filtered.
-    draw(res, 200, { kind: "empty", message: filters.filtered ? ALERT_QUEUE_WORDS.filters.none : ALERT_QUEUE_WORDS.empty, filters: form() });
+    // Batch 4: REQ-041, no filter form on an empty queue with no filter set; REQ-040, the next step, linked.
+    const queueHref = `${QUEUE_PATH}?case=${encodeURIComponent(caseId)}`;
+    const rulesHref = `/rules?case=${encodeURIComponent(caseId)}`;
+    draw(res, 200, filters.filtered
+      ? { kind: "empty", message: ALERT_QUEUE_WORDS.filters.none, filters: form(), next: { text: ALERT_QUEUE_WORDS.showAll, href: queueHref } }
+      : { kind: "empty", message: ALERT_QUEUE_WORDS.empty, next: { text: ALERT_QUEUE_WORDS.emptyNext, href: rulesHref } });
     return;
   }
   const name = nameOfCase(cases.status === 200 ? caseList(cases.json) : undefined, caseId);
@@ -142,6 +163,16 @@ async function alertQueueGet(req: Request, res: Response): Promise<void> {
     rows,
     filters: form(),
   });
+}
+
+/**
+ * A 401 from the Conduit is the session's words, as every page says it (0.7.5, slice A3; the line's backlog row 75, SI2: the queue drew
+ * it as the 502 page, or as not found), with *Sign in again* returning to this page where `safeReturnTo` allows: the figures page's way.
+ */
+function ended(req: Request, res: Response, body: unknown): void {
+  const back = req.originalUrl;
+  const signInHref = safeReturnTo(back) === back && back !== "/" ? `/session/sign-in?returnTo=${encodeURIComponent(back)}` : "/session/sign-in";
+  res.status(401).render("session-ended", { title: "Your session has ended", message: refusalWords(401, body, ""), signIn: "Sign in again", signInHref });
 }
 
 export const alertQueue: PageModule = {

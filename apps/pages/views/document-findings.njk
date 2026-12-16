@@ -1,0 +1,110 @@
+{#- A document's findings (slice GG3f2; FC10 step 3: R94, a finding is a suggestion, never data; scenario DR's rows DR50 to DR65), drawn
+    on the server and complete without a script, on the pack's components. The findings are a table in the order the route sent them:
+    the finding by its name, what it may be (its type in words), where in the document (its own words, quoted), its state in words and,
+    for an Editor, its actions: *Place on the board* (a form of its own page: the person's own board, the marking and the grading) and
+    *Dismiss* (a form of its own page: an optional reason) for a suggestion, *Show on the board* for a placed finding. Each action is a
+    link naming the finding it is for (REQ-073). There is no Accept. Quick scan and Deep read are two forms above ("Read again"); every
+    form posts to the reader page's own address with this session's anti-forgery token. A finding someone else decided first is said with
+    what to do (REQ-044); a document with no findings links to the scan (REQ-040). The words are `server/views/documentFindingsWords.ts`'s. -#}
+{% extends "layout.njk" %}
+{% from "boards/forms.njk" import drawField %}
+{% from "ui/button.njk" import button %}
+{% from "ui/emptyState.njk" import emptyState %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/notification.njk" import notification %}
+{% from "ui/problem.njk" import problem %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/table.njk" import table %}
+{% from "ui/textarea.njk" import textarea %}
+{% macro hidden(csrf, action) %}<input type="hidden" name="_csrf" value="{{ csrf }}">
+<input type="hidden" name="action" value="{{ action }}">
+{% endmacro %}
+{% block content %}
+{% if said %}
+{% set banner %}<p>{{ said }}</p>{% endset %}
+{{ notification({ kind: "success", title: words.bannerTitle, html: banner }) }}
+{% endif %}
+{% if conflict %}{{ problem({ happened: conflict, todo: conflictTodo or words.notPendingTodo }) }}{% endif %}
+{% if view.kind == "place" %}
+{% if view.errors.length %}{{ errorSummary({ errors: view.errors, title: words.errorTitle }) }}{% endif %}
+<h1>{{ view.heading }}</h1>
+<p>{{ words.placeLede }}</p>
+<form method="post" action="{{ formAction }}" novalidate>
+{{ hidden(csrfToken, "findings-place") }}<input type="hidden" name="candidate" value="{{ view.candidate }}">
+<input type="hidden" name="scheme" value="{{ view.scheme }}">
+{{ radios({ name: "board", id: "place-board", legend: words.boardLegend, items: view.boards, error: view.boardError }) }}
+{% for f in view.fields %}{{ drawField(f) }}{% endfor %}
+{{ button({ text: words.place }) }}
+</form>
+<p><a href="{{ findingsHref }}">{{ words.toFindings }}</a></p>
+{% elif view.kind == "no-boards" %}
+<h1>{{ view.heading }}</h1>
+<p>{{ words.noBoards }}</p>
+<p><a href="{{ view.toBoards }}">{{ words.toBoards }}</a></p>
+<p><a href="{{ findingsHref }}">{{ words.toFindings }}</a></p>
+{% elif view.kind == "dismiss" %}
+{% if view.errors.length %}{{ errorSummary({ errors: view.errors, title: words.errorTitle }) }}{% endif %}
+<h1>{{ view.heading }}</h1>
+<p>{{ words.dismissLede }}</p>
+<form method="post" action="{{ formAction }}" novalidate>
+{{ hidden(csrfToken, "findings-dismiss") }}<input type="hidden" name="candidate" value="{{ view.candidate }}">
+{{ textarea({ id: "dismiss-reason", name: "reason", label: words.reasonLabel, hint: words.reasonHint, value: view.reason, rows: 3, error: view.error }) }}
+{{ button({ text: words.dismiss }) }}
+</form>
+<p><a href="{{ findingsHref }}">{{ words.cancel }}</a></p>
+{% else %}
+<h1>{{ title }}</h1>
+{% if view.named %}<p>{{ view.named }}</p>{% endif %}
+{% if view.kind == "findings" %}
+{% if view.facts %}<dl class="document-facts">
+<dt>{{ words.factsBy }}</dt><dd>{{ view.facts.by }}</dd>
+<dt>{{ words.factsMarking }}</dt><dd>{{ view.facts.marking }}</dd>
+<dt>{{ words.factsAdded }}</dt><dd>{{ view.facts.added }}</dd>
+</dl>
+{% endif %}<p>{{ words.lede }}</p>
+{% if view.act %}
+<h2 id="scan">{{ words.scanHeading }}</h2>
+<form method="post" action="{{ formAction }}" novalidate>
+{{ hidden(csrfToken, "findings-quick") }}<p id="quick-hint">{{ words.quickHint }}</p>
+{{ button({ text: words.quick, kind: "secondary", attributes: { "aria-describedby": "quick-hint" } }) }}
+</form>
+<form method="post" action="{{ formAction }}" novalidate>
+{{ hidden(csrfToken, "findings-deep") }}<p id="deep-hint">{{ words.deepHint }}</p>
+{{ button({ text: words.deep, kind: "secondary", attributes: { "aria-describedby": "deep-hint" } }) }}
+</form>
+{% endif %}
+<h2 id="findings">{{ words.caption }}</h2>
+{% if view.rows.length %}
+{% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
+{% set rows = [] %}{% for r in view.rows %}
+{% set doing %}{% if r.placeHref %}<a href="{{ r.placeHref }}">{{ words.place }}<span class="visually-hidden"> {{ r.name }}</span></a>{% endif %}{% if r.placeHref and r.dismissHref %}<br>
+{% endif %}{% if r.dismissHref %}<a href="{{ r.dismissHref }}">{{ words.dismiss }}<span class="visually-hidden"> {{ r.name }}</span></a>{% endif %}{% if r.showHref %}<a href="{{ r.showHref }}">{{ words.show }}<span class="visually-hidden"> {{ r.name }}</span></a>{% endif %}{% endset %}
+{% set rows = (rows.push([{ text: r.name }, { text: r.type }, { text: r.where }, { text: r.state }, { html: doing }]), rows) %}{% endfor %}
+{{ table({ caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% elif view.act %}
+{{ emptyState({ text: words.noFindings, next: { text: words.noFindingsNext, href: "#scan" } }) }}
+{% else %}
+{{ emptyState({ text: words.noFindings }) }}
+{% endif %}
+{% elif view.kind == "right" %}
+{{ problem(needed) }}
+{% elif view.kind == "cannot-act" %}
+<p role="alert">{{ words.cannotAct }}</p>
+{% elif view.kind == "rights-unread" %}
+<p role="alert">{{ words.rightsUnread }}</p>
+{% elif view.kind == "list-unread" %}
+<p role="alert">{{ words.listUnread }}</p>
+{% elif view.kind == "boards-unread" %}
+<p role="alert">{{ words.boardsUnread }}</p>
+{% elif view.kind == "failed" %}
+<p role="alert">{{ words.failed }}</p>
+{% elif view.kind == "deadline" %}
+<p role="alert">{{ deadlineWords }}</p>
+{% elif view.kind == "ended" %}
+<p role="alert">{{ ended }}</p>
+{% else %}
+<p role="alert">{{ words.unreadable }}</p>
+{% endif %}
+<p><a href="{{ documentHref }}">{{ words.toDocument }}</a></p>
+{% endif %}
+{% endblock %}

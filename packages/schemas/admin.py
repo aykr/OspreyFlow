@@ -11,6 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .ingest import RunMetering
 from .rights import Right
 
+#: dfl 025: where a person's value comes from (`PersonAccount.clearance_source` and the others).
+PersonValueSource = Literal["entra", "administrator", "default", "none"]
+
 
 class PersonAccount(BaseModel):
     id: str
@@ -41,6 +44,21 @@ class PersonAccount(BaseModel):
     #: token (ADR-148 Amendment 8); older than a day, they are not trusted to receive anything. None
     #: on Keycloak, whose directory attributes are current.
     access_read_at: datetime | None = None
+    #: ADR-148 Amendment 24: the values this person holds none of their own for (no clearance or
+    #: unit in the directory, their last token, or set by an administrator where the mapping says
+    #: so). Counted by no lock-out check: such a person signs in only on the deployment's default.
+    access_unset: list[Literal["clearance", "org_unit"]] = Field(default_factory=list)
+    #: Of those, the ones the deployment's default gives them now, its value shown in `clearance`
+    #: or `org_unit` ("Default (OFFICIAL)" in Admin › People). Filled by the route that lists
+    #: people, never stored.
+    access_from_default: list[Literal["clearance", "org_unit"]] = Field(default_factory=list)
+    #: dfl 025: where each value this person holds now comes from: their Entra ID token
+    #: ("entra"), set here by an administrator ("administrator"; on Keycloak every value is set on
+    #: the person), the deployment's default ("default"), or nowhere ("none": they cannot sign
+    #: in). Null where the directory sends no value to place (a system account).
+    clearance_source: PersonValueSource | None = None
+    org_unit_source: PersonValueSource | None = None
+    handling_codes_source: PersonValueSource | None = None
 
 
 #: A sign-in name the identity provider takes (measured: spaces and most punctuation are refused).
@@ -127,7 +145,8 @@ class SignInDelivery(BaseModel):
 
 class DashboardIdentity(BaseModel):
     client_id: str
-    #: The identity's account id — what a case Author grants Viewer to.
+    #: The identity's account id — what Admin › Dashboards chooses cases for (ADR-052 Amendment
+    #: 14).
     account_id: str
     #: Its name, a slug: on Keycloak what follows `osprey-dashboard-` in its client id; on Entra ID
     #: the name it was registered by, one a tenant (ADR-148 Amendment 10). Superset's embedding
@@ -149,6 +168,10 @@ class DashboardIdentity(BaseModel):
     #: has not yet finished deleting it, so the four figures above are left out (they would be
     #: worked out from rows the stamp hides). Removing it again finishes it.
     removal_pending: bool = False
+    #: The live cases chosen for it to read (ADR-052 Amendment 14), by name only, newest first, for
+    #: an administrator of its own unit; None for another unit's dashboard, which says neither which
+    #: cases it reads nor how many (FE10; rules 3 and 7). Never a case id.
+    cases_read: list[str] | None = None
 
 
 class RegisteredDashboard(BaseModel):
@@ -166,7 +189,7 @@ class RolesInput(BaseModel):
 
 class SignInKind(BaseModel):
     """`GET /v1/admin/sign-in`: how this deployment's people sign in (ADR-148 Amendment 8), so
-    Admin › People and roles offers what it can do: invite on Keycloak; add by object id on Entra
+    Admin › People offers what it can do: invite on Keycloak; add by object id on Entra
     ID, where Entra holds the accounts."""
 
     kind: Literal["keycloak", "entra"]
@@ -195,8 +218,103 @@ class GuestSignInInput(BaseModel):
     admitted: bool
 
 
+#: Where a value comes from (ADR-148 Amendment 24; dfl 024): a claim or a group table of the Entra
+#: token, set in OspreyFlow by an administrator, or (Keycloak) the directory's own attribute.
+AccessSourceKind = Literal["entra_claim", "entra_group", "administrator", "keycloak_attribute"]
+AccessField = Literal["clearance", "org_unit", "handling_codes"]
+
+
+class AccessGroupValue(BaseModel):
+    """One row of a group table: the Entra group's id and what it grants (one value for clearance
+    and unit, the codes for handling codes)."""
+
+    group: str
+    values: list[str]
+
+
+class AccessFieldSource(BaseModel):
+    """`GET /v1/admin/access-sources`: where one value comes from."""
+
+    source: AccessSourceKind
+    claim: str | None = None
+    #: Read-only in 0.7.5: the install's table (the prototype's "Values from Entra ID groups stay
+    #: as set at install").
+    group_table: list[AccessGroupValue] | None = None
+
+
+class AccessUnit(BaseModel):
+    """A unit a default may be (dfl 025): the declared list is keyed by name, so `id` is the name,
+    and the default unit is stored and sent as the name."""
+
+    id: str
+    name: str
+
+
+class AccessSources(BaseModel):
+    """`GET|PUT /v1/admin/access-sources` (ADR-148 Amendment 24; dfl 023 and 024): where each
+    person's clearance, unit and handling codes come from, and what someone with none gets. Behind
+    `manage_people`."""
+
+    version: int
+    provider: Literal["entra", "keycloak"]
+    #: False on Keycloak, whose values are each person's directory attributes: the page shows the
+    #: sources read-only, with `locked_reason`. The defaults can be set on either.
+    editable: bool
+    locked_reason: str | None = None
+    fields: dict[AccessField, AccessFieldSource]
+    default_clearance: str | None = None
+    default_unit: str | None = None
+    #: The levels a default may be: the handling scheme's, up to the deployment's highest marking.
+    levels: list[str]
+    #: The units a default may be: the declared list.
+    units: list[AccessUnit]
+    changed_by: str | None = None
+    changed_at: datetime | None = None
+
+
+class AccessFieldChoice(BaseModel):
+    """A field's new source in a change: a claim (named, or the install's), the install's group
+    table, or set by the administrator."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source: Literal["entra_claim", "entra_group", "administrator"]
+    claim: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class AccessSourcesInput(BaseModel):
+    """`PUT /v1/admin/access-sources` and its preview: the fields named change source, the others
+    keep theirs; a default key left out keeps its value, one given as null refuses sign-in."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int
+    fields: dict[AccessField, AccessFieldChoice] = Field(default_factory=dict)
+    #: dfl 025: the fields switched to `administrator` here whose people's last Entra value is
+    #: copied into the value set here (overwriting what was set there before). A field named here
+    #: that is not being switched to `administrator` is refused (`copy_not_switching`).
+    copy_from_entra: list[AccessField] = Field(default_factory=list)
+    default_clearance: str | None = Field(default=None, min_length=1, max_length=60)
+    default_unit: str | None = Field(default=None, min_length=1, max_length=60)
+
+
+class AccessSourcesPreview(BaseModel):
+    """`POST /v1/admin/access-sources/preview`: what the change would do, written nowhere."""
+
+    #: People who have signed in here, enabled, who after the change hold no value of their own.
+    people_needing: dict[AccessField, int]
+    #: Of those, the ones the proposed default gives a value (never handling codes).
+    covered_by_default: dict[AccessField, int]
+    #: People whose current Entra value would be copied into the value set here.
+    copied: dict[AccessField, int]
+    administrators_who_could_still_sign_in: int
+    #: The change's refusal in words, and its error, or none.
+    refused: str | None = None
+    refused_error: str | None = None
+
+
 class AddPersonInput(BaseModel):
-    """A person added to Admin › People and roles by their Entra object id, ahead of their first
+    """A person added to Admin › People by their Entra object id, ahead of their first
     sign-in (ADR-148 Amendment 8). Only on Entra ID sign-in; Graph gives the object id."""
 
     object_id: str = Field(
@@ -236,7 +354,7 @@ class ComponentHealth(BaseModel):
 class ModelRoleStatus(BaseModel):
     """One model role and where it runs (ADR-114 decision 11, Amendment 6)."""
 
-    role: Literal["extraction", "vision", "transcription", "embedding"]
+    role: Literal["extraction", "ask", "vision", "transcription", "embedding"]
     #: The model the role uses for material that may be sent; the local one otherwise.
     model: str
     #: "this deployment", or the client's provider by name.
@@ -377,6 +495,18 @@ class LayerDryRun(BaseModel):
     size_bytes: int = Field(ge=0)
     #: What the action would do, in words.
     would: str
+    #: A delete's alone (the security batch's S8, AD3j): what Admin's *Delete* must name, made for
+    #: this dataset, case, layer, its counts and the person who ran the dry run. Absent for a merge.
+    confirm: str | None = None
+
+
+class LayerDeleteInput(BaseModel):
+    """`POST /v1/admin/datasets/{dataset_id}/cases/{investigation_id}/delete`: the delete dry run's
+    `confirm` (the security batch's S8, AD3j). Anything else is refused as no dry run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: str = ""
 
 
 class DatasetEgressInput(BaseModel):
@@ -496,6 +626,10 @@ class ScheduleRunView(BaseModel):
     file: str | None = None
     #: ADR-110 Amendment 6 point 9: what the run cost; withheld like the counts.
     metering: RunMetering | None = None
+    #: FC15 part 2: the links the run merged into and the rows a full snapshot withdrew; withheld
+    #: like the counts, and `None` for a run recorded before them (not recorded, never 0).
+    links_merged: int | None = None
+    rows_withdrawn: int | None = None
 
 
 class AdminSchedule(BaseModel):
@@ -733,8 +867,8 @@ AuditRecord = Literal["case_and_admin", "rules", "models"]
 #: Decision 10's kinds, with the rule audit's and the engines' history as kinds of their own, and
 #: every other action (reads, refusals) as `reads_and_other`.
 AuditKind = Literal[
-    "assertions", "loads_and_promotions", "types", "people_and_roles", "datasets", "rules",
-    "models", "reads_and_other",
+    "assertions", "loads_and_promotions", "types", "people_and_roles", "access_sources", "datasets",
+    "rules", "models", "reads_and_other",
 ]  # fmt: skip
 
 
@@ -877,13 +1011,14 @@ class NeedsYou(BaseModel):
 ALL_MODELS: list[type[BaseModel]] = [
     PersonAccount, DashboardIdentity, RegisteredDashboard, RolesInput, AddPersonInput,
     SignInKind, GuestSignIn, GuestSignInInput, DashboardInput,
+    AccessUnit, AccessSources, AccessSourcesInput, AccessSourcesPreview,
     ComponentHealth, UpdateNotice, ConvertedViews, SystemStatus, EmbeddedDashboard,
     DashboardGuestToken,
     AccessInput, PersonAccessInput, InviteInput, SignInDelivery, DemoPackStatus,
     ModelRoleStatus, EngineStatus, ScheduleRunView, AdminSchedule, PauseScheduleInput, DataFeed,
     ChangeScheduleInput, AdminDataset, DatasetEgressInput, OrganisationArrival,
     OrganisationLinkInput, DatasetPromotionPolicyInput, DatasetAuthor, AdminDatasetAuthors,
-    AdminLinkedCase, AdminDatasetCases, LayerDryRun,
+    AdminLinkedCase, AdminDatasetCases, LayerDryRun, LayerDeleteInput,
     BuiltInRole, TeamInput, TeamMember, Team, CustomRoleInput, CustomRoleVersion, CustomRole,
     RolesCatalogue, TeamLeadInput, TeamCoverInput, OwnedItem, DisablePlan, OwnedTransfer,
     DisableInput, PersonCaseLevel, AdminPersonRow, CaseWithoutAuthor, AdminPeopleRows,

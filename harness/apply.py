@@ -48,8 +48,10 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -64,6 +66,7 @@ from harness import (
     access_key,
     compose_env,
     ingest_uploads,
+    local_ca,
     model_downloads,
     store_volumes,
     tls_check,
@@ -110,6 +113,7 @@ from harness.site import (
     answer_the_deployment_here,
     carry_the_pass,
     sites,
+    trust_the_local_ca_in,
 )
 from schemas.deployment import OspreyConfig, Profile, generated_folder
 
@@ -153,10 +157,15 @@ def move_into_place(stage: Path, out_dir: Path) -> None:
 
     mode = out_dir.stat().st_mode & 0o777 if out_dir.is_dir() else None
     secrets = stage / "deployment.env"
+    # The deployment's own authority (`pki/`, B20) is not copied either: `copytree` makes each file
+    # with the umask's mode before narrowing it, and two of them are private keys.
     shutil.copytree(
         stage, out_dir, dirs_exist_ok=True,
-        ignore=lambda folder, _names: ["deployment.env"] if Path(folder) == stage else [],
+        ignore=lambda folder, _names: (
+            ["deployment.env", local_ca.FOLDER] if Path(folder) == stage else []
+        ),
     )  # fmt: skip
+    local_ca.place_from(stage, out_dir)
     if secrets.is_file():
         replace_whole(out_dir / "deployment.env", secrets.read_bytes(), mode=0o600)
     if mode is not None:
@@ -372,6 +381,37 @@ class ApplyResult:
         return time.monotonic() - self.started_at
 
 
+#: The clock `Progress` reads; a test replaces it so a timing is exact.
+_clock: Callable[[], float] = time.monotonic
+
+
+class Progress:
+    """`--progress` (what `ospreyflow install` passes unless given `--quiet`): one plain line as
+    each stage starts and one as it ends with the time it took, and Docker's own output shown as it
+    is made. Plain text a pipe reads as well as a terminal does: no cursor movement, no redrawn
+    line, no colour. Disabled, every method says nothing: today's apply."""
+
+    def __init__(self, enabled: bool = False) -> None:
+        self.enabled = enabled
+        self._clock = _clock
+        self._began: dict[str, float] = {}
+
+    def begin(self, stage: str) -> None:
+        if self.enabled:
+            self._began[stage] = self._clock()
+            print(f"apply: {stage}", flush=True)
+
+    def end(self, stage: str, label: str | None = None) -> None:
+        """`label` is what the end line names, where it is not the name the stage began with."""
+        if self.enabled:
+            seconds = self._clock() - self._began.pop(stage)
+            print(f"apply: {label or stage} done in {seconds:.0f}s", flush=True)
+
+
+#: Set by `main`; read by `_run` (when asked to show output) and by the stages that say themselves.
+_PROGRESS = Progress()
+
+
 def _compose(compose_file: Path) -> list[str]:
     """Every compose call reads the deployment's own env file.
 
@@ -397,15 +437,83 @@ def _run(
     cwd: Path | None = None,
     timeout: int = 1800,
     input: str | None = None,
+    live: bool = False,
 ) -> str:
     """One command; `input` is its standard input (a model key's only way in, ADR-135 Amendment 2:
-    never an argument, which `ps` shows)."""
+    never an argument, which `ps` shows). `live`: under `--progress`, the command's own output is
+    shown line by line as it is made rather than kept and shown on failure (nothing is returned)."""
+    if live and _PROGRESS.enabled:
+        # Its own session, so its process group is everything it starts: `docker compose` runs the
+        # compose plugin as a child that holds the output open (the review of 246b75b2a, S1).
+        with subprocess.Popen(
+            args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            errors="replace", start_new_session=True,
+        ) as process:  # fmt: skip
+            assert process.stdout is not None
+            # Stopped at its timeout as a kept command is (`subprocess.run`'s): a hung `up --wait`
+            # or build does not hang the install (the coordinator's review of R191). The whole
+            # group is stopped, so the read loop sees the output's end. A timer that fires once
+            # the command has ended still clears what it left holding the output, but is no
+            # timeout (S1b): the command's own result stands.
+            timed_out = threading.Event()
+
+            def stop() -> None:
+                if process.poll() is None:
+                    timed_out.set()
+                _kill_tree(process)
+
+            stopper = threading.Timer(timeout, stop)
+            stopper.start()
+            try:
+                for line in process.stdout:
+                    print(line.rstrip("\r\n"), flush=True)
+                code = process.wait()
+            except KeyboardInterrupt:
+                # N2: in its own session the terminal's Ctrl-C does not reach the command, so it is
+                # stopped here, with what it started, before the interrupt goes on up.
+                _kill_tree(process)
+                raise
+            finally:
+                stopper.cancel()
+        # A timeout only where the kill is what ended it: a command that ended first keeps its code.
+        # Windows has no SIGKILL (N1): there, a kill while it ran is the timeout.
+        sigkill = getattr(signal, "SIGKILL", None)
+        if timed_out.is_set() and (sigkill is None or code == -sigkill):
+            raise subprocess.TimeoutExpired(args, timeout)
+        if code != 0:
+            raise ApplyFailed(stage, f"{' '.join(args)} exited {code} (its output is above)")
+        return ""
     result = subprocess.run(
         args, capture_output=True, text=True, cwd=cwd, timeout=timeout, check=False, input=input
     )
     if result.returncode != 0:
         raise ApplyFailed(stage, f"{' '.join(args)} exited {result.returncode}\n{result.stderr}")
     return result.stdout
+
+
+def _kill_tree(process: subprocess.Popen[str]) -> None:
+    """The live command stopped with everything it started. POSIX: its own session's process group
+    (`os.killpg`). Windows, where `ospreyflow install` also runs directly (install.ps1) and there is
+    no `killpg` or `SIGKILL` (the final review of d3721cd4d, N1): `taskkill /T /F` on its tree, and
+    the command alone if that cannot be run."""
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                capture_output=True, check=False, timeout=30,
+            )  # fmt: skip
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if process.poll() is None:
+            try:
+                process.kill()
+            except OSError:
+                pass
+        return
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def uploads_ready(compose_file: Path) -> str:
@@ -637,9 +745,19 @@ def create_investigation(
             with urllib.request.urlopen(request, timeout=30) as response:
                 return str(_json.loads(response.read().decode())["id"])
 
+        # R86 (ADR-099 Amendment 17): a case names an existing dataset and never makes one, so
+        # the seed's dataset is made first (`POST /v1/datasets`), or found when already made.
         name = seed_case_dataset_name(datasets)
+        refusal = ""
+        made = urllib.request.Request(
+            f"{api_url}/v1/datasets",
+            data=_json.dumps({"name": name}).encode(),
+            headers={**bearer, "Content-Type": "application/json"},
+            method="POST",
+        )
         try:
-            return make_case({"new_dataset_name": name})
+            with urllib.request.urlopen(made, timeout=30) as response:
+                return make_case({"dataset_ids": [_json.loads(response.read().decode())["id"]]})
         except urllib.error.HTTPError as error:
             refusal = error.read().decode()[:300]
             if error.code != 422 or "dataset_refused" not in refusal:
@@ -872,6 +990,13 @@ def keep_existing_secrets(new: str, previous: str) -> str:
 def render_deployment(config: OspreyConfig, out_dir: Path, *, images_from: Path | None) -> Any:
     """Step 1: the deployment's files, and — for an install from a release — its images pinned to
     the verified lock before anything can start them."""
+    # ADR-156: dashboards left the product in 0.7.5 (it is not a BI tool); the image and the
+    # cloud-platform profile go in 0.7.6. Refused before anything is rendered or written, so
+    # no Superset is started that nothing in the product reaches.
+    if config.reporting.superset:
+        raise ApplyFailed(
+            "render", "Dashboards were removed in 0.7.5 (ADR-156). Leave reporting.superset off."
+        )
     # ADR-138: rendered outside a checkout, the images are built from the checkout by its own path.
     context = build_context_for(out_dir, config.components.source_path)
     try:
@@ -1120,7 +1245,7 @@ def _like_the_installed(config: OspreyConfig, out_dir: Path) -> tuple[OspreyConf
     lock = out_dir / "versions.lock"
     pinned = any(
         isinstance(s, dict) and s.get("image") and "@sha256:" in str(s["image"])
-        and name in ("api", "workspace")
+        and name in ("api", "pages")
         for name, s in services.items()
     )  # fmt: skip
     if not builds and pinned and lock.is_file():
@@ -1167,6 +1292,34 @@ def _fetch_models(before: Mapping[str, Any], staged: Path) -> None:
         ) from failed
 
 
+def _build(compose_file: Path) -> None:
+    """The owned images built. Under `--progress` one service at a time, each said as "N of M" with
+    its time and Docker's own output shown as it goes; otherwise one `build`, as before."""
+    command = _compose(compose_file) + ["build", "--pull", *upgrade_stamp.build_args()]
+    if not _PROGRESS.enabled:
+        _run(command, stage="build")
+        return
+    services = _services_to_build(compose_file)
+    for number, service in enumerate(services, start=1):
+        name = f"build {number} of {len(services)}: {service}"
+        _PROGRESS.begin(name)
+        _run([*command, service], stage="build", live=True)
+        _PROGRESS.end(name, f"build {number} of {len(services)}")
+
+
+def _services_to_build(compose_file: Path) -> list[str]:
+    """The compose file's services that name a `build:` (the owned images), in its order, leaving
+    out a service with a `profiles` as one `docker compose build` does (the render's `ingest`, in
+    the `batch` profile; the review of 246b75b2a, S3): the serial build matches the one build."""
+    composed = yaml.safe_load(compose_file.read_text(encoding="utf-8")) or {}
+    services = composed.get("services") or {}
+    return [
+        name
+        for name, body in services.items()
+        if isinstance(body, dict) and "build" in body and not body.get("profiles")
+    ]
+
+
 def _wait_for_models(compose_file: Path, config: OspreyConfig) -> str:
     """Waits for the download steps `up` has just started, saying first which extraction model is
     downloading, and its size. The model server's health check is not lengthened to cover it: that
@@ -1178,17 +1331,22 @@ def _wait_for_models(compose_file: Path, config: OspreyConfig) -> str:
     steps = list(model_downloads.commands(compose_file))
     if not steps:
         return "no local model to download"
-    print(f"apply: {model_downloads.downloading_words(config.extraction_model)}", flush=True)
+    print(f"apply: {model_downloads.downloading_models_words(config.installed_models)}", flush=True)
+    _PROGRESS.begin(f"model download: {model_downloads.sizes_words(config.installed_models)}")
     try:
         for argv in model_downloads.wait_argvs(_compose(compose_file), steps):
             _run(argv, stage="models", timeout=model_downloads.FETCH_TIMEOUT_SECONDS)
+        _PROGRESS.end(
+            f"model download: {model_downloads.sizes_words(config.installed_models)}",
+            "model download",
+        )
     except (ApplyFailed, subprocess.TimeoutExpired) as failed:
         raise ApplyFailed(
             "models",
             f"{model_downloads.failed_words(steps)}. Everything else is installed; run the install "
             "again once it can be fetched.",
         ) from failed
-    return f"{config.extraction_model} downloaded and verified"
+    return f"{', '.join(config.installed_models)} downloaded and verified"
 
 
 def reapply(
@@ -1245,6 +1403,7 @@ def reapply(
             images_from=images_from,
             previous_env=previous_env,
             environ={**_held_as_environ(held), **environ, **keys},
+            installed=out_dir,
         )
         _keep_the_version(stage, out_dir, held)
         # ADR-114 Amendment 41: the shared key, newly set or in place, moved with the rest.
@@ -1397,9 +1556,15 @@ def own_certificate(config: OspreyConfig) -> tuple[str, str] | None:
     for warning in report.warnings:
         print(f"apply: warning: {warning}", file=sys.stderr)
     owner = Path(tls.key).stat()
+    # Its ids as the proxy's container sees them: 0 on rootless Docker (`local_ca.proxy_ids`).
+    try:
+        uid, gid = local_ca.proxy_ids(owner, local_ca.docker_is_rootless())
+    except local_ca.LocalCaRefused as refused:
+        raise ApplyFailed("certificate", str(refused)) from refused
     lines = (
-        "# The account that owns network.tls.key; the proxy runs as it (ADR-114 Amendment 33).\n"
-        f"OSPREY_PROXY_UID={owner.st_uid}\nOSPREY_PROXY_GID={owner.st_gid}\n"
+        "# The account that owns network.tls.key, as the proxy's container sees it; "
+        "the proxy runs as it (ADR-114 Amendment 33).\n"
+        f"OSPREY_PROXY_UID={uid}\nOSPREY_PROXY_GID={gid}\n"
     )
     assert report.fingerprint is not None
     return report.fingerprint, lines
@@ -1428,17 +1593,29 @@ def stage_deployment(
     images_from: Path | None,
     previous_env: str,
     environ: Mapping[str, str],
+    installed: Path | None = None,
 ) -> Staged:
     """Step 1, shared by an install and by `--reapply` (ADR-137): every file of the deployment
     rendered into `stage`, a folder beside the deployment's own at the same depth (so a relative
     storage path reads the same, ADR-054 Amendment 6), with `deployment.env` written `600` and
     every secret `previous_env` already held put back (ADR-132, the owner's ruling 6). Nothing here
-    touches the deployment's own folder."""
+    touches the deployment's own folder.
+
+    Lite over HTTPS (B20): the deployment's own authority, the one `installed` already has where it
+    has one (its root never made again), is carried into the stage and its leaf made there where it
+    is missing, near its end or for other names (`harness.local_ca`); the proxy runs as the account
+    that owns the leaf's key."""
     certificate = own_certificate(config)
     shutil.rmtree(stage, ignore_errors=True)
     env_path = stage / SECRETS_FILE
     rendered = render_deployment(config, stage, images_from=images_from)
     proxy_lines = ""
+    try:
+        authority = local_ca.prepare(config, stage, installed)
+    except local_ca.LocalCaRefused as refused:
+        raise ApplyFailed("certificate", f"{refused}. Nothing was changed.") from None
+    if authority is not None:
+        proxy_lines = local_ca.owner_lines(stage)
     if certificate is not None:
         fingerprint, proxy_lines = certificate
         # ADR-114 Amendment 33 decision 3: a renewed certificate changes this one file, which only
@@ -1610,6 +1787,15 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--progress",
+        action="store_true",
+        help=(
+            "Say each stage as it starts and as it ends with the time it took, and show Docker's "
+            "own build and start output as it is made. `ospreyflow install` passes it unless "
+            "given --quiet. Plain text: it reads the same in a pipe."
+        ),
+    )
+    parser.add_argument(
         "--demo-analyst",
         action="store_true",
         help=(
@@ -1629,6 +1815,17 @@ def main(
 ) -> int:
     args = _parse_args(argv if argv is not None else sys.argv[1:])
     environ = os.environ if environ is None else environ
+    global _PROGRESS  # noqa: PLW0603 -- the one run's, read by the stages below
+    _PROGRESS = Progress(args.progress)
+    # ADR-095 Amendment 4: a model this release no longer ships, named in osprey.yaml (an earlier
+    # install wrote every model out), is said once, on a first apply and a reapply alike.
+    # A file that does not load says nothing here: its refusal is the apply's own, below.
+    try:
+        notices = load_config(args.config).models.retired_notices if args.config.is_file() else []
+    except Exception:  # noqa: BLE001
+        notices = []
+    for notice in notices:
+        print(f"apply: {notice}", flush=True)
     if args.reapply:
         if ask_secret is None and sys.stdin.isatty():
             ask_secret = getpass.getpass
@@ -1665,9 +1862,11 @@ def main(
         # rendered into a staging folder beside the deployment's own, at the same depth so a
         # relative storage path reads the same (ADR-054 Amendment 6), checked there, and moved into
         # place only once preflight passes: a refused run writes nothing to the deployment.
+        _PROGRESS.begin("render")
         previous_path = out_dir / SECRETS_FILE
         previous_env = previous_path.read_text(encoding="utf-8") if previous_path.is_file() else ""
-        # v0.6.0 is installed fresh (`harness.fresh_only`): an install over an earlier deployment
+        # The baseline is installed fresh (`harness.fresh_only`, v0.7.5): an install over an earlier
+        # deployment
         # stops here, before anything is rendered into place, built or started.
         if previous_path.is_file():
             from harness import fresh_only
@@ -1687,6 +1886,7 @@ def main(
             images_from=args.images_from,
             previous_env=previous_env,
             environ=environ,
+            installed=out_dir,
         )
         rendered, env_path = staged.rendered, out_dir / SECRETS_FILE
         # ADR-114 Amendment 41: the shared key, newly set or in place, moved with the rest.
@@ -1695,9 +1895,11 @@ def main(
         demo_analyst_password = staged.demo_analyst_password
         demo_admin_password = staged.demo_admin_password
         result.record("render", f"{len(rendered.artefacts) + 1} artefact(s) → {out_dir}")
+        _PROGRESS.end("render")
 
         # 2. Preflight, before anything is built or started, and before the deployment's own folder
         # is touched (ADR-132, ruling 6).
+        _PROGRESS.begin("preflight")
         try:
             preflight(PreflightContext(config=config, out_dir=stage))
             # ADR-114 Amendment 35 point 7: held, so a refused move of the stores puts them back.
@@ -1706,7 +1908,11 @@ def main(
             access_key.settle(out_dir, access_key.proxy_owner(config))
         finally:
             shutil.rmtree(stage, ignore_errors=True)
+        # B20: on Lite over HTTPS this run reaches the identity name through the proxy, whose leaf
+        # its own authority signed: that root trusted here, as the browser is asked to trust it.
+        trust_the_local_ca_in(out_dir)
         result.record("preflight", "all checks pass or skip")
+        _PROGRESS.end("preflight")
 
         compose_file = out_dir / "compose.yaml"
 
@@ -1720,10 +1926,7 @@ def main(
         if args.no_build:
             result.record("build", "skipped (--no-build): using the images already in the daemon")
         else:
-            _run(
-                _compose(compose_file) + ["build", "--pull", *upgrade_stamp.build_args()],
-                stage="build",
-            )
+            _build(compose_file)
             result.record("build", "owned images built from this checkout")
 
         # 3b. The Ingest Studio's upload folder, the Conduit's to write before anything starts
@@ -1737,9 +1940,11 @@ def main(
             result.record("stores", f"moved to named volumes: {', '.join(moved.services)}")
 
         # 4. Up, then a per-service wait that names what did not make it.
-        _run(_compose(compose_file) + ["up", "-d", "--wait"], stage="up")
+        _PROGRESS.begin("start")
+        _run(_compose(compose_file) + ["up", "-d", "--wait"], stage="up", live=True)
         health = wait_for_health(compose_file, timeout_seconds=args.health_timeout)
         result.record("up", f"{len(health)} service(s) healthy")
+        _PROGRESS.end("start")
         # ADR-135 Amendment 2 decision 3: the installer's model keys go into the gateway.
         result.record("model keys", move_model_keys_into_gateway(compose_file))
 
@@ -1763,6 +1968,8 @@ def main(
         # 4c. The demo analyst's password — a realm import cannot carry it (harness/realm.py's own
         # "Not in" paragraph), so it is set the same way the client secret is: after import, with
         # the apply-time value this process just minted.
+        if demo_analyst_password is not None or demo_admin_password is not None:
+            _PROGRESS.begin("demo accounts")
         if demo_analyst_password is not None:
             set_demo_analyst_password(
                 issuer=args.keycloak_url,
@@ -1781,6 +1988,8 @@ def main(
                 password=demo_admin_password,
             )
             result.record("demo-admin", "password set on the disposable admin subject")
+        if demo_analyst_password is not None or demo_admin_password is not None:
+            _PROGRESS.end("demo accounts")
 
         # 4d. The search index made again from the graph where the deployment searches with
         # OpenSearch (the CARRIES row "an upgrade must rebuild when the mapping changes"; ADR-150
@@ -1790,8 +1999,12 @@ def main(
         from harness import search_rebuild
 
         if search_rebuild.renders_opensearch(compose_file):
-            _run(search_rebuild.rebuild_argv(_compose(compose_file)), stage="search index")
+            _PROGRESS.begin("search rebuild")
+            _run(
+                search_rebuild.rebuild_argv(_compose(compose_file)), stage="search index", live=True
+            )
             result.record("search index", "rebuilt from the graph")
+            _PROGRESS.end("search rebuild")
 
         # 5. Seed, under the ordering guard.
         datasets = [d for d in args.seed.split(",") if d]

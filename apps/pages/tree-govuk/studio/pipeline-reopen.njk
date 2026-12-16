@@ -1,0 +1,11 @@
+{#- Reopen for editing on a deployed pipeline's own page (dfl 009; trial 92: nothing on the page said where a new version is opened).
+    The Deploy page's own action (`publish.ts`, action reopen), told to go on into the new draft's editor; the Conduit decides whether
+    the person may. Every word is `server/views/pipelinesWords.ts`'s. -#}
+<form method="post" action="/studio/publish" novalidate class="pipeline-reopen">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="dataset" value="{{ datasetId }}">
+<input type="hidden" name="pipeline" value="{{ pipelineId }}">
+<input type="hidden" name="then" value="editor">
+<p class="govuk-body">{{ pv.reopen.why }}</p>
+<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="reopen">{{ pv.reopen.button }}</button>
+</form>

@@ -88,6 +88,12 @@ class ModelExtension(BaseModel):
     value_type: PropertyType | None = None
     #: Whether a property is indexed (a lookup finds a record by it); false for a type.
     indexed: bool = False
+    #: A link type's ends (ADR-140 Amendment 24, draft, decision 1): the entity type it goes from
+    #: and the one it goes to, each in the core, one of the dataset's packs or its own extensions.
+    #: `None` for a link type saved with its name alone (as accepting a proposal adds one), which
+    #: no pipeline is offered, and for an entity type or a property.
+    from_type: str | None = None
+    to_type: str | None = None
 
     @model_validator(mode="after")
     def _a_property_names_its_type(self) -> ModelExtension:
@@ -105,6 +111,8 @@ class ModelExtension(BaseModel):
             raise ValueError("a class, identifiers and a matching rule belong to an entity type")
         if self.kind != "property" and (self.value_type is not None or self.indexed):
             raise ValueError("a value type and an indexed flag belong to a property")
+        if self.kind != "link_type" and (self.from_type is not None or self.to_type is not None):
+            raise ValueError("a link's ends belong to a link type")
         return self
 
 
@@ -170,6 +178,33 @@ class TargetModelDraftSave(TargetModelDraftInput):
 #: ADR-140 Amendment 9 decision 3: a `screening` list is screened against; a `reference` list is
 #: looked up by key.
 ReferenceListKind = Literal["reference", "screening"]
+
+
+#: The work a role may do on a dataset (R125, "Who can work on this dataset"): load and change it,
+#: work cases on it, read its reports.
+DatasetWork = Literal["load", "cases", "reports"]
+
+
+class DatasetAccessRole(BaseModel):
+    """One built-in role that opens a dataset, and the work it does there, read from its own
+    rights."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: str
+    works: list[DatasetWork]
+
+
+class DatasetAccess(BaseModel):
+    """Who can work on a dataset (R125; the prototype's "Access is by unit and role, never one
+    person at a time"): its owning unit, and each built-in role that opens it. Never a person, a
+    name or a count of people."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_id: str
+    unit: str
+    roles: list[DatasetAccessRole]
 
 
 class ReferenceList(BaseModel):
@@ -246,12 +281,22 @@ class HomeCase(BaseModel):
     made_by: PrincipalId
 
 
+class NamedTargetModel(TargetModel):
+    """A version as `GET …/model` reads it: with the display names of the person who opened it and
+    of the person who made it live, from the identity directory at read time and never stored
+    (ADR-106 decision 3). `None` where the directory does not know the account or there is no
+    directory; the id is never put in a name's place (rule 7)."""
+
+    created_by_name: str | None = None
+    made_live_by_name: str | None = None
+
+
 class DatasetModelView(BaseModel):
     """`GET /v1/datasets/{dataset_id}/model`: the live version and the open draft, each `None` when
     there is none (a dataset with neither has no model yet)."""
 
-    live: TargetModel | None = None
-    draft: TargetModel | None = None
+    live: NamedTargetModel | None = None
+    draft: NamedTargetModel | None = None
 
 
 class ModelVersionSummary(BaseModel):
@@ -266,6 +311,8 @@ class ModelVersionSummary(BaseModel):
     #: The names of the extensions in force at that version (not retired in it).
     extensions: list[str] = Field(default_factory=list)
     made_live_by: PrincipalId | None = None
+    #: The display name of `made_live_by`, read from the directory; `None` where it holds none.
+    made_live_by_name: str | None = None
     made_live_at: datetime | None = None
     #: The version a revert copied into this one, when it was made by *Open a draft from this
     #: version*.
@@ -377,4 +424,5 @@ ALL_MODELS: tuple[type[BaseModel], ...] = (
     ModelVersionSummary,
     ModelVersions,
     DrawnDatasetInput,
+    DatasetAccess,
 )

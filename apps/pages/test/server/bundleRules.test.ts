@@ -101,10 +101,11 @@ describe("the bundle refuses a drawing library", () => {
  */
 describe("the budget page's bundle alone may carry Sigma", () => {
   it("names the two drawing modules, and for each only what it imports", () => {
-    expect(assets.DRAWING_MODULES).toEqual({ graph: ["sigma", "@sigma/node-image", "@sigma/export-image"], map: ["maplibre-gl", "sigma", "@sigma/layer-maplibre"] });
+    expect(assets.DRAWING_MODULES).toEqual({ graph: ["sigma", "@sigma/node-image", "@sigma/export-image"], map: ["maplibre-gl"] });
     const source = readFileSync(GRAPH_MODULE, "utf8");
     const imported = [...source.matchAll(/^import\s[^;]*?from\s+"([^"]+)";/gms)].map((match) => match[1]);
-    expect(imported.sort()).toEqual(["@sigma/node-image", "graphology", "sigma", "sigma/rendering"]);
+    // A library is what is named here; the module's own helpers beside it (`./pickingTextureGuard.js`) are bundled with it.
+    expect(imported.filter((path) => !path?.startsWith(".")).sort()).toEqual(["@sigma/node-image", "graphology", "sigma", "sigma/rendering"]);
     const mapImports = [...readFileSync(MAP_MODULE, "utf8").matchAll(/^import\s[^;]*?from\s+"([^"]+)";/gms)].map((match) => match[1]);
     expect([...new Set(mapImports)].sort()).toEqual(["maplibre-gl", "pmtiles"]);
     // Slice AE3: the chart's capture, beside the live renderer, is the one importer of `@sigma/export-image` (when a chart is captured).
@@ -169,7 +170,8 @@ describe("the budget page's bundle alone may carry Sigma", () => {
     expect(written.length).toBeGreaterThan(1);
     const withSigma = written.filter((name) => readFileSync(join(outDir, name), "utf8").includes("sigma-mouse"));
     // Slice GG5f: and the case map's, which draws the graph over the map; the site plan's, which draws none, carries no Sigma.
-    expect(withSigma.sort()).toEqual([...graphEntries, "modules/map/case-map.page.ts"].map((key) => manifest[key]).sort());
+    // Since 0.7.5 batch 7 (R29) the case map draws with MapLibre alone, so its entry holds no Sigma.
+    expect(withSigma.sort()).toEqual(graphEntries.map((key) => manifest[key]).sort());
     expect(withSigma).not.toContain(manifest["modules/map/site-plan.page.ts"]);
   }, 60_000);
 
@@ -232,9 +234,10 @@ describe("the map module's bundle alone may carry MapLibre", () => {
     const { manifest, outDir } = await assets.buildAssets({ outDir: join(root, "out-production-map") });
     const mapKeys = Object.keys(manifest).filter((key) => key.startsWith("modules/map/")).sort();
     // GG5e1 added the site plan's page entry.
-    expect(mapKeys).toEqual(["modules/map/case-map.page.ts", "modules/map/site-plan.page.ts", "modules/map/worker.js"]);
+    // RULE-ED part 4 (R113): a rule's area drawn on the map is the map module's third page entry.
+    expect(mapKeys).toEqual(["modules/map/case-map.page.ts", "modules/map/rule-area.page.ts", "modules/map/site-plan.page.ts", "modules/map/worker.js"]);
     expect(manifest["modules/map/index.ts"]).toBeUndefined();
-    const allowed = new Set([manifest["modules/map/case-map.page.ts"], manifest["modules/map/site-plan.page.ts"], manifest["modules/map/worker.js"]]);
+    const allowed = new Set([manifest["modules/map/case-map.page.ts"], manifest["modules/map/rule-area.page.ts"], manifest["modules/map/site-plan.page.ts"], manifest["modules/map/worker.js"]]);
     const written = readdirSync(outDir, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".js"));
     expect(written.length).toBeGreaterThan(allowed.size);
     for (const name of written) {

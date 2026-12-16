@@ -1,0 +1,334 @@
+{
+  "about": "A gate log's findings for an Editor holding extract_files and submit_data: two suggestions (a person, a number typed msisdn), one placed on a board, one dismissed with a reason; the person's boards, a board opened; the place, the dismissal and the scan each answered. Synthetic.",
+  "answers": [
+    {
+      "request": "GET /v1/investigations/c-quay/documents/d-gate/reader",
+      "status": 200,
+      "body": {
+        "document_id": "d-gate",
+        "title": "Gate log, night of 3 March",
+        "text": "Ada Volkov called 07700 900123 about Harbour Freight's late berth.",
+        "truncated": false,
+        "spans": [],
+        "sent_at": null,
+        "media_kind": null,
+        "has_file": false,
+        "sender_id": null,
+        "recipient_id": null,
+        "edge_id": null,
+        "event_id": null
+      }
+    },
+    {
+      "request": "GET /v1/investigations",
+      "status": 200,
+      "body": [
+        {
+          "id": "c-quay",
+          "name": "Quay lights",
+          "level": "editor",
+          "created_at": "2026-10-02T09:05:00Z",
+          "created_by": "sub-kit-case",
+          "created_by_name": null,
+          "domains": [],
+          "tab_hidden": false,
+          "datasets": [],
+          "dataset_ids": []
+        }
+      ]
+    },
+    {
+      "request": "GET /v1/handling-scheme",
+      "status": 200,
+      "body": {
+        "name": "synthetic",
+        "classification": [
+          "OFFICIAL",
+          "OFFICIAL-SENSITIVE",
+          "SECRET"
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/me/rights",
+      "status": 200,
+      "body": {
+        "rights": [
+          "extract_files",
+          "investigate",
+          "submit_data"
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/investigations/c-quay/ingest/candidates",
+      "status": 200,
+      "body": [
+        {
+          "id": "f-ada",
+          "document_id": "d-gate",
+          "entity_type": "Person",
+          "properties": {
+            "name": "Ada Volkov"
+          },
+          "confidence": 0.8,
+          "model": "recogniser-1",
+          "locator": "char span 0-10",
+          "status": "pending",
+          "excerpt_hash": "",
+          "handling": {
+            "classification": "OFFICIAL"
+          },
+          "owning_unit": "unit-quay",
+          "created_by": null,
+          "created_at": "2026-11-02T09:00:00Z",
+          "reviewed_by": null,
+          "reviewed_at": null,
+          "node_id": null,
+          "dataset_id": null,
+          "view_id": null,
+          "placed_board_id": null,
+          "placed_item_id": null,
+          "review_reason": null,
+          "reviewed_by_name": null,
+          "in_dataset": false
+        },
+        {
+          "id": "f-num",
+          "document_id": "d-gate",
+          "entity_type": "msisdn",
+          "properties": {
+            "value": "07700 900123"
+          },
+          "confidence": 0.8,
+          "model": "recogniser-1",
+          "locator": "char span 18-30",
+          "status": "pending",
+          "excerpt_hash": "",
+          "handling": {
+            "classification": "OFFICIAL"
+          },
+          "owning_unit": "unit-quay",
+          "created_by": null,
+          "created_at": "2026-11-02T09:00:00Z",
+          "reviewed_by": null,
+          "reviewed_at": null,
+          "node_id": null,
+          "dataset_id": null,
+          "view_id": null,
+          "placed_board_id": null,
+          "placed_item_id": null,
+          "review_reason": null,
+          "reviewed_by_name": null,
+          "in_dataset": false
+        },
+        {
+          "id": "f-hf",
+          "document_id": "d-gate",
+          "entity_type": "Organisation",
+          "properties": {
+            "name": "Harbour Freight"
+          },
+          "confidence": 0.8,
+          "model": "recogniser-1",
+          "locator": "char span 37-52",
+          "status": "placed",
+          "excerpt_hash": "",
+          "handling": {
+            "classification": "OFFICIAL"
+          },
+          "owning_unit": "unit-quay",
+          "created_by": null,
+          "created_at": "2026-11-02T09:00:00Z",
+          "reviewed_by": "acct-reader",
+          "reviewed_at": "2026-11-03T09:00:00Z",
+          "node_id": null,
+          "dataset_id": null,
+          "view_id": null,
+          "placed_board_id": "b-gate",
+          "placed_item_id": "i-gate",
+          "review_reason": null,
+          "reviewed_by_name": "Priya Shah",
+          "in_dataset": null
+        },
+        {
+          "id": "f-old",
+          "document_id": "d-gate",
+          "entity_type": "Location",
+          "properties": {
+            "name": "Pier 4"
+          },
+          "confidence": 0.8,
+          "model": "recogniser-1",
+          "locator": "char span 55-65",
+          "status": "rejected",
+          "excerpt_hash": "",
+          "handling": {
+            "classification": "OFFICIAL"
+          },
+          "owning_unit": "unit-quay",
+          "created_by": null,
+          "created_at": "2026-11-02T09:00:00Z",
+          "reviewed_by": null,
+          "reviewed_at": "2026-11-03T09:00:00Z",
+          "node_id": null,
+          "dataset_id": null,
+          "view_id": null,
+          "placed_board_id": null,
+          "placed_item_id": null,
+          "review_reason": "Not at the quay",
+          "reviewed_by_name": "Alex Morgan",
+          "in_dataset": null
+        }
+      ]
+    },
+    {
+      "request": "GET /v1/investigations/c-quay/documents",
+      "status": 200,
+      "body": [
+        {
+          "document_id": "d-gate",
+          "title": "Gate log, night of 3 March",
+          "media_kind": null,
+          "added_at": "2026-03-04T08:00:00Z",
+          "marking": "OFFICIAL",
+          "uploaded_by": "Alex Morgan"
+        }
+      ]
+    },
+    {
+      "request": "POST /v1/investigations/c-quay/documents/d-gate/candidates/f-ada/reject",
+      "status": 200,
+      "body": {}
+    },
+    {
+      "request": "POST /v1/investigations/c-quay/documents/d-gate/candidates/f-num/reject",
+      "status": 200,
+      "body": {}
+    },
+    {
+      "request": "POST /v1/investigations/c-quay/documents/d-gate/extract",
+      "status": 200,
+      "body": {
+        "candidates": 2
+      }
+    },
+    {
+      "request": "GET /v1/me",
+      "status": 200,
+      "body": {
+        "id": "acct-reader",
+        "clearance": "SECRET",
+        "org_unit": "unit-quay",
+        "roles": [],
+        "receivable_handling_codes": []
+      }
+    },
+    {
+      "request": "GET /v1/investigations/c-quay/boards",
+      "status": 200,
+      "body": [
+        {
+          "id": "b-gate",
+          "case_id": "c-quay",
+          "name": "Gate board",
+          "created_by": "acct-reader",
+          "created_at": "2026-11-02T09:05:00Z",
+          "shared": false,
+          "drawn": 0,
+          "start": "blank"
+        },
+        {
+          "id": "b-berth",
+          "case_id": "c-quay",
+          "name": "Berth board",
+          "created_by": "acct-reader",
+          "created_at": "2026-11-02T09:06:00Z",
+          "shared": false,
+          "drawn": 0,
+          "start": "blank"
+        },
+        {
+          "id": "b-theirs",
+          "case_id": "c-quay",
+          "name": "Someone else's board",
+          "created_by": "acct-other",
+          "created_at": "2026-11-02T09:07:00Z",
+          "shared": true,
+          "drawn": 0,
+          "start": "blank"
+        }
+      ]
+    },
+    {
+      "request": "GET /v1/investigations/c-quay/boards/b-gate",
+      "status": 200,
+      "body": {
+        "board": {
+          "id": "b-gate",
+          "case_id": "c-quay",
+          "name": "Gate board",
+          "created_by": "acct-reader",
+          "created_at": "2026-11-02T09:05:00Z",
+          "shared": false,
+          "drawn": 0,
+          "start": "blank"
+        },
+        "nodes": [],
+        "edges": [],
+        "drawn": [],
+        "items": {},
+        "layout": {},
+        "missing": 0,
+        "node_types": [
+          "Person",
+          "Organisation",
+          "Location",
+          "Endpoint"
+        ],
+        "link_types": [],
+        "markings": [
+          "OFFICIAL",
+          "OFFICIAL-SENSITIVE",
+          "SECRET"
+        ],
+        "ceiling": "SECRET",
+        "grading_scheme": "5x5x5",
+        "grading_grades": {
+          "scheme": "5x5x5",
+          "source": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "intelligence": [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5"
+          ],
+          "handling": [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5"
+          ]
+        },
+        "may_draw": true
+      }
+    },
+    {
+      "request": "POST /v1/investigations/c-quay/documents/d-gate/candidates/f-ada/place",
+      "status": 201,
+      "body": {
+        "element_id": "n-gate",
+        "item_id": "i-ada",
+        "watch_id": "w-ada"
+      }
+    }
+  ]
+}

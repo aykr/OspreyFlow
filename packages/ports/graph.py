@@ -45,7 +45,7 @@ from schemas.explore import (
     SharedContacts,
     TypeCounts,
 )
-from schemas.ingest import LinkPriorState
+from schemas.ingest import LinkPriorState, RowTemplate, StoreCommands
 from schemas.strength import (
     ActiveInfluencer,
     LinkStrength,
@@ -182,6 +182,29 @@ class AmbiguousElementId(Exception):
         self.count = count
 
 
+class NodeIdHeld(Exception):
+    """`GraphPort.insert_nodes` was given an id a node already holds, or one id twice. The call is
+    refused whole and writes nothing. The words name no id and no type and read the same whatever
+    holds the id, since the holder may be a node the writer cannot read (rule 3)."""
+
+    def __init__(self) -> None:
+        super().__init__("this is already recorded")
+
+
+#: `GraphPort.reaching`'s furthest walk, the sentence builder's own bound on "within N steps"
+#: (`schemas.sentences.WithinStepsRelationship`).
+REACH_STEPS_MOST = 4
+
+
+def check_reach(node_ids: Sequence[NodeId], steps: int) -> None:
+    """What `GraphPort.reaching` refuses, in every adapter and every fake alike (rule 15): a bare
+    `str` for `node_ids`, and `steps` outside 1 to `REACH_STEPS_MOST`."""
+    if isinstance(node_ids, str):
+        raise TypeError("node_ids must be a sequence of ids, not a single string")
+    if isinstance(steps, bool) or not isinstance(steps, int) or not 1 <= steps <= REACH_STEPS_MOST:
+        raise ValueError(f"steps must be a whole number from 1 to {REACH_STEPS_MOST}")
+
+
 class GraphPort(Protocol):
     #: Query dialects this adapter can render — `{"gremlin"}`,
     #: `{"gremlin", "opencypher"}`, `{"gql"}` — ADR-003's amendment. The
@@ -199,6 +222,15 @@ class GraphPort(Protocol):
     async def rollback_transaction(self, tx: TxId) -> None: ...
 
     async def upsert_nodes(self, nodes: Sequence[NodeWrite], tx: TxId) -> list[NodeId]: ...
+    async def insert_nodes(self, nodes: Sequence[NodeWrite], tx: TxId) -> list[NodeId]:
+        """Create each node, never merging (the owner's A12 ruling of 5 December 2026). An id
+        already held by any node, whatever the caller may read and whatever its state (superseded
+        or reverted included, since an id names one node for good), or one id given twice,
+        refuses the whole call with `NodeIdHeld` before anything is written. Otherwise exactly
+        `upsert_nodes` creating each one: the given ids, in order, each at revision 1. For a
+        writer whose ids come from elsewhere and must never change a node already recorded."""
+        ...
+
     async def upsert_edges(self, edges: Sequence[EdgeWrite], tx: TxId) -> list[EdgeId]:
         """Write each link, merging into the stored link of its own audience (ADR-102 Amendment 3).
         `EdgeWrite.writes` is how many writes one stands for (ADR-127 Amendment 19): a new link is
@@ -473,6 +505,35 @@ class GraphPort(Protocol):
 
     async def expand(self, req: ExpandRequest, principal: Principal) -> Subgraph: ...
 
+    async def reaching(
+        self,
+        node_ids: Sequence[NodeId],
+        steps: int,
+        target_type: str,
+        principal: Principal,
+    ) -> dict[NodeId, Node]:
+        """R254 (the owner, 11 December 2026): for many subjects at once, which reach a node of
+        `target_type` within `steps` links, by any links the principal may see, and the node each
+        reaches first: the fewest links away, then the smallest id. A subject that reaches none,
+        that the principal may not see, or that does not exist, is not in the answer, and the
+        three are told apart by nothing. A subject is never its own answer.
+
+        **Access control at every hop, in the adapter (rule 3).** The subject, each link, each node
+        passed through and the node reached all pass the access step, as `expand`'s do: a hidden
+        node of `target_type` is no answer, and a hidden node or link in the middle joins nothing,
+        so neither the answer nor which node is named in it can show that a hidden one exists.
+
+        **Set-based, and bounded.** One read answers many subjects: the adapter takes them in
+        chunks and passes the ids as bound parameters, never written into the query's text, so one
+        compiled query serves every chunk. It stops each walk at the first node of `target_type`.
+        A cancelled caller stops it between chunks: a query already sent runs to its end in the
+        store, so the work stops within one chunk.
+
+        **Refusals, the same in every adapter and fake (`check_reach`):** a bare `str` for
+        `node_ids` is a `TypeError`; `steps` outside 1 to `REACH_STEPS_MOST` is a `ValueError`. No
+        ids give an empty answer and send no query."""
+        ...
+
     async def edges_among(
         self,
         node_ids: Sequence[NodeId],
@@ -550,6 +611,18 @@ class GraphPort(Protocol):
         item is in no count and no size (rule 3; ADR-124 decision 10). Counted in the store's own
         query: no element, id, label, property or object ref leaves it. Every id asked is answered,
         zeros for one with nothing readable, so the answer says nothing of which exist."""
+        ...
+
+    async def dataset_items_by_load(
+        self, dataset_id: str, principal: Principal
+    ) -> dict[str | None, int]:
+        """FC15, Load data's provenance report ("Where the items come from"): the dataset's live
+        nodes `principal` may read, counted by the load that wrote them (`audit.load_id`; `None` for
+        what no load wrote). As `dataset_footprints`, the dataset asked stands in place of the
+        reader's own and everything else is the access step every read uses (classification,
+        handling code and unit, reverted and superseded), counted in the store's own query (rule 3):
+        no element, id, label or property leaves it, and a load with nothing the reader may read is
+        not answered, so a zero says nothing of what exists."""
         ...
 
     async def type_counts(self, principal: Principal) -> TypeCounts:
@@ -1083,3 +1156,12 @@ class BulkGraphLoader(Protocol):
         chunk_size: int = 500,
         progress: Callable[[int, int], None] | None = None,
     ) -> BulkEdgeResult: ...
+
+
+@runtime_checkable
+class DescribesLoads(Protocol):
+    """ADR-003 Amendment 2 point 6: an adapter that can say, read-only, the write commands it sends
+    to load one row of a row template, every value a named parameter. Optional: an adapter that
+    does not implement it cannot describe its writes, and the Studio says so."""
+
+    def describe_load(self, template: RowTemplate) -> StoreCommands: ...

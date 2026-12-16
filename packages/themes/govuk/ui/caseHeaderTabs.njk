@@ -1,0 +1,22 @@
+{#- caseHeaderTabs (UX foundations, pattern 3; uxf 004): the case's name and its own navigation, at the top of every case page's main landmark: the
+    case's name, then one row, `This case`: the views, Reports and Dossiers as tabs, then **Case**, a plain details element holding the case's own
+    pages. Parameters: name (the case's name, or none), heading (true on a view's own page: the name is then the page's one h1, else plain words), tabs
+    { views [{ text, href, current }], links [{ text, href, current, here }], more [{ text, href, current }] }, end (html: a page's own end link, or none).
+    `current` is the page itself: said (aria-current="page") and not linked. `here` is the page's section (a Reports page under the Reports tab):
+    marked like the current tab and still a link. Case is marked when a page it holds is the page, or when the page says it sits under Case (`tabs.caseHere`: Case history, Ask and chat, the Query builder). No script: Case opens by keyboard, by pointer and
+    with scripts off, and lies over the page, moving nothing. -#}
+{% macro caseHeaderTabs(p) -%}
+{%- set t = p.tabs -%}
+{%- set caseHere = (t.more | selectattr("current") | list).length or t.caseHere -%}
+<div class="app-case-header">
+{% if p.name %}{% if p.heading %}<h1 class="app-case-header__name">{{ p.name }}</h1>{% else %}<div class="app-case-header__name">{{ p.name }}</div>{% endif %}
+{% endif %}<nav class="app-case-tabs" aria-label="This case"><ul class="app-sub-tabs__list app-case-tabs__list">
+{% for v in t.views.concat(t.links) %}<li class="app-sub-tabs__item{% if v.current or v.here %} app-sub-tabs__item--current{% endif %}">{% if v.current %}<strong aria-current="page">{{ v.text }}</strong>{% elif v.here %}<a href="{{ v.href }}" aria-current="true">{{ v.text }}</a>{% else %}<a href="{{ v.href }}">{{ v.text }}</a>{% endif %}</li>
+{% endfor %}{% if t.more.length %}<li class="app-sub-tabs__item app-case-nav__case{% if caseHere %} app-case-nav__case--here{% endif %}"><details class="app-case-menu"><summary>Case</summary>
+<ul class="app-case-menu__list">
+{% for l in t.more %}<li><a href="{{ l.href }}"{% if l.current %} aria-current="page"{% endif %}>{{ l.text }}</a></li>
+{% endfor %}</ul></details></li>
+{% endif %}</ul></nav>
+{% if p.end and (p.end | trim) %}<p class="app-case-header__end">{{ p.end | safe }}</p>{% endif %}
+</div>
+{%- endmacro %}

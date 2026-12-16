@@ -21,7 +21,7 @@ One view over the records that already exist, read under the reader's own princi
 **The words an entry holds.** No read of the stream existed before this one to decide what an
 entry's `resolved_query` may tell, and it can name nodes, documents and queries. So its words and
 its count are withheld (`words_withheld`), except for the two kinds whose words the reader's own
-section already shows them: *People and roles* to a holder of `manage_people`, *Datasets* to a
+section already shows them: *People* to a holder of `manage_people`, *Datasets* to a
 holder of `administer_system`. Its existence (who, when, which action, which case of their own unit)
 is shown, as ADR-052 §4 lets an administrator of the unit see its cases.
 """
@@ -57,6 +57,25 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "link_note_edit",
         "link_note_remove",
         "judgement_save",
+        # The R131 re-check's S-R1: what an analyst asserts in a dossier, and its publishing.
+        "dossier_gap_add",
+        "dossier_gap_remove",
+        "dossier_conclusion_set",
+        "dossier_close",
+        "dossier_item_add",
+        "dossier_cite",
+        "dossier_publish",
+        "dossier_withdraw",
+        # FS6 (R99): a report's blocks and its publishing, as a dossier's.
+        "report_start",
+        "report_title_set",
+        "report_block_add",
+        "report_block_change",
+        "report_block_move",
+        "report_block_remove",
+        "report_tidy",
+        "report_publish",
+        "report_withdraw",
         "assumption_save",
         "gap_save",
         "designate_in_document",
@@ -67,6 +86,8 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "accept_question_candidate",
         "reject_extraction_candidate",
         "reject_document_candidate",
+        # FC10 (R94; C-0529): a document's finding placed on the placer's board.
+        "place_document_finding",
         "reject_email_candidate",
         "reject_question_candidate",
         "set_entity_picture",
@@ -77,6 +98,13 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "resolve_now",
         "draw_item",
         "draw_link",
+        # C3's board writes (FC8 part 2, FC9; R94): Same as…, an analysis's link, a graph item
+        # placed on a board, evidence attached; and FC10's mark kept as a suggestion.
+        "board_same_as",
+        "analysis_link",
+        "place_on_board",
+        "attach_evidence",
+        "suggest_in_document",
         "edit_drawn_item",
         "withdraw_drawn_item",
         "set_drawn_picture",
@@ -139,6 +167,8 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         # and revert (the operator command's, refused or done), and a removed case's layer merged
         # through its read grant (opened, merged, cancelled) or deleted.
         "promote_drawn_items",
+        # FC11 (R94): one case's verified items merged into its dataset, one load.
+        "merge_submitted",
         # Case's L3.9 (ADR-143 Amendment 2 decision 6): a drawn dataset merged into another.
         "merge_drawn_dataset",
         "approve_promotion",
@@ -150,6 +180,10 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "merge_layer",
         "cancel_layer_merge",
         "delete_layer",
+        # R94 (FS1): a submitted item verified on its case, or rejected there or from Load data's
+        # queue, back to Added.
+        "submission_verified",
+        "submission_rejected",
     ),
     "types": (
         "link_type_propose",
@@ -173,6 +207,7 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "grant_first_administrator_access",
         "set_person_roles",
         "set_guest_sign_in",  # ADR-148 Amendment 17: guests admitted, or no longer
+        # ADR-148 Amendment 24: the default clearance and unit, and where each value comes from.
         "set_person_access",
         "disable_person",
         "disable_person_incomplete",
@@ -186,11 +221,16 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "set_team_lead",
         "set_team_cover",
         "transfer_owned_item",
+        "retire_leavers_private_rule",  # R208 (4): a leaver's private rule, retired
         "name_an_author",
+        "hand_over_case",  # R90: a case's Author hands it over (Case settings)
+        "unit_added",  # R89 (ADR-145 Amendment 21): Admin › Organisation and units
+        "unit_removed",
         "grant_access",
         "revoke_access",
-        "set_unit_level",
     ),
+    # dfl 025: Admin › Sign-in and access (ADR-148 Amendment 24), its own kind on Admin › Audit.
+    "access_sources": ("set_access_sources",),
     "datasets": (
         "create_dataset",
         "create_composite_dataset",
@@ -229,6 +269,8 @@ _CLASSIFIED: tuple[str, ...] = tuple(a for actions in KIND_ACTIONS.values() for 
 READS_AND_OTHER: tuple[str, ...] = (
     # Case's L3.4: a promotion's Details, the removed cases' list, a merge sheet read again.
     "read_promotion", "list_removed_case_layers", "read_layer_merge",
+    # R125: Load data's Who can work on this dataset, its unit and roles (no person in it).
+    "read_dataset_access",
     # Case's L3.9: a drawn merge's sheet and its dry run, each reading the drawing for a merge.
     "read_drawn_merge_sheet", "dry_run_drawn_merge",
     # Written by scripts, not routes: a seed's case brief, a sweep closing synthetic instants.
@@ -239,12 +281,27 @@ READS_AND_OTHER: tuple[str, ...] = (
     "grading_change",
     # ADR-152 Amendment 6 point 9 (AD4b): Admin › Themes changed, its logo changed, or reset.
     "appearance_changed", "appearance_logo_changed", "appearance_reset",
+    # The places the frame shows, changed by an administrator for the whole deployment
+    # (`places_shown.py`): the platform's own setting, as Themes is; the ids before and after.
+    "places_shown_change",
+    # 0.7.5 lane B2 (FC13; R101): Admin › Menu's order of the places, the platform's own setting as
+    # the retired Places and views was; the order before and after (`places_shown.py`).
+    "menu_order_change",
+    # Security batch S7 (A11): a case's site plans listed as the reader may see them, audited as
+    # `get_site` is. The owner's R68: the case's working set read for the map, as the stream's
+    # snapshot reads it; it writes nothing.
+    "list_sites", "working_set_members",
+    # Admin › Maps' site plans (WP part A, M2): every plan of the reader's units read, one removed.
+    "read_site_plans", "site_plan_removed",
     # L1.6's refusal and reads: a connector's read refused, a connection tested.
     "connector_read_refused", "test_ingest_connection",
     "dataset_list_subscriptions", "list_deployment_list_imports", "list_deployment_lists",
     "offered_reference_lists",
     # IS2c1 and IS2c2 (ADR-152 X6): a dataset's model versions and its reference lists read.
     "read_model_versions", "read_reference_lists",
+    # ADR-003 Amendment 2 decision 7: the Studio's database commands view read, so Audit shows who
+    # looked (the dataset and the pipeline; never the commands' text).
+    "read_store_commands",
     # Rules' L2.10 (ADR-146 Amendment 4): the lead's hand-off and Suppress until…, Raise an alert…,
     # a watched pattern's own schedule set, What raises alerts read; with the other alert actions.
     "alert_handed_off", "alert_suppressed", "alert_raised", "monitor_schedule_set",
@@ -263,20 +320,46 @@ READS_AND_OTHER: tuple[str, ...] = (
     # saved, tested, made live or asked to go live; with the other rule actions.
     "read_rule_datasets", "rule_draft_saved", "rule_tested", "rule_made_live",
     "rule_make_live_proposed",
+    # R261 (the start step): a column-private rule's alerts moved to the rule's owner, one row for
+    # each rule, naming the rule and the alert ids and nothing else (`services/api/alerts.py`).
+    "private_rule_alerts_moved_to_owner",
     "access_admin_override", "access_denied", "add_by_identifiers", "add_by_ids", "add_pack_item",
     "alert_assigned", "alert_canvas", "alert_claimed", "alert_close_approved",
     "alert_close_proposed", "alert_close_sent_back", "alert_disposed", "alert_released",
     "analytics_cross_filter", "analytics_first_seen", "analytics_geo_bins", "analytics_geometries",
-    "analytics_histogram", "analytics_sightings", "ask_question", "case_brief_add_requirement",
+    "analytics_histogram", "analytics_sightings", "ask_question",
+    # 0.7.5 piece 6 (R30): who was near an incident, and two subjects seen together.
+    "analytics_near_incidents", "analytics_seen_together",
+    # FC6 (R100): the Timeline's list of the case's events, a page with the total.
+    "analytics_events", "case_brief_add_requirement",
     "case_brief_attach", "case_brief_detach", "case_brief_edit_requirement",
     "case_brief_remove_requirement", "case_brief_set_priority", "case_brief_set_status",
+    # R97 (FS5): the case's purpose and questions, with the brief's.
+    "case_purpose_set", "case_question_add", "case_question_edit", "case_question_remove",
+    "case_question_answered", "case_question_reopened",
+    # FS6 (R99, R100): Published's two reads of reports, as the dossiers' are.
+    "list_published_reports", "read_published_report",
+    # FS2 to FS7 (R96 to R98, R131): the case's dossiers' working steps, saved results and History,
+    # each by id; Published's two reads (review M2 of R124, as the published packs' were).
+    "case_dossiers_seed", "dossier_cite_result", "dossier_comment_set",
+    "dossier_entry_take_out", "dossier_pin_moved", "dossier_question_set", "dossier_reopen",
+    "dossier_restore", "dossier_start", "get_case_history", "list_published_dossiers",
+    "read_published_dossier", "result_save",
     "case_strength_influencers_set", "connections", "create_investigation", "create_pack",
     "create_site", "delete_board", "delete_case_view", "delete_trend",
+    # C-0137b: a held PDF plan's page chosen, and drawn (Add a site, step 2).
+    "choose_site_plan_page",
     "embedded_dashboard_guest_token", "expand", "expand_preview",
     # Case's S7 (v0.5.2): the case's suppression marks read back as the reader may see them.
     "list_suppression_marks",
     # ADR-151: the cap's batch job queued, and refused (its saved view is `save_case_view`).
     "batch_expand", "batch_expand_refused", "explain_alert",
+    # R146 part D: the batch job's result kept in its own record, read only by it.
+    "batch_expand_done",
+    # ADR-007 Amendment 1 (draft): a case's cold cache rebuilt from its record by the rebuild's own
+    # identity; its counts stay withheld here, as every entry of this kind's words are, and are the
+    # administrators' alone through the rebuilds' book on the System screen (C-1009).
+    "working_set_rebuilt",
     "explain_resolution_cluster", "explore_busiest_days", "explore_busiest_links",
     "explore_counts", "explore_groups", "explore_most_connected", "explore_starter_questions",
     "explore_starter_run", "explore_whats_new", "export", "export_pack", "extract_document",
@@ -286,10 +369,13 @@ READS_AND_OTHER: tuple[str, ...] = (
     "get_investigation_access", "get_investigation_datasets",
     "get_resolution_threshold", "get_site", "get_studio_recipe_draft", "get_studio_recipe_profile",
     "get_studio_recipe_sample_row", "hotlist_audience_changed", "hotlist_match_notified",
-    "hotlist_match_suppressed", "hotlists_create", "kyc_status", "links_among", "list_dashboards",
+    "hotlist_match_suppressed", "hotlists_check", "hotlists_create", "kyc_status", "links_among",
+    "list_dashboards",
     "list_data_feeds", "list_dataset_cases", "list_dataset_source_files", "list_dataset_sources",
-    "list_demo_packs", "list_embedded_dashboards", "list_extraction_candidates", "list_held_rows",
-    "list_ingest_source_files", "list_organisation_arrivals", "list_people",
+    "list_demo_packs", "list_documents", "list_embedded_dashboards", "list_extraction_candidates",
+    "list_held_rows",
+    "list_ingest_source_files", "list_organisation_arrivals", "list_people", "list_units",
+    "list_admin_cases", "read_person_reach",
     "list_published_packs", "list_schedule_runs", "list_schedules", "list_screening_lists",
     "list_studio_recipe_drafts", "list_studio_recipe_registry", "make_board", "map_place_search",
     "monitors_create", "neighbourhood_risk", "open_alert_at_address", "ownership_canvas", "paths",
@@ -299,10 +385,11 @@ READS_AND_OTHER: tuple[str, ...] = (
     "read_alert_queue_counts", "read_audit_section", "read_case_report", "read_disable_plan",
     "read_document", "read_document_file", "read_entity_picture", "read_entity_pictures",
     "read_load_checks", "read_operations_ageing", "read_pack", "read_people_rows",
-    "read_studio_recipe_pipeline_yaml", "check_studio_recipe_sql",
+    "read_studio_recipe_pipeline_yaml", "check_studio_recipe_sql", "read_dataset_provenance",
     "read_person_ownership",
     "read_published_pack", "read_report_feed", "read_rule_audit", "read_rule_runs",
     "read_rule_versions", "read_trend", "refresh_pack_item", "register_dashboard",
+    "read_dashboard", "read_dashboard_cases", "choose_dashboard_cases",
     "remove_dashboard", "remove_investigation", "remove_pack_item", "rename_investigation",
     "reorder_pack", "restore_history_step", "rule_previewed", "run_extraction", "save_case_view",
     "save_trend", "search", "seed", "set_case_domains", "set_resolution_threshold",
@@ -317,10 +404,45 @@ READS_AND_OTHER_PREFIXES: tuple[str, ...] = ("compute_", "dry_run_layer_")
 #: Classified before their writer is on main; none since case's L3.4. The check that a kind's
 #: action is written (`test_every_kinds_action_is_one_the_conduit_records`) leaves these alone.
 AWAITED_ACTIONS: frozenset[str] = frozenset()
+#: Written no longer, but still in the stream from before, so still classified: a kind's filter
+#: finds the old rows, and their words are shown as before. A dashboard's grant by a case's
+#: Author went with C4 (ADR-052 Amendment 14: Admin › Dashboards chooses each dashboard's
+#: cases). The same check leaves these alone, and holds that nothing writes them. The places the
+#: frame shows (`places_shown_change`) went with Admin › Places and views, retired for Admin ›
+#: Menu (B2's FC13, R101), whose changes are `menu_order_change`.
+RETIRED_ACTIONS: frozenset[str] = frozenset(
+    {
+        "grant_access",
+        "revoke_access",
+        "places_shown_change",
+        # R124 (ADR-113 Amendment 6): the report pack routes are gone; their rows keep their kind.
+        "add_pack_item",
+        "create_pack",
+        "export_pack",
+        "list_published_packs",
+        "publish_pack",
+        "read_pack",
+        "read_published_pack",
+        "refresh_pack_item",
+        "remove_pack_item",
+        "reorder_pack",
+        "withdraw_pack",
+        # Landing C3: FC8's Promote… and the case's link-type withdraw; FC10's accepts and the mark
+        # that wrote a node (now `suggest_in_document`). Their old rows keep their kind.
+        "promote_drawn_items",
+        "link_type_withdraw",
+        "accept_extraction_candidate",
+        "accept_document_candidate",
+        "accept_document_candidates",
+        "designate_in_document",
+    }
+)
 
 #: The kinds whose words the reader's own section shows them, and the right that section needs.
 WORDS_SHOWN_WITH: dict[str, Right] = {
     "people_and_roles": Right.MANAGE_PEOPLE,
+    # dfl 025: Admin › Sign-in and access is behind manage_people, as People is.
+    "access_sources": Right.MANAGE_PEOPLE,
     "datasets": Right.ADMINISTER_SYSTEM,
 }
 
@@ -623,6 +745,10 @@ _PERSON_WORDS: dict[str, dict[str, str]] = {
     "change_dataset_owners": {"before": "many", "after": "many"},
     "make_home_case": {"owners": "many"},
     "transfer_owned_item": {"from": "one", "to": "one"},
+    "retire_leavers_private_rule": {"from": "one"},
+    # R90: the Authors a hand over or a Change Author replaced.
+    "hand_over_case": {"before": "many"},
+    "name_an_author": {"before": "many"},
 }
 #: The only other words a shown entry may carry. Anything else is left out, so an identifier a
 #: later action writes (an identity provider's `subject`, a `username`, an `email`) is never served
@@ -674,6 +800,8 @@ _SETTING_CHANGES = frozenset(
         "set_case_datasets",
         # ADR-148 Amendment 17: whether guest accounts are admitted, false or true.
         "set_guest_sign_in",
+        # ADR-148 Amendment 24: the access settings, before and after (levels, units, sources).
+        "set_access_sources",
     }
 )
 

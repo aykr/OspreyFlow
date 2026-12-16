@@ -51,6 +51,7 @@ import { noSessionEvents } from "../support/noSessionEvents.js";
 import { testClock } from "../support/clock.js";
 import type { TestClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request as pageRequest, TEST_SESSION_SECRET } from "../support/http.js";
+import { PLAIN_PAGE, plainPage } from "../support/plainPage.js";
 import { generateSecret } from "../support/secret.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -114,7 +115,7 @@ interface Seen {
 
 /** The raw upload routes the real Conduit has (`app.py`): the body is the file's bytes, the name is in the query. */
 const RAW_ROUTES = [
-  { label: "an ingest source file", method: "POST", path: "/v1/investigations/inv-1/ingest/source-files", extra: {} },
+  { label: "an ingest source file", method: "POST", path: "/v1/datasets/ds-1/ingest/source-files", extra: {} },
   {
     label: "a board node's picture",
     method: "PUT",
@@ -133,6 +134,8 @@ const RAW_ROUTES = [
     path: "/v1/investigations/inv-1/documents",
     extra: { classification: "OFFICIAL", legal_basis: "synthetic" },
   },
+  // Its dataset twin (FC14, R102), last so that the indexes the cases below use stay the routes they name.
+  { label: "an ingest source file, through its dataset (FC14)", method: "POST", path: "/v1/datasets/ds-1/ingest/source-files", extra: {} },
 ] as const;
 
 function isRawRoute(method: string, path: string): boolean {
@@ -538,7 +541,7 @@ async function startPages(options: StartOptions = {}): Promise<Pages> {
   const running = await main(
     env,
     { log: (m) => void io.logs.push(m), error: (m) => void io.errors.push(m), exit: (c) => void io.exits.push(c) },
-    { store: memory, identityProvider: provider, host: "127.0.0.1", clock, sessionEvents: noSessionEvents },
+    { store: memory, identityProvider: provider, host: "127.0.0.1", clock, sessionEvents: noSessionEvents, extraRoutes: plainPage, appearance: null },
   );
   if (!running) throw new Error(`the service did not start: ${io.errors.join(" / ")}`);
   everyone.push(running);
@@ -563,7 +566,7 @@ async function startPages(options: StartOptions = {}): Promise<Pages> {
       const accessToken = tokens.get(who);
       if (accessToken === undefined) throw new Error("the provider was not asked");
       const cookie = cookieFrom(res);
-      const page = await pageRequest(base).get("/").set("Cookie", cookie);
+      const page = await pageRequest(base).get(PLAIN_PAGE).set("Cookie", cookie);
       return { who, accessToken, cookie, csrf: csrfFromPage(page.text) };
     },
   };
@@ -879,7 +882,8 @@ describe("anti-forgery on /v1", () => {
 
   it("the token reaches a script through a meta tag in the page, and it is the session's own", async () => {
     const { pages, person } = await started();
-    const page = await pageRequest(pages.base).get("/").set("Cookie", person.cookie);
+    // A real page of the tree, drawn in its layout (the plain test page has no layout).
+    const page = await pageRequest(pages.base).get("/help").set("Cookie", person.cookie);
     const meta = /<meta name="csrf-token" content="([^"]+)"/.exec(page.text);
     expect(meta?.[1]).toBe(person.csrf);
     // It works as the header, so a script that reads the tag can call /v1.
@@ -1192,7 +1196,7 @@ describe("JSON, and what the Conduit says back", () => {
     // The Conduit's 401 did not end the person's session here (renewal is PL9's).
     const again = await call(pages.port, { path: "/v1/ok", headers: pages.browser(person) });
     expect(again.status).toBe(200);
-    const page = await pageRequest(pages.base).get("/").set("Cookie", person.cookie);
+    const page = await pageRequest(pages.base).get(PLAIN_PAGE).set("Cookie", person.cookie);
     expect(page.status).toBe(200);
     expect(fake.seen).toHaveLength(6);
   });
@@ -1549,6 +1553,24 @@ describe("when the Conduit cannot answer", () => {
     expect(slow.body).toHaveLength(4096);
   });
 
+  it("an upload that keeps moving for much longer than the whole limit is not cut (R228 B: the limit is 90 s of silence, not 90 s of call)", async () => {
+    const { fake, pages, person } = await started({ OSPREY_PAGES_UPSTREAM_TIMEOUT_SECONDS: "1" });
+    // Eight pieces 400 ms apart: 3.2 s in all, more than three times the 1 s limit, and never silent for more than 400 ms.
+    const c = open(pages.port, {
+      method: "POST",
+      path: `${RAW_ROUTES[3].path}?name=moving.bin`,
+      headers: pages.browser(person, { "Content-Type": "application/octet-stream" }, true),
+    });
+    for (let i = 0; i < 8; i += 1) {
+      await c.write(Buffer.alloc(1024, i));
+      await sleep(400);
+    }
+    c.end();
+    const res = await c.reply;
+    expect(res.status).toBe(201);
+    expect(fake.last.received).toBe(8192);
+  });
+
   it("Node's own server timeouts are set so that they cannot cut a long upload or a long read short", async () => {
     const { pages } = await started();
     const server = pages.running.server;
@@ -1637,7 +1659,7 @@ describe("the token, the cookie and the session id are in no response, no header
 });
 
 describe("the settings, and the service that refuses to start in words", () => {
-  it("the defaults: 32 MiB for a body, 512 MiB for an upload, an hour for the Conduit", () => {
+  it("the defaults: 32 MiB for a body, 512 MiB for an upload, 90 seconds of silence from the Conduit (R228 B: it was an hour)", () => {
     const config = loadConfig({
       [SECRET_NAME]: TEST_SESSION_SECRET,
       OSPREY_PAGES_CONDUIT_URL: "http://api:8000",
@@ -1647,7 +1669,7 @@ describe("the settings, and the service that refuses to start in words", () => {
       conduitUrl: "http://api:8000",
       bodyMaxBytes: 32 * 1024 * 1024,
       uploadMaxBytes: 512 * 1024 * 1024,
-      upstreamTimeoutSeconds: 3600,
+      upstreamTimeoutSeconds: 90,
     });
   });
 

@@ -38,7 +38,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal, cast
 
 import asyncpg
@@ -57,11 +57,13 @@ from schemas.admin import (
 )
 from schemas.domain import Principal
 from schemas.rights import CUSTOM_ROLE_PREFIX, Right, rights_for
+from schemas.units import unit_among, units_of
 
 from .audit import AuditWriter
 from .entra_people import STALE_ACCESS_WORDS, access_current
 from .investigations import TEAM_GRANT_PREFIX, AccessLevel, InvestigationStore
 from .screening import ListClearance, _admitted_sql, _markings_join
+from .typology_rules import TypologyRuleStore, private_rule_sql
 
 #: The kinds a person owns that the plan cannot list yet (L3.4's promotions, through L3.8's seam).
 #: Said in the plan, so an administrator is never told the list is whole.
@@ -79,8 +81,8 @@ NEEDS: Mapping[str, tuple[Right, ...]] = {
     "monitor": (Right.KEEP_WATCHES,),
     "saved_pattern": (Right.KEEP_WATCHES,),
     "view": (Right.INVESTIGATE,),
-    "board": (Right.DRAW_ON_BOARDS, Right.INVESTIGATE),
-    "drawn_watch": (Right.DRAW_ON_BOARDS, Right.INVESTIGATE),
+    "board": (Right.SUBMIT_DATA, Right.INVESTIGATE),
+    "drawn_watch": (Right.SUBMIT_DATA, Right.INVESTIGATE),
     "link_type_proposal": (Right.PROPOSE_TYPES,),
 }
 
@@ -191,8 +193,8 @@ SELECT
 @dataclass(frozen=True)
 class _Plan:
     items: list[OwnedItem]
-    #: The case a rule's or a pipeline schedule's runs are judged against, by item; and the case
-    #: of each of L3.8's items, whose level its recipient must hold (`LEVEL_NEEDED`).
+    #: The case a rule's runs are judged against, by item; and the case of each of L3.8's items,
+    #: whose level its recipient must hold (`LEVEL_NEEDED`).
     case_of: dict[tuple[str, str], str]
     #: Items of the same kinds in another unit, counted only.
     elsewhere: int
@@ -219,12 +221,14 @@ def answering(
                 role in p.roles
                 and p.enabled
                 and not p.system_account
-                and p.org_unit == unit
+                and unit_among(unit, p)
                 and p.id != person
                 for p in people
             )
         other = by_id.get(account)
-        return bool(other and other.enabled and not other.system_account and other.org_unit == unit)
+        return bool(
+            other and other.enabled and not other.system_account and unit_among(unit, other)
+        )
 
     return answers
 
@@ -294,7 +298,9 @@ async def _plan_items(
     for row in await conn.fetch(
         "SELECT r.id, r.investigation_id, i.name AS case_name FROM typology_rules r "
         "JOIN investigations i ON i.id = r.investigation_id "
-        "WHERE r.owner_id = $1 AND r.status = 'active' AND i.owning_unit = $2 ORDER BY r.id",
+        "WHERE r.owner_id = $1 AND r.status = 'active' AND i.owning_unit = $2 "
+        # R208 (4): a private rule is never handed over; the disable retires it (`transfer`).
+        f"AND NOT {_PRIVATE_RULE} ORDER BY r.id",
         person,
         admin_unit,
     ):
@@ -302,8 +308,10 @@ async def _plan_items(
         label = f"A rule of the case {case}, whose runs act as them"
         items.append(OwnedItem(kind="typology_rule", id=row["id"], label=label))
         case_of[("typology_rule", row["id"])] = row["investigation_id"]
+    # A pipeline's schedule keeps no case (ADR-140 Amendment 25, decision 3; WP-DS item 3): it runs
+    # in the pipeline's dataset, so its recipient is held to no case's level.
     for row in await conn.fetch(
-        "SELECT recipe_id, max(label) AS label, max(schedule_case) AS schedule_case "
+        "SELECT recipe_id, max(label) AS label "
         "FROM studio_recipes WHERE schedule_owner = $1 AND owning_unit = $2 "
         "GROUP BY recipe_id ORDER BY recipe_id",
         person,
@@ -316,8 +324,6 @@ async def _plan_items(
                 label=f"The schedule of the pipeline {row['label']}, which runs as them",
             )
         )
-        if row["schedule_case"]:
-            case_of[("pipeline_schedule", row["recipe_id"])] = row["schedule_case"]
     # A list's schedule, read through the lists' own clearance filter, in the query (ADR-146
     # Amendment 7 point 8; `screening._admitted_sql`). One the administrator is not cleared for is
     # left out, its kind, number and place unsaid: `person_ownership`'s withheld check refuses the
@@ -436,11 +442,11 @@ async def _case_levels_hold(
     chosen: Mapping[tuple[str, str], str],
     who: Recipients,
 ) -> None:
-    """A rule's or a pipeline schedule's runs are judged against its case (`rule_schedule.py`
-    asks an Editor of a rule kept to its author, an Author otherwise; the scheduler, its case). The
-    recipient is held to the stricter, Author, which every such run accepts: already, in their own
-    name or through a team they are in now, or made its Author in this same transfer. A pipeline
-    schedule naming no case has nothing to hold it to."""
+    """A rule's runs are judged against its case (`rule_schedule.py` asks an Editor of a rule kept
+    to its author, an Author otherwise). The recipient is held to the stricter, Author, which every
+    such run accepts: already, in their own name or through a team they are in now, or made its
+    Author in this same transfer. A pipeline schedule keeps no case (ADR-140 Amendment 25,
+    decision 3), so has nothing to hold it to."""
     made_author = {
         (item_id, to)
         for (kind, item_id), to in chosen.items()
@@ -457,17 +463,21 @@ async def _case_levels_hold(
             if r.startswith(CUSTOM_ROLE_PREFIX)
         ]
         needed = LEVEL_NEEDED.get(key[0], AccessLevel.AUTHOR)
-        # The level `InvestigationStore` reads (`_LEVEL_SQL`): the highest grant in their own
-        # name or a team's, or the case's unit-wide level for a member of its unit (the L2.5b
-        # review's finding 4; `check_transfers` has already held the recipient to the unit).
+        # The level `InvestigationStore` reads (R90, ADR-052 Amendment 13): an Author grant in
+        # their own name or a team's, or the level their rights give them in the case's unit
+        # (`check_transfers` has already held the recipient to the unit).
         levels = await conn.fetch(
             "SELECT g.level FROM investigation_grants g WHERE g.investigation_id = $1 "
-            "AND g.account_id = ANY($2::text[]) UNION ALL SELECT i.unit_level FROM "
-            "investigations i WHERE i.id = $1 AND i.unit_level IS NOT NULL "
-            "AND i.owning_unit = $3",
+            "AND g.account_id = ANY($2::text[]) AND g.level = 'author' "
+            "UNION ALL SELECT 'editor' FROM investigations i WHERE i.id = $1 "
+            "AND i.owning_unit = ANY($3::text[]) AND $4::boolean "
+            "UNION ALL SELECT 'viewer' FROM investigations i WHERE i.id = $1 "
+            "AND i.owning_unit = ANY($3::text[]) AND $5::boolean",
             case_id,
             [to, *teams],
-            person.org_unit if person else None,
+            units_of(person) if person else [],
+            Right.WORK_CASES in who.rights.get(to, frozenset()),
+            Right.READ_CASES in who.rights.get(to, frozenset()),
         )
         if any(AccessLevel(r["level"]).rank >= needed.rank for r in levels):
             continue
@@ -619,7 +629,7 @@ def check_transfers(
             why = f"{to}: {STALE_ACCESS_WORDS}"
         elif (
             item.kind in ("case_author", "home_case_author") or item.kind in CASE_KINDS
-        ) and account.org_unit != unit:
+        ) and not unit_among(unit, account):
             why = f"{to} is of another unit, and a case's level is held only within its unit"
         elif item.kind == "team_lead" and to not in who.team_members.get(item.id, frozenset()):
             why = f"{to} is not a member of the team"
@@ -638,6 +648,9 @@ def _list_marking_words(marking: tuple[str, str] | None) -> dict[str, str]:
         return {}
     return {"list_classification": marking[0], "list_handling_code": marking[1]}
 
+
+#: R208 (4): a private rule, on the row as `r` (`typology_rules.private_rule_sql`, the one place).
+_PRIVATE_RULE = private_rule_sql("r")
 
 _TRANSFER_SQL: Mapping[str, str] = {
     "hotlist": "UPDATE hotlists SET owner_id = $2 WHERE id = $1 AND owner_id = $3",
@@ -843,6 +856,26 @@ class AdminPeopleStore:
                     conn=conn,
                 )
                 done.append((item, to))
+            # R208 (4): the leaver's private rules in the administrator's unit are retired, each
+            # audited by its id alone (nothing of the rule), never handed to anyone.
+            now = datetime.now(UTC)
+            for row in await conn.fetch(
+                "SELECT r.id, r.investigation_id FROM typology_rules r "
+                "JOIN investigations i ON i.id = r.investigation_id "
+                "WHERE r.owner_id = $1 AND r.status IN ('active', 'draft') "
+                f"AND i.owning_unit = $2 AND {_PRIVATE_RULE} ORDER BY r.id",
+                person,
+                admin_unit,
+            ):
+                await TypologyRuleStore.retire_on_leaving(conn, row["id"], by=by.id, at=now)
+                await audit.record(
+                    principal=by,
+                    action="retire_leavers_private_rule",
+                    result_cardinality=1,
+                    investigation_id=row["investigation_id"],
+                    resolved_query={"from": person, "kind": "typology_rule", "id": row["id"]},
+                    conn=conn,
+                )
         return done, plan.elsewhere
 
     async def end_covers(self, person: str, *, by: Principal, audit: AuditWriter) -> None:

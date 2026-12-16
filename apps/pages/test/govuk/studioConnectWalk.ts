@@ -7,12 +7,12 @@ import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import type { FakeConduit, Person } from "../support/fakeConduit.js";
-import { ALL_RIGHTS, CASE_ID, caseRow } from "../support/studioWorld.js";
+import { ALL_RIGHTS, CASE_ID, caseRow, DATASET } from "../support/studioWorld.js";
 import { draft, seedConnect } from "./connectConduit.js";
 import { focusedName } from "./studioDatasetMapWalk.js";
 import { openStudio } from "./studioServer.js";
 
-export const PATH = `/studio/connect?case=${CASE_ID}`;
+export const PATH = `/studio/connect?dataset=${DATASET}`;
 
 /** One case, the rights to add files and edit pipelines, and a clearance of SECRET. */
 export function connectPerson(): Partial<Person> {
@@ -55,11 +55,11 @@ async function press(page: Page, name: string, key = "Enter"): Promise<void> {
 
 const banner = (page: Page) => page.locator("main .govuk-notification-banner__content");
 
-/** A new draft by keyboard: its label, connector, file on the server, marking and legal basis, then Create draft. */
+/** A new draft by keyboard: its name, kind, file on the server, marking and legal basis, then Create draft. */
 export async function createsADraftByKeyboard(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   seed(conduit);
   await openStudio(page, base, PATH);
-  await typeAt(page, "input: Label", "Carrier A calls");
+  await typeAt(page, "input: Name", "Carrier A calls");
   await chooseRadio(page, "input: CDR and IPDR from carriers", "input: CDR and IPDR from carriers");
   await tabTo(page, "input: A file already on the server");
   await chooseRadio(page, "input: calls_2026.csv (2 KB)", "input: calls_2026.csv (2 KB)");
@@ -88,14 +88,14 @@ export async function addsAUnitAndSavesByKeyboard(page: Page, base: string, cond
 }
 
 /**
- * "Choose file…" by keyboard (round 2): Tab to the file control, the file given to it as a person's own picker would, Tab to Upload
+ * "Upload a file" (the hint says "From your computer") by keyboard (round 2): Tab to the file control, the file given to it as a person's own picker would, Tab to Upload
  * the file and press Enter; the file is uploaded and chosen as where the data is. The system's own picker cannot be driven by a test,
  * so the file is set on the focused control; everything else is a key.
  */
 export async function uploadsAFileByKeyboard(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   seed(conduit);
   await openStudio(page, base, PATH);
-  await tabTo(page, "input: Choose file… From your computer");
+  await tabTo(page, "input: Upload a file"); // the control's name since p47 (label "Upload a file", hint "From your computer")
   await page.locator(":focus").setInputFiles({ name: "calls_upload.csv", mimeType: "text/csv", buffer: Buffer.from("caller,called_at\n07700 900123,2026-01-04T10:00:00Z\n") });
   await press(page, "button: Upload the file");
   await expect(banner(page)).toHaveText("Uploaded calls_upload.csv: it is chosen below as where the data is. Save to keep it.");

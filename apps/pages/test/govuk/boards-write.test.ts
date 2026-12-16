@@ -26,13 +26,11 @@
  * Every planted fault is the real page or the real calls with one thing changed, run through the same function that finds nothing in
  * the real one (BD31, rule 15).
  */
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import type { Express } from "express";
 import { afterEach, describe, expect, it } from "vitest";
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
-import { FRAME_READS, GLASS_PLACE_HREFS, GLASS_PLACE_STOPS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS, GLASS_PLACE_HREFS, GLASS_PLACE_STOPS } from "../support/frameRead.js";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
@@ -43,6 +41,8 @@ import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { LEVEL_REFUSAL, NOT_CREATOR, NOT_FOUND_BOARD, NOT_FOUND_CASE, boardsConduit, rightRefusal } from "./boardsConduit.js";
 import type { Board, BoardsConduit, BoardsConduitOptions, Call, Item, Reader } from "./boardsConduit.js";
+import { closedAddress } from "./pageChecks.js";
+import { ZOOM_TOOLS, withoutCaseBar } from "../support/caseBar.js";
 
 // ------------------------------------------------------------------------------------------------ the owner's words
 
@@ -52,7 +52,7 @@ const ASK_DELETE = "Delete this board?";
 const STAYS = "What was drawn on it stays in the case.";
 const SHARE = "Share with the case";
 const NOT_UNDONE = "cannot be undone";
-const NEW_BOARD = "New drawing board";
+const NEW_BOARD = "New whiteboard";
 const PROBLEM = "There is a problem";
 
 // ------------------------------------------------------------------------------------------------ the world
@@ -110,7 +110,7 @@ interface WorldOptions extends Partial<Omit<BoardsConduitOptions, "readers">> {
   unknownBearer?: boolean;
 }
 
-const BOTH = ["investigate", "draw_on_boards"];
+const BOTH = ["investigate", "submit_data"];
 
 async function world(options: WorldOptions = {}): Promise<World> {
   const token = bearer();
@@ -155,17 +155,10 @@ const writes = (calls: readonly Call[]): Call[] => calls.filter((c) => c.method 
 const base = (caseId = CASE): string => `/v1/investigations/${caseId}/boards`;
 const RIGHTS_READ = "GET /v1/me/rights";
 
-async function closedAddress(): Promise<string> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return `http://127.0.0.1:${port}`;
-}
-
 // ------------------------------------------------------------------------------------------------ reading a page
 
-const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
+// The case bar is the frame's, as the sign-out is (0.7.5 batch 8): this page's own checks are of its own content.
+const strip = (html: string): string => withoutCaseBar(html).replace(/<!--[\s\S]*?-->/g, "");
 const unescape = (s: string): string => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const attr = (tag: string, name: string): string | undefined => {
   const found = new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
@@ -200,12 +193,15 @@ const linksOf = (html: string): { href: string; text: string }[] =>
   [...mainOf(html).matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map((m) => ({ href: attr(m[1] as string, "href") ?? "", text: unescape(textOf(m[2] as string)) }));
 
 /** The names of the boards the list's table holds. */
-const listed = (html: string): string[] => [...mainOf(html).matchAll(/<th scope="row"><a\b[^>]*>([\s\S]*?)<\/a><\/th>/g)].map((m) => unescape(textOf(m[1] as string)));
+const listed = (html: string): string[] => [...mainOf(html).matchAll(/<th scope="row"[^>]*>\s*<a\b[^>]*>([\s\S]*?)<\/a>\s*<\/th>/g)].map((m) => unescape(textOf(m[1] as string)));
+
+/** A part of the page with the `hidden` attribute (FE3's drop form, which only a script shows): never a stop, as in a browser. */
+const HIDDEN_PART = /<(section|div|p)\b[^>]*\shidden\b[^>]*>[\s\S]*?<\/\1>/g;
 
 /** Every stop of the page, in its order: a link, a button, a field that is not hidden. */
 function stops(html: string): string[] {
   const found: string[] = [];
-  for (const m of strip(html).matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>|<(input|select|textarea)\b([^>]*)>/g)) {
+  for (const m of strip(html).replace(HIDDEN_PART, "").matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>|<(input|select|textarea)\b([^>]*)>/g)) {
     const tag = (m[1] ?? m[4]) as string;
     const attrs = (m[2] ?? m[5]) as string;
     if (tag === "input" && attr(attrs, "type") === "hidden") continue;
@@ -265,7 +261,7 @@ function cannotProblems(res: { status: number; text: string }): string[] {
   const found: string[] = [];
   if (res.status !== 403) found.push(`the refusal answered ${res.status}`);
   if (!mainText(res.text).includes(CANNOT)) found.push("the refusal does not say the page's own words");
-  for (const word of ["right_required", "draw_on_boards", "investigate", "editor access", "this account has", "not_the_boards_creator"]) {
+  for (const word of ["right_required", "submit_data", "investigate", "editor access", "this account has", "not_the_boards_creator"]) {
     if (mainOf(res.text).replace(/<input type="hidden"[^>]*>/g, "").includes(word)) found.push(`the refusal says ${word}`);
   }
   if (mainText(res.text).includes("was deleted")) found.push("the refusal says something was deleted");
@@ -330,11 +326,12 @@ function formProblems(html: string, csrf: string): string[] {
 // ------------------------------------------------------------------------------------------------ the cases
 
 describe("making, sharing and deleting a drawing board on the GOV.UK tree (scenario BD)", () => {
-  it("BD18: New drawing board is offered when the person's rights hold both, from one more read; without draw_on_boards it is not", async () => {
+  it("BD18: New whiteboard is offered when the person's rights hold both, from one more read; without submit_data it is not", async () => {
     const w = await world();
     const res = await getAs(w, listOf());
     expect(res.status).toBe(200);
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base()}`, RIGHTS_READ, ...FRAME_READS]);
+    // No saved view is read for the form: a board starts blank (FC1, C-0154 Q1 (a); REQ-071's choice went with the views).
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base()}`, RIGHTS_READ, ...CASE_FRAME_READS]);
     const form = formFor(res.text, "make");
     expect(form).toBeDefined();
     expect(form?.method).toBe("post");
@@ -401,12 +398,14 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
   });
 
   it("BD20: an empty name or one of 201 characters is the GOV.UK error summary with the words kept, and nothing is sent", async () => {
+    // Nothing is written, and nothing is read: the form is drawn again from what was typed (FC1: no saved view to choose).
+    const VIEWS_READ: string[] = [];
     for (const name of ["", "a".repeat(201), `${"b".repeat(150)}"<x>&'${"c".repeat(100)}`]) {
       const w = await world();
       const res = await make(w, name);
       expect(res.status, name.slice(0, 20)).toBe(422);
       expect(errorProblems(res.text, name), name.slice(0, 20)).toEqual([]);
-      expect(lines(w.conduit.calls), name.slice(0, 20)).toEqual([]);
+      expect(lines(w.conduit.calls), name.slice(0, 20)).toEqual(VIEWS_READ);
       const form = formFor(res.text, "make");
       expect(form?.action).toBe(listOf());
       expect(form?.hidden["_csrf"]).toBe(w.csrf);
@@ -416,7 +415,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     const none = await world();
     const unnamed = await postAs(none, listOf(), { _csrf: none.csrf, action: "make" });
     expect(errorProblems(unnamed.text, "")).toEqual([]);
-    expect(lines(none.conduit.calls)).toEqual([]);
+    expect(lines(none.conduit.calls)).toEqual(VIEWS_READ);
     // Were the route to refuse the name (422 naming it), the same summary, with the words kept and none of its detail.
     const detail = { detail: [{ type: "string_too_long", loc: ["body", "name"], msg: "String should have at most 200 characters" }] };
     const w = await world({ write_answer: { status: 422, body: detail } });
@@ -445,8 +444,11 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
         bodies.push(mainText(res.text));
       }
     }
-    // The right and the level are told alike.
-    expect(new Set(bodies).size).toBe(1);
+    // 0.7.5 batch 3, REQ-044 (the F1 look's finding 3): the right and the level are each said with what is needed and whom to ask, so
+    // they are no longer told alike: the right by its words (never its code), the level as the Editor level.
+    expect(new Set(bodies).size).toBe(2);
+    for (const body of bodies.slice(0, 3)) expect(body).toContain("You need the right to submit data. Ask an administrator to give it to you.");
+    for (const body of bodies.slice(3)) expect(body).toContain("You need the Editor level on this case. Ask the case's Author to give it to you.");
   });
 
   it("BD22: the creator shares with the case, told it cannot be undone: one POST, 303, the board shown as shared, a reload sending nothing", async () => {
@@ -459,7 +461,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     expect(form?.inner).toMatch(new RegExp(`<button type="submit"[^>]*>\\s*${SHARE}\\s*</button>`));
     expect(mainText(before.text)).toContain(NOT_UNDONE);
     // The board, then (since GG4f1) its matches, the case's drawn watches and the person's own id.
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base()}/b-quay`, `GET ${base()}/b-quay/matches`, `GET /v1/investigations/${CASE}/drawn-watches`, "GET /v1/me", `GET ${base()}/b-quay/pictures`, `GET ${base()}/b-quay/promotions`, ...FRAME_READS]);
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base()}/b-quay`, `GET ${base()}/b-quay/matches`, `GET /v1/investigations/${CASE}/drawn-watches`, "GET /v1/me", `GET ${base()}/b-quay/pictures`, `GET ${base()}/b-quay/promotions`, `GET /v1/investigations/${CASE}/submissions`, `GET /v1/investigations/${CASE}/documents`, ...CASE_FRAME_READS]);
     w.conduit.calls.splice(0);
     const res = await share(w, "b-quay");
     expect(redirectProblems(res, boardOfPath("b-quay"))).toEqual([]);
@@ -468,7 +470,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     expect(w.conduit.audits).toEqual([{ action: "share_board", board_id: "b-quay" }]);
     w.conduit.calls.splice(0);
     const after = await getAs(w, boardOfPath("b-quay"));
-    expect(mainText(after.text)).toContain("Shared with the case");
+    expect(mainText(after.text)).toContain("Visible to everyone in the case");
     // A shared board has nothing to share again; it may still be deleted.
     expect(formFor(after.text, "share")).toBeUndefined();
     expect(mainText(after.text)).not.toContain(NOT_UNDONE);
@@ -544,7 +546,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     expect(form?.action).toBe(boardOfPath("b-quay"));
     expect(form?.hidden).toEqual({ _csrf: w.csrf, action: "delete" });
     expect(linksOf(asked.text).map((l) => l.href)).toContain(boardOfPath("b-quay"));
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base()}/b-quay`, ...FRAME_READS]);
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base()}/b-quay`, ...CASE_FRAME_READS]);
     expect(w.conduit.audits).toEqual([]);
     w.conduit.calls.splice(0);
     const res = await remove(w, "b-quay");
@@ -645,17 +647,17 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     const w = await world();
     const list = await getAs(w, listOf());
     expect(formProblems(list.text, w.csrf)).toEqual([]);
-    expect(stops(list.text)).toEqual(["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "a: Quay sketch", "a: Night shift", "input: name", "button: Make a blank board", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(stops(list.text)).toEqual(["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "a: Quay sketch", "a: Night shift", "input: name", "button: Make the board", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS]);
     const board = await getAs(w, boardOfPath("b-quay"));
     expect(formProblems(board.text, w.csrf)).toEqual([]);
     // Drawing's links (slice GG4d) come before the board's own writes: one item shown, so no link is offered.
-    expect(stops(board.text)).toEqual(["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "a: Add an item", "a: Change Tall man", "a: Picture Tall man", "a: Withdraw Tall man", `button: ${SHARE}`, "a: Delete this board", "a: Back to this case's boards", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(stops(board.text)).toEqual(["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "a: Add an item", "a: All the case's documents", "a: Open Submitted data", "a: Change Tall man", "a: Picture Tall man", "a: Withdraw Tall man", `button: ${SHARE}`, "a: Delete this board", "a: Back to this case's boards", "a: Back to Home", ...FOOTER_TAB_STOPS]);
     const asked = await getAs(w, confirmOf("b-quay"));
     expect(formProblems(asked.text, w.csrf)).toEqual([]);
-    expect(stops(asked.text)).toEqual(["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "button: Delete board", "a: Cancel and go back to the board", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(stops(asked.text)).toEqual(["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "button: Delete board", "a: Cancel and go back to the board", "a: Back to Home", ...FOOTER_TAB_STOPS]);
     const wrong = await make(w, "");
     expect(formProblems(wrong.text, w.csrf)).toEqual([]);
-    expect(stops(wrong.text).slice(3)).toEqual([expect.stringMatching(/^a: /), "input: name", "button: Make a blank board", "a: Back to this case's boards", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(stops(wrong.text).slice(4)).toEqual([expect.stringMatching(/^a: /), "input: name", "button: Make the board", "a: Back to this case's boards", "a: Back to Home", ...FOOTER_TAB_STOPS]);
   });
 
   it("BD29: with scripts off every write completes by form: no script but the data block, no handler, no inline style on any page", async () => {
@@ -684,8 +686,8 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     const viewer = await world({ viewerCases: [CASE] });
     for (const [method, path] of [["POST", base()], ["POST", `${base()}/b-quay/share`], ["DELETE", `${base()}/b-quay`]] as const) {
       expect((await ask(w.conduit, undefined, method, path)).status).toBe(401);
-      // The rights first, `draw_on_boards` before `investigate`, even for a case and a body that are wrong.
-      expect(await ask(unrighted.conduit, unrighted.reader.token, method, path.replace(CASE, "c-no-such-case"), { _csrf: "t" })).toEqual({ status: 403, body: rightRefusal("draw_on_boards") });
+      // The rights first, `submit_data` before `investigate`, even for a case and a body that are wrong.
+      expect(await ask(unrighted.conduit, unrighted.reader.token, method, path.replace(CASE, "c-no-such-case"), { _csrf: "t" })).toEqual({ status: 403, body: rightRefusal("submit_data") });
       // Then the case's gate, before the body and the board.
       expect(await ask(w.conduit, w.reader.token, method, path.replace(CASE, "c-unshared"), { _csrf: "t" })).toEqual({ status: 404, body: NOT_FOUND_CASE });
       expect(await ask(viewer.conduit, viewer.reader.token, method, path.replace("b-quay", "b-no-such-board"), { _csrf: "t" })).toEqual({ status: 403, body: LEVEL_REFUSAL });
@@ -781,7 +783,8 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
       expect(failedProblems({ ...real, status: 200 })).not.toEqual([]);
       expect(hasBanner(real.text.replace("</main>", banner))).toBe(true);
       const ok = await world();
-      const page = (await getAs(ok, boardOfPath("b-quay"))).text;
+      // The page without the zoom control (drawn hidden for a script to show): the planted faults replace text of `main` as `mainOf` reads it.
+      const page = (await getAs(ok, boardOfPath("b-quay"))).text.replace(ZOOM_TOOLS, "");
       expect(formProblems(page, ok.csrf)).toEqual([]);
       const inMain = (from: string, to: string): string => {
         const main = mainOf(page);

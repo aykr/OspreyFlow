@@ -10,6 +10,7 @@ import type { AddressInfo } from "node:net";
 import { Redis } from "ioredis";
 
 import { createApp, streamTokenFor } from "./app.js";
+import type { AppDeps } from "./app.js";
 import { defaultAssets } from "./assets.js";
 import { defaultIdentityDir } from "./frame.js";
 import { appearanceSource } from "./appearance.js";
@@ -17,9 +18,10 @@ import { defaultSigninAssetsDir } from "./signinAssets.js";
 import type { AssetsSetting } from "./assets.js";
 import { loadConfig } from "./config.js";
 import { unconfiguredProvider } from "./identity.js";
+import { configureSessionHours } from "./sessionPolicy.js";
 import type { CodeFlowProvider, IdentityProvider } from "./identity.js";
 import { createOidcFlow } from "./oidc.js";
-import { PAGES } from "./pageList.js";
+import { ALL_PAGES } from "./allPages.js";
 import type { SessionEventReporter } from "./sessionEvents.js";
 import { ValkeySessionStore } from "./sessionStore.js";
 import { attachStreamProxy } from "./stream.js";
@@ -54,6 +56,13 @@ export interface StartDeps {
   bodyStallMs?: number;
   /** Reports a sign-in and a sign-out to the Conduit, in place of the real one (a test's own, or one that reports nothing). */
   sessionEvents?: SessionEventReporter;
+  /** Routes a test adds behind the same session, headers and anti-forgery check (`createApp`'s `extraRoutes`). */
+  extraRoutes?: AppDeps["extraRoutes"];
+  /**
+   * `null` starts the service with no appearance source (slice AD4c's read of `GET /v1/appearance`): a test of the service's own
+   * machinery (the forwarder, the stream) that counts every call its fake Conduit receives. Left out, the source is made as always.
+   */
+  appearance?: null;
 }
 
 export interface Running {
@@ -85,6 +94,7 @@ export async function main(
   let config;
   try {
     config = loadConfig(env);
+    configureSessionHours(config.sessionHours);
   } catch (error) {
     io.error(`pages: cannot start: ${error instanceof Error ? error.message : "the settings are not usable"}`);
     io.exit(1);
@@ -127,16 +137,17 @@ export async function main(
   const codeFlow = deps.codeFlow ?? (config.oidc ? createOidcFlow(config.oidc, deps.clock ? { now: deps.clock } : {}) : undefined);
   // The appearance in force (slice AD4c): read from the Conduit on the GOV.UK tree, kept for 30 seconds; GF1's settings are its fallback.
   const appearance =
-    config.tree === "govuk" && config.forward
+    deps.appearance !== null && config.tree === "govuk" && config.forward
       ? appearanceSource({ conduitUrl: config.forward.conduitUrl, ...(deps.clock ? { clock: deps.clock } : {}), log: (message) => io.error(message) })
       : undefined;
   const app = createApp({
     store,
     identityProvider: deps.identityProvider ?? unconfiguredProvider,
     ...(assets ? { assets } : {}),
-    pages: PAGES,
+    pages: ALL_PAGES,
     tree: config.tree,
     frame: config.frame,
+    ...(config.oidc ? { signInAccount: `${config.oidc.issuer.replace(/\/+$/, "")}/account` } : {}),
     ...(appearance ? { appearance } : {}),
     ...(identityDir ? { identityDir } : {}),
     ...(signinAssetsDir ? { signinAssetsDir } : {}),
@@ -147,6 +158,7 @@ export async function main(
     ...(config.glyphsDir !== undefined ? { glyphsDir: config.glyphsDir } : {}),
     ...(deps.bodyStallMs === undefined ? {} : { bodyStallMs: deps.bodyStallMs }),
     ...(deps.sessionEvents ? { sessionEvents: deps.sessionEvents } : {}),
+    ...(deps.extraRoutes ? { extraRoutes: deps.extraRoutes } : {}),
     log: (message) => {
       io.error(message);
     },

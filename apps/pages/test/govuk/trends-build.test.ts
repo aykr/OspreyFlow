@@ -29,6 +29,8 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { trendFormFields } from "../../server/views/timelineWords.js";
+
 import { PAGES } from "../../server/pageList.js";
 import { build } from "../support/build.js";
 import { goldenConduit, goldenOf, goldenReaders } from "../support/goldenConduit.js";
@@ -97,8 +99,9 @@ const typed = (html: string): string[] => [
 const writesOf = (p: Person): { method: string; url: string; json: unknown }[] =>
   p.conduit.calls.filter((c) => c.method !== "GET").map((c) => ({ method: c.method, url: c.url, json: c.json }));
 const figuresOf = (html: string): number[] =>
-  [...((/<tbody>([\s\S]*?)<\/tbody>/.exec(mainOf(html))?.[1] as string | undefined) ?? "").matchAll(/<tr><th scope="row">[^<]*<\/th>((?:<td>[^<]*<\/td>)+)<\/tr>/g)].map((m) => {
-    const cells = [...(m[1] as string).matchAll(/<td>([^<]*)<\/td>/g)].map((c) => Number((c[1] as string).replace(/,/g, "")));
+  // 0.7.5 batch 4: the pack's table component, its classes and its line breaks between cells.
+  [...((/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(mainOf(html))?.[1] as string | undefined) ?? "").matchAll(/<tr\b[^>]*>\s*<th\b[^>]*scope="row"[^>]*>[^<]*<\/th>((?:\s*<td\b[^>]*>[^<]*<\/td>)+)\s*<\/tr>/g)].map((m) => {
+    const cells = [...(m[1] as string).matchAll(/<td\b[^>]*>([^<]*)<\/td>/g)].map((c) => Number((c[1] as string).replace(/,/g, "")));
     return cells[cells.length - 1] as number;
   });
 
@@ -124,8 +127,11 @@ describe("a trend built on the GOV.UK Trends page", () => {
     expect(offered(second.text, "group_by")).toEqual(["", "event_type"]);
     // Catch-up, 29 November 2026: a filter is checked by the route as a category (`trends.py`'s `declared(f.field, "category")`), so a
     // number is never offered as a filter's field: the route would refuse every one.
-    const filterChoices = [...((/<select\b[^>]*name="filter_field_1"[^>]*>([\s\S]*?)<\/select>/.exec(mainOf(second.text))?.[1] as string | undefined) ?? "")
-      .matchAll(/<option value="([^"]*)"/g)].map((m) => m[1] as string);
+    // 0.7.5 batch 4 (REQ-006): a filter's field is radios under seven choices, a select from seven up; either is read here.
+    const filterChoices = [
+      ...[...((/<select\b[^>]*name="filter_field_1"[^>]*>([\s\S]*?)<\/select>/.exec(mainOf(second.text))?.[1] as string | undefined) ?? "").matchAll(/<option value="([^"]*)"/g)].map((m) => m[1] as string),
+      ...offered(second.text, "filter_field_1"),
+    ];
     expect(filterChoices.length).toBeGreaterThan(0);
     expect(filterChoices).not.toContain("duration");
     expect(writesOf(p)).toEqual([]);
@@ -159,6 +165,20 @@ describe("a trend built on the GOV.UK Trends page", () => {
     expect(writesOf(p)).toEqual([{ method: "POST", url: `/v1/investigations/${CASE}/trends`, json: SAVED }]);
     const opened = await p.get(res.headers["location"] as string);
     expect(words(opened.text)).toContain("Meetings by week");
+  });
+
+  it("TB33: the timeline's Save as a trend (FC6 part 5; R135 (a)) is a save this page takes as it is: one POST, and a 303 to the new trend", async () => {
+    // The very fields the timeline draws (`trendFormFields`), with the title its reader may change: a field renamed on either side is red.
+    const p = await as("trend-timeline-saver");
+    const form: Form = { title: "Met and Called by week" };
+    for (const f of trendFormFields(["MET", "CALLED"], 3)) {
+      const held = form[f.name];
+      form[f.name] = f.name === "types" ? [...(Array.isArray(held) ? held : []), f.value] : f.value;
+    }
+    const res = await p.post(form);
+    expect(res.status).toBe(303);
+    expect(res.headers["location"]).toBe(`${PAGE}&trend=trend-made-1`);
+    expect(writesOf(p)).toEqual([{ method: "POST", url: `/v1/investigations/${CASE}/trends`, json: { title: "Met and Called by week", source: "events", event_types: ["MET", "CALLED"], measure: "count", measure_field: null, interval: "week", weeks: 3, group_by: "event_type", filters: [] } }]);
   });
 
   it("TB21: a filter value of 201 characters, a 13th event type and a sixth filter are each the error summary, and nothing is sent", async () => {
@@ -217,8 +237,13 @@ describe("a trend built on the GOV.UK Trends page", () => {
     expect(words(official.text)).not.toContain("SECRET");
   });
 
-  it("TB26: access control: without run_analysis, or with no level, New trend is the unknown path's page, byte for byte", async () => {
-    for (const reader of ["trend-reports-reader", "trend-outsider"]) {
+  it("TB26: access control: with no level, New trend is the unknown path's page, byte for byte; without run_analysis, the right named", async () => {
+    // 0.7.5 batch 4 (REQ-044): the options route asks run_analysis before the case, so its refusal is the right named, never not found.
+    const reader = await as("trend-reports-reader");
+    const refused = await reader.get(`${PAGE}&new=1`);
+    expect(refused.status).toBe(403);
+    expect(words(refused.text)).toContain("You need the right “Run analysis” to see and build this case's trends. Ask an administrator to give you the right, then try again.");
+    for (const reader of ["trend-outsider"]) {
       const p = await as(reader);
       const nothing = await p.get(NOWHERE);
       const res = await p.get(`${PAGE}&new=1`);

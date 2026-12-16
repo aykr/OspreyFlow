@@ -16,11 +16,11 @@
  *  - a drawing for a pipeline the person may not open, or a read the page did not make                                 -> PC9
  *  - a script, a style attribute or a handler on the drawing                                                           -> PC10
  */
-import { FRAME_PATHS } from "../support/frameRead.js";
+import { FRAME_PATHS, loadDataFramePaths } from "../support/frameRead.js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { CASE_ID, ORDERS_GRAPH, PIPELINE_ID, editor, editorConduit, node, supplierOrders } from "../support/pipelineEditorConduit.js";
-import { ALL_RIGHTS, textOf, world } from "../support/studioWorld.js";
+import { ALL_RIGHTS, DATASET, textOf, world } from "../support/studioWorld.js";
 import type { World } from "../support/studioWorld.js";
 import type { Person } from "../support/fakeConduit.js";
 
@@ -34,7 +34,7 @@ afterEach(async () => {
   while (open.length > 0) await open.pop()?.stop();
 });
 
-const PIPELINE = `/studio/pipelines?case=${CASE_ID}&pipeline=${PIPELINE_ID}`;
+const PIPELINE = `/studio/pipelines?dataset=${DATASET}&pipeline=${PIPELINE_ID}`;
 const decode = (s: string): string => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const figureOf = (html: string): string => /<figure class="pipeline-canvas"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "";
 
@@ -78,7 +78,7 @@ function twinProblems(html: string): string[] {
     if (!listed.has(key)) found.push(`${b.key} is only drawn`);
   }
   // Each line is said once in the figure's own words, by the names of the boxes it joins.
-  const said = [...(/<ul class="govuk-list pipeline-canvas__said">([\s\S]*?)<\/ul>/.exec(figureOf(html))?.[1] ?? "").matchAll(/<li>([^<]*)<\/li>/g)].map((m) => decode(m[1] as string));
+  const said = [...(/<ul class="pipeline-canvas__said visually-hidden">([\s\S]*?)<\/ul>/.exec(figureOf(html))?.[1] ?? "").matchAll(/<li>([^<]*)<\/li>/g)].map((m) => decode(m[1] as string));
   const lines = linesOf(html);
   if (said.length !== lines.length) found.push(`${lines.length} lines drawn, ${said.length} said`);
   const nameOf = (key: string): string => {
@@ -158,7 +158,9 @@ describe("the pipeline canvas drawn by the server (Scenario PC)", () => {
     const w = await make(editor({ pipelines: [supplierOrders({ row_template: { entities: [], edges: [] } })] }));
     const fig = figureOf((await w.get(PIPELINE)).text);
     expect(textOf(fig)).toContain("This pipeline writes nothing yet.");
-    expect(fig).toMatch(/<text class="pipeline-canvas__warning"/);
+    // Above the drawing, never on it (dfl 011; trial 94: it overprinted the Load box).
+    expect(fig).toMatch(/<p class="pipeline-canvas__warning">This pipeline writes nothing yet\.<\/p>/);
+    expect(fig).not.toMatch(/<text class="pipeline-canvas__warning"/);
   });
 
   it("PC7: a pipeline of more than 60 boxes is not drawn, said, and listed whole", async () => {
@@ -188,7 +190,8 @@ describe("the pipeline canvas drawn by the server (Scenario PC)", () => {
   it("PC9: the drawing reads nothing the page did not, and a pipeline the person may not open is not drawn", async () => {
     const w = await make();
     await w.get(PIPELINE);
-    expect(w.conduit.calls.map((c) => c.path).sort()).toEqual(["/v1/investigations", `/v1/investigations/${CASE_ID}/ingest/recipe-registry`, `/v1/investigations/${CASE_ID}/ingest/recipes/${PIPELINE_ID}`, ...FRAME_PATHS].sort());
+    // The page's own reads (the unit's datasets, the one pipeline), then the Load data frame's (its pipelines the page's too: dfl 004).
+    expect(w.conduit.calls.map((c) => c.path).sort()).toEqual(["/v1/datasets", `/v1/datasets/${DATASET}/ingest/recipes/${PIPELINE_ID}`, ...loadDataFramePaths(DATASET), ...FRAME_PATHS].sort());
     const without = await make(editor({ rights: ALL_RIGHTS.filter((r) => r !== "edit_pipelines") }));
     const refused = await without.get(PIPELINE);
     expect(refused.status).toBe(404);

@@ -39,6 +39,7 @@ from schemas.domain import Principal
 from schemas.rights import (
     ADMINISTRATION_RIGHTS,
     CUSTOM_ROLE_PREFIX,
+    RETIRED_RIGHTS,
     SINGLE_RIGHT_PREFIX,
     Right,
     forbidden_pairs_in,
@@ -97,6 +98,19 @@ _BUILT_IN_NAMES = frozenset(
     }
 )
 _RIGHT_VALUES = {r.value: r for r in Right}
+#: A right as a stored role names it: a retired right as its successor (FC8, R127 Q3).
+_STORED = {**{name: right for name, right in RETIRED_RIGHTS.items()}, **_RIGHT_VALUES}
+
+
+def _stored_rights(names: Sequence[str]) -> list[Right]:
+    """A stored role's rights, each once, in its order: a retired right read as the right that
+    replaced it, any other name this deployment does not know left out."""
+    out: list[Right] = []
+    for name in names:
+        right = _STORED.get(name)
+        if right is not None and right not in out:
+            out.append(right)
+    return out
 
 
 def name_key(name: str) -> str:
@@ -178,6 +192,9 @@ def people_managers(
         if p.enabled
         and p.signed_in
         and not p.system_account
+        # ADR-148 Amendment 24: none who signs in on the deployment's default alone, which an
+        # administrator may clear.
+        and not p.access_unset
         and Right.MANAGE_PEOPLE in rights_for(p.roles, custom)
     ]
 
@@ -192,6 +209,46 @@ def leaves_no_people_manager(
             "locks_out_administrators",
             "this would leave nobody able to manage people: keep manage_people with at least one "
             "enabled person who has signed in",
+        )
+
+
+def organisation_managers(
+    people: Iterable[PersonAccount], custom: Mapping[str, Iterable[Right]]
+) -> list[str]:
+    """The enabled people (never a system account) who have signed in and hold
+    `manage_organisation`, by their roles and the custom roles' rights as given: counted as the
+    people managers are."""
+    return [
+        p.id
+        for p in people
+        if p.enabled
+        and p.signed_in
+        and not p.system_account
+        # ADR-148 Amendment 24: none who signs in on the deployment's default alone, which an
+        # administrator may clear.
+        and not p.access_unset
+        and Right.MANAGE_ORGANISATION in rights_for(p.roles, custom)
+    ]
+
+
+def leaves_no_organisation_manager(
+    people_before: Iterable[PersonAccount],
+    custom_before: Mapping[str, Iterable[Right]],
+    people_after: Iterable[PersonAccount],
+    custom_after: Mapping[str, Iterable[Right]],
+) -> None:
+    """The C3 review's M2(a): refused when somebody holds `manage_organisation` before the change
+    and nobody would after it. An administration right is given only by its holder
+    (`giver_may_give`), so with no holder left nobody could ever give it again. A deployment where
+    nobody holds it yet (Lite, where the installer makes no first administrator) is refused
+    nothing."""
+    if organisation_managers(people_before, custom_before) and not organisation_managers(
+        people_after, custom_after
+    ):
+        raise RoleRefused(
+            "locks_out_organisation",
+            "this would leave nobody able to manage the organisation: keep manage_organisation "
+            "with at least one enabled person who has signed in",
         )
 
 
@@ -227,7 +284,7 @@ def _role(row: asyncpg.Record, team: Team | None = None, holders: int = 0) -> Cu
         id=row["id"],
         name=row["name"],
         version=row["version"],
-        rights=[_RIGHT_VALUES[r] for r in row["rights"] if r in _RIGHT_VALUES],
+        rights=_stored_rights(row["rights"]),
         changed_by=row["changed_by"],
         changed_at=row["changed_at"],
         holders=holders,
@@ -297,10 +354,7 @@ class CustomRoleStore:
                 rows = await conn.fetch(
                     "SELECT id, rights FROM custom_roles WHERE id = ANY($1::text[])", list(ids)
                 )
-        return {
-            r["id"]: frozenset(_RIGHT_VALUES[x] for x in r["rights"] if x in _RIGHT_VALUES)
-            for r in rows
-        }
+        return {r["id"]: frozenset(_stored_rights(r["rights"])) for r in rows}
 
     async def expand(self, principal: Principal) -> Principal:
         ids = custom_role_ids(principal.roles)
@@ -491,6 +545,7 @@ __all__ = [
     "custom_role_ids",
     "expand",
     "giver_may_give",
+    "leaves_no_organisation_manager",
     "leaves_no_people_manager",
     "name_key",
     "parse_rights",

@@ -1,0 +1,28 @@
+{#- listTable (UX foundations, pattern 4; uxf 004): a list of things, one row each, with their state and their row actions. Parameters: caption (shown, unless
+    captionHidden), head [{ text, numeric, hidden }], rows [[cell, ...]]; the first cell of each row heads it (a row header) unless rowHeader is false.
+    A cell: text or html (the page's own markup, already escaped where it holds data), numeric, state { text, kind } (a tag: "neutral", "info", "good",
+    "warning" or "bad"; the words stay words, the colour is only a help), actions [{ text, href, hiddenText }] (links in a cell that never wraps and
+    never clips: `hiddenText` is said to a screen reader after the visible words so two "Details" are told apart). Left-aligned throughout, as the
+    prototype's; the table scrolls inside its own region when it is wider than its column, and a long identifier breaks rather than runs off the page.
+    **Row buttons (uxf 005):** forms [{ action, button, hiddenText, name, value, fields { name: value }, disabled, quiet }] in a cell: each one a small POST form carrying
+    the page's anti-forgery token (the `csrf` parameter: a macro does not see the page's `csrfToken`), the named hidden fields and one secondary button, so it works
+    with scripts off; a button never clips or wraps its own words, and the cell wraps between actions at 1024. `listTableFrame(label)` (used with `{% call %}`) gives a
+    table a page still draws itself the same scroll region, alignment and button rules. -#}
+{% macro listTableFrame(label) -%}
+{#- uxf 030: the frame is a focusable, named region (a table that scrolls must be reachable by keyboard). Its name: the page's `label`, else the caption of the table the page draws inside
+    (read from the markup: the caption's text, its entities already escaped), else "Table". -#}
+{% set inner = caller() | string %}{% set cut = inner | replace(r/^[\s\S]*?<caption[^>]*>([\s\S]*?)<\/caption>[\s\S]*$/, "$1") %}{% set found = (cut | striptags | trim | replace('"', "&quot;")) if cut != inner else "" %}
+<div class="app-list-table" role="group" tabindex="0" {% if label %}aria-label="{{ label }}"{% else %}aria-label="{{ (found or "Table") | safe }}"{% endif %}>{{ inner | safe }}</div>
+{%- endmacro %}
+{% macro listTable(p) -%}
+{% from "ui/tag.njk" import tag as listTag %}
+<div class="app-list-table" role="group" tabindex="0" aria-label="{{ p.label or p.caption or "Table" }}">
+<table class="govuk-table">
+{% if p.caption %}<caption class="govuk-table__caption govuk-table__caption--m{% if p.captionHidden %} govuk-visually-hidden{% endif %}">{{ p.caption }}</caption>
+{% endif %}<thead class="govuk-table__head"><tr class="govuk-table__row">{% for h in p.head %}<th scope="col" class="govuk-table__header{% if h.numeric %} govuk-table__header--numeric{% endif %}">{% if h.hidden %}<span class="govuk-visually-hidden">{{ h.text }}</span>{% else %}{{ h.text }}{% endif %}</th>{% endfor %}</tr></thead>
+<tbody class="govuk-table__body">
+{% for r in p.rows %}<tr class="govuk-table__row">{% for c in r %}{% set body %}{% if c.state %}{{ listTag({ text: c.state.text, kind: c.state.kind }) }}{% endif %}{% if c.html %}{{ c.html | safe }}{% elif c.text %}{{ c.text }}{% endif %}{% if c.actions %}{% for a in c.actions %}{% if loop.index > 1 %} {% endif %}<a class="govuk-link" href="{{ a.href }}">{{ a.text }}{% if a.hiddenText %}<span class="govuk-visually-hidden">{{ a.hiddenText }}</span>{% endif %}</a>{% endfor %}{% endif %}{% if c.forms %}{% for f in c.forms %}<form method="post" action="{{ f.action }}" class="app-list-table__form" novalidate><input type="hidden" name="_csrf" value="{{ p.csrf }}">{% for k, v in (f.fields or {}) %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<button type="submit" class="govuk-button{% if not f.primary %} govuk-button--secondary{% endif %} govuk-!-margin-bottom-0"{% if f.name %} name="{{ f.name }}" value="{{ f.value }}"{% endif %}{% if f.disabled %} disabled{% endif %}>{{ f.button }}{% if f.hiddenText %}<span class="govuk-visually-hidden"> {{ f.hiddenText }}</span>{% endif %}</button></form>{% endfor %}{% endif %}{% endset %}{% if loop.first and p.rowHeader != false %}<th scope="row" class="govuk-table__header">{{ body | safe }}</th>{% else %}<td class="govuk-table__cell{% if c.numeric %} govuk-table__cell--numeric{% endif %}{% if c.actions or c.forms %} app-list-table__actions{% endif %}">{{ body | safe }}</td>{% endif %}{% endfor %}</tr>
+{% endfor %}</tbody>
+</table>
+</div>
+{%- endmacro %}

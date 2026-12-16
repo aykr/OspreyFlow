@@ -3,7 +3,7 @@
  * `find-connections`; scenario EX). One `GET` form, in steps, with no script (the owner's word of 29 November 2026 on GG4g's brief,
  * questions 7 to 10 (a)):
  *
- *   GET /cases/connections?case=<id>                                     the form: a name for From and for To
+ *   GET /cases/connections?case=<id>[&from_name=<text>]                  the form: a name for From and for To (From filled in from the Inspector)
  *   GET …&from_name=<text>&to_name=<text>&step=match                     each name matched by the case's suggest; the matches as radios
  *   GET …&step=find&from=<node>&to=<node>[&upto=<n>]                     the routes: the fewest degrees first, then each degree to `upto`
  *
@@ -31,7 +31,8 @@ import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import { refusalWords } from "./views/studioWords.js";
-import { CONNECTIONS_CEILING, CONNECTIONS_WORDS, SUGGEST_LIMIT, SUGGEST_MIN_CHARS, caseHref, connectionsHref, foundOf, matchesOf, pathsPageHref } from "./views/exploreWords.js";
+import { CONNECTIONS_CEILING, CONNECTIONS_WORDS, SUGGEST_LIMIT, SUGGEST_MIN_CHARS, connectionsHref, foundOf, matchesOf, pathsPageHref } from "./views/exploreWords.js";
+import { caseGraphHref } from "./views/casesWords.js";
 import type { Found, Matches } from "./views/exploreWords.js";
 
 interface Settings {
@@ -64,7 +65,8 @@ export function queryOf(query: Request["query"]): ConnectionsQuery | undefined {
   if (step !== undefined && step !== "match" && step !== "find") return undefined;
   for (const end of [from, to]) if (end !== undefined && !plain(end)) return undefined;
   if (upto !== undefined && (typeof upto !== "string" || !/^[1-8]$/.test(upto))) return undefined;
-  if (step === undefined && (fromName !== undefined || toName !== undefined || from !== undefined || to !== undefined)) return undefined;
+  // PV-GRAPH item 5: the form with From filled in (the Inspector's Relationships) is `from_name` alone; nothing else comes without a step.
+  if (step === undefined && (toName !== undefined || from !== undefined || to !== undefined)) return undefined;
   if (step !== "find" && (from !== undefined || to !== undefined || upto !== undefined)) return undefined;
   return {
     caseId,
@@ -77,7 +79,7 @@ export function queryOf(query: Request["query"]): ConnectionsQuery | undefined {
   };
 }
 
-type Outcome = { status: number; body: unknown } | "refused" | "ended" | "unreadable";
+type Outcome = { status: number; body: unknown } | "refused" | "right" | "ended" | "unreadable";
 
 async function readOne(conduit: Conduit, call: Call, also: number[] = []): Promise<Outcome> {
   let reply;
@@ -88,6 +90,8 @@ async function readOne(conduit: Conduit, call: Call, also: number[] = []): Promi
     throw error;
   }
   if (reply.status === 401) return "ended";
+  // The suggest and connections routes need the right to investigate: their refusal for it is said, never the 404 page (REQ-044; the sweep, B8S1).
+  if (reply.status === 403 && (reply.json as { detail?: { error?: unknown } } | undefined)?.detail?.error === "right_required") return "right";
   if (reply.status === 403 || reply.status === 404) return "refused";
   return reply.status === 200 || also.includes(reply.status) ? { status: reply.status, body: reply.json } : "unreadable";
 }
@@ -112,8 +116,9 @@ async function connectionsGet(req: Request, res: Response): Promise<void> {
   const { caseId } = q;
   const form = { caseId, fromName: q.fromName, toName: q.toName };
   const context = (view: Record<string, unknown>, status = 200): void =>
-    void res.status(status).render("connections", { title: CONNECTIONS_WORDS.title, page: "connections", words: CONNECTIONS_WORDS, view: { caseHref: caseHref(caseId), pathsHref: pathsPageHref(caseId), form, ...view } });
+    void res.status(status).render("connections", { title: CONNECTIONS_WORDS.title, page: "connections", caseHere: true, words: CONNECTIONS_WORDS, view: { caseHref: caseGraphHref(caseId), pathsHref: pathsPageHref(caseId), form, ...view } });
   const unreadable = (status = 502): void => context({ kind: "unreadable" }, status);
+  const noRight = (): void => context({ kind: "no right" }, 403);
   const ended = (): void => void res.status(401).render("connections", { title: CONNECTIONS_WORDS.title, page: "connections", words: CONNECTIONS_WORDS, view: { kind: "ended" }, ended: refusalWords(401, undefined, "") });
 
   // A name too short to match is said, and nothing is asked.
@@ -138,7 +143,7 @@ async function connectionsGet(req: Request, res: Response): Promise<void> {
 
   if (q.step === "form") {
     const gate = await readOne(conduit, { path: v1("investigations", caseId) });
-    if (gate === "refused") return notFound(res);
+    if (gate === "refused" || gate === "right") return notFound(res);
     if (gate === "ended") return ended();
     if (gate === "unreadable") return unreadable();
     return context({ kind: "form", problems: [] });
@@ -166,6 +171,7 @@ async function connectionsGet(req: Request, res: Response): Promise<void> {
   if (q.step === "match" || q.from === null || q.to === null) {
     const ends = await matchEnds();
     if (ends === "refused") return notFound(res);
+    if (ends === "right") return noRight();
     if (ends === "ended") return ended();
     if (ends === "unreadable") return unreadable();
     const problems: { href: string; text: string }[] = [];
@@ -181,6 +187,7 @@ async function connectionsGet(req: Request, res: Response): Promise<void> {
   const ask = (degree: number | null): Call => ({ method: "POST", path: v1("investigations", caseId, "connections"), json: degree === null ? { source: from, target: to } : { source: from, target: to, degree } });
   const first = await readOne(conduit, ask(null), [422]);
   if (first === "refused") return notFound(res);
+  if (first === "right") return noRight();
   if (first === "ended") return ended();
   if (first === "unreadable") return unreadable();
   if (first.status === 422) {
@@ -194,6 +201,7 @@ async function connectionsGet(req: Request, res: Response): Promise<void> {
   for (let degree = startAt; q.upto !== null && degree <= q.upto; degree += 1) {
     const outcome = await readOne(conduit, ask(degree));
     if (outcome === "refused") return notFound(res);
+    if (outcome === "right") return noRight();
     if (outcome === "ended") return ended();
     if (outcome === "unreadable") return unreadable();
     const found = foundOf(outcome.body, from, to, degree);

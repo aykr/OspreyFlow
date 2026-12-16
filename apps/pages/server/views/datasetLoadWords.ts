@@ -13,7 +13,7 @@ import { whenWords } from "./modelWords.js";
 import { refusalWords } from "./studioWords.js";
 
 export const DATASET_LOAD_WORDS = {
-  title: "Ingest Studio · Dataset load",
+  title: "Load data · Dataset load",
   heading: "Load this dataset",
   sentence:
     "This runs each deployed Pipeline in the order above, one at a time, as you. A Pipeline that fails stops the Pipelines that run after it. The rest carry on.",
@@ -58,7 +58,7 @@ const START_REFUSALS = new Set([
   "run_order_cycle",
   "run_order_refused",
   "dataset_load_running",
-  // The route's `NoLoadingInACompositeCase` (catch-up, 29 November 2026).
+  // The route's `refuse_loading_a_composite` (catch-up, 29 November 2026; the dataset's own since ADR-140 Amendment 25).
   "composite_read_only",
   "drawn_not_loaded",
 ]);

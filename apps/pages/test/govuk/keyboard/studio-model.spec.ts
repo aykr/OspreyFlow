@@ -8,7 +8,7 @@ import { expect, test } from "@playwright/test";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { withStudio } from "../studioServer.js";
-import { MODEL_PERSON, MODEL_TAB_ORDER, modelTabOrder, openModel, proveTheTables, saveThenDiscard, seedModel, staleSave } from "../studioModelWalk.js";
+import { inspectWalk, organiseWalk, MODEL_PERSON, MODEL_TAB_ORDER, modelTabOrder, openModel, proveTheTables, saveThenDiscard, seedModel, staleSave } from "../studioModelWalk.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -27,7 +27,31 @@ test.describe("the Model step on the GOV.UK tree by keyboard", () => {
         await openModel(page, base);
         await proveTheTables(page);
         expect(await modelTabOrder(page)).toEqual(MODEL_TAB_ORDER);
-        await expect(page.getByRole("link", { name: "1 Model" })).toHaveAttribute("aria-current", "page");
+        await expect(page.getByRole("link", { name: "Domain model" })).toHaveAttribute("aria-current", "step");
+      },
+      MODEL_PERSON,
+    );
+  });
+
+  test("GM1b (rule 13): Organise by Space and Back to columns by kind by Enter, Tab reaching each, the diagram laid out as each says", async ({ page }) => {
+    await withStudio(
+      assets,
+      async (base, conduit) => {
+        seedModel(conduit);
+        await openModel(page, base);
+        await organiseWalk(page);
+      },
+      MODEL_PERSON,
+    );
+  });
+
+  test("GM1c (rule 13): Inspect the changes in the diagram by Enter marks the changed type for a few seconds and puts the focus on the diagram", async ({ page }) => {
+    await withStudio(
+      assets,
+      async (base, conduit) => {
+        seedModel(conduit);
+        await openModel(page, base);
+        await inspectWalk(page, true);
       },
       MODEL_PERSON,
     );
@@ -57,22 +81,5 @@ test.describe("the Model step on the GOV.UK tree by keyboard", () => {
     );
   });
 
-  test("GM4 (MS14): the help opens by keyboard, in the page, and what was typed in a pin is still there", async ({ page }) => {
-    await withStudio(
-      assets,
-      async (base, conduit) => {
-        seedModel(conduit);
-        await openModel(page, base);
-        const pin = page.getByLabel(/Crime case analysis \(NIEM\)/);
-        await pin.focus();
-        await page.keyboard.press("ControlOrMeta+A");
-        await page.keyboard.type("5");
-        await page.locator("#studio-help > summary").focus();
-        await page.keyboard.press("Enter");
-        await expect(page.locator("#studio-help")).toHaveAttribute("open", "");
-        await expect(pin).toHaveValue("5");
-      },
-      MODEL_PERSON,
-    );
-  });
+  // GM4 (izi 060): removed. The help no longer shares a page with a form (it is on Who can work on it alone), so there is no typed value for opening it to lose; GF3 proves it opens by keyboard.
 });

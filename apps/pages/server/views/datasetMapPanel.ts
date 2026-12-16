@@ -16,15 +16,39 @@ import { actionsView } from "../pipelineActions.js";
 import type { ActionOutcome, ActionsView } from "../pipelineActions.js";
 import { TARGET_WORDS } from "../pipelineTargets.js";
 import type { DrawnPipeline, MapDrawing } from "./datasetMapDrawing.js";
-import { mapTableOf } from "./datasetMapDrawing.js";
+import { DRAWING_WORDS, mapTableOf } from "./datasetMapDrawing.js";
 import type { MapRow } from "./datasetMapWords.js";
 
 export const PANEL_WORDS = {
+  // The chosen pipeline's tabs (batch 1, slice 5; the design's §5.3). Database commands waits for ruling R6's amendment.
+  tabsTitle: "This pipeline",
+  rowTemplate: "Row template",
+  checks: "Checks",
+  definition: "Definition",
+  rowItem: (type: string, ref: string, how: string) => `${type} “${ref}”: ${how}`,
+  newEach: "a new record for every row",
+  foundBy: (field: string) => `the record already held, found by ${field}`,
+  rowLink: (type: string, from: string, to: string) => `${type}: from “${from}” to “${to}”`,
+  writesNothingYet: "It writes nothing yet: add an item in the editor.",
+  checksSay: "The checks on load are the case's rules that judge each row as this pipeline loads it, and what a hit does.",
+  checksLink: "Open its load rules",
+  definitionSay: "The definition is the pipeline's steps and their settings, as the Studio keeps them.",
+  definitionLink: "Open its definition",
+  // The database commands tab (ADR-003 Amendment 2; rulings R6 and R22): folded away, read-only, for holders of its right.
+  commands: "Database commands",
+  commandsHidden: "Hidden by default. For debugging: the Studio writes these commands, and they are never edited here.",
+  commandsShow: "Show database commands",
+  commandsHide: "Hide database commands",
+  commandsLanguage: (language: string) => `As the store is sent them: ${language}. Every value is a named parameter, never a row's value.`,
+  commandsNotDescribed: "This store does not describe its commands.",
+  commandsUnread: "The database commands could not be read just now. Try again in a few minutes.",
   heading: "Detail",
   close: "Close",
   notOnMap: "That is not on this dataset's map.",
   saved: "Uses the saved pipeline: unsaved changes in the editor are not tested or deployed.",
-  openEditor: "Open in the editor",
+  openEditor: "Open in the pipeline editor",
+  openPage: "Open the pipeline's page",
+  reopenNote: "A deployed pipeline is changed in a new draft: open its page and choose Reopen for editing.",
   openSource: "Open the source",
   openModel: "Open the domain model",
   status: "Status",
@@ -34,6 +58,7 @@ export const PANEL_WORDS = {
   writes: "Writes",
   runsAfter: "Runs after",
   lastRun: "Last run",
+  file: "File",
   readBy: "Read by",
   writtenBy: "Written by",
   class: "Class",
@@ -57,9 +82,32 @@ export interface PanelView {
   /** For a pipeline: its identifier, the editor's address, and its actions; for a source, whether its page may be linked. */
   pipelineId: string | null;
   editorHref: string | null;
+  /** A pipeline that is not a draft: its own page, where Reopen for editing makes the draft (hand-off 074); null for a draft. */
+  pageHref?: string | null;
   actions: ActionsView | null;
   mayOpenSource: boolean;
   outcome: ActionOutcome | null;
+  /** For a source: Add a pipeline from this source (slice 3), a new pipeline's Connect form with its file chosen; null when not offered. */
+  fromSourceHref?: string | null;
+  /** For a source: its own settings page, where the registered source's id is known (hand-off 074); else the Sources place is linked. */
+  sourceHref?: string | null;
+  /** For a pipeline, its tabs (slice 5): its row template in words, and where its checks and its definition are. */
+  tabs?: { items: string[]; links: string[]; loadRulesHref: string; definitionHref: string };
+  /**
+   * The database commands tab (ADR-003 Amendment 2), for a holder of `read_store_commands` alone: closed, with the link that opens it;
+   * or open, with what the Conduit answered (the commands, a store that cannot describe them, or why they were not read).
+   */
+  commands?: { showHref: string; hideHref: string; open: false } | { showHref: string; hideHref: string; open: true; language: string | null; text: string | null; said: string | null };
+}
+
+/** A row template's items and links, in words (slice 5), from what the registry gave the map: no read of its own (DM39). */
+function templateWords(template: Record<string, unknown>): { items: string[]; links: string[] } {
+  const items = (Array.isArray(template["entities"]) ? template["entities"] : []).filter(isObject).map((e) => {
+    const how = text(e["on_match"]) === "reference" && text(e["match_on"]) !== "" ? PANEL_WORDS.foundBy(text(e["match_on"])) : PANEL_WORDS.newEach;
+    return PANEL_WORDS.rowItem(text(e["type"]), text(e["ref"]), how);
+  });
+  const links = (Array.isArray(template["edges"]) ? template["edges"] : []).filter(isObject).map((l) => PANEL_WORDS.rowLink(text(l["type"]), text(l["from"]), text(l["to"])));
+  return { items, links };
 }
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -75,15 +123,17 @@ export const boxSlug = (key: string): string => key.replace(/[^A-Za-z0-9_-]/g, "
  */
 export function panelOf(
   chosen: string | null,
-  at: {
+  at: { addHref?: string | null;
     pipelines: readonly DrawnPipeline[];
     drawing: MapDrawing | "tooLarge" | null;
     rows: readonly MapRow[];
     drawsOrder: boolean;
     runs: Record<string, { status: number; list: unknown[] | undefined }> | null;
     rights: ReadonlySet<string> | null;
-    caseId: string;
+    datasetId: string;
     here: string;
+    /** Each registered source's id by its file, for a reader of the dataset's sources; else null. */
+    sourceIds?: ReadonlyMap<string, string> | null;
   },
 ): PanelView | "notOnMap" | null {
   if (chosen === null) return null;
@@ -110,6 +160,7 @@ export function panelOf(
     const template = isObject(p.row_template) ? p.row_template : {};
     const writesSomething = (Array.isArray(template["entities"]) && template["entities"].length > 0) || (Array.isArray(template["edges"]) && template["edges"].length > 0);
     const version = Number(row.version.replace(/^v/, ""));
+    const mayEdit = at.rights === null || at.rights.has("edit_pipelines");
     return {
       ...base,
       kind: "pipeline",
@@ -124,8 +175,15 @@ export function panelOf(
         { key: PANEL_WORDS.lastRun, value: lastRun },
       ],
       pipelineId: id,
-      editorHref: `/studio/pipelines?${new URLSearchParams({ case: at.caseId, pipeline: id, view: "edit" }).toString()}#editor`,
+      // The editor, canvas on, for a draft the person may edit (hand-off 074); a deployed pipeline's own page otherwise, where Reopen for editing is.
+      editorHref: text(p.status) === "draft" && mayEdit ? `/studio/pipelines?${new URLSearchParams({ dataset: at.datasetId, pipeline: id, view: "edit", mode: "expert" }).toString()}#editor` : null,
+      pageHref: text(p.status) === "draft" ? null : `/studio/pipelines?${new URLSearchParams({ dataset: at.datasetId, pipeline: id }).toString()}`,
       actions: actionsView([...(at.rights ?? [])], Number.isInteger(version) ? version : 0, { changes: 0, writesNothing: writesSomething ? null : TARGET_WORDS.writesNothing }),
+      tabs: {
+        ...templateWords(template),
+        loadRulesHref: `/studio/load-rules?${new URLSearchParams({ dataset: at.datasetId, pipeline: id }).toString()}`,
+        definitionHref: `/studio/pipelines?${new URLSearchParams({ dataset: at.datasetId, pipeline: id, view: "definition" }).toString()}`,
+      },
     };
   }
   if (kind === "source") {
@@ -133,8 +191,11 @@ export function panelOf(
       ...base,
       kind: "source",
       heading: drawn.title.slice(drawn.title.indexOf(": ") + 2),
-      facts: [{ key: PANEL_WORDS.readBy, value: joined(names((p) => table.find((r) => r.name === (text(p.label) || "Unnamed"))?.reads.includes(id) === true)) }],
+      facts: [{ key: PANEL_WORDS.file, value: id.includes("/") ? DRAWING_WORDS.notRecorded : id }, { key: PANEL_WORDS.readBy, value: joined(names((p) => table.find((r) => r.name === (text(p.label) || "Unnamed"))?.reads.includes(id) === true)) }],
       mayOpenSource: at.rights?.has("add_ingest_files") === true,
+      sourceHref: at.sourceIds?.get(id) === undefined ? null : `/studio/sources?${new URLSearchParams({ dataset: at.datasetId, view: "settings", source: at.sourceIds.get(id) as string }).toString()}`,
+      // A file a pipeline can be started from: a recorded one, for a holder of Edit pipelines (slice 3).
+      fromSourceHref: at.addHref && !id.includes("/") ? `${at.addHref}&${new URLSearchParams({ source: id }).toString()}` : null,
     };
   }
   const writes = (p: DrawnPipeline): boolean => table.find((r) => r.name === (text(p.label) || "Unnamed"))?.writes.includes(id) === true;
@@ -143,8 +204,13 @@ export function panelOf(
     kind: kind === "link" ? "link" : "type",
     heading: id,
     facts: [
-      kind === "link" ? { key: PANEL_WORDS.kind, value: PANEL_WORDS.link } : { key: PANEL_WORDS.class, value: drawn.lines[0] },
+      kind === "link" ? { key: PANEL_WORDS.kind, value: PANEL_WORDS.link } : { key: PANEL_WORDS.class, value: classWords(drawn.klass ?? drawn.lines[0]) },
       { key: PANEL_WORDS.writtenBy, value: joined(names(writes)) },
     ],
   };
+}
+
+/** A class as the panel says it: its word with a capital (the ontology keeps `event`; a row template may say `Event`). */
+function classWords(klass: string): string {
+  return klass.charAt(0).toUpperCase() + klass.slice(1);
 }

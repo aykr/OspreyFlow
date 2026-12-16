@@ -1,0 +1,252 @@
+/* The graph page's batch 8 parts (0.7.5; the owner's R50 (C), (D) and (E), sketch 0.3): the toolbar above the canvas, the timeline
+   under it, and the sections under the frame. The pages' stylesheet alone takes this file, through `panelFrame.css`. Every colour is a
+   token; the charts' colours are the timeline page's own (`primitives.css`, `.timeline-chart` and `.timeline-grid`). A rule that holds
+   only with scripts reads the `hidden` attribute the module sets, so a page with scripts off draws every part in the page's flow. */
+
+/* The toolbar: the main button first, the canvas's controls after it, on one wrapping row. */
+.live-graph__toolbar {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-8);
+  padding: var(--sp-8) var(--sp-16); background: var(--surface-sunken); border-bottom: 1px solid var(--border-subtle);
+}
+/* The pack's buttons keep their own space below; the row's gap is the space between them. No rule names a pack's class. */
+.live-graph__toolbar > *, .live-graph__toolbar-canvas > * { margin-top: 0; }
+.live-graph__toolbar-canvas { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-8); }
+.live-graph__toolbar-canvas[hidden] { display: none; }
+.live-graph__toolbar-canvas p, .live-graph__toolbar-canvas .live-graph__arrange { margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-8); align-items: flex-start; }
+.live-graph__toolbar + #graph-draw-hint { margin: var(--sp-4) var(--sp-16) var(--sp-8); }
+
+/* The timeline under the canvas: the folded strip beside its summary, the strip and the grid drawn as the timeline page draws them. */
+.graph-timeline__view[hidden] { display: none; }
+.graph-timeline__key { margin: 0 0 var(--sp-8); }
+.graph-timeline__day { fill: var(--text-secondary); font-size: var(--fs-11); }
+.graph-timeline__hour { fill: var(--text-secondary); font-size: var(--fs-11); }
+.graph-timeline__cell { stroke: var(--border-subtle); stroke-width: 1; }
+.graph-timeline__cell--0 { fill: var(--surface-raised); }
+.graph-timeline__cell--1 { fill: var(--seq-2); }
+.graph-timeline__cell--2 { fill: var(--seq-3); }
+.graph-timeline__cell--3 { fill: var(--seq-4); }
+.graph-timeline__cell--4 { fill: var(--seq-5); }
+.graph-timeline__cell--5 { fill: var(--seq-6); }
+.graph-timeline__cell--chosen { stroke: var(--text-primary); stroke-width: 2.5; }
+.graph-timeline__scripted[hidden], .graph-timeline__unscripted[hidden] { display: none; }
+
+/* The sections under the frame: each a fold; "Hide this section" before them. */
+.live-graph__below { padding: var(--sp-16) var(--sp-24); }
+.live-graph__below > details[hidden] { display: none; }
+
+/* 0.7.5 group 4, GRAPH (d): the page as the owner's ruling R79 and the agreed design have it (wave2f screen 2; the design-gap table's
+   rows 6 to 10). `test/govuk/graph-layout.spec.ts` measures it at 1280 and 1440. Text is 16px in these dense working parts, 19px for
+   reading (R79): no size here under `--fs-16`. Buttons are reached by element, never by a pack's class. */
+
+/* A: one title row: the case's title, the Graph | Map switch, and the jumps on one line, More tools opening over the page. */
+.live-graph__title-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8) var(--sp-24); margin: 0 0 var(--sp-8); }
+.live-graph__title-row > h1, .live-graph__title-row > h2 { margin: 0; font-size: var(--fs-23); line-height: var(--lh-23); }
+.live-graph__title-row .app-graph-map-switch__list { margin: 0; }
+.live-graph__tools { flex: 1 1 24rem; font-size: var(--fs-16); line-height: var(--lh-16); }
+.live-graph__jumps-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-4) var(--sp-16); list-style: none; margin: 0; padding: 0; }
+.live-graph__jumps-line > li { margin: 0; }
+/* The owner's look at 17:08, item 4, and P3 (R225: one toolbar menu): Tools, the toolbar's last control, a secondary button with its box
+   laid over the canvas under it (right-aligned, so it never runs under the side column), nothing below moving when it opens. The box
+   holds the canvas's controls, one to a line (shown by the module), then the graph's pages as plain links, one to a line. */
+.live-graph__more { position: relative; }
+.live-graph__more[hidden] { display: none; }
+.live-graph__more > summary { list-style: none; cursor: pointer; }
+.live-graph__more > summary::-webkit-details-marker { display: none; }
+.live-graph__more > summary::after { content: " \25BE"; }
+.live-graph__more-panel {
+  position: absolute; z-index: 30; right: 0; top: calc(100% + var(--sp-4)); display: flex; flex-direction: column; gap: var(--sp-8);
+  box-sizing: border-box; min-width: 15rem; max-width: calc(100vw - 2 * var(--sp-16)); padding: var(--sp-8);
+  background: var(--surface-raised); border: 1px solid var(--border-subtle);
+}
+.live-graph__more-items { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-4); }
+.live-graph__more-items[hidden], .live-graph__more-items > [hidden] { display: none; }
+.live-graph__more-items > button { margin: 0; text-align: left; }
+.live-graph__more-links { list-style: none; margin: 0; padding: 0 var(--sp-4); font-size: var(--fs-16); line-height: var(--lh-16); }
+.live-graph__more-links > li { margin: 0; padding: var(--sp-4) 0; }
+/* On a phone Tools may stand anywhere on the wrapped row: its box spans the toolbar under the row instead, inside the window. */
+@media (max-width: 40.0525em) {
+  .live-graph__toolbar { position: relative; }
+  .live-graph__more { position: static; }
+  .live-graph__more-panel { left: var(--sp-8); right: var(--sp-8); top: calc(100% - var(--sp-4)); min-width: 0; max-width: none; }
+}
+.live-graph__tools-say { margin: var(--sp-4) 0 0; }
+.live-graph__lede { margin: 0 0 var(--sp-8); }
+
+/* The toolbar: one or two rows across the graph's column (the canvas column's own gutter given back), the main button first and the
+   canvas's controls beside it, wrapping as one row of buttons; at the dense size. */
+.live-graph__toolbar { align-items: center; margin: 0 calc(-1 * var(--sp-8)); padding: var(--sp-8) var(--sp-16); }
+.live-graph__toolbar-canvas { flex: 1 1 0; min-width: 0; align-items: center; }
+.live-graph__toolbar-canvas p { display: contents; }
+.live-graph__toolbar-canvas .live-graph__arrange { align-items: center; }
+.live-graph__toolbar :is(button, a[role="button"], select, label, legend, summary) { margin: 0; font-size: var(--fs-16); line-height: var(--lh-16); }
+.live-graph__toolbar :is(button, a[role="button"], summary) { padding: var(--sp-6) var(--sp-8) var(--sp-4); }
+.live-graph__toolbar fieldset { display: flex; align-items: center; gap: var(--sp-8); margin: 0; padding: 0; border: 0; }
+.live-graph__toolbar legend { float: left; padding: 0; }
+.live-graph__toolbar > a[role="button"] { align-self: flex-start; }
+.live-graph__toolbar select { width: auto; min-width: 0; max-width: 11rem; height: auto; padding: var(--sp-4) var(--sp-8); }
+/* The Preview's graph gaps, item 3: How to use the graph, a native disclosure under the bar, its words at the dense size. */
+.live-graph__how { margin: var(--sp-4) 0; padding: 0 var(--sp-8); font-size: var(--fs-16); line-height: var(--lh-16); }
+.live-graph__how > summary { cursor: pointer; color: var(--brass); text-decoration: underline; }
+.live-graph__how #graph-draw-hint, .live-graph__how p.live-graph__help { margin: var(--sp-4) 0; font-size: var(--fs-16); line-height: var(--lh-16); }
+#live-graph-jumps { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-16); list-style: none; margin: var(--sp-4) 0; padding: 0; font-size: var(--fs-16); }
+#live-graph-jumps[hidden] { display: none; }
+.live-graph__status { margin: 0 var(--sp-8); font-size: var(--fs-16); }
+.live-graph__status:empty { display: none; }
+
+/* The stage: the canvas, with the zoom (bottom left), the legend (a corner, top right at first) and the selection bar (bottom middle)
+   drawn on it; the Labels and Icons menus open above it, in the page's flow. */
+/* Its own stacking context: with the Inspector filled in the sticky side column beside it, the browser painted the top of the stage's canvas cut
+   flat across the first item (10 December 2026, 47 items). GO6 reads it from a screenshot. */
+.live-graph__stage { position: relative; isolation: isolate; }
+.live-graph__stage > .live-graph__canvas { position: relative; display: block; width: 100%; }
+.live-graph__zoom { position: absolute; z-index: 10; left: var(--sp-16); bottom: 4.5rem; display: flex; flex-direction: column; gap: var(--sp-4); }
+.live-graph__zoom button { margin: 0; font-size: var(--fs-16); line-height: var(--lh-16); padding: var(--sp-6) var(--sp-12) var(--sp-4); }
+.live-graph__legend {
+  position: absolute; z-index: 10; top: var(--sp-16); right: var(--sp-16); box-sizing: border-box; width: 15rem;
+  /* The Preview's graph gaps, item 4: a column whose rows scroll, its heading and Move the legend never cut. */
+  display: flex; flex-direction: column;
+  max-height: calc(100% - 2 * var(--sp-16)); overflow: hidden; padding: var(--sp-8) var(--sp-12);
+  background: var(--surface-raised); border: 1px solid var(--border-subtle); font-size: var(--fs-16); line-height: var(--lh-16);
+}
+.live-graph__legend > * { flex: none; }
+/* The B1 items 1-4 review, S2: with the selection bar drawn, the legend ends above it, as the prototype runs the bar below the legend
+   (the bar's height measured by the module into --selection-height). */
+.live-graph__stage:has(.live-graph__selection:not([hidden])) .live-graph__legend { max-height: calc(100% - 3 * var(--sp-16) - var(--selection-height, 3rem)); }
+.live-graph__stage:has(.live-graph__selection:not([hidden])) .live-graph__legend:is([data-position="bottom-right"], [data-position="bottom-left"]) { bottom: calc(2 * var(--sp-16) + var(--selection-height, 3rem)); }
+/* The owner's look at 17:08, item 2: each item type's mark in the legend, its channel's colour (a token) and its shape, as the canvas draws it. */
+.live-graph__key { flex: none; display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: var(--sp-4); background: var(--text-tertiary); }
+.live-graph__legend li:has(> .live-graph__key) { justify-content: flex-start; }
+.live-graph__legend li > .live-graph__legend-count { margin-left: auto; }
+.live-graph__key[data-shape="circle"] { border-radius: 50%; }
+.live-graph__key[data-shape="diamond"] { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.live-graph__key[data-shape="triangle"] { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.live-graph__key[data-shape="hexagon"] { clip-path: polygon(50% 0, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%); }
+.live-graph__key[data-shape="page"] { clip-path: polygon(14% 0, 66% 0, 86% 20%, 86% 100%, 14% 100%); }
+.live-graph__key[data-shape="pin"] { clip-path: polygon(50% 100%, 18% 50%, 14% 30%, 22% 12%, 38% 2%, 62% 2%, 78% 12%, 86% 30%, 82% 50%); }
+.live-graph__key[data-channel="ochre"] { background: var(--ch-ochre); }
+.live-graph__key[data-channel="rose"] { background: var(--ch-rose); }
+.live-graph__key[data-channel="plum"] { background: var(--ch-plum); }
+.live-graph__key[data-channel="violet"] { background: var(--ch-violet); }
+.live-graph__key[data-channel="indigo"] { background: var(--ch-indigo); }
+.live-graph__key[data-channel="azure"] { background: var(--ch-azure); }
+.live-graph__key[data-channel="cyan"] { background: var(--ch-cyan); }
+.live-graph__key[data-channel="jade"] { background: var(--ch-jade); }
+.live-graph__key[data-channel="moss"] { background: var(--ch-moss); }
+.live-graph__legend > .live-graph__legend-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.live-graph__legend[data-position="bottom-right"] { top: auto; bottom: var(--sp-16); }
+.live-graph__legend[data-position="bottom-left"] { top: auto; right: auto; bottom: var(--sp-16); left: var(--sp-16); }
+.live-graph__legend[data-position="top-left"] { right: auto; left: var(--sp-16); }
+.live-graph__legend h2, .live-graph__legend h3 { margin: 0 0 var(--sp-4); font-size: var(--fs-16); line-height: var(--lh-16); }
+.live-graph__legend ul { list-style: none; margin: 0; padding: 0; }
+.live-graph__legend li { font-size: var(--fs-16); line-height: var(--lh-16); display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-8); margin: var(--sp-2) 0; }
+.live-graph__legend-items:not(:empty) { padding-bottom: var(--sp-4); margin-bottom: var(--sp-4); border-bottom: 1px solid var(--border-subtle); }
+/* The legend's switches read as its rows: the type's words, crossed through when its links are left out. */
+.live-graph__legend button {
+  min-height: var(--h-control-24); margin: 0; padding: 0; border: 0; box-shadow: none; background: transparent; color: var(--text-primary);
+  font-size: var(--fs-16); line-height: var(--lh-16); font-weight: inherit; text-align: left;
+}
+.live-graph__legend h2 button { font-weight: 700; }
+.live-graph__legend button[aria-pressed="false"] { color: var(--text-secondary); text-decoration: line-through; }
+.live-graph__legend button[data-action="legend-move"] { margin-top: var(--sp-8); text-decoration: underline; color: var(--brass); }
+/* N7 (R249; the prototype's legend): an item type's name in its channel's colour (a token) beside its mark, a link kind as a line sample, its
+   words and its count, and the value icons behind a closed disclosure. */
+.live-graph__legend-items li[data-channel="ochre"] { color: var(--ch-ochre); }
+.live-graph__legend-items li[data-channel="rose"] { color: var(--ch-rose); }
+.live-graph__legend-items li[data-channel="plum"] { color: var(--ch-plum); }
+.live-graph__legend-items li[data-channel="violet"] { color: var(--ch-violet); }
+.live-graph__legend-items li[data-channel="indigo"] { color: var(--ch-indigo); }
+.live-graph__legend-items li[data-channel="azure"] { color: var(--ch-azure); }
+.live-graph__legend-items li[data-channel="cyan"] { color: var(--ch-cyan); }
+.live-graph__legend-items li[data-channel="jade"] { color: var(--ch-jade); }
+.live-graph__legend-items li[data-channel="moss"] { color: var(--ch-moss); }
+.live-graph__legend-items li[data-channel="none"] { color: var(--text-secondary); }
+/* The state's words for a screen reader, clipped without an overflow (a printed legend holds nothing behind a scroll: GP4). */
+.live-graph__state { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; clip-path: inset(50%); white-space: nowrap; }
+.live-graph__line { flex: none; align-self: center; display: inline-block; width: 1.25rem; height: 0; border-top: 2px solid var(--text-secondary); }
+.live-graph__legend-types li { justify-content: flex-start; }
+/* R259: the stroke samples, in screen pixels as the canvas draws them: solid, dashed 8 on and 4 off, dotted 3 on and 4 off. The ink is the links' own. */
+.live-graph__legend-strokes:not([hidden]) { padding-top: var(--sp-4); margin-top: var(--sp-4); border-top: 1px solid var(--border-subtle); }
+.live-graph__legend-strokes li { justify-content: flex-start; }
+.live-graph__line--asserted, .live-graph__line--inferred, .live-graph__line--unresolved { width: 2rem; height: 2px; border-top: 0; background-image: linear-gradient(to right, var(--text-secondary), var(--text-secondary)); }
+.live-graph__line--inferred { background-image: repeating-linear-gradient(to right, var(--text-secondary) 0 8px, transparent 8px 12px); }
+.live-graph__line--unresolved { background-image: repeating-linear-gradient(to right, var(--text-secondary) 0 3px, transparent 3px 7px); }
+.live-graph__legend-types li > .live-graph__legend-count { margin-left: auto; }
+.live-graph__legend-icons-details > summary { cursor: pointer; font-weight: 700; }
+.live-graph__labels { margin: 0 0 var(--sp-8); padding: var(--sp-12); background: var(--surface-raised); border: 1px solid var(--border-subtle); font-size: var(--fs-16); }
+/* The bar takes its own width (the review's M1: an absolute box at left 50% shrank to half the stage, and its last action ran past it),
+   never wider than the canvas, its actions wrapping inside it. */
+.live-graph__selection {
+  position: absolute; z-index: 10; left: 50%; bottom: var(--sp-16); transform: translateX(-50%); box-sizing: border-box; width: max-content;
+  max-width: calc(100% - 2 * var(--sp-16)); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-16);
+  padding: var(--sp-8) var(--sp-16); background: var(--text-primary); color: var(--surface-raised); font-size: var(--fs-16); line-height: var(--lh-16);
+}
+.live-graph__selection p { flex: none; display: flex; align-items: center; gap: var(--sp-4) var(--sp-16); margin: 0; font-size: var(--fs-16); line-height: var(--lh-16); font-weight: 700; }
+.live-graph__selection #live-graph-selection-actions { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; font-weight: 400; }
+.live-graph__selection button { white-space: nowrap; }
+.live-graph__selection button {
+  margin: 0; padding: 0; border: 0; box-shadow: none; background: transparent; color: var(--surface-raised);
+  text-decoration: underline; font-size: var(--fs-16); line-height: var(--lh-16); min-height: var(--h-control-24);
+}
+p.live-graph__help { margin: var(--sp-4) var(--sp-8); font-size: var(--fs-16); line-height: var(--lh-16); }
+/* Under the canvas: what the focus is on, then Communities and Ranking, at the dense size, side by side. */
+.live-graph__announce { margin: 0 var(--sp-8); font-size: var(--fs-16); line-height: var(--lh-16); }
+.live-graph__groups, .live-metrics { margin: var(--sp-4) var(--sp-8); }
+:is(.live-graph__groups, .live-metrics) button { margin: 0 var(--sp-8) var(--sp-4) 0; font-size: var(--fs-16); line-height: var(--lh-16); padding: var(--sp-6) var(--sp-12) var(--sp-4); }
+.live-metrics > h2 { margin: 0; font-size: var(--fs-16); line-height: var(--lh-16); }
+
+/* Row 8: what is said of the item chosen beyond the Inspector's view (Drawn, Group, its picture), under the Inspector, in its facts'
+   own form; a row with nothing to say is not shown (the owner's look at 17:08, item 1). */
+.live-graph__panel h4 { margin: var(--sp-8) 0 var(--sp-4); font-size: var(--fs-16); line-height: var(--lh-16); }
+.live-graph__panel-facts { margin: 0 0 var(--sp-8); }
+.live-graph__panel-facts :is(dt, dd) { font-size: var(--fs-16); line-height: var(--lh-16); }
+.live-graph__panel-facts:not(:has(dd:not(:empty))) { display: none; }
+/* The Inspector's parts at the dense size, their facts in two compact columns. */
+.inspector :is(p, summary, dt, dd, li, a, button) { font-size: var(--fs-16); line-height: var(--lh-16); }
+.inspector details { margin-bottom: var(--sp-8); }
+.inspector details > div { padding: var(--sp-4) 0 var(--sp-4) var(--sp-12); }
+.inspector dl { margin: 0; }
+.inspector dl > div { display: grid; grid-template-columns: 7.5rem 1fr; gap: var(--sp-8); border: 0; }
+.inspector dl :is(dt, dd) { margin: 0; padding: var(--sp-2) 0; border: 0; width: auto; }
+/* PV-GRAPH item 5 (the final prototype's graph screen): the item's marking under its heading, and the row of links (Show on the map,
+   Relationships, Neighbourhood risk) as one line that wraps only when the column is too narrow for it. */
+.inspector .inspector__heading { margin: 0 0 var(--sp-4); font-weight: 700; }
+.inspector__marking { margin: 0 0 var(--sp-8); }
+.inspector__lead { display: flex; flex-wrap: wrap; gap: var(--sp-8); margin: 0 0 var(--sp-8); }
+.inspector__jumps { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-16); margin: 0 0 var(--sp-12); padding: 0; list-style: none; }
+.inspector__jumps li { margin: 0; }
+/* N3 (0.7.5): the heading and its marking on one line; Details a plain list in grey names; Links in this case a sub-heading over a list; the
+   row of links separated by middle dots; every fold's summary plain black, closed at first. */
+.inspector__title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-4) var(--sp-8); margin: 0 0 var(--sp-8); }
+.inspector__title :is(.inspector__heading, .inspector__marking) { margin: 0; }
+.inspector .inspector__part--open { margin: 0 0 var(--sp-8); }
+.inspector .inspector__facts :is(dt, dd) { font-size: var(--fs-16); line-height: 1.3; }
+.inspector .inspector__facts dt { color: var(--text-secondary); font-weight: 400; }
+.inspector .inspector__part-title { margin: var(--sp-8) 0 var(--sp-4); font-size: var(--fs-16); color: var(--text-primary); }
+.inspector__jumps { gap: var(--sp-4) 0; }
+.inspector__jumps li:not(:last-child)::after { content: "\00a0·\00a0"; color: var(--text-secondary); }
+.inspector details.inspector__part > summary { color: var(--text-primary); text-decoration: none; }
+/* Row 10: the Matrix view as a readable table at the dense size: rows of words on the light ground, left-aligned, a rule under each. */
+#live-matrix table { width: 100%; border-collapse: collapse; margin: 0 0 var(--sp-16); font-size: var(--fs-16); line-height: var(--lh-16); }
+#live-matrix caption { text-align: left; padding: 0 0 var(--sp-8); font-size: var(--fs-16); }
+#live-matrix :is(th, td) { padding: var(--sp-6) var(--sp-12) var(--sp-6) 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border-subtle); color: var(--text-primary); }
+#live-matrix th { font-weight: 700; }
+#live-matrix :is(td, p) button { margin: 0; padding: var(--sp-2) var(--sp-8); font-size: var(--fs-16); line-height: var(--lh-16); }
+/* The review's S5: the words on an empty canvas, in its middle. */
+.live-graph__empty {
+  position: absolute; z-index: 5; left: 50%; top: 40%; transform: translate(-50%, -50%); box-sizing: border-box; width: max-content;
+  max-width: min(32rem, calc(100% - 2 * var(--sp-16))); margin: 0; padding: var(--sp-12) var(--sp-16); text-align: center;
+  background: var(--surface-raised); border: 1px solid var(--border-subtle);
+}
+/* R201: while the graph holds nothing its legend lists nothing, and was drawn over the empty state's sentence; it goes until there is
+   something on the graph (the module hides the empty state as the graph fills). */
+.live-graph__empty:not([hidden]) ~ .live-graph__graph .live-graph__legend { display: none; }
+
+/* The Preview's graph gaps, items 4 and 7 (the owner's prints, 6 December 2026): on paper the legend is a whole box, nothing behind a
+   scroll, drawn in the page's flow above the canvas; the keyboard's help, the jumps and the bar's own controls are not printed. */
+@media print {
+  .live-graph__legend { position: static; width: auto; max-height: none; overflow: visible; margin: 0 0 var(--sp-8); }
+  .live-graph__legend > .live-graph__legend-body { overflow: visible; }
+  .live-graph__legend button[data-action="legend-move"], .live-graph__how, .live-graph__zoom { display: none; }
+}
+
+/* N3's timeline layout gave way to the dock (the last UX round, 12 December 2026: `timelineDock.css`). */

@@ -8,7 +8,7 @@ import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import type { FakeConduit } from "../support/fakeConduit.js";
-import { CASE_ID } from "../support/studioWorld.js";
+import { CASE_ID, DATASET } from "../support/studioWorld.js";
 import { draft, seedPublish } from "./publishConduit.js";
 import { focusedName } from "./studioDatasetMapWalk.js";
 import { openStudio } from "./studioServer.js";
@@ -57,8 +57,8 @@ async function tabTo(page: Page, name: string): Promise<void> {
 
 /** Opens Verify, runs the Test by Enter, and waits for the drawn canvas. */
 export async function runToTheGraph(page: Page, base: string): Promise<void> {
-  await openStudio(page, base, `/studio/verify?case=${CASE_ID}&pipeline=r1`);
-  await tabTo(page, "button: Run the test");
+  await openStudio(page, base, `/studio/verify?dataset=${DATASET}&pipeline=r1`);
+  await tabTo(page, "button: Test it");
   await page.keyboard.press("Enter");
   await expect(page.locator("#graph")).toHaveAttribute("data-graph-state", "ready");
   await expect(page.locator("#graph")).toHaveAttribute("data-drawn-items", "4");
@@ -66,7 +66,7 @@ export async function runToTheGraph(page: Page, base: string): Promise<void> {
   await expect(page.locator("#graph canvas").first()).toBeVisible();
 }
 
-/** Tab from the Run the test button to the canvas: the zoom buttons come first, then the canvas. */
+/** Tab from the Test it button to the canvas: the zoom buttons come first, then the canvas. */
 export async function tabToTheCanvas(page: Page): Promise<void> {
   for (let i = 0; i < 40; i += 1) {
     await page.keyboard.press("Tab");
@@ -77,8 +77,8 @@ export async function tabToTheCanvas(page: Page): Promise<void> {
 
 /** Scripts off: the sentence and the tables; the drawn part hidden; no data block of the graph's, no module run. */
 export async function readWithoutScripts(page: Page, base: string, conduit: FakeConduit): Promise<void> {
-  await openStudio(page, base, `/studio/verify?case=${CASE_ID}&pipeline=r1`);
-  await tabTo(page, "button: Run the test");
+  await openStudio(page, base, `/studio/verify?dataset=${DATASET}&pipeline=r1`);
+  await tabTo(page, "button: Test it");
   await page.keyboard.press("Enter");
   const region = page.locator("#verify-graph");
   await expect(region.getByRole("heading", { level: 3 })).toHaveText("The graph this sample would make");

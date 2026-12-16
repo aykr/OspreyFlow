@@ -5,6 +5,8 @@
     first, with "Older loads" only when the Conduit said there are more. A refusal is one sentence; a read that failed is an error
     summary, never an empty table. Complete without a script. -#}
 {% extends "studio/frame.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/emptyState.njk" import emptyState %}
 {% macro problemSummary(text) %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ text }}</p></div></div>{% endmacro %}
 {% block place %}
 {% if dl.kind == "report" %}
@@ -19,7 +21,7 @@
 {% for line in dl.report.whereItStopped %}<p class="govuk-body">{{ line }}</p>
 {% endfor %}</div>
 {% endif %}
-<table class="govuk-table">
+{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--m">{{ loadWords.caption }}</caption>
 <thead class="govuk-table__head">
 <tr class="govuk-table__row">{% for column in loadWords.columns %}<th scope="col" class="govuk-table__header">{{ column }}</th>{% endfor %}
@@ -29,24 +31,24 @@
 {% for row in dl.report.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ row.pipeline }}</th><td class="govuk-table__cell">{{ row.version }}</td><td class="govuk-table__cell">{{ row.outcome }}</td><td class="govuk-table__cell">{{ row.counts }}</td>
 </tr>
 {% endfor %}</tbody>
-</table>
+</table>{% endcall %}
 <p class="govuk-body"><a class="govuk-link" href="{{ mapHref }}">{{ loadWords.backToMap }}</a></p>
 </section>
 {% elif dl.kind == "list" %}
 <section class="studio-dataset-load" aria-labelledby="dataset-load-heading">
 <h2 class="govuk-heading-m" id="dataset-load-heading">{{ dl.list.heading }}</h2>
-{% if dl.list.rows.length %}<table class="govuk-table">
+{% if dl.list.rows.length %}{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--s">{{ loadWords.listCaption }}</caption>
 <thead class="govuk-table__head">
 <tr class="govuk-table__row">{% for column in loadWords.listColumns %}<th scope="col" class="govuk-table__header">{{ column }}</th>{% endfor %}
 </tr>
 </thead>
 <tbody class="govuk-table__body">
-{% for row in dl.list.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ row.started }}</th><td class="govuk-table__cell">{{ row.startedBy }}</td><td class="govuk-table__cell">{{ row.status }}</td><td class="govuk-table__cell"><a class="govuk-link" href="/studio/dataset-map?case={{ f.caseId | urlencode }}&amp;dataset={{ f.datasetId | urlencode }}&amp;load={{ row.loadId | urlencode }}">{{ loadWords.open(row.started) }}</a></td>
+{% for row in dl.list.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ row.started }}</th><td class="govuk-table__cell">{{ row.startedBy }}</td><td class="govuk-table__cell">{{ row.status }}</td><td class="govuk-table__cell"><a class="govuk-link" href="/studio/dataset-map?dataset={{ f.datasetId | urlencode }}&amp;load={{ row.loadId | urlencode }}">{{ loadWords.open(row.started) }}</a></td>
 </tr>
 {% endfor %}</tbody>
-</table>
-{% else %}<p class="govuk-body">{{ loadWords.empty }}</p>
+</table>{% endcall %}
+{% else %}{{ emptyState({ text: loadWords.empty }) }}
 {% endif %}
 {% if dl.olderHref %}<p class="govuk-body"><a class="govuk-link" href="{{ dl.olderHref }}">{{ loadWords.older }}</a></p>
 {% endif %}

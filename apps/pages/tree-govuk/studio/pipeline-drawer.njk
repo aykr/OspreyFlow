@@ -1,3 +1,5 @@
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/emptyState.njk" import emptyState %}
 {#- A pipeline's items and links, and the drawer of the step, item or link chosen, on the GOV.UK tree (slice IS4b; spec/09 §1.5;
     Scenario PD). Included by `pipelines.njk` on a pipeline's page. Read-only: every action is a link, and the page needs no script.
     The items and links are the row template's, after the steps (ADR-140 Amendment 23 point 2), each a link to its own drawer. The
@@ -30,13 +32,15 @@
 {% elif p.kind == "table" %}{% if p.problems.length > 0 %}<h4 class="govuk-heading-s">{{ prw.problems }}</h4>
 <ul class="govuk-list govuk-list--bullet pipeline-preview__problems">{% for problem in p.problems %}<li>{{ problem }}</li>{% endfor %}</ul>
 {% endif %}{% if p.masked %}<p class="govuk-body">{{ prw.masked }}</p>
-{% endif %}{% if p.table %}<div class="pipeline-preview__scroll"><table class="govuk-table">
+{% endif %}{% if p.kept %}<p class="govuk-body">{{ p.kept }}</p>
+{% endif %}{% if p.note %}<p class="govuk-body">{{ p.note }}</p>
+{% endif %}{% if p.table %}<div class="pipeline-preview__scroll">{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--s">{{ p.table.caption }}</caption>
 <thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">{{ prw.rowHeader }}</th>{% for c in p.table.columns %}<th scope="col" class="govuk-table__header">{{ c }}</th>{% endfor %}</tr></thead>
 <tbody class="govuk-table__body">{% for r in p.table.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ r.n }}</th>{% for cell in r.cells %}<td class="govuk-table__cell">{{ cell }}</td>{% endfor %}</tr>
 {% endfor %}</tbody>
-</table></div>
-{% else %}<p class="govuk-body">{{ p.empty }}</p>
+</table>{% endcall %}</div>
+{% else %}{{ emptyState({ text: p.empty }) }}
 {% endif %}{% elif p.kind == "graph" %}{% set r = p.report %}<p class="govuk-body">{{ prw.graphLede }}</p>
 {% if p.drawing.nodes.length > 0 %}<div class="preview-graph" role="region" aria-labelledby="preview-graph-heading"><h4 class="govuk-heading-s" id="preview-graph-heading">{{ prw.graphHeading }}</h4>
 <p class="govuk-body preview-graph__fallback">{{ prw.graphNeedsScripts }}</p>
@@ -44,25 +48,26 @@
 <p class="govuk-body" id="preview-graph-said" aria-live="polite"></p></div>
 {% endif %}
 <p class="govuk-body">{{ vw.rowsRead(r.rowsRead, r.wholeSource) }}</p>
+{% if p.rows %}{% include "studio/preview-rows.njk" %}{% endif %}
 {% if r.masked %}<p class="govuk-body">{{ vw.masked }}</p>
-{% endif %}{% if r.entities.length > 0 %}<table class="govuk-table">
+{% endif %}{% if r.entities.length > 0 %}{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--s">{{ vw.entities }}</caption>
 <thead class="govuk-table__head"><tr class="govuk-table__row">{% for c in vw.entityColumns %}<th scope="col" class="govuk-table__header">{{ c }}</th>{% endfor %}</tr></thead>
 <tbody class="govuk-table__body">{% for e in r.entities %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ e.type }}</th><td class="govuk-table__cell govuk-table__cell--numeric">{{ e.created }}</td><td class="govuk-table__cell govuk-table__cell--numeric">{{ e.referenced }}</td></tr>
 {% endfor %}</tbody>
-</table>
-{% endif %}{% if r.edges.length > 0 %}<table class="govuk-table">
+</table>{% endcall %}
+{% endif %}{% if r.edges.length > 0 %}{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--s">{{ vw.edges }}</caption>
 <thead class="govuk-table__head"><tr class="govuk-table__row">{% for c in vw.edgeColumns %}<th scope="col" class="govuk-table__header">{{ c }}</th>{% endfor %}</tr></thead>
 <tbody class="govuk-table__body">{% for e in r.edges %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ e.type }}</th><td class="govuk-table__cell govuk-table__cell--numeric">{{ e.created }}</td></tr>
 {% endfor %}</tbody>
-</table>
-{% endif %}{% if r.rejections.length > 0 %}<table class="govuk-table">
+</table>{% endcall %}
+{% endif %}{% if r.rejections.length > 0 %}{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--s">{{ vw.rejections }}</caption>
 <thead class="govuk-table__head"><tr class="govuk-table__row">{% for c in vw.rejectionColumns %}<th scope="col" class="govuk-table__header">{{ c }}</th>{% endfor %}</tr></thead>
 <tbody class="govuk-table__body">{% for g in r.rejections %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ g.reason }}</th><td class="govuk-table__cell">{{ g.count }}</td><td class="govuk-table__cell">{% for s in g.samples %}{{ s }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>
 {% endfor %}</tbody>
-</table>
+</table>{% endcall %}
 {% endif %}{% endif %}{% else %}<p class="govuk-body">{{ dw.readOnly }}</p>
 {% for line in d.lines %}<p class="govuk-body">{{ line }}</p>
 {% endfor %}<h3 class="govuk-heading-s">{{ dw.settings }}</h3>

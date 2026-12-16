@@ -36,8 +36,6 @@
  */
 import { FRAME_READS } from "../support/frameRead.js";
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -70,6 +68,8 @@ import { generateSecret } from "../support/secret.js";
 import { bearer } from "../support/studioWorld.js";
 import { UNKNOWN_BEARER, addKey, canonical, normalised, patternsConduit, patternsWorld } from "./patternsConduit.js";
 import type { Canned, Json, PatternsConduit, Route, WirePattern, World } from "./patternsConduit.js";
+import { checkPage } from "../kit/pageRules.js";
+import { closedAddress } from "./pageChecks.js";
 
 type OntologySchema = Parameters<typeof conditionableProperties>[0];
 
@@ -134,7 +134,7 @@ interface Env {
 
 interface WorldOptions {
   reader?: string;
-  tree?: "govuk" | "default";
+  tree?: "govuk";
   conduitUrl?: string;
   unknownBearer?: boolean;
   answers_over?: Partial<Record<Route, Canned>>;
@@ -152,7 +152,7 @@ async function signedIn(app: Express): Promise<{ cookie: string; csrf: string }>
   return { cookie, csrf: csrfFromPage(home.text) };
 }
 
-function appFor(tokens: string[], conduitUrl: string, tree: "govuk" | "default" = "govuk"): Express {
+function appFor(tokens: string[], conduitUrl: string, tree: "govuk" = "govuk"): Express {
   let next = 0;
   return createApp({
     store: new MemorySessionStore({ clock: testClock() }),
@@ -196,14 +196,6 @@ function postAs(e: Env, pairs: [string, string][], options: { token?: boolean; p
 }
 const calls = (c: PatternsConduit): string[] => c.calls.map((call) => `${call.method} ${call.path}`);
 const bodiesOf = (c: PatternsConduit, what: string): unknown[] => c.calls.filter((call) => `${call.method} ${call.path}` === what).map((call) => JSON.parse(call.body) as unknown);
-
-async function closedAddress(): Promise<string> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return `http://127.0.0.1:${port}`;
-}
 
 // ------------------------------------------------------------------------------------------------ patterns as the page carries them
 
@@ -335,7 +327,8 @@ function scriptsOffProblems(html: string): string[] {
   for (const s of body.matchAll(/<script\b([^>]*)>/g)) if (!/type="application\/json"/.test(s[1] as string)) found.push("a script");
   if (/\son[a-z]+="/.test(body)) found.push("an inline handler");
   if (/\sstyle="/.test(mainOf(html))) found.push("an inline style");
-  if (/\stabindex="/.test(mainOf(html))) found.push("a tab order of its own");
+  // uxf 030: a scroll frame's own tabindex="0" (a table that scrolls is reached by keyboard) is the natural order, not a tab order of the page's own.
+  if (/\stabindex="/.test(mainOf(html).replace(/(<div class="app-(?:list-table|table-region)" role="(?:region|group)") tabindex="0"/g, "$1"))) found.push("a tab order of its own");
   for (const f of mainOf(html).matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g)) {
     if (attr(f[1] as string, "method") !== "post" && attr(f[1] as string, "method") !== "get") found.push("a form with no method");
     if (attr(f[1] as string, "method") === "post" && !/name="_csrf"/.test(f[2] as string)) found.push("a post form without the anti-forgery token");
@@ -354,6 +347,12 @@ function refusalProblems(refused: { status: number; text: string }, unknown: { s
 // ------------------------------------------------------------------------------------------------ the cases
 
 describe("the builder and its steps", () => {
+  it("B2E2: the builder keeps every every-page rule (batch 2, the kit's checkPage)", async () => {
+    const e = await world();
+    const res = await getAs(e, builderOf());
+    await checkPage({ html: res.text, url: builderOf() });
+  });
+
   it("PQ1: the builder reads the rights, the case, the reader's cases, the ontology and their patterns, and draws an empty pattern", async () => {
     const e = await world();
     const res = await getAs(e, builderOf());
@@ -361,7 +360,8 @@ describe("the builder and its steps", () => {
     expect(calls(e.conduit)).toEqual([...FRAME, ...FRAME_READS]);
     expect(headings(mainOf(res.text))[0]).toEqual({ level: 1, text: "Query builder: Northgate deliveries" });
     expect(mainText(res.text)).toContain("The pattern has no parts yet.");
-    const types = [...(/<select [^>]*name="type"[^>]*>([\s\S]*?)<\/select>/.exec(mainOf(res.text))?.[1] ?? "").matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
+    // Batch 2 (0.7.5, REQ-006): fewer than seven types are radios, not a select.
+    const types = [...mainOf(res.text).matchAll(/<input class="govuk-radios__input" id="part-type[^"]*" name="type" type="radio" value="([^"]*)"/g)].map((m) => m[1]);
     expect(types).toEqual(["Endpoint", "Person", "Order"]);
     expect(tablesOf(res.text).find((t) => t.caption === "Your saved patterns")?.rows).toEqual([["Common contacts", "1", "20 November 2026", "Load Common contacts"]]);
     expect(stateOf(res.text)).toEqual(createEmptyPattern());
@@ -543,7 +543,10 @@ describe("conditions", () => {
     const s = addVariableNode(addVariableNode(createEmptyPattern(), "Endpoint"), "Order");
     const drawn = await postAs(e, step("add-part", addVariableNode(createEmptyPattern(), "Endpoint"), [["type", "Order"]]));
     const offered = (part: string): string[] =>
-      [...(new RegExp(`<select [^>]*id="condition-property-${part}"[^>]*>([\\s\\S]*?)</select>`).exec(mainOf(drawn.text))?.[1] ?? "").matchAll(/<option value="([^"]*)"/g)].map((m) => m[1] as string);
+      // Batch 2 (0.7.5, REQ-006): a short list is radios, a long one a select; either way, its values in order.
+      [...mainOf(drawn.text).matchAll(new RegExp(`(?:<input class="govuk-radios__input" id="condition-property-${part}[^"]*" name="property" type="radio"|<option)[^>]* value="([^"]*)"`, "g"))]
+        .filter((m) => m[0].startsWith("<input") || new RegExp(`<select [^>]*id="condition-property-${part}"`).test(mainOf(drawn.text)))
+        .map((m) => m[1] as string);
     expect(offered("a")).toEqual(conditionableProperties(ONTOLOGY, "Endpoint").map((p) => p.name));
     expect(offered("a")).toEqual(["name"]);
     expect(offered("b")).toEqual(["name", "status"]);
@@ -623,14 +626,14 @@ describe("adding the set to the case's graph", () => {
     expect(mainText(big.text)).toContain("These items are too many to add from this page at once. Add a condition or pin a part, and run the pattern again.");
   });
 
-  it("PQ11: the add past the cap is the canvas's sentence, nothing added, a 409, with Save a smaller view… and the pattern kept", async () => {
+  it("PQ11: the add past the cap is the canvas's sentence, nothing added, a 409, no smaller view offered (R146), and the pattern kept", async () => {
     const e = await world({ capReached: true });
     const refused = await postAs(e, [["step", "add"], ["pattern", json(b19())], ...["n-desk-a", "n-dock", "n-haulage", "n-pallet"].map((id) => ["id", id] as [string, string])]);
     expect(refused.status).toBe(409);
     expect(calls(e.conduit)).toEqual([ADD, ...FRAME]);
     const summary = textOf(/<div class="govuk-error-summary"[^>]*>([\s\S]*?)<\/div>/.exec(mainOf(refused.text))?.[1] ?? "");
-    expect(summary).toBe("Too many for the graph Too many for the canvas: 4 nodes against a limit of 3. Nothing has been added. Save a smaller view… Or add a condition or pin a part, and run the pattern again.");
-    expect(refused.text).toContain(`href="/cases?case=${CASE}#saved-views"`);
+    expect(summary).toBe("Too many for the graph Too many for the canvas: 4 nodes against a limit of 3. Nothing has been added. Or add a condition or pin a part, and run the pattern again.");
+    expect(refused.text).not.toContain("#saved-views");
     expect(stateOf(refused.text)).toEqual(b19());
     expect(refused.text).not.toContain("limit_exceeded");
   });
@@ -717,6 +720,28 @@ describe("saved patterns", () => {
     expect(rowsOf(loaded.text)).toEqual(["a: the Endpoint “Northgate depot desk”, pinned", "b: an Endpoint you cannot see now, pinned", "c: an Endpoint"]);
     expect(idProblems(loaded.text)).toEqual([]);
   });
+
+  it("PQ20 (the M-R1 review's M1): a load names the version a rule pinned, and opens that one; a version not held, or not a version, is the 404 page", async () => {
+    // Version 2 of the analyst's pattern, saved over the version a rule's draft pinned (1).
+    const e = await world({ change: (w) => void w.saved.push({ id: "sp-common-2", pattern_id: "pat-common", version: 2, name: "Common contacts", owner: "analyst", created_at: "2026-11-22T09:00:00Z", definition: "pin-a" }) });
+    const unknown = await getAs(e, NOWHERE);
+    const latest = await getAs(e, loadOf("pat-common"));
+    expect(latest.status).toBe(200);
+    expect(stateOf(latest.text)).not.toEqual(b19());
+    e.conduit.calls.splice(0);
+    const pinned = await getAs(e, `${loadOf("pat-common")}&version=1`);
+    expect(pinned.status).toBe(200);
+    expect(stateOf(pinned.text)).toEqual(b19());
+    expect(e.conduit.calls.map((c) => c.url)).toContain(`${R()}/patterns/pat-common?version=1`);
+    // Not held: the route's own 404 (`get_authorized` reads that version alone, the owner's), the page of a path nothing serves.
+    expect(refusalProblems(await getAs(e, `${loadOf("pat-common")}&version=7`), unknown)).toEqual([]);
+    // Not a version: refused before anything is asked.
+    for (const bad of ["", "0", "x", "1.5", "-1", "01"]) {
+      e.conduit.calls.splice(0);
+      expect(refusalProblems(await getAs(e, `${loadOf("pat-common")}&version=${bad}`), unknown), bad).toEqual([]);
+      expect(e.conduit.calls.map((c) => c.url).filter((u) => u.includes("/patterns/pat-common")), bad).toEqual([]);
+    }
+  });
 });
 
 describe("refusals", () => {
@@ -797,11 +822,9 @@ describe("structure, keyboard and the moved logic", () => {
     expect(spec).toContain('assertAllCovered("QUERY_BUILDER_ACTIONS", OFFERED_PATTERN_ACTIONS)');
   });
 
-  it("PQ18: the pattern logic is the shared package's alone, and the panel and the page import it from there", () => {
-    expect(() => read(CORE, "apps", "workspace", "src", "patterns", "store.ts")).toThrow();
+  it("PQ18: the pattern logic is the shared package's alone, and the page imports it from there", () => {
     expect(read(CORE, "packages", "glass-shared", "src", "patterns", "store.test.ts")).toContain("unpinnedSecondaryRoots");
     expect(read(CORE, "packages", "glass-shared", "src", "index.ts")).toContain('export * from "./patterns/store";');
-    expect(read(CORE, "apps", "workspace", "src", "patterns", "QueryBuilderPanel.tsx")).not.toMatch(/from "\.\/store"/);
     expect(read(PAGES_DIR, "server", "views", "patternsWords.ts") + read(PAGES_DIR, "server", "patterns.ts")).toMatch(/unpinnedSecondaryRoots[^;]*from "@ospreyflow\/glass-shared"/);
     // The behaviour the page relies on, unchanged: a removed part takes its links, and B19's shape has no open second root.
     expect(removeElement(b19(), "c").edges).toEqual([]);
@@ -868,11 +891,7 @@ describe("the census and the strict reader", () => {
 });
 
 describe("the trees and the lists", () => {
-  it("PQ21: the GOV.UK tree serves the page and the Default tree does not; the route list holds it; the row keeps an empty route", async () => {
-    const e = await world({ tree: "default" });
-    const res = await getAs(e, builderOf());
-    expect(res.status).toBe(404);
-    expect(calls(e.conduit)).toEqual([]);
+  it("PQ21: the GOV.UK tree serves the page; the route list holds it; the row keeps an empty route", async () => {
     expect(read(PAGES_DIR, "tree-govuk", "routes.yaml")).toMatch(/^ {2}- \/cases\/patterns$/m);
     const functions = read(PAGES_DIR, "FUNCTIONS.yaml");
     expect(/- id: query-builder\n(?: {4}.*\n)*? {4}route: ""/.test(functions)).toBe(true);
@@ -908,7 +927,7 @@ describe("each check is red with one thing changed", () => {
     const unknown = await getAs(e, NOWHERE);
     const refused = await getAs(e, loadOf("pat-bonded"));
     expect(refusalProblems(refused, unknown)).toEqual([]);
-    expect(refusalProblems({ status: 404, text: refused.text.replace("That page could not be found.", "That pattern is someone else's.") }, unknown)).not.toEqual([]);
+    expect(refusalProblems({ status: 404, text: refused.text.replace("If you typed the web address, check it is correct.", "That pattern is someone else's.") }, unknown)).not.toEqual([]);
     expect(refusalProblems({ status: 403, text: refused.text }, unknown)).not.toEqual([]);
   });
 
@@ -962,5 +981,14 @@ describe("B19, the whole journey", () => {
     expect(calls(e.conduit)[0]).toBe(ADD);
     expect(bannerOf(html)).toBe("The 4 items are on the case's graph. Open the live graph");
     expect(idProblems(html)).toEqual([]);
+  });
+});
+
+describe("the Case tab on the Query builder (izi 039)", () => {
+  it("CHP1: the Query builder sits under Case, so the Case tab is marked current", async () => {
+    const e = await world();
+    const res = await getAs(e, builderOf());
+    expect(res.status).toBe(200);
+    expect(/app-case-nav__case--here/.test(res.text), "Query builder: the Case tab is marked current (uxf 024, izi 039)").toBe(true);
   });
 });

@@ -41,7 +41,7 @@ export type Ingest = string;
  */
 export type Tiles = string;
 /**
- * Default: none — the owned services (workspace, api, ingest) are PULLED, by the digest recorded in versions.lock, from the registry reference harness/render.py's own service_images names. This is the operator path: the harness image itself carries no services/ or apps/workspace source, and a review found that the documented one-command bootstrap could not Launch without it — a clean laptop has no checkout. Set to a checkout root containing services/api/Dockerfile, services/ingest/Dockerfile and apps/workspace/Dockerfile (this repository's own root, for a developer/CI run) to BUILD owned images from source instead. Declared and the Dockerfiles absent is refused by name (harness.render.MissingDockerfileError) — never silently treated as the pull path.
+ * Default: none — the owned services (pages, api, ingest) are PULLED, by the digest recorded in versions.lock, from the registry reference harness/render.py's own service_images names. This is the operator path: the harness image itself carries no services/ or apps/ source, and a review found that the documented one-command bootstrap could not Launch without it — a clean laptop has no checkout. Set to a checkout root containing services/api/Dockerfile, services/ingest/Dockerfile and apps/pages/Dockerfile (this repository's own root, for a developer/CI run) to BUILD owned images from source instead. Declared and the Dockerfiles absent is refused by name (harness.render.MissingDockerfileError) — never silently treated as the pull path.
  */
 export type SourcePath = string | null;
 /**
@@ -93,21 +93,29 @@ export type Region = string | null;
  */
 export type Providers = ModelProviderConfig[];
 /**
- * ADR-095: the local model that extracts entities from text. Default: qwen2.5:7b-instruct, the model the product ships with; with resources.gpu: nvidia and this not named, qwen2.5:14b-instruct (ADR-135 Amendment 1).
+ * The local model that answers Ask & Chat and Ask to search, one the model catalogue gives the job. Default: the extraction model where models.extraction is named; else the catalogue's, and with resources.gpu: nvidia the catalogue's GPU default for Ask.
  */
-export type Extraction = "qwen2.5:7b-instruct" | "qwen2.5:14b-instruct";
+export type Ask = string;
 /**
- * ADR-095: the local model that describes an image and reads its text.
+ * More local models to install, each one the model catalogue gives Ask or extraction, pulled and routed; an administrator chooses which of them Ask uses, in the Admin area's Models section. Default: none beyond the extraction and Ask models, which are always installed.
  */
-export type Vision = "moondream:1.8b-v2-q4_K_M";
+export type Local = string[];
 /**
- * ADR-095: the local model that transcribes a video's speech.
+ * ADR-095: the local model that extracts entities from text, one the model catalogue gives the job (Amendment 3). Default: the catalogue's; with resources.gpu: nvidia and this not named, the catalogue's GPU default (ADR-135 Amendment 1).
  */
-export type Transcription = "Systran/faster-whisper-tiny.en";
+export type Extraction = string;
 /**
- * ADR-095: the local model that turns text into vectors.
+ * ADR-095: the local model that describes an image and reads its text, one the model catalogue gives the job. Default: the catalogue's.
  */
-export type Embedding = "all-minilm:22m-l6-v2-fp16";
+export type Vision = string;
+/**
+ * ADR-095: the local model that transcribes a video's speech, one the model catalogue gives the job. Default: the catalogue's.
+ */
+export type Transcription = string;
+/**
+ * ADR-095: the local model that turns text into vectors, one the model catalogue gives the job. Default: the catalogue's.
+ */
+export type Embedding = string;
 /**
  * ADR-135 Amendments 5 and 6: deep_read or, at profile: cloud-platform only, laurium (its own service, every call through the gateway). Left unset: laurium on cloud-platform (its preset), deep_read on every other profile.
  */
@@ -125,7 +133,7 @@ export type HandlingScheme = string;
  */
 export type Ontology = string;
 /**
- * The alias of an organisation's own identity provider brokered by Keycloak. When set, the welcome page offers *Continue with organisation sign-in* (*Continue with <label>* when `organisation_provider` names one), which goes straight to it (ADR-115 decision 3, Amendment 5). Default: none — one *Sign in* to the OspreyFlow form.
+ * The alias of an organisation's own identity provider brokered by Keycloak. When set, the welcome page offers *Continue with organisation sign-in* (*Continue with <label>* when `organisation_provider` names one), which goes straight to it (ADR-115 decision 3, Amendment 5). Default: none — one *Sign in* to the service's own form.
  */
 export type OrganisationSignIn = string | null;
 /**
@@ -137,17 +145,21 @@ export type Label1 = string;
  */
 export type Issuer = string;
 /**
- * The application (client) id the organisation registered for OspreyFlow.
+ * The application (client) id the organisation registered for the service.
  */
 export type ClientId = string;
 /**
- * ADR-114 Amendment 33, 'Step 33': true joins a person arriving through the organisation to the OspreyFlow account holding the same email address, automatically, with its roles and clearance. Off by default: a person whose email an account holds is refused in words, and an administrator joins them in Admin, People and roles. Turn it on only with the organisation's security officer's written sign-off that every address its provider gives is verified and cannot be set by the person who holds it: anyone who can make the provider give an address takes over the account that holds it (the 2023 'nOAuth' account takeovers).
+ * ADR-114 Amendment 33, 'Step 33': true joins a person arriving through the organisation to the service's account holding the same email address, automatically, with its roles and clearance. Off by default: a person whose email an account holds is refused in words, and an administrator joins them in Admin, People. Turn it on only with the organisation's security officer's written sign-off that every address its provider gives is verified and cannot be set by the person who holds it: anyone who can make the provider give an address takes over the account that holds it (the 2023 'nOAuth' account takeovers).
  */
 export type TrustEmail = boolean;
 /**
  * The protective marking shown where no case data is on screen: the welcome page, Home, the Ingest Studio and the Admin area; inside a case, the strip shows this or the highest marking on screen, whichever is higher (ADR-115 decision 2). One of the handling scheme's classifications. Default: the scheme's lowest.
  */
 export type Marking = string | null;
+/**
+ * Default: 8 (unset). How long one sign-in to the pages lasts, in whole hours, 8 to 12 (R261; ADR-152 decision 4, ADR-050 Amendment 4). 8 is today's: an idle limit of an hour and an absolute limit of eight hours, nothing written to the identity provider. Above 8, the absolute limit is that many hours, the idle limit rises to the same so a break does not sign anyone out, and the identity provider's own session is given the same length (`ospreyflow repair-sign-in` brings a running deployment's realm to it).
+ */
+export type SessionHours = number | null;
 /**
  * Default: config/real_data_exceptions.yaml. A path to the gitignored list, never its contents.
  */
@@ -306,7 +318,7 @@ export type Athena = DeclaredAthenaSource[];
  */
 export type ExposeConduit = boolean;
 /**
- * Default: http://ospreyflow.localhost. The origin a browser uses to reach the Glass; the identity provider is `id.` and the dashboards `bi.` in front of the same host, with the same scheme and port, and the front proxy publishes that port (ADR-114 Amendment 4). `06_DECISIONS.md` ADR-050 objection 2's resolution: the identity-provider realm is rendered from this value at apply time and the Glass's public client is registered with an exact redirect URI and post-logout URI derived from it — no wildcards. Change this to move the deployment to another name or port; nothing else needs to agree with it.
+ * Default: https://ospreyflow.localhost. The origin a browser uses to reach the Glass; the identity provider is `id.` and the dashboards `bi.` in front of the same host, with the same scheme and port, and the front proxy publishes that port (ADR-114 Amendment 4). `06_DECISIONS.md` ADR-050 objection 2's resolution: the identity-provider realm is rendered from this value at apply time and the Glass's public client is registered with an exact redirect URI and post-logout URI derived from it — no wildcards. Change this to move the deployment to another name or port; nothing else needs to agree with it.
  */
 export type PublicOrigin = string;
 /**
@@ -441,6 +453,10 @@ export type Style = string | null;
  */
 export type Attribution = string;
 /**
+ * Default: none (the map is the deployment's tile pack)
+ */
+export type MapApprovedServers = MapProvider[];
+/**
  * Default: false — run report-sync
  */
 export type Sync = boolean;
@@ -525,6 +541,10 @@ export type Name2 = string | null;
  */
 export type GraphPort = number | null;
 /**
+ * Default: none. The unit `ospreyflow map build` holds the gazetteer's places in when given no --unit. The install records it: the demo unit where demo packs were chosen with the demo accounts, else the starting unit. With none recorded (an install made before this setting) the command asks for --unit; an explicit --unit always wins.
+ */
+export type MapUnit = string | null;
+/**
  * Default: OFFICIAL-SENSITIVE on the cloud-platform profile, else the handling scheme's highest. The highest marking this deployment may hold: a load or an import marked above it is refused before anything is written, in words that say this limit and never the item's content. A demo pack that declares no highest marking is judged as the scheme's highest, so under a lower setting it is refused. One of the handling scheme's classifications. Left unset, it is the scheme's highest, or OFFICIAL-SENSITIVE on the cloud-platform profile.
  */
 export type HighestMarking = string | null;
@@ -541,11 +561,11 @@ export type ServiceName = string | null;
  */
 export type Organisation = string | null;
 /**
- * Default: none. The phase banner shows at alpha or beta.
+ * Default: none. At alpha or beta the phase's tag shows next to the service's name (ADR-132 Amendment 11).
  */
 export type Phase = "alpha" | "beta" | "live" | "none";
 /**
- * Default: none. The banner's own words, in place of "This is a new service.", in the Glass and on the sign-in page: after the phase's tag at alpha or beta, alone at live or none. One line of at most 200 characters (ADR-132 Amendment 7).
+ * Default: none. The deployment's own words, at the right of the organisation bar, in the Glass and on the sign-in page, at any phase. One line of at most 200 characters (ADR-132 Amendments 7 and 11).
  */
 export type BannerText = string | null;
 /**
@@ -582,10 +602,6 @@ export type Cookies = string | null;
  * Default: false. The GOV.UK identity switch (ADR-152 decision 14): whether, under `brand: govuk`, the page shows the crown, the GOV.UK logotype and the GOV.UK typeface (GDS Transport, which is licensed for services on GOV.UK domains only). Off, the header carries the organisation's name and the type is the fallback stack; a build holds no GDS Transport file. true or false, nothing else. It means nothing under `ospreyflow`. The crown still shows only on a gov.uk address (ADR-132 Amendment 7).
  */
 export type GovukIdentity = boolean;
-/**
- * Default: false. Whether this deployment runs the page service, the server-rendered pages. The setting exists and is off; it is not for use yet, and nothing is switched on by it for a deployment you run. true or false, nothing else.
- */
-export type Enabled = boolean;
 /**
  * Default: 5x5x5. The scheme drawn items are graded in: 5x5x5; 3x5x2, whose handling code (P or C) is part of the grade and never merged with the marking; or the path of a scheme file (.yaml, beside this file unless absolute) naming its own scheme and each part's grades.
  */
@@ -667,11 +683,11 @@ export type SearchHeapGib = number | null;
  */
 export type PostgresSharedBuffersGib = number | null;
 /**
- * Overrides PostgreSQL's max_connections: the connections its services may hold at once. Default: none — the computed number (660), from the pools the product's services open. Not less than 420, the same sum with one Conduit, and not more than 262121, PostgreSQL's own limit. Lite, and Small with every store in a container; a cluster's or a cloud platform's database is set where it is run.
+ * Overrides PostgreSQL's max_connections: the connections its services may hold at once. Default: none — the computed number (700), from the pools the product's services open. Not less than 440, the same sum with one Conduit, and not more than 262121, PostgreSQL's own limit. Lite, and Small with every store in a container; a cluster's or a cloud platform's database is set where it is run.
  */
 export type PostgresMaxConnections = number | null;
 /**
- * Default: none — the local engine runs on the CPU. nvidia: the ollama service reserves every NVIDIA GPU, and the extraction model is qwen2.5:14b-instruct unless models.extraction names one. The NVIDIA driver and Container Toolkit are the administrator's to install.
+ * Default: none — the local engine runs on the CPU. nvidia: the ollama service reserves every NVIDIA GPU, and the extraction model is the model catalogue's GPU default unless models.extraction names one. The NVIDIA driver and Container Toolkit are the administrator's to install.
  */
 export type Gpu = "none" | "nvidia";
 
@@ -698,6 +714,7 @@ export interface OspreyConfig {
    * Default: none declared
    */
   map?: MapConfig | null;
+  map_approved_servers?: MapApprovedServers;
   reporting?: ReportingConfig;
   monitoring?: MonitoringConfig;
   connectors?: ConnectorsConfig;
@@ -708,7 +725,6 @@ export interface OspreyConfig {
   welcome?: WelcomeConfig;
   deployment?: DeploymentConfig;
   appearance?: AppearanceConfig;
-  pages?: PagesConfig;
   grading?: GradingConfig;
   external?: ExternalConfig;
   resources?: ResourcesConfig;
@@ -755,6 +771,8 @@ export interface ModelsConfig {
   provider?: ModelProviderConfig | null;
   providers?: Providers;
   defaults?: Defaults;
+  ask?: Ask;
+  local?: Local;
   extraction?: Extraction;
   vision?: Vision;
   transcription?: Transcription;
@@ -812,6 +830,7 @@ export interface GovernanceConfig {
    */
   organisation_provider?: OrganisationProvider | null;
   marking?: Marking;
+  session_hours?: SessionHours;
   real_data_exceptions?: RealDataExceptions;
 }
 /**
@@ -881,7 +900,7 @@ export interface EgressNets {
  * ADR-148 decision 9 and Amendment 8: how this deployment's people sign in with Entra ID, and
  * where `principal_auth` finds each of clearance, unit and handling codes in their token (a claim,
  * or a table from Entra group to value; `principal_auth.ClaimMapping` checks the shape at render).
- * Roles are not here: they are kept in Admin › People and roles, the first administrators named
+ * Roles are not here: they are kept in Admin › People, the first administrators named
  * below.
  */
 export interface EntraSignInConfig {
@@ -902,7 +921,7 @@ export interface EntraSignInConfig {
   claims_mapping_policy?: ClaimsMappingPolicy;
 }
 /**
- * Where clearance comes from: {claim: <name>}, {groups: {<group id>: <value>}}, or {administrator: true}, set in Admin › People and roles (the poc shape alone, ADR-148 Amendment 15)
+ * Where clearance comes from: {claim: <name>}, {groups: {<group id>: <value>}}, or {administrator: true}, set in Admin › People (the poc shape alone, ADR-148 Amendment 15)
  */
 export interface Clearance {
   [k: string]: unknown;
@@ -1100,6 +1119,7 @@ export interface WelcomeConfig {
 export interface DeploymentConfig {
   name?: Name2;
   graph_port?: GraphPort;
+  map_unit?: MapUnit;
   highest_marking?: HighestMarking;
 }
 /**
@@ -1131,18 +1151,6 @@ export interface AppearanceConfig {
 export interface ThemeLink {
   text: Text;
   href: Href;
-}
-/**
- * Whether the deployment runs the page service (ADR-152 Amendment 3, 21 November 2026): the
- * server-rendered pages (`apps/pages`, the Ingest Studio's frame and Releases first). Off by
- * default, and turned on for one deployment at a time, by the owner, in that deployment's own
- * `osprey.yaml`; nothing else turns it on (not a profile, a brand or a release). The renderers
- * read it (`harness/pages_service.py`, slice PL7a2b); the release switch is PL7d's. A render is
- * exactly what it was while the setting is absent because `OspreyConfig` leaves this section out
- * of its dump unless the file wrote it (Amendment 3 point 2).
- */
-export interface PagesConfig {
-  enabled?: Enabled;
 }
 /**
  * The deployment's grading scheme (`06_DECISIONS.md` ADR-143 decision 11 and Amendment 6): the

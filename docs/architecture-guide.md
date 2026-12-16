@@ -1,22 +1,22 @@
 # OspreyFlow — Architecture Guide
 
-OspreyFlow is an open source intelligence mapping platform for crime analysis, anti-money-laundering,
+The service is an open source intelligence mapping platform for crime analysis, anti-money-laundering,
 fraud detection, and event monitoring and alerting, developed by Solirius Reply and released under the
 Apache License 2.0.
 
-For architects, security reviewers and anyone deciding whether OspreyFlow fits their organisation:
+For architects, security reviewers and anyone deciding whether the service fits their organisation:
 how it is built, what crosses each boundary, how access is enforced, how cases and datasets relate,
 and what it deliberately does not do. It describes what is built, and says plainly where something is
 not yet ("coming").
 
 The other guides in this folder are the [administration guide](administration-guide.md), for whoever
-installs and runs OspreyFlow, the [user guide](user-guide.md), for analysts, and the
+installs and runs the service, the [user guide](user-guide.md), for analysts, and the
 [developer guide](developer-guide.md), for data engineers.
 
-## Why OspreyFlow is built this way
+## Why the service is built this way
 
 Intelligence mapping sits at the centre of sensitive work, and an organisation is only in charge of that
-work if it is in charge of the software that holds it. OspreyFlow starts from that. A tool for this work
+work if it is in charge of the software that holds it. The service starts from that. A tool for this work
 should be one you can read, change, host and replace, and one in which it is plain who did what. Open
 source is what makes the first of those possible; it is not enough on its own. So the platform is built
 to five constraints. Each is named below, said in plain words, and followed by what holds it today and
@@ -47,12 +47,7 @@ A hosted model engine is an opt-in: it is off while `models.local_only` is true,
 and when an administrator turns one on, what may be sent is bounded by each dataset's egress setting and
 its handling codes. What does not yet hold: a first install needs the internet (the command, the images and
 the model files are fetched on the way in), and a default install fetches its model files from outside on
-every start; an offline bundle serves updates (administration guide, section 14). Superset's navigation
-bar draws a small usage-tracking image from an address outside the deployment, and it is the person's browser that asks
-for it, so the deployment's internal network does not stand in its way. Superset's content policy in
-v0.6.1 and earlier allowed that address, so a browser that could reach the internet could send the request
-(read in the image's code, not measured in a browser). The fix is in v0.7.0: a content policy for
-Superset that allows no outside address, so a browser refuses the image before it asks. A Small deployment on an https
+every start; an offline bundle serves updates (administration guide, section 14). A Small deployment on an https
 address fetches a certificate by default, unless the administrator gives it one. The model gateway's own
 cost-map fetch is switched off, and the speech server runs with its model hub offline, but its download step
 still reaches outside; the other stores and servers are kept in by the network, not by a setting of
@@ -68,16 +63,14 @@ test that walks every GET route as a person with no role, hold the store's queri
 yet: an independent penetration test is planned, not done; the project's backlog lists known gaps on the
 read side (for example, a pulls figure shown to an administrator who may not see those cases, and the
 search index's own fine-grained access setting, which is not yet set, so the index is reachable below the
-Conduit's filter); the reporting feed's access path has no clearance test of its own; and where Superset signs people
-in through Entra ID, a person who may build dashboards reads the whole reporting store in their own
-session, so that right is for people cleared for all of it (administration guide, section 6a.7).
+Conduit's filter); the reporting feed's access path has no clearance test of its own.
 
 **Security management.** What people do in the platform is recorded and can be traced to them. Here,
 *access* means every read and write of case data. The reference reads that carry none, such as the type
 list and map tiles, are outside it, and so is deployment metadata. What holds it: case reads, refusals of
 access to a case and changes are written to an audit table, with who, when and what, and a failed
 write fails the request. The export ledger records who, when, which case, the handling level and whether
-anything was withheld, for report, assessment, pack and feed exports. What does not yet: model calls are
+anything was withheld, for report, assessment and feed exports. What does not yet: model calls are
 recorded with the person and the case for some jobs (asking, extraction and document designation), not for
 all, and asking does not record the engine, so one record of every model call, with who asked, for which
 case and to which engine, is coming; sign-in events are not recorded by the platform, and recording them
@@ -98,10 +91,20 @@ its own.
 <!-- document-control:begin -->
 ## Document control
 
-**Version 1.15** · 2026-12-01 · For OspreyFlow v0.7.0 · Issued
+**Version 1.25** · 2026-12-16 · For OspreyFlow v0.7.5 · Issued
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 1.25 | 2026-12-16 | The 0.7.5 release cut: the guide is for OspreyFlow v0.7.5 (it named v0.7.0). |
+| 1.24 | 2026-12-15 | The 0.7.5 documentation refresh (hand-off 082): Load data's seven sections in the table of places; the service is for a desktop analyst; the Glass's diagrams are redrawn (see the images). |
+| 1.23 | 2026-12-14 | Draft (hand-off 034): §4.1 says the Glass is server-rendered pages only (the React workspace went in 0.7.5), and the Level 1 diagram's Glass tier is redrawn to match. |
+| 1.22 | 2026-12-13 | §4.1: the Glass in two trees (ADR-152) and the canvases with their one zoom and full-screen control (ADR-155). Version set at merge. |
+| 1.21 | 2026-12-09 | The role table's Data Engineer merges the submitted data analysts have verified (C3), as the role list says. Version set at merge. |
+| 1.20 | 2026-12-09 | §3: a release's images are built for `linux/amd64` and `linux/arm64`, and Lite builds on an Apple Silicon Mac, every hashed package of the recogniser naming a wheel for each. §4: Load data's five steps (FE9). §6: a rule kept just for one person is theirs alone in the store, and the audit's read leaves out another's private rule (the owner's R202 and R208). Version set at merge. |
+| 1.19 | 2026-12-08 | The ledger's exports are *report, assessment and feed* exports, as report packs are gone (R124; ADR-113 Amendment 6). Version set at merge. |
+| 1.18 | 2026-12-07 | *Nothing is cut silently*: a result over the working set's limit is refused with two choices, filter first or run it as a batch job, whose result is kept with the job; there are no saved views in 0.7.5 (the owner's ruling R146). |
+| 1.17 | 2026-12-06 | The guide says *the service* where it named the product, outside its title page and code (FC17 part 3; the owner's ruling R102: the service name is used for every name a person sees, guides included; the adviser's answer of 6 December 2026, option (ii)): a deployment names the service, and the guide is built before it is named. Internal names (the `ospreyflow` command, folders, packages, `OspreyFlow.Run`) stay. The sign-in page's words are quoted as they now are. Held by `tests/test_guides_name_no_product.py`. |
+| 1.16 | 2026-12-03 | The table of places: the places are named for their tasks, as the one glossary has them on screen (0.7.5 slice H1, `b8ab0a2d0`): *Analyse networks*, *Load data* and *Rules and Monitoring* (were the Glass, the Ingest Studio and Rules and Monitoring). |
 | 1.15 | 2026-12-01 | The release: the guide is for OspreyFlow v0.7.0. |
 | 1.14 | 2026-11-24 | *Why OspreyFlow is built this way*: the Superset tracking fix is said to be in v0.7.0, the number the coming release will carry (the owner's ruling of 24 November 2026: one release, numbered 0.7.0, no interim release). PDF made again. |
 | 1.13 | 2026-11-21 | §2: the first sentence no longer says everything between the Conduit and the Vault crosses one of four ports. It says what crosses the four typed ports (the graph store, the analytics store, graph algorithms and the model engines), that the media store, the recognition pass and the search index's feed each have a narrower one, and that the relational store, the working-set store and the search index are not behind a port (the owner's sentence, DC1c round 7). §6: the person is passed into every read, through the ports for the graph store, the analytics store and graph algorithms and in the query itself for the search index. PDF made again. |
@@ -125,24 +128,24 @@ its own.
 
 ## 1. Level 0: who uses it, and what it touches
 
-![Level 0: the people who use OspreyFlow, its three tiers joined by four ports, and the identity provider, reporting, data in and the optional outside services beside it](images/architecture/level-0.svg)
+![Level 0: the people who use the service, its three tiers joined by four ports, and the identity provider, reporting, data in and the optional outside services beside it](images/architecture/level-0.svg)
 
-OspreyFlow is one deployment for one organisation. The people who use it each hold one or more
+The service is one deployment for one organisation. The people who use it each hold one or more
 **roles** (the user guide's section 4 and the administration guide's section 9.2 say what each lets
 a person do):
 
 | Role | What they do in it |
 | --- | --- |
 | **Analyst** | Investigates cases, works alerts and keeps watches. Reads figures and boards. |
-| **Data Engineer** | Builds and runs pipelines, reviews promotions into a dataset and decides held rows. |
+| **Data Engineer** | Builds and runs pipelines, merges the submitted data analysts have verified and decides held rows. |
 | **Administrator** | Looks after people, roles, teams, datasets and the deployment. Does not investigate by being one. |
-| **Reports Viewer** | Reads a case's figures and the dashboards, and sees the alerts on cases they can read. Never works an alert. |
+| **Reports Viewer** | Reads a case's figures and published dossiers, and sees the alerts on cases they can read. Never works an alert. |
 | **Rule author** | Writes the rules that raise alerts, and works the alerts in the queue. |
 
 Around the three tiers sit the **identity provider** (Keycloak, which says who someone is; it can
 hand sign-in to the organisation's own provider; on a shared platform, the organisation's Entra ID
 in its place), **reporting** (a feed the Conduit serves, pulled
-into a reporting database that Superset or another BI tool reads), **data in** (files, a watched
+into a reporting database; outside reporting through a published API is planned), **data in** (files, a watched
 ingest folder and connectors to SQL databases, HTTP APIs and screening lists), and the **outside
 services** a deployment may switch on: a hosted model provider, mail, online map tiles, the
 organisation's sign-in, and the cloud's managed services.
@@ -151,7 +154,7 @@ organisation's sign-in, and the cloud's managed services.
 
 | Tier | What it is |
 | --- | --- |
-| **The Glass** | The browser workspace: one web application holding the four places (section 4) |
+| **The Glass** | The server-rendered pages (`apps/pages`) holding the places (section 4) |
 | **The Conduit** | The API (FastAPI), stateless and horizontally scaled. Every request is checked against the person making it, and access control is applied inside each query to the stores, never after |
 | **The Vault** | The stores: the graph store (ArcadeDB), the analytics database (DuckDB inside the Conduit, or ClickHouse shared by several Conduits), search (OpenSearch; where a deployment has none, `postgres-fulltext`, the graph store's own reads, and the results page says search is limited to exact identifiers), PostgreSQL, the object store, and the models |
 
@@ -191,7 +194,7 @@ Small and Enterprise use the cloud's managed services where the diagram's last r
 **One door in.** A front proxy (Caddy) is the only published port: 80 on Lite (bound to the
 machine itself), 80 and 443 with HTTPS on Enterprise and on Small in the cloud, and 443 alone on Small on your own server
 (80 too only with `redirect_http`, as a redirect). Behind it, at the deployment's
-address, are the Glass; sign-in at `id.`; and dashboards at `bi.`.
+address, are the Glass and sign-in at `id.`.
 
 **No route out by default.** Every container sits on an internal network with no route to the
 internet. A container joins the egress network only when a configured feature needs it: the model
@@ -201,6 +204,9 @@ sign-in, online map tiles, and on Small and Enterprise the cloud's managed servi
 **One set of images, three modes.** Lite runs on one computer under Docker; Small runs on one
 server, in your cloud or your own network; Enterprise runs on Kubernetes (EKS or AKS). The same images
 and the same acceptance suite serve all three. The administration guide's section 1 compares them.
+A release's images are built for `linux/amd64` and `linux/arm64`, and Lite builds its own on the computer
+it is installed on, an Apple Silicon Mac among them: every package the recogniser installs by hash names
+a wheel for each of the two platforms.
 A namespace on an organisation's own shared Kubernetes platform is a profile of its own, `cloud-platform`
 (the administration guide's section 6a): the platform's managed services, non-root containers, sign-in
 through the organisation's Entra ID, and a single-copy shape for a proof of concept. There the Conduit's image is built without Java (so no basemap
@@ -213,14 +219,36 @@ them is one whose every route also refuses them, so hiding is never the control.
 
 | Place | For | Holds |
 | --- | --- | --- |
-| **The Glass** | Investigate a case: search, expand, map, read its figures and its boards | Case · Boards |
-| **Ingest Studio** | Bring data in: sources, pipelines, the domain model and held rows | 1 Model · 2 Sources · 3 Pipelines · 4 Runs |
-| **Rules and Monitoring** | Work the alerts that rules and watches raise, and see what raises them | Alerts · What raises alerts · Held rows · Changes |
+| **Analyse networks** | Investigate a case: search, expand, map, read its figures and its boards | Case · Boards |
+| **Load data** | Bring data in: sources, pipelines, the domain model and held rows | Domain model · Data sources · Data mappings (the Dataset map and the Pipeline editor) · Lists · Runs and schedules · Data submissions · Provenance reports |
+| **Rules and alerts** | Work the alerts that rules and watches raise, and see what raises them | Alerts · What raises alerts · Held rows · Changes |
 | **Admin** | Run the deployment: people, roles, teams, datasets, models, maps and operations | Sections, each shown only to the holder of its right |
 
 A switcher in the top bar lists the places (keys G, I, R and A); under the GOV.UK theme the switch sits
 inside the GOV.UK header. Releases between environments are made in the Ingest Studio, and rules are
-written in Rules and Monitoring's rule editor.
+written in the rule editor under Rules and alerts.
+
+### 4.1 The Glass as server-rendered pages, and its canvases
+
+The Glass is **server-rendered pages** from the `pages` service (`apps/pages`: Node, Express, Nunjucks and esbuild), on every
+install (ADR-152). There is no React workspace: 0.7.5 removed it. The pages
+are complete without a script; a script, where there is one, adds to a page that already works. Code both trees share is plain
+TypeScript in `packages/glass-shared`, which imports no React and no drawing library. A theme (`packages/themes/<name>`; the GOV.UK
+theme is the one in use) holds a tree's markup, its stylesheet and its words, and a theme's own colours live only in its folder.
+Pages are neutral about the domain packs: a view never names a domain pack's classes.
+
+**Canvases.** A canvas is a drawn surface a person works on: the live graph, the case map, the dataset map and the pipeline
+canvas in Load data. ADR-155 sets one density for them all, and one control. The control is built once and every canvas uses it:
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| The macro | `packages/themes/govuk/ui/canvasZoom.njk` | Draws the group: **Zoom out**, the percentage, **Zoom in**, **Fit to view** and **Full screen**, each button with its spoken name. Drawn hidden for a canvas whose script shows it |
+| The full-screen module | `modules/canvas-zoom.ts` (`mountCanvasZoom`) | Full screen: keeps the protective marking on screen, hides the side column until **Show side column**, adds **Exit full screen (Esc)**; Esc clears a selection first, then leaves |
+| The page's own module | the graph's, `modules/map/case-map.page.ts`, `modules/svg-zoom.ts` | Owns zoom in, zoom out and fit for its canvas. `svg-zoom.ts` serves both server-drawn canvases (it scales the drawing's width and height, so its coordinates do not change) |
+
+The live graph's one-row toolbar (Layout, Strictness, Communities, Ranking, Grid, Labels, Icons, Tools), its compact legend, its
+bubbles and community boundaries, **Where to start** and its folded timeline dock are ADR-155's other decisions. Without a
+script a canvas is its server-drawn picture and its tables, and its full screen button is not offered.
 
 ## 5. Cases and datasets
 
@@ -276,25 +304,30 @@ person confirms it. No confidence threshold promotes it on anyone's behalf.
   holds it to that.
 - **Seeing is not doing.** A case level and a right are checked before a route runs (a missing level
   answers as a missing case); neither widens what the reader may see.
+- **A rule kept just for one person is theirs alone, in the store.** Its owner is part of the query
+  that reads it, so to anyone else it is absent; a change, test or retirement by anyone else is
+  refused in the store, under the rule's lock, and so is a change that would share it. The audit's
+  own read leaves out every entry naming another person's private rule, administrators included
+  (the owner's R202 and R208).
 - **The Glass never sees** a store's query language, a source system's identifier or an unfiltered
   count.
 - **Nothing is cut silently.** A result over the working set's limit is refused with a typed
-  `limit_exceeded` and three choices (save a smaller view, filter first, or run it as a batch job),
-  never truncated.
+  `limit_exceeded` and two choices (filter first, or run it as a batch job, whose result is kept with
+  the job), never truncated. There are no saved views in 0.7.5 (R146).
 - **Reads and writes of case data are audited**, with who, when and what. Case reads, refusals of access
   to a case and changes are recorded; an expansion that crosses a handling boundary needs a
   justification, which is recorded with it. A failed audit write fails the request. Here *access* means
   every read and write of case data. The reference reads that carry none, the type list and map tiles,
   are outside it.
 - **Exports are recorded in a ledger.** It holds who, when, which case, the handling level and a
-  withheld flag for report, assessment, pack and feed exports.
+  withheld flag for report, assessment and feed exports.
 - **What is not audited, by design:** deployment metadata (the ontology, map providers, ingest
   connectors, packs and transforms, the tile proxy), some reads on a case (link types, promotable
   items, link history and the case brief) and the export ledger's own listing. Refusals other than
   refusals of case access, connector reads and Studio recipes are not audited either.
 - **Coming:** one record of every model call, with who asked, for which case and to which engine, and a
   record of sign-in events. Until then the audit holds model calls for some jobs only (the passage
-  *Why OspreyFlow is built this way*, above, says which), and sign-in events are not recorded by the platform.
+  *Why the service is built this way*, above, says which), and sign-in events are not recorded by the platform.
 
 ## 7. Where the data lives during analysis
 
@@ -310,13 +343,13 @@ person confirms it. No confidence threshold promotes it on anyone's behalf.
 
 ## 8. Every interface, and what crosses it
 
-Each interface has one direction, one owner and one guard. The administration guide's *How OspreyFlow
+Each interface has one direction, one owner and one guard. The administration guide's *How the service
 is built* gives the same table with each interface's transport.
 
 | Interface | From → to | What crosses | Guarded by |
 | --- | --- | --- | --- |
-| **The front door** | Browser → Caddy → the Glass, the Conduit (`/v1`), sign-in at `id.`, dashboards at `bi.` | Every request | The only published port |
-| **Sign-in and token** | The Glass, Superset → identity provider → the Conduit | Credentials, typed only at the identity provider; then who the person is, their clearance, unit, handling codes and roles | Every token's signature checked on every call |
+| **The front door** | Browser → Caddy → the Glass, the Conduit (`/v1`), sign-in at `id.` | Every request | The only published port |
+| **Sign-in and token** | The Glass → identity provider → the Conduit | Credentials, typed only at the identity provider; then who the person is, their clearance, unit, handling codes and roles | Every token's signature checked on every call |
 | **Rights** | The Conduit → the Glass (`GET /v1/me/rights`) | What this person may do; the places and menus follow it | Each route checks its own right |
 | **The API** | The Glass → the Conduit (`/v1/…`) | Searches, working sets, edits, loads, figures, exports | Access control inside each store query; `limit_exceeded`, never a silent cut |
 | **Live updates** | The Conduit → the Glass | Changes to the open case; progress | A one-time ticket, the person's own |
@@ -327,7 +360,7 @@ is built* gives the same table with each interface's transport.
 | **ModelPort** | The Conduit → LiteLLM → the local models, or a provider you configure | Text, images and audio; what returns is *inferred* | Each dataset's egress and the handling codes that may be sent |
 | **Media store** | The Conduit and the ingest container → the object store | Content files, staging, site images, the tile cache | Private storage; files reach the Glass only through the Conduit |
 | **Ingest** | The Ingest Studio, the ingest folder and connectors → the Conduit → the ingest container | Files and rows, loaded under a deployed pipeline | The pipeline rights; a run is made as the person who set it |
-| **Reporting feed** | report-sync → the Conduit (`/v1/reports/feed`) → PostgreSQL `osprey_reports` → Superset or a BI tool | Figures only, counted as that dashboard's account | The dashboard's own credentials; every pull in the export ledger |
+| **Reporting feed** | report-sync → the Conduit (`/v1/reports/feed`) → PostgreSQL `osprey_reports` | Figures only, counted as that dashboard's account | The dashboard's own credentials; every pull in the export ledger |
 | **Updates** | `ospreyflow update` → the repository's releases | The release list, its lock and its images | The release's signature, checked before anything changes |
 
 ## 9. Open source, and the licence traps
@@ -341,14 +374,14 @@ avoided for their licence, in one of three ways: a licence that limits who may h
 software, a commercial or proprietary licence that makes its use depend on a supplier's agreement, or
 a licence that would bind the whole platform to the same terms, so that distributing it would mean
 distributing everything built on it.
-Where a component's licence was of one of these kinds, OspreyFlow uses an open-source alternative
+Where a component's licence was of one of these kinds, the service uses an open-source alternative
 instead, or does not bundle the component. The avoided components, their licences and what is used in their place are recorded in the
 internal specification's licence register (`spec/00_ARCHITECTURE.md`, section 7), beside the allowlist
 itself.
 
 **Data has licences too.** A screening list's licence is recorded before its connector ships. Two are
 not confirmed for a customer's screening (the UN list; OpenSanctions, which is non-commercial only),
-so their connectors read OspreyFlow's own synthetic lists until they are. OspreyFlow ships only
+so their connectors read the service's own synthetic lists until they are. The service ships only
 synthetic data: no real data is in the repository, its tests or its demonstrations, except a public
 dataset an administrator chooses to download and add on their own deployment.
 
@@ -360,9 +393,9 @@ dataset an administrator chooses to download and add on their own deployment.
   swappable.
 - **No multi-tenancy.** One deployment serves one organisation. Handling markings and datasets
   partition what each person reads within it; neither is a tenancy boundary.
-- **No mobile client.** The workspace is for a desktop analyst; it is usable at 1024 pixels wide for
+- **No mobile client.** The service is for a desktop analyst; it is usable at 1024 pixels wide for
   review.
-- **Not yet assessed.** OspreyFlow is designed to meet the GDS Service Standard; an independent
+- **Not yet assessed.** The service is designed to meet the GDS Service Standard; an independent
   accessibility audit, a penetration test and a DPIA are planned, and only a service assessment panel
   can say a service meets the Standard.
 - **Enterprise's in-cluster stores are not backed up by `ospreyflow backup` yet**: take snapshots of

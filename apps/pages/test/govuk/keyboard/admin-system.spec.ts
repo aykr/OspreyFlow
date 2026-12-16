@@ -60,7 +60,7 @@ test.describe("Admin › System with scripts", () => {
     await withSystem(async (base) => {
       await page.goto(`${base}/session/sign-in`);
       await page.goto(`${base}/admin?section=system`);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Admin: System");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("System");
       await page.getByRole("link", { name: "Ask again" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${escaped(base)}/admin\\?section=system$`));
@@ -77,7 +77,7 @@ test.describe("Admin › System with scripts", () => {
       await expect(page.getByRole("radio", { name: "People only" })).toBeChecked();
       await page.getByRole("button", { name: "Save" }).focus();
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("status").filter({ hasText: "Dataset owners may now be: people only." })).toHaveCount(1);
+      await expect(page.getByRole("alert").filter({ hasText: "Dataset owners may now be: people only." })).toHaveCount(1);
       await expect(page.getByRole("radio", { name: "People only" })).toBeChecked();
     });
   });

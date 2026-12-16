@@ -44,7 +44,7 @@ async function opened(page: Page, server: LiveServer): Promise<void> {
 /** Selects an item on the canvas by its row's *Show* in the live Matrix (GG2e2), as the panel then names it. */
 async function select(page: Page, name: string): Promise<void> {
   await page.getByRole("button", { name: `Show ${name} on the graph`, exact: true }).click();
-  await expect(page.locator("#live-graph-panel-label")).toHaveText(name);
+  await expect(page.locator("#graph")).toHaveAttribute("data-selected-name", name);
 }
 
 const one = (reader: string, level: "editor" | "viewer", resolution: Partial<ResolutionOptions> = {}) => ({
@@ -142,8 +142,19 @@ test("RS8: an item in no group is offered no explanation; the group's id comes f
   await select(page, "Northgate Supplies");
   await expect(group(page)).toHaveText("");
   await expect(why(page)).toHaveCount(0);
-  const html = await page.content();
-  expect(html.replace(/<script type="application\/json" id="page-data"[\s\S]*?<\/script>/, "")).not.toContain("p-dana-1");
+  // The Inspector's Links in this case name Dana Whitlock as a way to that item, whose address with no script is the live page's
+  // `&node=` (PV-GRAPH item 5): that item's own address, not the group's, so it is left out of what is searched. Each such address
+  // is first held to exactly the live page and that item's own id, nothing else carried (B1 items 1-4 review, S1).
+  const goes = await page.locator("#inspector a[data-inspector-go]").evaluateAll((links) => links.map((a) => [a.textContent ?? "", a.getAttribute("href") ?? ""]));
+  expect(goes).toEqual([["Dana Whitlock", "/cases/graph?case=k-harbour&node=p-dana-1"]]);
+  const html = await page.evaluate(() => {
+    const copy = document.documentElement.cloneNode(true) as HTMLElement;
+    for (const a of Array.from(copy.querySelectorAll("#inspector a[data-inspector-go]"))) a.removeAttribute("href");
+    copy.querySelector('script[type="application/json"]#page-data')?.remove();
+    return copy.outerHTML;
+  });
+  expect(html).toContain("Dana Whitlock");
+  expect(html).not.toContain("p-dana-1");
   expect(new URL(page.url()).searchParams.toString()).toBe("case=k-harbour");
   // A Viewer may ask why: the explanation stands behind the Viewer level.
   await select(page, "Dana Whitlock");
@@ -186,6 +197,12 @@ test("RS5: two readers of different clearance: the second reader's page is sent 
   );
 });
 
+/** The one key the page may keep: the side panels' order (P5: where the reader put the Inspector and Analyse; a layout choice, never an explanation). */
+const SIDE_PANEL_ORDER_KEY = "ospreyflow.side-panel-order";
+/** Every key the browser holds besides that one, in each storage: an explanation (or anything else) kept there shows. */
+const kept = (page: Page): Promise<{ local: string[]; session: string[] }> =>
+  page.evaluate((own) => ({ local: Object.keys(localStorage).filter((k) => k !== own), session: Object.keys(sessionStorage) }), SIDE_PANEL_ORDER_KEY);
+
 test("RS14: two readers of different clearance on one browser: each explanation that reader's own, nothing kept in the browser's storage", async ({ page }) => {
   await withLive(
     assets,
@@ -195,14 +212,14 @@ test("RS14: two readers of different clearance on one browser: each explanation 
       await why(page).click();
       await expect(pairs(page)).toHaveCount(3);
       await expect(panel(page)).toContainText("Dana J. Whitlock");
-      expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+      expect(await kept(page)).toEqual({ local: [], session: [] });
       // The second reader signs in on the same browser: a new session, the same storage.
       await opened(page, server);
       await select(page, "Dana Whitlock");
       await why(page).click();
       await expect(pairs(page)).toHaveCount(2);
       await expect(page.locator("body")).not.toContainText("Dana J. Whitlock");
-      expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+      expect(await kept(page)).toEqual({ local: [], session: [] });
       expect(explainCalls(server).map((c) => c.reader)).toEqual(["cleared", "analyst"]);
     },
     { readers: 2, levelsByReader: ["editor", "editor"], rightsByReader: [RIGHTS("cleared"), RIGHTS("analyst")], resolution: { readers: ["cleared", "analyst"] } },

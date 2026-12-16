@@ -1,0 +1,114 @@
+{#- The timeline docked under the graph (the last UX round of 0.7.5, item 1; the binding prototype `…_2026-12-12_timeline.html`, "Live
+    graph"; batch 8 and the owner's R50 (D) before it). Drawn by the server and complete without a script:
+
+     - the fold's line: Timeline, the count and the date range, the case in small (folded only, for the eye alone) and what is shown;
+     - open, one row: the two views, Over time and By day and hour (links, the current one said; the module makes them tabs, one chart
+       at a time), then Play, Speed and Select what is shown (`controls`, the graph page's own, shown by its module), then More: Choose
+       dates, Choose days and hours, Compare with another case, Save as a trend (the Timeline page's own), Play from the start, and the
+       same figures as tables on the Timeline page;
+     - the typed panels, each a plain GET form keeping every other choice in its hidden fields, under the row: shown when More's link is
+       followed, and drawn open when the server refused what was typed (REQ-008);
+     - Over time: the chart, with its count scale and dated axis, the span outlined; the zoom strip, the whole case; the hint;
+     - By day and hour: the weekly grid, the chosen cells outlined, said in words, Weekends;
+     - `status`, under the fold and seen folded or open: what the graph holds and how many the timeline dims (the module fills it).
+
+    A case with no dated events says so and where its datasets' events are; a right not held is named (REQ-044). The words and the
+    drawing are `server/views/graphTimelineWords.ts`'s and `server/views/timelineDockWords.ts`'s, the reads `server/graphTimeline.ts`'s.
+    `modules/timelineDock.ts` adds the tabs, the panels' opening, the zoom and the drag across the chart; `modules/graph/liveTimeline.ts`
+    the drag across the grid. -#}
+{% from "ui/button.njk" import button %}
+{% from "ui/checkboxes.njk" import checkboxes %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/select.njk" import select %}
+{% from "ui/textField.njk" import textField %}
+{% from "ui/problem.njk" import problem %}
+{% from "ui/emptyState.njk" import emptyState %}
+{% from "ui/timelineDock.njk" import timelineDock, dockChart, dockZoom, dockMore, dockPanel %}
+{% macro kept(fields) %}{% for f in fields %}<input type="hidden" name="{{ f.name }}" value="{{ f.value }}">{% endfor %}{% endmacro %}
+{% macro graphTimeline(t, controls, status) %}
+{% set W = t.words %}
+{% set D = W.dock %}
+{% set headHtml %}<span class="timeline-dock__title">{{ W.label }}</span>{% if t.summary.startsWith(W.label ~ " · ") %} <span class="timeline-dock__sep">·</span> <span class="timeline-dock__meta">{{ t.summary | replace(W.label ~ " · ", "") }}</span>{% else %} <span class="timeline-dock__meta">{{ t.summary | replace(W.label ~ " ", "") }}</span>{% endif %}{% if t.mini %}<svg class="graph-timeline__mini timeline-dock__mini" aria-hidden="true" focusable="false" viewBox="0 0 120 16">{% for b in t.mini %}<rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.width }}" height="{{ b.height }}"></rect>{% endfor %}</svg>{% endif %}{% if t.state == "read" %} <span class="timeline-dock__shown">{{ t.time.shown }}</span>{% endif %}{% endset %}
+{% call timelineDock({ id: "graph-timeline", kind: "graph", classes: "graph-timeline", label: W.label, open: t.open, head: headHtml, status: status }) %}
+{% if t.state == "read" %}
+{% set T = t.time %}
+<div class="timeline-dock__bar">
+<nav class="timeline-dock__tabs" aria-label="{{ W.views }}" data-dock-tabs><ul class="graph-timeline__views">
+{% for v in t.views %}<li>{% if v.current %}<strong aria-current="page" data-dock-view="{{ v.key }}">{{ v.text }}</strong>{% else %}<a href="{{ v.href }}" data-dock-view="{{ v.key }}">{{ v.text }}</a>{% endif %}</li>
+{% endfor %}</ul></nav>
+<div class="timeline-dock__controls">
+<p id="graph-timeline-shown" class="timeline-dock__clear{% if not T.showWhole %} visually-hidden{% endif %}" role="status" aria-live="polite"><span class="visually-hidden">{{ T.shown }} </span>{% if T.showWhole %}<a href="{{ T.showWhole }}">{{ W.showWhole }}</a>{% endif %}</p>
+{{ controls | safe }}
+{% set items = [{ text: D.chooseDates, href: "#graph-timeline-dates", panel: "graph-timeline-dates" }] %}
+{% if t.week %}{% set items = (items.push({ text: D.chooseCells, href: "#graph-timeline-cells", panel: "graph-timeline-cells" }), items) %}{% endif %}
+{% set items = (items.push({ text: D.compare, href: "#graph-timeline-compare", panel: "graph-timeline-compare" }), items) %}
+{% set items = (items.push({ text: D.trend, href: T.trendHref }), items) %}
+{% set items = (items.push({ text: D.playStart, action: "play-start", hidden: true, id: "graph-timeline-play-start" }), items) %}
+{% set items = (items.push({ text: D.asTables, href: T.tablesHref }), items) %}
+{{ dockMore("graph-timeline-more", D, items) }}
+</div>
+</div>
+{% set datesHtml %}<form method="get" action="/cases/graph" novalidate class="timeline-dock__form">
+{{ kept(T.dates.kept) }}
+{{ textField({ id: "graph-timeline-from", name: "from", label: W.from, hint: W.datesHint, value: T.dates.from, width: "short", error: T.dates.fromError }) }}
+{{ textField({ id: "graph-timeline-to", name: "to", label: W.to, value: T.dates.to, width: "short", error: T.dates.toError }) }}
+{{ button({ text: W.datesShow, kind: "secondary" }) }}
+</form>{% endset %}
+{{ dockPanel("graph-timeline-dates", T.dates.open, D.chooseDates, D.done, "#graph-timeline-fold", datesHtml) }}
+{% if t.week %}{% set K = t.week %}{% set cellsHtml %}<form method="get" action="/cases/graph" novalidate class="timeline-dock__form">
+{{ kept(K.choose.kept) }}
+{{ checkboxes({ id: "graph-timeline-day", name: "day", legend: W.days, items: K.choose.days, error: K.choose.dayError }) }}
+{{ select({ id: "graph-timeline-hour-from", name: "hour-from", label: W.hourFrom, items: K.choose.hourFrom, error: K.choose.hourFromError }) }}
+{{ select({ id: "graph-timeline-hour-to", name: "hour-to", label: W.hourTo, items: K.choose.hourTo, error: K.choose.hourToError }) }}
+{{ button({ text: W.cellsShow, kind: "secondary" }) }}
+</form>
+<p><a href="{{ K.weekends }}">{{ W.weekends }}</a></p>{% endset %}
+{{ dockPanel("graph-timeline-cells", K.choose.open, D.chooseCells, D.done, "#graph-timeline-fold", cellsHtml) }}
+{% endif %}
+{% set compareHtml %}{% if T.compare.noOther %}<p>{{ W.noOtherCase }}</p>{% else %}<form method="get" action="/cases/graph" novalidate class="timeline-dock__form">
+{{ kept(T.compare.kept) }}
+{% if T.compare.radios %}{{ radios({ id: "graph-timeline-compare-case", name: "compare", legend: W.compareLegend, items: T.compare.items, error: T.compare.error }) }}
+{% else %}{{ select({ id: "graph-timeline-compare-case", name: "compare", label: W.compareLegend, items: T.compare.items, error: T.compare.error }) }}
+{% endif %}{{ button({ text: W.compareShow, kind: "secondary" }) }}
+</form>{% endif %}{% endset %}
+{{ dockPanel("graph-timeline-compare", T.compare.open, D.compare, D.done, "#graph-timeline-fold", compareHtml) }}
+<div class="graph-timeline__view timeline-dock__view" id="graph-timeline-time" data-dock-panel-view="time"{% if t.view != "time" %} hidden{% endif %}>
+{% if T.counted %}<p class="timeline-dock__note">{{ T.counted }}</p>{% endif %}
+{% if T.compare.key %}<ul class="graph-timeline__key timeline-dock__note">{% for k in T.compare.key %}<li>{{ k }}</li>{% endfor %}</ul>{% endif %}
+{% if T.compare.said %}<p id="graph-timeline-compared" class="timeline-dock__note">{{ T.compare.said }}{% if T.compare.stop %} <a href="{{ T.compare.stop }}">{{ W.stopComparing }}</a>{% endif %}</p>{% endif %}
+{{ dockChart(T.chart, "graph-timeline-strip", T.chartTitle, W.chartDesc) }}
+{{ dockZoom(T.zoom, "graph-timeline-zoom", D) }}
+<p class="timeline-dock__hint graph-timeline__scripted" hidden>{{ T.hint }}</p>
+<p class="timeline-dock__hint graph-timeline__unscripted">{{ W.typeSpan }}</p>
+</div>
+<div class="graph-timeline__view timeline-dock__view" id="graph-timeline-week" data-dock-panel-view="week"{% if t.view != "week" %} hidden{% endif %}>
+{% if t.week %}{% set K = t.week %}
+<svg class="graph-timeline__grid" id="graph-timeline-grid" role="img" aria-labelledby="graph-timeline-grid-title graph-timeline-grid-desc" viewBox="{{ K.grid.viewBox }}">
+<title id="graph-timeline-grid-title">{{ K.grid.title }}</title>
+<desc id="graph-timeline-grid-desc">{{ K.grid.desc }}</desc>
+{% for hour in K.grid.hours %}<text class="graph-timeline__hour" x="{{ hour.x }}" y="14">{{ hour.text }}</text>
+{% endfor %}{% for day in K.grid.days %}<text class="graph-timeline__day" x="0" y="{{ day.y }}">{{ day.text }}</text>
+{% endfor %}{% for c in K.grid.cells %}<rect class="graph-timeline__cell graph-timeline__cell--{{ c.step }}{% if c.chosen %} graph-timeline__cell--chosen{% endif %}" x="{{ c.x }}" y="{{ c.y }}" width="15" height="15" data-weekday="{{ c.weekday }}" data-hour="{{ c.hour }}"><title>{{ c.title }}</title></rect>
+{% endfor %}</svg>
+<p class="timeline-dock__hint">{{ W.gridSays }}</p>
+<p id="graph-timeline-cells-chosen" class="timeline-dock__hint" role="status" aria-live="polite">{{ K.said }}{% if K.clear %} <a href="{{ K.clear }}">{{ W.clearCells }}</a>{% endif %}</p>
+<p class="timeline-dock__hint graph-timeline__scripted" hidden>{{ W.dragCells }}</p>
+<p class="timeline-dock__hint graph-timeline__unscripted">{{ W.typeCells }}</p>
+{% else %}<p role="alert">{{ W.unreadable }}</p>
+{% endif %}
+</div>
+{% elif t.state == "none" %}
+{% if t.elsewhere %}<p>{{ t.elsewhere.lead }}{% for holder in t.elsewhere.cases %}<a href="{{ holder.href }}">{{ holder.name }}</a>{{ holder.after }}{% endfor %}</p>
+{% elif framePlaces and framePlaces.loadData %}{{ emptyState({ text: W.noEvents, next: { text: W.noEventsNext, href: t.loadHref } }) }}
+{% else %}{{ emptyState({ text: W.noEvents ~ " " ~ W.loadByEngineer }) }}
+{% endif %}<div class="timeline-dock__controls">{{ controls | safe }}{{ dockMore("graph-timeline-more", D, [{ text: D.playStart, action: "play-start", hidden: true, id: "graph-timeline-play-start" }]) }}</div>
+{% elif t.state == "right" %}
+{{ problem(t.needed) }}
+<div class="timeline-dock__controls">{{ controls | safe }}{{ dockMore("graph-timeline-more", D, [{ text: D.playStart, action: "play-start", hidden: true, id: "graph-timeline-play-start" }]) }}</div>
+{% else %}
+<p role="alert">{{ W.unreadable }}</p>
+{#- A span in the address still lights the graph and plays (the first-seen read is its own): play and what is lit stay. -#}
+<div class="timeline-dock__controls">{{ controls | safe }}{{ dockMore("graph-timeline-more", D, [{ text: D.playStart, action: "play-start", hidden: true, id: "graph-timeline-play-start" }]) }}</div>
+{% endif %}
+{% endcall %}
+{% endmacro %}

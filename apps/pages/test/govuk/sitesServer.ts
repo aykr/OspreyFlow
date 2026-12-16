@@ -53,13 +53,13 @@ export const READY = '#site-map[data-map-state="ready"]';
 export interface SitesServer {
   base: string;
   options: SitesConduitOptions;
-  calls(): { method: string; url: string }[];
+  calls(): { method: string; url: string; body: Buffer }[];
 }
 
 export async function withSites(assets: Assets, run: (server: SitesServer) => Promise<void>, over: Partial<SitesConduitOptions> = {}): Promise<void> {
   const token = bearer();
   const conduit = await sitesConduit({
-    readers: [{ token, id: "acct-k", unit: UNIT, rights: ["investigate", "edit_graph"], levels: { [CASE]: "editor" } }],
+    readers: [{ token, id: "acct-k", unit: UNIT, rights: ["investigate", "edit_graph", "add_site_plans"], levels: { [CASE]: "editor" } }],
     cases: [{ id: CASE, owning_unit: UNIT }],
     sites: [plan(), plan({ id: "k-fresh", label: "New yard", control_points: null, grid_rows: null, grid_cols: null }), plan({ id: "k-turned", label: "Turned yard", control_points: TURNED })],
     archive: readFileSync(ARCHIVE_FILE),
@@ -91,7 +91,7 @@ export async function withSites(assets: Assets, run: (server: SitesServer) => Pr
     await run({
       base: `http://127.0.0.1:${running.port}`,
       options: conduit.options,
-      calls: () => conduit.calls.filter((c) => c.url.startsWith("/v1/") && !c.url.startsWith("/v1/session-events")).map((c) => ({ method: c.method, url: c.url })),
+      calls: () => conduit.calls.filter((c) => c.url.startsWith("/v1/") && !c.url.startsWith("/v1/session-events")).map((c) => ({ method: c.method, url: c.url, body: c.body })),
     });
   } finally {
     await running.stop();

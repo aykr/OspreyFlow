@@ -26,45 +26,110 @@
  */
 import { coordinatesFrom, linkRowsOf, locationGeometryRefs, placeableTypes } from "@ospreyflow/glass-shared";
 
+import { heightOf, polygonRing } from "./batch7Shapes.js";
+
 import { channelToken } from "../../modules/map/caseMapLogic.js";
 import type { ItemRead, LinkRead } from "./savedViewWords.js";
 
+/** The map's dates (0.7.5 group 4, point e, D; the 12-05 prototype's date strip): which places have events in them, said in words. */
+export const MAP_DATES_WORDS = {
+  says: (lit: number, total: number): string =>
+    lit === total
+      ? `${total === 1 ? "The place has" : `All ${total.toLocaleString("en-GB")} places have`} events in these dates. The graph uses the same dates.`
+      : `${lit.toLocaleString("en-GB")} of ${total.toLocaleString("en-GB")} ${total === 1 ? "place" : "places"} ${lit === 1 ? "has" : "have"} events in these dates; the others are dimmed. The graph uses the same dates.`,
+  withEvents: (lit: number, from: string, to: string): string => `${lit.toLocaleString("en-GB")} with events ${from} to ${to}`,
+  header: "In these dates",
+  hasEvents: "Events",
+  noEvents: "None (dimmed)",
+  failed: "Which places have events in these dates could not be read just now, so every place is shown in full. Try again in a few minutes.",
+  rightNeeded: (right: string): string =>
+    `You need the right “${right}” to see which places have events in these dates, so every place is shown in full. Ask an administrator to give it to you.`,
+} as const;
+
 export const CASE_MAP_WORDS = {
-  title: (name: string): string => `${name}: places on a map`,
-  lede: "The places in a saved view of this case that have a map position, on the case's basemap. Nothing on this page changes the view.",
+  // R103: choosing a view to map reads the saved views, which ask the right to investigate (REQ-044: said, with the way Home).
+  rightDoing: "open the case's map",
   skip: "Skip to the table of places",
-  mapLabel: "A map of the places in this view",
+  // 0.7.5 N2 (R243): the side column's bar, in the graph's words (`liveGraph`'s frame): Narrow, Hide, and Show where the column was.
+  sideColumn: {
+    title: "Side column",
+    width: "Width",
+    narrow: "Narrow",
+    narrowName: "Narrow the side column",
+    hide: "Hide",
+    hideName: "Hide the side column",
+    show: "Show the side column",
+    showName: "Show the side column",
+  },
+  mapLabel: "A map of the places on the case's graph",
+  /** The shared zoom and full-screen control's words (ADR-155 decision 6), the same on every canvas. */
+  zoomGroup: "Zoom",
+  fullScreen: "Full screen",
+  exitFullScreen: "Exit full screen",
+  exitFullScreenEsc: "Exit full screen (Esc)",
+  showSideColumn: "Show side column",
+  hideSideColumn: "Hide side column",
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",
   drawing: "Drawing the map…",
-  tableHeading: "The places in this view",
-  caption: (n: number): string => (n === 1 ? "1 place in this view has a map position." : `${n.toLocaleString("en-GB")} places in this view have a map position.`),
+  tableHeading: "The places on the case's graph",
+  // C-0154, Q3 (a): the case's own map only, so its places are the case's graph's.
+  caption: (n: number): string => (n === 1 ? "1 place on the case's graph has a map position." : `${n.toLocaleString("en-GB")} places on the case's graph have a map position.`),
   headers: { name: "Name", type: "Type", where: "Where" },
-  noPlaces: "Nothing in this view has a map position.",
+  // izi 017: the key to the places' types and the line above the map, drawn from the places the reader's own read returned.
+  legendLabel: "Key to the places on the map",
+  summary: (places: number, types: number): string =>
+    `${places.toLocaleString("en-GB")} ${places === 1 ? "place" : "places"} on the map, of ${types.toLocaleString("en-GB")} ${types === 1 ? "type" : "types"}.`,
+  noPlaces: "Nothing on the case's graph has a map position.",
   // The module's own words: the table stays, and the page says why there is no map.
-  basemapNotBuilt: "The map's basemap has not been built. The table below shows the same places.",
-  noBasemap: "This service has no basemap this page can draw. The table below shows the same places.",
-  mapFailed: "The map could not be drawn just now. The table below shows the same places.",
+  // REQ-044 (0.7.5 batch 6, slice M2): each says what the person can do, not only what went wrong.
+  basemapNotBuilt: "The map's basemap has not been built. Ask an administrator to build it in Admin, Maps. The table below shows the same places.",
+  noBasemap: "This service has no basemap this page can draw. Ask an administrator to choose one in Admin, Maps. The table below shows the same places.",
+  mapFailed: "The map could not be drawn just now. Reload the page to try again. The table below shows the same places.",
   mapShows: (n: number): string => (n === 1 ? "The map shows 1 place." : `The map shows ${n.toLocaleString("en-GB")} places.`),
-  cannotPlaceTitle: "You cannot see places on a map in this case",
-  cannotPlace: "Your role does not let you look up where places are, so no map or table of places is shown. The view itself is on its own page.",
-  unreadable: "This view's places could not be read just now. Nothing is shown. Try again in a few minutes.",
-  // The graph over the map (slice GG5f).
-  northUp: "This map stays north up and flat: it cannot be turned or tilted while the graph is drawn over it.",
+  unreadable: "The places on the case's graph could not be read just now. Nothing is shown. Try again in a few minutes.",
+  unreadableTitle: "The places could not be read",
+  // The map library owns the camera (0.7.5 batch 7, piece 2; R29): it turns and tilts, by its buttons and by the keys of the sketch's Keys tab.
+  turnLeft: "Turn left",
+  turnRight: "Turn right",
+  northUp: "North up, flat",
+  threeD: "3D",
+  fit: "Fit to the places",
+  keys: "On the map: the arrow keys move it, + and - zoom, Shift with left or right turns it, Shift with up or down tilts it, and ] and [ step from one place to the next and back, saying each one's name. Every action also has a button.",
   stepKeys: "On the map, press ] to move from one place to the next and [ to move back; the map centres on each place and says its name.",
   noWebgl: "This map needs a browser with WebGL 2. The tables below show the same places and links.",
-  linksHeading: "The links between places in this view",
+  linksHeading: "The links between places on the case's graph",
   linksCaption: "Links between places",
   linkHeaders: { from: "From", to: "To", link: "Link", onMap: "On the map" },
   drawnOnMap: "Drawn on the map",
   unlocatedEnd: "One end has no map position.",
-  noLinks: "No link in this view joins two of its items.",
-  toMatrix: "See this view's links in its Matrix",
-  toView: "See this view as a graph",
+  noLinks: "No link on the case's graph joins two of its items.",
   toMap: "Back to the map",
   toCase: "Back to this case",
   back: "Back to Home",
+  // Batch 7 (batch 6's review W5): the saved view's page links to its map with these words.
 } as const;
+
+/**
+ * The folds under the case map (PV-MAP item 5; the owner's look at 17:08 on 6 December 2026, item 5: "the tables folded below"), each
+ * the pack's fold, saying what it holds as the graph page's folds do (`live-graph.njk`): its section's heading, then this.
+ */
+export const CASE_MAP_FOLD_WORDS = {
+  places: (n: number): string => (n === 1 ? "1 place" : `${n.toLocaleString("en-GB")} places`),
+  links: (n: number): string => (n === 1 ? "1 link" : `${n.toLocaleString("en-GB")} links`),
+  items: (n: number): string => (n === 1 ? "1 item" : `${n.toLocaleString("en-GB")} items`),
+  cells: (n: number): string => (n === 1 ? "1 cell" : `${n.toLocaleString("en-GB")} cells`),
+  find: "by its name, in the gazetteers this case uses",
+  gazetteers: (n: number): string => (n === 1 ? "1 gazetteer" : `${n.toLocaleString("en-GB")} gazetteers`),
+  notRead: "not read just now",
+  belowLabel: "The map's tables",
+} as const;
+
+/**
+ * The layout's own keyboard action (PV-MAP item 5; rule 13): a fold under the map opened by Enter on its summary, and what it holds then
+ * reached by Tab. Proved by `test/govuk/keyboard/case-map-layout.spec.ts`'s PB2, registered under `CASE_MAP_LAYOUT_ACTIONS`.
+ */
+export const OFFERED_MAP_LAYOUT_ACTIONS = ["open-a-fold-under-the-map-by-keyboard"] as const;
 
 /**
  * The graph's actions on the case map this page offers by keyboard (slice GG5f; rule 13), each proved end to end by a case of
@@ -72,6 +137,12 @@ export const CASE_MAP_WORDS = {
  * The page's own: the React Map view has no step between places, so these are not `MAP_VIEW_ACTIONS`' ids, which its walk holds.
  */
 export const OFFERED_MAP_GRAPH_ACTIONS = ["step-between-places-by-keyboard", "zoom-the-graph-map-by-keyboard"] as const;
+
+/**
+ * The map's camera actions this page offers by keyboard (0.7.5 batch 7, piece 2; rule 13), each proved end to end by a case of
+ * `test/govuk/case-map-camera.spec.ts` registered under `CASE_MAP_CAMERA_ACTIONS`, and a last case that checks every id was proved.
+ */
+export const OFFERED_MAP_CAMERA_ACTIONS = ["move-the-map-by-keyboard", "zoom-the-map-by-keyboard", "turn-the-map-by-keyboard", "tilt-the-map-by-keyboard", "step-between-places-by-keyboard", "turn-and-tilt-by-buttons", "show-3d-by-button", "fit-to-the-places-by-button"] as const;
 
 /** The words the map module reads from the page's data block (decision 1: a module's words come from the page). */
 export const MODULE_WORDS = {
@@ -104,14 +175,11 @@ export function positionWords(lat: number, lng: number): string {
   return `${part(lat, "N", "S")}, ${part(lng, "E", "W")}`;
 }
 
-/** The case map's address, the query form the saved view page uses. */
-export function caseMapHref(caseId: string, viewId: string): string {
-  return `/cases/map?case=${encodeURIComponent(caseId)}&view=${encodeURIComponent(viewId)}`;
-}
-
 export interface OntologyRead {
   placeable: ReadonlySet<string>;
   channelOf: ReadonlyMap<string, string>;
+  /** Each type's own shape (`EntityTypeDef.shape`), so colour is never the only signal on the map (batch 7, piece 2). */
+  shapeOf: ReadonlyMap<string, string>;
 }
 
 /** `GET /v1/ontology`'s answer, read for its types' names, channels and properties' names; `undefined` when it is not one. */
@@ -119,14 +187,16 @@ export function readOntology(body: unknown): OntologyRead | undefined {
   if (!isObject(body) || !Array.isArray(body["entity_types"])) return undefined;
   const types: { name: string; properties: { name: string }[] }[] = [];
   const channelOf = new Map<string, string>();
+  const shapeOf = new Map<string, string>();
   for (const entity of body["entity_types"] as unknown[]) {
     if (!isObject(entity) || !isText(entity["name"]) || !isText(entity["channel"]) || !Array.isArray(entity["properties"])) return undefined;
     const properties = entity["properties"] as unknown[];
     if (!properties.every((p) => isObject(p) && isText(p["name"]))) return undefined;
     types.push({ name: entity["name"], properties: properties as { name: string }[] });
     channelOf.set(entity["name"], entity["channel"]);
+    if (isText(entity["shape"])) shapeOf.set(entity["name"], entity["shape"]);
   }
-  return { placeable: placeableTypes({ entity_types: types } as never), channelOf };
+  return { placeable: placeableTypes({ entity_types: types } as never), channelOf, shapeOf };
 }
 
 /** The default provider's local source (`/v1/map/local-source/<id>`, as `public_view` writes it), or `null` for anything else. */
@@ -171,6 +241,25 @@ export function readGeometries(body: unknown, asked: ReadonlySet<string>): Geome
   return out;
 }
 
+/** One entry of the map's key: a type of place, how many, and the colour and shape its places are drawn in. */
+export interface LegendEntry {
+  type: string;
+  count: number;
+  channel: string;
+  shape: string;
+}
+
+/** The key to the places drawn: each type once, the most places first then by name, from the places themselves (nothing else is read). */
+export function legendOf(places: readonly { type: string; colour: string; shape: string }[]): LegendEntry[] {
+  const found = new Map<string, LegendEntry>();
+  for (const p of places) {
+    const entry = found.get(p.type);
+    if (entry) entry.count += 1;
+    else found.set(p.type, { type: p.type, count: 1, channel: p.colour.replace(/^ch-/, ""), shape: p.shape });
+  }
+  return [...found.values()].sort((a, b) => b.count - a.count || a.type.localeCompare(b.type, "en-GB"));
+}
+
 export interface Place {
   name: string;
   type: string;
@@ -179,6 +268,15 @@ export interface Place {
   lng: number;
   /** The token of the place's colour, `ch-<channel>`. */
   colour: string;
+  /** Its type's shape, as the ontology names it (`circle` when it names none). */
+  shape: string;
+}
+
+/** A place drawn as its own polygon (batch 7, piece 2; R40): its index in `places`, its ring (lon, lat, closed), its height or none. */
+export interface PlaceShape {
+  place: number;
+  ring: [number, number][];
+  height: number | null;
 }
 
 /** The view's references to resolve, keyed by node, in the route's order, and the unique references in first-seen order. */
@@ -198,17 +296,23 @@ export function placedOf(
   byNode: ReadonlyMap<string, string>,
   records: readonly GeometryRead[],
   ontology: OntologyRead,
-): { places: Place[]; indexOf: ReadonlyMap<string, number> } {
+): { places: Place[]; indexOf: ReadonlyMap<string, number>; shapes: PlaceShape[] } {
   const coordinates = coordinatesFrom(byNode, records as never);
+  const recordOf = new Map(records.map((r) => [r.geometry_ref, r]));
   const places: Place[] = [];
+  const shapes: PlaceShape[] = [];
   const indexOf = new Map<string, number>();
   for (const node of nodes) {
     const at = coordinates.get(node.id);
     if (at === undefined) continue;
     indexOf.set(node.id, places.length);
-    places.push({ name: node.label, type: node.type, where: positionWords(at.lat, at.lng), lat: at.lat, lng: at.lng, colour: channelToken(ontology.channelOf.get(node.type)) });
+    // A polygon place keeps its ring (batch 7, piece 2): drawn as its shape, raised by its own `height_m` where it has one.
+    const wkb = recordOf.get(byNode.get(node.id) ?? "")?.geometry_wkb;
+    const ring = wkb ? polygonRing(wkb) : null;
+    if (ring) shapes.push({ place: places.length, ring, height: heightOf(node.properties) });
+    places.push({ name: node.label, type: node.type, where: positionWords(at.lat, at.lng), lat: at.lat, lng: at.lng, colour: channelToken(ontology.channelOf.get(node.type)), shape: ontology.shapeOf.get(node.type) ?? "circle" });
   }
-  return { places, indexOf };
+  return { places, indexOf, shapes };
 }
 
 /** One row of the links table: its two ends by name, its type by label, and whether the map draws it. */

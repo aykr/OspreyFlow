@@ -11,6 +11,7 @@
  *  - a Copy or Add button                                                                                              -> DP5
  *  - a stop out of order, or a script                                                                                  -> DP6
  */
+import { withService } from "../../server/serviceName.js";
 import type { Express } from "express";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -23,6 +24,7 @@ import { FRAME_READS } from "../support/frameRead.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { rightRefusalProblems } from "../batch5/support/refusal.js";
 import { ADMINISTER_SYSTEM, demoPacksConduit, packsBody } from "./adminDemoPacksConduit.js";
 import type { Canned, DemoPacksConduit } from "./adminDemoPacksConduit.js";
 
@@ -64,7 +66,7 @@ const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(
 const steady = (html: string): string => html.replace(/nonce="[^"]*"/g, 'nonce="N"').replace(/(name="csrf-token" content=|name="_csrf" value=)"[^"]*"/g, '$1"T"');
 const notFoundProblems = (a: { status: number; text: string }, b: { status: number; text: string }): string[] =>
   a.status === 404 && b.status === 404 && steady(a.text) === steady(b.text) ? [] : [`the answer (${a.status}) is not the page of a path nothing serves`];
-const cardsOf = (html: string): string[] => [...mainOf(html).matchAll(/<section class="summary-card"[^>]*>([\s\S]*?)<\/section>/g)].map((m) => m[1] as string);
+const cardsOf = (html: string): string[] => [...mainOf(html).matchAll(/<section class="app-section" aria-label="[^"]*">([\s\S]*?)<\/section>/g)].map((m) => m[1] as string);
 
 describe("Admin › Demo packs (the govuk tree)", () => {
   it("DP1: one card a pack, in React's words, each command exactly as the Conduit built it, and the download link", async () => {
@@ -87,9 +89,10 @@ describe("Admin › Demo packs (the govuk tree)", () => {
     expect(second).toContain(ADMIN_DEMO_PACKS_WORDS.download("Depot", 12, true));
   });
 
-  it("DP2: a person without the right to administer the system: the list refused, the 404 page, nothing drawn", async () => {
+  // 0.7.5 batch 5 (slice A11; REQ-044): a refusal for want of a right names the right, where it was the 404 page.
+  it("DP2: a person without the right to administer the system: the list refused, the right named, nothing drawn", async () => {
     const w = await world({ rights: ["manage_models"] });
-    expect(notFoundProblems(await getAs(w, SECTION), await getAs(w, NOWHERE))).toEqual([]);
+    expect(rightRefusalProblems(await getAs(w, SECTION), "administer_system")).toEqual([]);
     expect(w.conduit.calls).toEqual(["GET /v1/admin/demo-packs"]);
     expect(notFoundProblems(await getAs(await world(), `${SECTION}&pack=supplier-orders`), await getAs(w, NOWHERE))).toEqual([]);
   });
@@ -97,7 +100,8 @@ describe("Admin › Demo packs (the govuk tree)", () => {
   it("DP3: a pack flagged as real data says so as a warning", async () => {
     const res = await getAs(await world(), SECTION);
     const cards = cardsOf(res.text);
-    expect(cards[1]).toMatch(/<div class="warning-text"[^>]*>/);
+    // 0.7.5 batch 5: the pack's warning component.
+    expect(cards[1]).toMatch(/<div class="govuk-warning-text"[^>]*>/);
     expect(textOf(cards[1] ?? "")).toContain(ADMIN_DEMO_PACKS_WORDS.realData);
     expect(cards[0]).not.toContain("warning-text");
   });
@@ -106,7 +110,8 @@ describe("Admin › Demo packs (the govuk tree)", () => {
     const res = await getAs(await world(), SECTION);
     const cards = cardsOf(res.text);
     expect(textOf(cards[0] ?? "")).toContain(ADMIN_DEMO_PACKS_WORDS.loaded("Supplier orders demo"));
-    expect(cards[0]).toContain('href="/cases?case=case-supplier-orders"');
+    // Opening the case opens its graph (R54).
+    expect(cards[0]).toContain('href="/cases/graph?case=case-supplier-orders"');
     expect(textOf(cards[0] ?? "")).not.toContain("case-supplier-orders");
     expect(textOf(cards[1] ?? "")).toContain(ADMIN_DEMO_PACKS_WORDS.notLoaded);
     expect(textOf(cards[1] ?? "")).not.toContain("Depot mail demo");
@@ -115,7 +120,7 @@ describe("Admin › Demo packs (the govuk tree)", () => {
   it("DP5: no form, no button and no control in the main landmark: the page runs nothing", async () => {
     const res = await getAs(await world(), SECTION);
     expect(mainOf(res.text)).not.toMatch(/<(form|input|button|select|textarea)\b/);
-    expect(textOf(mainOf(res.text))).toContain(ADMIN_DEMO_PACKS_WORDS.lede);
+    expect(textOf(mainOf(res.text))).toContain(withService(ADMIN_DEMO_PACKS_WORDS.lede, "OspreyFlow"));
     for (const packs of [{ status: 500, body: {} }, { status: 200, body: [{ id: "x" }] }]) {
       const failed = await getAs(await world({ packs }), SECTION);
       expect(failed.status, JSON.stringify(packs)).toBe(502);

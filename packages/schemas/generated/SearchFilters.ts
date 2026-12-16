@@ -3,10 +3,12 @@
 export type Datasets = string[] | null;
 export type DateFrom = string | null;
 export type DateTo = string | null;
+export type Where = "everything" | "dataset" | "added";
 
 export interface SearchFilters {
   datasets?: Datasets;
   date_from?: DateFrom;
   date_to?: DateTo;
+  where?: Where;
   [k: string]: unknown;
 }

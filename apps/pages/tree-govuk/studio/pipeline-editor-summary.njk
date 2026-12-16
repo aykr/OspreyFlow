@@ -1,0 +1,5 @@
+{#- The editor's one error summary (dfl 021): a change refused, then what the save gate refuses, each a link to the box or the list entry
+    it names (`server/pipelineEditor.ts`, `summaryOf`). Above the block in Expert, at the top of the editor's forms in Guided; the gate's
+    refusals are not listed a second time. A change refused is an alert and takes the focus; the gate's standing refusals are neither. -#}
+{% if ed.summary.length > 0 %}<div class="pipeline-editor__summary">{% if ed.focus == "problem" %}<div class="pipeline-editor__problem" tabindex="-1" autofocus>{% endif %}<div class="govuk-error-summary"{% if ed.problems.length > 0 or ed.notice %} role="alert"{% endif %}><h2 class="govuk-error-summary__title">{{ ew.problemTitle }}</h2><div class="govuk-error-summary__body">{% if ed.problems.length > 0 %}<p class="govuk-body">{{ ew.notSavedTitle }}</p>{% endif %}<ul class="govuk-list govuk-error-summary__list">{% for item in ed.summary %}<li><a href="{{ item.href }}">{{ item.text }}</a></li>{% endfor %}</ul></div></div>
+{% if ed.focus == "problem" %}</div>{% endif %}</div>{% endif %}

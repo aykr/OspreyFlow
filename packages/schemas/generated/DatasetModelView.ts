@@ -18,6 +18,8 @@ export type MatchOn = string;
 export type OnMatch = "reference" | "create";
 export type PropertyType = "string" | "string[]" | "date" | "datetime" | "integer" | "float" | "boolean" | "enum";
 export type Indexed = boolean;
+export type FromType = string | null;
+export type ToType = string | null;
 export type Extensions = ModelExtension[];
 export type ReferenceLists = string[];
 export type CreatedAt = string;
@@ -25,20 +27,25 @@ export type PrincipalId = string;
 export type MadeLiveAt = string | null;
 export type RevertedFrom = number | null;
 export type Revision = string | null;
+export type CreatedByName = string | null;
+export type MadeLiveByName = string | null;
 
 /**
  * `GET /v1/datasets/{dataset_id}/model`: the live version and the open draft, each `None` when
  * there is none (a dataset with neither has no model yet).
  */
 export interface DatasetModelView {
-  live?: TargetModel | null;
-  draft?: TargetModel | null;
+  live?: NamedTargetModel | null;
+  draft?: NamedTargetModel | null;
   [k: string]: unknown;
 }
 /**
- * One version of a dataset's domain model (R3, R12).
+ * A version as `GET …/model` reads it: with the display names of the person who opened it and
+ * of the person who made it live, from the identity directory at read time and never stored
+ * (ADR-106 decision 3). `None` where the directory does not know the account or there is no
+ * directory; the id is never put in a name's place (rule 7).
  */
-export interface TargetModel {
+export interface NamedTargetModel {
   dataset_id: DatasetId;
   version: Version;
   state: State;
@@ -51,6 +58,8 @@ export interface TargetModel {
   made_live_by?: PrincipalId | null;
   reverted_from?: RevertedFrom;
   revision?: Revision;
+  created_by_name?: CreatedByName;
+  made_live_by_name?: MadeLiveByName;
 }
 export interface Packs {
   [k: string]: number;
@@ -78,6 +87,8 @@ export interface ModelExtension {
   matching?: MatchingRule | null;
   value_type?: PropertyType | null;
   indexed?: Indexed;
+  from_type?: FromType;
+  to_type?: ToType;
 }
 /**
  * A type's rule for when two records are the same (ADR-140 Amendment 22 item 3; the owner's

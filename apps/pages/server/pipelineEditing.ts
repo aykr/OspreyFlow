@@ -30,17 +30,64 @@ import { FILTER_TESTS, FUZZY_BLOCKS, FUZZY_METHODS, KEY_LABELS } from "./views/p
 import { PIPELINES_WORDS } from "./views/pipelinesWords.js";
 
 export const EDIT_WORDS = {
+  backToMap: "Back to the dataset map",
+  // The Guided/Expert switch (0.7.5 group 1; spec/09 §1.5).
+  modeLabel: "Editor mode",
+  modeGuided: "Guided",
+  modeExpert: "Expert",
+  modeGuidedHint: "Guided: the steps as a numbered list, each opening its own form, beside a picture of the pipeline with nothing to press.",
+  modeExpertHint: "Expert: the pipeline's canvas as the editor, with its palette and its dragging. The same forms are below it.",
+  modeUnsaved: "Changing mode opens the saved pipeline: save your changes first, or they are not carried.",
   link: "Edit the pipeline",
   heading: (name: string) => `Editing ${name}`,
   lede: "Each change is held on this page until you save it. The save gate judges the whole pipeline when you save.",
   notSaved: (n: number) => (n === 0 ? "No changes yet." : `Not saved yet: ${n} ${n === 1 ? "change" : "changes"}`),
   stepsHeading: "Steps",
+  /** dfl 021: the editor's one sentence above the tabs (the prototype's step box). */
+  explain: "Draw how a source's rows become the domain model's items and links, then test the pipeline before it loads anything.",
+  /** dfl 021: Expert's forms below the canvas, folded. */
+  formsFold: "Change the pipeline by form instead",
   open: "Open",
   gateHeading: "What the save gate refuses",
   gateNone: "The save gate refuses nothing in this pipeline.",
   gateNotAsked: "The save gate is asked once the pipeline has a transformation. Save the pipeline asks it too.",
   gateFailed: "The save gate could not be asked just now, so what it would refuse is not known. Try again in a few minutes.",
   addHeading: "Add to the pipeline",
+  // The prototype's "How to build a pipeline" (s:mappings:4; dfl 001), its four steps in the words of this editor's forms, which work
+  // with scripts off as well as on (`pipeline-editor-how-to.test.ts`).
+  howTo: "How to build a pipeline",
+  howToSteps: [
+    "Add a source: choose it under Sources in What to add.",
+    "Add transformations for cleaning or calculating: they are under Transformations.",
+    "Add the targets: the items and links this pipeline makes. A link is A link between two items.",
+    "Join them with Join two boxes: From the box that feeds, To the box it feeds. A link takes its two items as From item and To item.",
+  ],
+  howToHint: "Select a box to see it here and change it.",
+  // The prototype's editor leaf (dfl 013): one block, its toolbar, the help beside the canvas with the keys under it.
+  pageHeading: "Pipeline editor",
+  blockLabel: "The pipeline editor",
+  pipelineLabel: "Pipeline:",
+  formHeading: "Change the pipeline by form",
+  howToCanvasSteps: [
+    "Add a source: drag it onto the canvas, or press it under Sources.",
+    "Add transformations for cleaning or calculating, from Transformations.",
+    "Add the targets: the items and links this pipeline makes.",
+    "Join them: press the dot on the right of a box, then the dot on the left of the next.",
+  ],
+  keysHeading: "Keys",
+  // dfl 016: the join and link keys in the adviser's words until izi 071 gives the module's own.
+  keys: [
+    "Arrow keys choose a box.",
+    "Enter opens the chosen box here.",
+    "Delete removes it.",
+    "L says each line into it.",
+    "J: hold this box's output (J again for its next column).",
+    "Arrows: choose the box it feeds.",
+    "Enter: join (R: a join's right input).",
+    "K on an item: link it to another item.",
+    "Escape: let go.",
+    "By pointer, drag from one dot to another.",
+  ],
   addLabel: "What to add",
   sources: "Sources",
   transformations: "Transformations",
@@ -52,11 +99,30 @@ export const EDIT_WORDS = {
   listsUnreadable: "The lists this dataset offers could not be read just now, so a Lookup's list cannot be chosen. Try again in a few minutes.",
   settingsHeading: (name: string) => `Settings of ${name}`,
   apply: "Apply step settings",
-  remove: "Remove selected",
+  /** dfl 021: the panel's one row shows the first word; the rest is said to a screen reader, so the button's name is `apply` whole. */
+  applyShown: "Apply",
+  applyRest: " step settings",
+  // The design's words for the window on the right (batch 1, slice 17).
+  remove: "Remove from the canvas",
+  /** dfl 021: as `applyShown`: "Remove" is shown, the button's name is `remove` whole. */
+  removeShown: "Remove",
+  removeRest: " from the canvas",
   save: "Save the pipeline",
+  // dfl 011 (trial 94: 82 to 86 Tabs to the canvas, every palette button first): the GOV.UK skip link at the top of the editor.
+  skipToDrawing: "Skip to the drawing",
+  // The prototype's Finish (dfl 006): the same save as Save the pipeline, then the dataset map with this pipeline chosen.
+  finish: "Finish and return to the dataset map",
   discard: "Discard changes",
   saved: "The pipeline is saved.",
   noSettings: "This step's settings are not set by form here yet.",
+  // dfl 009: the steps with nothing to set here say where it is set (trial 92).
+  whereSource: "A source's file, its marking and how often it is read are set on its own page.",
+  whereProfile: "The profile is read from the source's rows: see the source's profile on its own page.",
+  sourcesLink: "Sources",
+  whereMap: "Each item's fields are mapped from its columns here:",
+  whereMapNone: "Each item's fields are mapped from its columns here, once the pipeline has an item: add one below.",
+  whereLoad: "Where each row is written, and what is held back, is set in the load rules.",
+  loadRulesLink: "Load rules",
   condition: (n: number) => `Condition ${n}`,
   column: (n: number) => `Column ${n}`,
   nameIt: (n: number) => `Name it (optional) ${n}`,
@@ -75,6 +141,10 @@ export const EDIT_WORDS = {
   addedAlone: (what: string) => `Added ${what}.`,
   removed: (what: string) => `Removed ${what}.`,
   lined: (from: string, to: string) => `Joined ${from} to ${to}.`,
+  // A line from a column's dot (dfl 017; the owner's option (b)): the line and the column in one change.
+  readsColumn: (to: string, from: string, column: string) => `${to} now reads ${from}, column ${column}.`,
+  setColumnsInSettings: "Set its columns in the step's settings.",
+  noSuchColumn: (box: string, column: string) => `${box} has no column ${column}, so nothing has changed.`,
   unlined: (from: string, to: string) => `Removed the line from ${from} to ${to}.`,
   removeBranch: (label: string) => `${label} is part of a source's branch: remove the source instead.`,
   notOffered: (label: string) => `${label}: that is not one the Studio offers, so the step was not changed.`,
@@ -115,8 +185,13 @@ export const EDIT_WORDS = {
   lineToLabel: "To",
   lineSide: "Which side (for a Join)",
   lineAdd: "Add the line",
-  linesIn: "Lines into this step",
-  unline: "Remove this line",
+  // A template literal: the build's import check reads the word before a quoted string as an import (buildLayout.test.ts).
+  linesIn: `Joined from`,
+  unline: "Remove join",
+  previewHeading: "Preview at this step",
+  definition: "Definition",
+  definitionLink: "Open the pipeline's definition",
+  definitionNote: "The whole pipeline, its steps and the lines between them, as the Studio keeps them.",
   noLinesIn: "Nothing feeds this step yet.",
   notABox: "That box is not in this pipeline.",
   lineFrom: (from: string, to: string) => `A line from ${from} to ${to} is refused: a line starts from a source or a step.`,
@@ -125,7 +200,7 @@ export const EDIT_WORDS = {
   sideNeeded: (to: string) => `${to} reads two boxes: choose its left or its right side for the line.`,
   already: (from: string, to: string) => `${to} already reads ${from}.`,
   replaced: (to: string, was: string, now: string) => `${to} read ${was}; it now reads ${now}.`,
-  viewer: "To change this pipeline you need the editor's level on this case.",
+  viewer: "You may not change this pipeline: it needs rights you do not hold.",
   deployed: "This pipeline is deployed, so it is not changed here: open a new version of it to change it.",
   refused: "This pipeline is no longer one of this dataset's, so it was not saved.",
   notSent: "The pipeline could not be saved just now. Nothing has changed. Try again in a few minutes.",
@@ -442,8 +517,8 @@ export function editAsSql(graph: PipelineGraph, id: string): Edited {
 }
 
 /** Check SQL: the sandbox's gate on one SQL step of the copy (`POST …/sql-check`), in its words. Nothing is saved or run. */
-export async function sqlCheckOf(conduit: Conduit, at: { caseId: string; pipelineId: string }, graph: PipelineGraph, step: string): Promise<{ problems: string[] } | { refused: string }> {
-  const answer = await ask(conduit, { method: "POST", path: v1("investigations", at.caseId, "ingest", "recipes", at.pipelineId, "sql-check"), json: { pipeline: graph, step } });
+export async function sqlCheckOf(conduit: Conduit, at: { datasetId: string; pipelineId: string }, graph: PipelineGraph, step: string): Promise<{ problems: string[] } | { refused: string }> {
+  const answer = await ask(conduit, { method: "POST", path: v1("datasets", at.datasetId, "ingest", "recipes", at.pipelineId, "sql-check"), json: { pipeline: graph, step } });
   const p = answer.json;
   if (answer.status === 200 && isObject(p) && Array.isArray(p["problems"]) && p["problems"].every((x) => typeof x === "string")) return { problems: p["problems"] as string[] };
   const detail = isObject(p) && isObject(p["detail"]) ? p["detail"] : {};
@@ -504,6 +579,23 @@ export function lineTo(graph: PipelineGraph, fromId: unknown, toId: unknown, sid
   return { graph: withStepRecord(graph, to.id, c), changed: true, notice: null, open: to.id, refused: false, ...(said === undefined ? {} : { said }) };
 }
 
+/**
+ * The column a line from a column's dot carries (dfl 017), set on the step it now feeds, as that step's drawer would set it: a
+ * Lookup's Match on column, the column a Derive reads (a Concatenate gains it). A step that reads no single column (join, union,
+ * sql, dedupe, filter, fuzzy match) is left as the line made it, and `set` is false.
+ */
+export function columnInto(graph: PipelineGraph, toId: string, column: string): { graph: PipelineGraph; set: boolean } {
+  const to = nodeOf(graph, toId);
+  if (to === undefined || (to.kind !== "lookup" && to.kind !== "derive")) return { graph, set: false };
+  const c = { ...(to.config ?? {}) } as Record<string, unknown>;
+  if (to.kind === "lookup") c["on"] = column;
+  else {
+    const had = Array.isArray(c["columns"]) ? (c["columns"] as unknown[]).filter((x): x is string => typeof x === "string" && x !== "") : [];
+    c["columns"] = c["operation"] === "concat" ? (had.includes(column) ? had : [...had, column]) : [column];
+  }
+  return { graph: withStepRecord(graph, toId, c), set: true };
+}
+
 /** Remove the line from `fromId` into the step `toId`: the step then reads nothing on that side, which the gate names. */
 export function unlineFrom(graph: PipelineGraph, toId: string, fromId: string): Edited {
   const to = nodeOf(graph, toId);
@@ -528,10 +620,10 @@ export function linesInto(graph: PipelineGraph, toId: string): { from: string; n
 /** A box's columns, as the person may read them: a step's from its staging preview, the pipeline's own source's from its sample. */
 export type Columns = { kind: "known"; columns: string[] } | { kind: "withheld" } | { kind: "unknown" };
 
-export async function columnsOf(conduit: Conduit, at: { caseId: string; pipelineId: string }, graph: PipelineGraph, box: string): Promise<Columns> {
+export async function columnsOf(conduit: Conduit, at: { datasetId: string; pipelineId: string }, graph: PipelineGraph, box: string): Promise<Columns> {
   const node = nodeOf(graph, box);
   if (node === undefined) return { kind: "unknown" };
-  const base = ["investigations", at.caseId, "ingest", "recipes", at.pipelineId];
+  const base = ["datasets", at.datasetId, "ingest", "recipes", at.pipelineId];
   if (isStaging(node)) {
     const answer = await ask(conduit, { method: "POST", path: v1(...base, "staging-preview"), json: { pipeline: graph, step: box } });
     const p = answer.json;
@@ -564,12 +656,12 @@ async function ask(conduit: Conduit, call: Parameters<Conduit>[0]): Promise<{ st
 export type Gate = { kind: "list"; problems: string[] } | { kind: "notAsked" } | { kind: "failed" };
 
 /** What the save gate would refuse in the working copy, asked of the staging preview for its last step; never asked with none. */
-export async function gateOf(conduit: Conduit, at: { caseId: string; pipelineId: string }, graph: PipelineGraph): Promise<Gate> {
+export async function gateOf(conduit: Conduit, at: { datasetId: string; pipelineId: string }, graph: PipelineGraph): Promise<Gate> {
   const steps = nodes(graph).filter(isStaging);
   const read = new Set(steps.flatMap(stepInputs));
   const last = steps.find((s) => !read.has(s.id)) ?? steps.at(-1);
   if (last === undefined) return { kind: "notAsked" };
-  const answer = await ask(conduit, { method: "POST", path: v1("investigations", at.caseId, "ingest", "recipes", at.pipelineId, "staging-preview"), json: { pipeline: graph, step: last.id } });
+  const answer = await ask(conduit, { method: "POST", path: v1("datasets", at.datasetId, "ingest", "recipes", at.pipelineId, "staging-preview"), json: { pipeline: graph, step: last.id } });
   const p = answer.json;
   // A copy with an expert step the saved pipeline does not hold, for a person without the right: the Conduit's refusal, in its words.
   if (answer.status === 403 && isObject(p) && Array.isArray(p["problems"]) && p["problems"].every((x) => typeof x === "string")) return { kind: "list", problems: p["problems"] as string[] };
@@ -631,12 +723,12 @@ export type Saved = { kind: "saved" } | { kind: "refused"; problems: string[] } 
  */
 export async function savePipeline(
   conduit: Conduit,
-  at: { caseId: string; pipelineId: string },
+  at: { datasetId: string; pipelineId: string },
   graph: PipelineGraph,
   base: string,
   template?: { now: unknown; base: string; unmapped?: unknown[] },
 ): Promise<Saved> {
-  const recipe = v1("investigations", at.caseId, "ingest", "recipes", at.pipelineId);
+  const recipe = v1("datasets", at.datasetId, "ingest", "recipes", at.pipelineId);
   const now = await ask(conduit, { path: recipe });
   if (now.status !== 200 || !isObject(now.json)) return { kind: "refused", problems: now.status === 401 ? [EDIT_WORDS.ended] : now.status === 403 || now.status === 404 ? [EDIT_WORDS.refused] : [EDIT_WORDS.notSent] };
   let started: unknown;

@@ -1,0 +1,31 @@
+{#- A case's documents list (0.7.5 group 4), drawn on the server and complete without a script: the hint, then each Document the reader may
+    read as a link to its reader page with its kind and the day it was added, newest first, as the route sent them; the case's own
+    words when there are none. The words are `server/views/caseDocumentsWords.ts`'s. -#}
+{% extends "layout.njk" %}
+{% from "ui/table.njk" import table %}
+{% from "ui/emptyState.njk" import emptyState %}
+{% block content %}
+{% if view.kind == "list" %}
+<h1>{{ words.heading }}</h1>
+<p>{{ words.hint }}</p>
+{% if view.rows.length %}
+{% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
+{% set rows = [] %}{% for r in view.rows %}
+{% set named %}<a href="{{ r.href }}">{{ r.name }}</a>{% endset %}
+{% set rows = (rows.push([{ html: named }, { text: r.kind }, { text: r.marking }, { text: r.by }, { text: r.added }]), rows) %}{% endfor %}
+{{ table({ caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% else %}
+{{ emptyState({ text: words.empty }) }}
+{% endif %}
+{% if view.add %}<p><a href="{{ view.add }}">{{ words.add }}</a></p>
+{% endif %}<p><a href="{{ view.toCase }}">{{ words.toCase }}</a></p>
+{% elif view.kind == "ended" %}
+<h1>{{ words.unreadable }}</h1>
+<div class="govuk-error-summary" role="alert"><p>{{ ended }}</p></div>
+<p><a href="/">{{ words.back }}</a></p>
+{% else %}
+<h1>{{ words.unreadable }}</h1>
+<p role="alert">{{ words.unreadable }}</p>
+<p><a href="{{ view.toCase }}">{{ words.toCase }}</a></p>
+{% endif %}
+{% endblock %}

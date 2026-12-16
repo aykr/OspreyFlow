@@ -4,16 +4,16 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-import { CASE_ID, PIPELINE_ID } from "../support/pipelineEditorConduit.js";
+import { CASE_ID, DATASET, PIPELINE_ID } from "../support/pipelineEditorConduit.js";
+import { focusThenEnter } from "./focusThenEnter.js";
 
 /** The walk both files make: the step's drawer opened, Close and Preview reached, and back to the step by Close. */
 export async function drawerWalk(page: Page, base: string): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
-  await page.goto(`${base}/studio/pipelines?case=${CASE_ID}&pipeline=${PIPELINE_ID}`);
+  await page.goto(`${base}/studio/pipelines?dataset=${DATASET}&pipeline=${PIPELINE_ID}`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Supplier orders");
-  const join = page.getByRole("link", { name: /^Step \d+ Join Orders with suppliers$/ });
-  await join.focus();
-  await page.keyboard.press("Enter");
+  const join = page.getByRole("link", { name: /^Step \d+ Orders with suppliers Join$/ });
+  await focusThenEnter(page, join);
   await expect(page).toHaveURL(/&step=join_suppliers#drawer$/);
   // The address's fragment is a focusable place (tabindex -1, never a tab stop), so the browser gives it focus: Tab goes on from it.
   await expect(page.locator(":target")).toBeFocused();
@@ -34,12 +34,11 @@ export async function drawerWalk(page: Page, base: string): Promise<void> {
   await expect(page.getByRole("complementary")).toHaveCount(0);
   // Back at the step's own place: the next Tab is the step itself.
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: /^Step \d+ Join Orders with suppliers$/ })).toBeFocused();
+  await expect(page.getByRole("link", { name: /^Step \d+ Orders with suppliers Join$/ })).toBeFocused();
 
   // An item the pipeline makes, the same way.
   const item = page.getByRole("link", { name: "Item 1 Item Organisation" });
-  await item.focus();
-  await page.keyboard.press("Enter");
+  await focusThenEnter(page, item);
   await expect(page).toHaveURL(/&item=1#drawer$/);
   // The address's fragment is a focusable place (tabindex -1, never a tab stop), so the browser gives it focus: Tab goes on from it.
   await expect(page.locator(":target")).toBeFocused();
@@ -58,9 +57,8 @@ export async function drawerWalk(page: Page, base: string): Promise<void> {
 /** PD36 and PD37: Tab to Definition, Enter; Tab into the field, type, Tab to Save the definition, Enter; the banner read. */
 export async function definitionWalk(page: Page, base: string): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
-  await page.goto(`${base}/studio/pipelines?case=${CASE_ID}&pipeline=${PIPELINE_ID}`);
-  await page.getByRole("link", { name: "Definition", exact: true }).focus();
-  await page.keyboard.press("Enter");
+  await page.goto(`${base}/studio/pipelines?dataset=${DATASET}&pipeline=${PIPELINE_ID}`);
+  await focusThenEnter(page, page.getByRole("link", { name: "Definition", exact: true }));
   await expect(page).toHaveURL(/&view=definition#definition$/);
   await expect(page.locator(":target")).toBeFocused();
   await page.keyboard.press("Tab");
@@ -79,7 +77,7 @@ export async function definitionWalk(page: Page, base: string): Promise<void> {
 /** PD25 and PD26: from a step's drawer, Enter on Preview, the rows read as a table, and Tab to Settings, which goes back. */
 export async function previewWalk(page: Page, base: string): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
-  await page.goto(`${base}/studio/pipelines?case=${CASE_ID}&pipeline=${PIPELINE_ID}&step=orders#drawer`);
+  await page.goto(`${base}/studio/pipelines?dataset=${DATASET}&pipeline=${PIPELINE_ID}&step=orders#drawer`);
   await expect(page.locator(":target")).toBeFocused();
   const drawer = page.getByRole("complementary", { name: "The drawer of Orders" });
   await page.keyboard.press("Tab");

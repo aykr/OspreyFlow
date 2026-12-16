@@ -32,8 +32,8 @@ afterEach(async () => {
 
 const ME = "alice-1";
 const ELSE = "bob-2";
-const MODEL = `/studio/model?case=${CASE_ID}`;
-const VIEW = `/studio/model?case=${CASE_ID}&view=make-live`;
+const MODEL = `/studio/model?dataset=${DATASET}`;
+const VIEW = `/studio/model?dataset=${DATASET}&view=make-live`;
 const REFUSED = "The domain model is not available to you: it needs rights you do not hold, or the dataset is not one of yours.";
 const NEVER = "Loaded data is never rewritten: what is already in the graph stays as it was loaded.";
 const NO_OWNER = "Name who answers for this dataset: tick yourself, or give a team.";
@@ -57,6 +57,7 @@ function version(over: Partial<FakeModel>): FakeModel {
     reference_lists: [],
     created_at: "2026-11-28T09:30:00Z",
     created_by: ELSE,
+    created_by_name: "Bob Brown",
     made_live_at: null,
     made_live_by: null,
     reverted_from: null,
@@ -94,7 +95,7 @@ async function make(seed: Seed = {}, over: Parameters<typeof person>[0] = {}): P
 const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
 /** The Studio's place block: what this page draws beyond the frame. */
 function placeOf(html: string): string {
-  const found = /<div class="studio-place">([\s\S]*?)<\/div>\s*(?:<\/main>|$)/.exec(strip(html));
+  const found = /<div class="studio-place">([\s\S]*?)<\/div>\s*<div class="studio-after">/.exec(strip(html));
   return found ? (found[1] as string) : "";
 }
 const summaryOf = (html: string): string => textOf(/<div class="govuk-error-summary" role="alert">([\s\S]*?)<\/div><\/div>/.exec(html)?.[1] ?? "");
@@ -103,7 +104,7 @@ const impactReads = (w: World) => w.conduit.calls.filter((c) => c.method === "GE
 const makes = (w: World) => w.conduit.calls.filter((c) => c.method === "POST" && c.path.endsWith("/model/make-live"));
 const formOf = (html: string): string => /<form method="post" action="\/studio\/model" id="make-live"[\s\S]*?<\/form>/.exec(html)?.[0] ?? "";
 const makeLive = (w: World, fields: Record<string, string> = {}, csrf?: string | false) =>
-  w.post("/studio/model", { case: CASE_ID, action: "make-live", version: "4", ...fields }, csrf);
+  w.post("/studio/model", { dataset: DATASET, action: "make-live", version: "4", ...fields }, csrf);
 
 /** The summary list's rows, as key and value. */
 function listOf(html: string): Record<string, string> {
@@ -119,17 +120,17 @@ describe("Make live on the GOV.UK Model page (Scenario ML)", () => {
     const w = await make({}, { pipelines: [{ recipe_id: "r-depots", version: 2, status: "published", label: "Depot deliveries", dataset_id: DATASET, owning_unit: "unit-1", created_by: ME, created_at: "2026-11-02T10:00:00Z", source_location: "depots.csv" }] });
     const model = await w.get(MODEL);
     expect(model.status).toBe(200);
-    const link = /<a class="govuk-link" href="([^"]*)">Make this draft live<\/a>/.exec(placeOf(model.text));
+    const link = /<a href="([^"]*)" role="button" draggable="false" class="govuk-button">Make live<\/a>/.exec(placeOf(model.text));
     expect(link?.[1]?.replace(/&amp;/g, "&")).toBe(VIEW);
 
     const res = await w.get(VIEW);
     expect(res.status).toBe(200);
-    expect(res.text).toMatch(/<html lang="en-GB" data-tree="govuk">/);
+    expect(res.text).toMatch(/<html lang="en-GB" class="govuk-template" data-tree="govuk" data-brand="govuk">/);
     const place = placeOf(res.text);
     const text = textOf(place);
     expect(text).toContain("Make version 4 live");
     expect(text).toContain("Version 4 becomes live; version 3 becomes a previous version.");
-    expect(text).toContain(`The draft is version 4, opened by ${ELSE}`);
+    expect(text).toContain(`The draft is version 4, opened by Bob Brown`);
     expect(listOf(place)).toEqual({
       "Packs added": "None",
       "Packs removed": "None",
@@ -280,7 +281,8 @@ describe("Make live on the GOV.UK Model page (Scenario ML)", () => {
     const denied = await make({}, { datasetsDenied: [DATASET] });
     const theirs = await denied.get(VIEW);
     const ghost = await make({}, { cases: [caseRow({ dataset_ids: ["no-such-ds"], datasets: [DATASET_NAME] })], datasetsDenied: ["no-such-ds"] });
-    const nowhere = await ghost.get(VIEW);
+    // (It asks for a dataset its unit's list holds, which the Conduit refuses: one not in the list is the frame's own refusal, R102.)
+    const nowhere = await ghost.get(VIEW.replace(DATASET, "no-such-ds"));
     for (const page of [theirs, nowhere]) {
       expect(textOf(placeOf(page.text))).toContain(REFUSED);
       expect(placeOf(page.text)).not.toMatch(/SUPPLIES|Make version/);
@@ -333,14 +335,4 @@ describe("Make live on the GOV.UK Model page (Scenario ML)", () => {
     expect(text).not.toMatch(/\brecipe|target model/i);
   });
 
-  it("the view is the GOV.UK tree's alone: the Default tree draws the Model page and refuses the action", async () => {
-    const w = await world(person({ id: ME }), [], {});
-    open.push(w);
-    w.conduit.models.set(DATASET, { live: LIVE(), draft: DRAFT() });
-    const res = await w.get(VIEW);
-    expect(res.text).not.toContain("Make version 4 live");
-    expect(impactReads(w)).toEqual([]);
-    expect((await makeLive(w)).status).toBe(400);
-    expect(makes(w)).toEqual([]);
-  });
 });

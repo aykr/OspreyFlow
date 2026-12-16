@@ -19,6 +19,9 @@ export type Passage = PassagePart[];
 export type Date = string | null;
 export type Datasets = string[];
 export type IsDocument = boolean;
+export type Marking = string;
+export type OnGraph = "yes" | "no" | "added";
+export type Held = boolean;
 
 export interface SearchResult {
   node_ids: NodeIds;
@@ -28,6 +31,9 @@ export interface SearchResult {
   date?: Date;
   datasets?: Datasets;
   is_document: IsDocument;
+  marking: Marking;
+  on_graph?: OnGraph;
+  held?: Held;
   [k: string]: unknown;
 }
 export interface SearchMatch {

@@ -198,12 +198,76 @@ async def read_tables(
     return datasets, chosen, domains, with_a_model
 
 
+async def seed_demo_history(
+    dataset_ids: Sequence[str],
+    *,
+    store: Any,
+    pack_versions: Mapping[str, int],
+    write: bool,
+    say: Callable[[str], None] = print,
+) -> list[str]:
+    """izi 056 (Load data's Proposals and versions page needs something to show): a second
+    version, live, for each named dataset that holds exactly version 1. Synthetic, in the same
+    shapes as `seed`: the draft is the live model's packs with one more pack the deployment's
+    ontology carries, so the Versions table's "What changed" has a line. A dataset with no model,
+    with more than one version already, or with no further pack to add is left as it is and
+    named. Returns the datasets given a version 2."""
+    through = _Recording(store, []) if write else DryRun([])
+    seeder = Principal(id=ACTOR, clearance="OFFICIAL", org_unit="")
+    made: list[str] = []
+    for dataset_id in dataset_ids:
+        held = [m for m in await store.versions(dataset_id) if m.state in ("live", "previous")]
+        live = await store.live(dataset_id)
+        if live is None or len(held) != 1 or live.version != 1:
+            say(f"  {dataset_id}: not exactly version 1 live, left as it is")
+            continue
+        more = sorted(p for p in pack_versions if p not in live.packs)
+        if not more:
+            say(f"  {dataset_id}: no further pack to add, left as it is")
+            continue
+        packs = {**live.packs, more[0]: pack_versions[more[0]]}
+        await through.open_draft(dataset_id, seeder)
+        await through.save_draft(dataset_id, TargetModelDraftInput(packs=packs), seeder)  # type: ignore[misc]
+        await through.make_live(dataset_id, 2, seeder)
+        made.append(dataset_id)
+        say(f"  {dataset_id}: version 2, live, adds {more[0]}")
+    return made
+
+
+async def seed_demo_proposals(
+    case_ids: Sequence[str],
+    *,
+    propose: Callable[[str], Any],
+    write: bool,
+    say: Callable[[str], None] = print,
+) -> list[str]:
+    """izi 056: one open link-type proposal ("Works with", Person to Organisation) from each
+    named case that reads the dataset, through `propose(case_id)` (the caller's
+    `LinkTypeService.propose`, as a demo analyst, so it is made the way an analyst makes one and
+    the dataset is the case's own). A dry run makes none. Returns the cases named."""
+    made: list[str] = []
+    for case_id in case_ids:
+        if write:
+            await propose(case_id)
+        made.append(case_id)
+        verb = "proposed" if write else "would propose"
+        say(f"  {case_id}: {verb} Works with (Person to Organisation)")
+    return made
+
+
 def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="python -m scripts.seed_target_models", description=__doc__.splitlines()[0]
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="Say what it would do; write nothing."
+    )
+    parser.add_argument(
+        "--demo-history",
+        nargs="+",
+        metavar="DATASET_ID",
+        default=[],
+        help="Also give each named dataset that holds only version 1 a second version, live.",
     )
     return parser.parse_args(argv)
 
@@ -233,6 +297,10 @@ async def _main(argv: list[str] | None = None, *, dsn: str | None = None) -> int
             datasets, chosen, domains, with_a_model,
             store=store, pack_versions=pack_versions, write=write,
         )  # fmt: skip
+        if args.demo_history and store is not None:
+            await seed_demo_history(
+                args.demo_history, store=store, pack_versions=pack_versions, write=write
+            )
     finally:
         if store is not None:
             await store.close()

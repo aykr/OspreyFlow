@@ -11,7 +11,6 @@ routes:
   - /help
   - /admin
   - /reports
-  - /packs/trends
   - /cases
   - /cases/boards
   - /alert-queue
@@ -30,7 +29,6 @@ routes:
   - /cases/sites
   - /reports/data-feeds
   - /alerts
-  - /packs
   - /reports/published
   - /rules
   - /watches
@@ -38,6 +36,7 @@ routes:
   - /reports/trends
   - /studio
   - /studio/releases
+  - /studio/publish-export
   - /studio/dataset-map
   - /studio/model
   - /studio/model/proposals
@@ -47,6 +46,7 @@ routes:
   - /studio/runs/promotions
   - /studio/runs/drawn-merge
   - /studio/runs/external
+  - /studio/cloud-storage
   - /studio/verify
   - /studio/sources
   - /cases/timeline
@@ -56,9 +56,16 @@ routes:
   - /cases/paths
   - /cases/patterns
   - /studio/screening-lists
+  - /studio/step-guide
   - /studio/connect
   - /studio/pipelines/canvas
   - /studio/pipelines/map
   - /studio/pipelines/preview
   - /cases/assessment
   - /cases/history
+  - /reports/canvas
+  - /cases/submitted
+  - /cases/documents
+  - /help/walkthrough
+  - /help/walkthrough/picture
+  - /studio/review-submitted

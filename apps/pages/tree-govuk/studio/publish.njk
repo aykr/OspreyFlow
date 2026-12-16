@@ -5,6 +5,8 @@
     words are `server/views/publishWords.ts`'s; the form's address is the module's (`dv.action`). -#}
 {% extends "studio/frame.njk" %}
 {% from "studio/rights.njk" import gated %}
+{% from "studio/pipeline-picker.njk" import pipelinePicker %}
+{% from "ui/select.njk" import select as pipelineSelect %}
 {% block place %}
 {% if dv.kind == "none" %}{% if dv.problem %}<p class="govuk-body">{{ dv.problem }}</p>{% endif %}
 {% elif dv.kind == "refused" %}
@@ -12,9 +14,9 @@
 {% elif dv.kind == "unreadable" %}
 <div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ dv.problem }}</p></div></div>
 {% elif dv.kind == "pipelines" %}
-<h2 class="govuk-heading-l">{{ dw.heading }}</h2>
+{#- The page's name is the frame's h1 (hand-off 025): said once. -#}
 {% if dv.pipelines | length %}<p class="govuk-body">{{ dw.choose }}</p>
-<ul class="govuk-list">{% for p in dv.pipelines %}<li><a class="govuk-link" href="{{ p.href }}">{{ p.text }}</a></li>{% endfor %}</ul>
+{{ pipelinePicker(dv.pipelines, dw.picker) }}
 {% else %}<p class="govuk-body">{{ dw.noPipelines }}</p>
 {% endif %}
 {% else %}{% set d = dv.draft %}
@@ -23,8 +25,15 @@
 <div class="govuk-notification-banner__content"><p class="govuk-notification-banner__heading">{{ dv.banner[0] }}</p>{% if dv.banner | length > 1 %}<ul class="govuk-list">{% for line in dv.banner.slice(1) %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}</div>
 </div>
 {% endif %}
-<p class="govuk-body"><a class="govuk-link" href="{{ dv.back }}">{{ dw.back }}</a></p>
-<h2 class="govuk-heading-l">{{ dw.heading }} <span class="govuk-caption-m">{{ d.label }}</span></h2>
+{#- sol2 006: one Pipeline choice (a GET form, so it works without a script), not a list of links; the open pipeline is selected. -#}
+{% if dv.choices | length %}<form method="get" action="{{ dv.action }}" novalidate>
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
+{% set pipelineItems = [] %}{% for c in dv.choices %}{% set pipelineItems = (pipelineItems.push({ value: c.id, text: c.name, selected: c.selected }), pipelineItems) %}{% endfor %}
+{{ pipelineSelect({ name: "pipeline", id: "run-pipeline", label: dw.pipelineLabel, items: pipelineItems }) }}
+<button type="submit" class="govuk-button govuk-button--secondary">{{ dw.choosePipeline }}</button>
+</form>
+{% endif %}
+<h2 class="govuk-heading-m">{{ d.label }}</h2>
 <p class="govuk-body"><strong class="govuk-tag">{{ dv.status }}</strong></p>
 {% if dv.problem %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ dv.problem }}</p></div></div>
 {% endif %}
@@ -34,7 +43,7 @@
 {% endif %}
 {% if d.status == "draft" %}<form method="post" action="{{ dv.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="pipeline" value="{{ dv.pipelineId }}">
 <div class="govuk-button-group">
 {{ gated(dw.deployAs(d.version), dv.why.deploy, "deploy", "action", "deploy") }}
@@ -45,14 +54,14 @@
 {% elif d.status == "published" %}<p class="govuk-body">{{ dw.runReads }}</p>
 <form method="post" action="{{ dv.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="pipeline" value="{{ dv.pipelineId }}">
-{{ gated(dw.runNow, dv.why.run, "run", "action", "run") }}
+{{ gated(dw.testLoad, dv.why.testLoad, "test-load", "action", "test-load") }}
 </form>
 {% endif %}
 {% if d.status == "published" or d.status == "flagged" %}<form method="post" action="{{ dv.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="pipeline" value="{{ dv.pipelineId }}">
 <button type="submit" class="govuk-button govuk-button--secondary" name="action" value="reopen"{% if dv.why.reopen %} disabled aria-describedby="why-reopen"{% endif %}>{{ dw.reopen }}</button>
 {% if dv.why.reopen %}<p id="why-reopen" class="govuk-hint" data-why-not>{{ dv.why.reopen }}</p>{% endif %}
@@ -70,7 +79,7 @@
 {% endif %}
 <form method="post" action="{{ dv.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="pipeline" value="{{ dv.pipelineId }}">
 <input type="hidden" name="drawn" value="{{ sf.kind }}">
 <fieldset class="govuk-fieldset"{% if s.why.schedule %} disabled aria-describedby="why-schedule"{% endif %}>
@@ -103,12 +112,14 @@
 </form>
 {% if s.pause %}<form method="post" action="{{ dv.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="pipeline" value="{{ dv.pipelineId }}">
 <button type="submit" class="govuk-button govuk-button--secondary" name="action" value="{{ s.pause }}"{% if s.why.update %} disabled aria-describedby="why-pause"{% endif %}>{{ sw.pause if s.pause == "pause" else sw.resume }}</button>
 {% if s.why.update %}<p id="why-pause" class="govuk-hint" data-why-not>{{ s.why.update }}</p>{% endif %}
 </form>
 {% endif %}
+{#- sol2 004: External orchestration and quota has no menu leaf; it is reached from here. Its page and route are unchanged. -#}
+<p class="govuk-body"><a class="govuk-link" href="/studio/runs/external?dataset={{ f.datasetId | urlencode }}&amp;pipeline={{ dv.pipelineId | urlencode }}">{{ sw.externalLink }}</a></p>
 {% endif %}
 {% endif %}
 {% endif %}

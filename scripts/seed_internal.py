@@ -114,6 +114,10 @@ class Dataset:
     #: The seed's own mid-demo file steps, run as the PID's `--release-batch-2` is, leaving the
     #: Conduit running (Operation Ledger's monitoring week, ADR-108 Amendment 5).
     mid_demo_steps: tuple[str, ...] = ()
+    #: WP-DEMO (R113; ADR-146 Amendment 9): a seed run after the pack's own, in the same stopped
+    #: window, for the pack's case: its alert rules, written by the demo admin and deployed by the
+    #: demo analyst (`scripts.seed_demo_rules`).
+    after_seed: str | None = None
 
     @property
     def needs_checkout(self) -> bool:
@@ -163,9 +167,13 @@ DATASETS: dict[str, Dataset] = {
     # Studio's own engine from files the seed writes into the dataset's folder of the ingest root.
     "prison-intelligence": Dataset(
         script="scripts.seed_pid",
-        case_name="Prison Intelligence Dataset (synthetic demo)",
+        case_name="Fenwick Moor throw-overs",
         highest_marking="OFFICIAL",
         rehearsal=True,
+        # Chapter 12's files (R38), listed as `--release-batch-2` lists chapter 9's.
+        mid_demo_steps=("--release-chapter-12",),
+        # The pages review's S6 (WP-DEMO): one alert rule deployed and one draft, in the demo case.
+        after_seed="scripts.seed_demo_rules",
     ),
     # ADR-127 Amendment 40: the scale cohort, written straight from the plan (no Studio recipes, no
     # load record), so not a rehearsal; its edges go in bulk.
@@ -191,17 +199,11 @@ DATASETS: dict[str, Dataset] = {
         data_folder=PUBLIC_DATA,
         judged_when_staged=True,
     ),
-    # ADR-114 Amendment 23: real data, an optional download each user makes and accepts.
-    "enron": Dataset(
-        script="scripts.seed_enron",
-        case_name="Enron corpus (real data, this machine only)",
-        highest_marking="OFFICIAL",
-        data_folder="Enron_Mails",
-        real_dataset="enron",
-        bulk=True,
-        rewrites_links=True,
-    ),
 }
+
+
+#: The Conduit's address inside the deployment's network, where a one-shot container reaches it.
+CONDUIT_INTERNAL_URL = "http://api:8000"
 
 
 def _checkout_mounts(repo_root: Path, code: Sequence[tuple[Path, str]] = ()) -> list[str]:
@@ -465,7 +467,7 @@ def _lookup_unit(directory: Path, username: str) -> str:
     if not units:
         raise SeedRefused(
             f"{username} has no unit in the identity provider, so the case could not be made "
-            f"where {username} would see it. Set one in Admin, People and roles and try again"
+            f"where {username} would see it. Set one in Admin, People and try again"
         )
     return str(units[0])
 
@@ -511,14 +513,29 @@ def seed_internal(
     case_domains: Sequence[str] | None = None,
     public_id: str | None = None,
     revert_load: tuple[str, str] | None = None,
+    complete: bool = False,
+    examples_only: bool = False,
 ) -> list[str]:
     """Return the seed report, one line each. Raises `SeedRefused` before starting anything.
+
+    `complete` (prison-intelligence alone; plan v4.3 Step 0, the owner's ruling (b) of 13 December
+    2026) seeds the pack with its worked examples, all through the product's routes as the demo
+    personas: the case and files first (`--until-scope`), the domain model's versions 1 to 3 made
+    live (`play_pid_chapters --chapter model`), the rest of the seed, then chapters 9 and 12 and
+    the examples (`--chapter 9 --chapter 12 --chapter examples`). The Conduit is left running.
 
     `case_domains` (ADR-138: a starter's) are the domain packs the case is set to while nobody has
     chosen, instead of the seed's own. `public_id` names the public dataset `public` loads."""
     if dataset not in datasets:
         raise SeedRefused(f"unknown dataset {dataset!r}; known: {', '.join(sorted(datasets))}")
     spec = datasets[dataset]
+    if (complete or examples_only) and dataset != "prison-intelligence":
+        raise SeedRefused(
+            f"{'--complete' if complete else '--examples-only'} is only built for "
+            "prison-intelligence"
+        )
+    if complete and examples_only:
+        raise SeedRefused("--complete and --examples-only are run one at a time")
     public_args: list[str] = []
     if (dataset == "public") != (public_id is not None):
         raise SeedRefused("--public-id goes with the dataset public, and public needs it")
@@ -694,10 +711,28 @@ def seed_internal(
         )
     subs = lookup_subs(directory)
     sharing = _sharing(directory, subs, lookup_unit, required=True)
+    if complete or examples_only:
+        missing = [
+            name for name, subject in (
+                ("demo administrator", DEMO_ADMIN_SUBJECT),
+                ("demo analyst", DEMO_ANALYST_SUBJECT),
+                ("demo engineer", DEMO_ENGINEER_SUBJECT),
+            ) if subject not in subs
+        ]  # fmt: skip
+        if missing:
+            raise SeedRefused(
+                f"--complete plays its examples as the demo personas, and this deployment has no "
+                f"{' or '.join(missing)}; nothing was started"
+            )
 
     compose = _compose(directory / "compose.yaml")
     running = api_running(compose)
-    if running and not stop_api:
+    if examples_only and not running:
+        raise SeedRefused(
+            "--examples-only plays the examples through the running Conduit, and it is not "
+            "running: start the deployment first; nothing was started"
+        )
+    if running and not stop_api and not examples_only:
         raise SeedRefused(
             "the Conduit is running, and a seed needs it stopped (DuckDB's exclusive lock). "
             "Run again with --stop-api to stop it for the seed and start it again after; "
@@ -763,14 +798,68 @@ def seed_internal(
         sample = DEFAULT_GRAPH_SAMPLE if graph_fraud_rows is None else graph_fraud_rows
         if sample > 0:
             argv += ["--graph-fraud-rows", str(sample)]
+    # WP-DEMO's alert rules (the pages review's S6): written by the demo admin, deployed by the demo
+    # analyst, never the writer (ADR-146 Amendment 9); without the demo accounts, none, and said.
+    after: list[str] | None = None
+    after_said: str | None = None
+    if spec.after_seed is not None:
+        if DEMO_ADMIN_SUBJECT not in subs or DEMO_ANALYST_SUBJECT not in subs:
+            # The re-check's S-c: an install without the demo accounts (the first admin alone).
+            after_said = "No demo alert rules: they need a second person to deploy them."
+        else:
+            after = [
+                *compose, "run", "--rm", "--no-deps", "--entrypoint", "python", *mounts,
+                *_switch_args(directory), "api", "-m", spec.after_seed,
+                "--case-name", spec.case_name,
+                "--writer", subs[DEMO_ADMIN_SUBJECT], "--deployer", subs[DEMO_ANALYST_SUBJECT],
+                "--unit", sharing.unit,
+            ]  # fmt: skip
+    play = [
+        *compose, "run", "--rm", "--no-deps", "--entrypoint", "python",
+        *_checkout_mounts(repo_root, code_mounts), *_switch_args(directory), "api",
+        "-m", "scripts.play_pid_chapters", "--api-url", CONDUIT_INTERNAL_URL,
+        "--case-name", spec.case_name,
+    ]  # fmt: skip
+    if examples_only:
+        # The worked examples alone, played again over a pack already seeded and played (each is
+        # found first, so nothing is made twice), with the Conduit left running: no seed, no
+        # chapter.
+        return [
+            line.strip()
+            for line in run([*play, "--chapter", "examples"]).splitlines()
+            if line.strip()
+        ]
+    output = ""
+    if complete:
+        # Ruling (b): the case and its files, then the model's versions 1 to 3 through the routes,
+        # before any pipeline is entered, so no pipeline is marked as needing attention.
+        if running:
+            run([*compose, "stop", "api"])
+        try:
+            output += run([*argv, "--until-scope"]) + "\n"
+        finally:
+            run([*compose, "up", "-d", "--wait", "api"])
+        output += run([*play, "--chapter", "model"]) + "\n"
+        running = True
     if running:
         run([*compose, "stop", "api"])
     try:
-        output = run(argv)
+        output += run(argv)
+        if after is not None:
+            output += "\n" + run(after)
     finally:
         if running:
             run([*compose, "up", "-d", "--wait", "api"])
+    if complete:
+        output += "\n" + run(
+            [*play, "--chapter", "9", "--chapter", "12", "--chapter", "examples"]
+        )
     lines = [line.strip() for line in output.splitlines() if line.strip()]
+    if after is not None:
+        lines.append("The demo's alert rules: one deployed by the demo analyst, one draft.")
+    if after_said is not None:
+        print(after_said, flush=True)
+        lines.append(after_said)
     if sharing.note is not None:
         print(sharing.note, flush=True)
         lines.append(sharing.note)
@@ -1121,6 +1210,8 @@ def main(
 
     answer_localhost_with_loopback()
     stop_api = "--stop-api" in args
+    complete = "--complete" in args
+    examples_only = "--examples-only" in args
     replace_graph = "--replace-graph" in args
     replace_events = "--replace-events" in args
     replace_links = "--replace-links" in args
@@ -1263,7 +1354,8 @@ def main(
     if len(names) != 1:
         print(
             f"usage: seed_internal <{'|'.join(sorted(datasets))}> [--stop-api] "
-            "[--replace-graph] [--replace-events] [--replace-links] [--reset-graph-database] "
+            "[--complete | --examples-only] [--replace-graph] [--replace-events] [--replace-links] "
+            "[--reset-graph-database] "
             "[--vault ID] "
             "[--method upsert|bulk] "
             "[--compare-vaults A B] [--spike-bulk-transport [--spike-edges N]] "
@@ -1272,7 +1364,7 @@ def main(
             "[--repair-strays | --restore-missing [--apply] [--repair-limit N]] "
             "[--clear-shared-stores --vault ID [--accept-strays N] [--confirm V:E:N]] "
             "[--reset-live | --release-batch-2 | --publish-reports-fallback | --check] "
-            "[--release-week-2 | --release-list-update | --reset-week-2] "
+            "[--release-week-2 | --release-list-update | --reset-week-2 | --release-chapter-12] "
             "[--revert-load ID --reverted-by YOU --stop-api]",
             file=sys.stderr,
         )
@@ -1282,6 +1374,8 @@ def main(
         seed_internal(
             names[0],
             stop_api=stop_api,
+            complete=complete,
+            examples_only=examples_only,
             replace_graph=replace_graph,
             replace_events=replace_events,
             replace_links=replace_links,

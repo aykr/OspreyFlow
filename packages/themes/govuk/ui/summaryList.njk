@@ -1,0 +1,17 @@
+{#- summaryList: rows [{ key, value or html, action: { href, text, hidden }, note }]; id (optional, the list's own). `hidden` is the action's
+    words for a screen reader alone ("name", read as "Change name"). `note` is plain muted words in the action column, where a link
+    would go (the prototype's "Set at install"): a list with any note is drawn here, in GOV.UK's own markup, since the pack's macro
+    makes every action a link. -#}
+{% from "govuk/components/summary-list/macro.njk" import govukSummaryList %}
+{% macro summaryList(p) -%}
+{% set noted = false %}{% for r in p.rows %}{% if r.note %}{% set noted = true %}{% endif %}{% endfor %}
+{% if noted %}<dl class="govuk-summary-list"{% if p.id %} id="{{ p.id }}"{% endif %}>
+{% for r in p.rows %}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">{{ r.key }}</dt><dd class="govuk-summary-list__value">{% if r.html %}{{ r.html | safe }}{% else %}{{ r.value }}{% endif %}</dd>
+<dd class="govuk-summary-list__actions">{% if r.action %}<a class="govuk-link" href="{{ r.action.href }}">{{ r.action.text }}{% if r.action.hidden %}<span class="govuk-visually-hidden"> {{ r.action.hidden }}</span>{% endif %}</a>{% elif r.note %}<span class="govuk-hint govuk-!-margin-bottom-0">{{ r.note }}</span>{% endif %}</dd></div>
+{% endfor %}</dl>
+{% else %}
+{% set rows = [] %}{% for r in p.rows %}{% set rows = (rows.push({ key: { text: r.key }, value: { html: r.html } if r.html else { text: r.value },
+  actions: { items: [{ href: r.action.href, text: r.action.text, visuallyHiddenText: r.action.hidden }] } if r.action else none }), rows) %}{% endfor %}
+{{ govukSummaryList({ rows: rows, attributes: { id: p.id } if p.id else {} }) }}
+{% endif %}
+{%- endmacro %}

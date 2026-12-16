@@ -8,6 +8,7 @@ export type Kind =
   | "loads_and_promotions"
   | "types"
   | "people_and_roles"
+  | "access_sources"
   | "datasets"
   | "rules"
   | "models"

@@ -1,0 +1,89 @@
+{#- Admin › People › a person (slice AD3e1; scenario AP, rows AP25 to AP37): who they are, then two plain GOV.UK forms posted to the
+    section's own address, each with the anti-forgery token first and the person's id in a hidden field (never in the page's text): their
+    roles (each built-in and custom role, the other grants kept and said, the Super user preset) and their access (on Entra ID only the
+    values the deployment sets; with none, no form). An error summary and each error on its form, the answers kept. No script. The words
+    are `server/views/adminPersonWords.ts`'s.
+    0.7.5 batch 5 (slice A7): moved to `views/` on the design-system pack's named components. REQ-002: each form's own action is its
+    green button (Enable too); REQ-074: GOV.UK checkboxes, a role (or the preset) the giver cannot give drawn disabled with its own
+    sentence as its hint. -#}
+{% extends "admin/frame.njk" %}
+{% from "ui/button.njk" import button %}
+{% from "ui/checkboxes.njk" import checkboxes %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/notification.njk" import notification %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/summaryList.njk" import summaryList %}
+{% from "ui/tag.njk" import tag %}
+{% from "ui/textField.njk" import textField %}
+{% block section %}
+{% if view.kind == "person" %}
+{% if view.said %}{{ notification({ text: view.said, kind: "success" }) }}
+{% endif %}{% if view.errors | length %}{% set list = [] %}{% for e in view.errors %}{% set list = (list.push({ text: e.words, href: none if e.field == "form" else "#" + e.field }), list) %}{% endfor %}{{ errorSummary({ title: words.errorTitle, errors: list }) }}
+{% endif %}{% set tags = { "entra": words.tagDirectory, "administrator": words.tagSetHere, "default": words.tagDefault, "none": words.tagNotSet } %}
+{% set src = view.person.sources %}{% set offered = view.accessForm.fields if view.accessForm else [] %}
+{% set statusHtml %}{{ tag({ text: view.person.state | join(", "), kind: "good" if view.person.enabled else "bad" }) }}{% endset %}
+{% set rows = [{ key: words.factSignInName, value: view.person.username }] %}
+{% for f in [["clearance", words.factClearance, view.person.clearance or words.noValue], ["org_unit", words.factUnit, view.person.org_unit or words.noValue], ["handling_codes", words.factCodes, (view.person.codes | join(", ")) or words.noValue]] %}
+{% if f[0] != "handling_codes" or src.handling_codes %}{% set cell %}{{ f[2] }}{% if tags[src[f[0]]] %} {{ tag({ text: tags[src[f[0]]], kind: "neutral" }) }}{% endif %}{% endset %}
+{% set action = { href: words.signInAccessHref, text: words.whereFrom, hidden: f[1] } if src[f[0]] == "entra" else ({ href: "#access", text: words.change, hidden: f[1] } if f[0] in offered else none) %}
+{% set rows = (rows.push({ key: f[1], html: cell, action: action }), rows) %}{% endif %}{% endfor %}
+{% set rows = (rows.push({ key: words.factStatus, html: statusHtml }), rows) %}{{ summaryList({ rows: rows }) }}
+<h2>{{ words.roles }}</h2>
+<form data-working-area method="post" action="{{ action }}">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="roles">
+<input type="hidden" name="person" value="{{ view.person.id }}">
+{% set items = [] %}{% for r in view.rolesForm.boxes %}{% set items = (items.push({ value: r.value, text: r.label, checked: r.checked, disabled: r.withheld, hint: r.withheld or none }), items) %}{% endfor %}
+{{ checkboxes({ name: "roles", id: "roles", legend: words.rolesLegend, legendSize: "s", small: true, items: items, error: view.errorOn.roles if view.form == "roles" else none }) }}
+{% set preset = view.rolesForm.preset %}{{ checkboxes({ name: "super_user", id: "super-user", legend: words.presetLegend, legendSize: "s", small: true, items: [{ value: "1", text: preset.label, checked: preset.checked, disabled: preset.withheld, hint: preset.withheld or none }] }) }}
+{% if view.rolesForm.others | length %}<p>{{ words.otherGrants }}</p>
+<ul>{% for o in view.rolesForm.others %}<li>{{ o }}</li>{% endfor %}</ul>
+{% endif %}{{ button({ text: words.saveRoles }) }}
+</form>
+{% if view.accessForm %}<h2 id="access">{{ words.access }}</h2>
+<form data-working-area method="post" action="{{ action }}">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="access">
+<input type="hidden" name="person" value="{{ view.person.id }}">
+{% set err = view.errorOn if view.form == "access" else {} %}
+{% set directoryHint %}{{ words.fromDirectory }} <a href="{{ words.signInAccessHref }}">{{ words.fromDirectoryLink }}</a> {{ words.fromDirectoryTail }}{% endset %}
+{% if "clearance" in view.accessForm.fields %}{% set items = [] %}{% for l in view.accessForm.levels %}{% set items = (items.push({ value: l.value, text: l.value, checked: l.checked, disabled: l.disabled }), items) %}{% endfor %}
+{{ radios({ name: "clearance", legend: words.clearance, items: items, error: err.clearance, hintHtml: directoryHint if "clearance" in view.accessForm.held else none }) }}
+{% endif %}{% if "org_unit" in view.accessForm.fields %}{% if view.offList %}<p>{{ words.unitOffList(view.offList) }}</p>
+{% endif %}{% set unitHeld = "org_unit" in view.accessForm.held %}{% set units = [] %}{% for u in view.unitChoices %}{% set units = (units.push({ value: u.value, text: u.text, checked: u.checked, disabled: unitHeld }), units) %}{% endfor %}
+{{ radios({ name: "org_unit", id: "org_unit", legend: words.unit, hint: none if unitHeld else words.unitHint, hintHtml: directoryHint if unitHeld else none, items: units, error: err.org_unit }) }}
+{% endif %}{% if "handling_codes" in view.accessForm.fields %}{% if view.accessForm.codes | length %}{% set items = [] %}{% for c in view.accessForm.codes %}{% set items = (items.push({ value: c.value, text: c.value, checked: c.checked, disabled: c.withheld or c.held, hint: words.keptCode(c.value) if (c.withheld and not c.held) else none }), items) %}{% endfor %}
+{% if "handling_codes" in view.accessForm.held %}<p>{{ directoryHint }}</p>{% endif %}{{ checkboxes({ name: "receivable_handling_codes", id: "codes", legend: words.codes, items: items, error: err.codes }) }}
+{% else %}<h3>{{ words.codes }}</h3>
+<p>{{ words.noCodes }}</p>
+{% endif %}{% endif %}{% if view.accessForm.held | length < view.accessForm.fields | length %}{{ button({ text: words.saveAccess }) }}{% endif %}
+</form>
+{% endif %}<h2 id="reach">{{ words.reachHeading(view.person.name) }}</h2>
+{% if view.reach %}{{ summaryList({ rows: view.reach }) }}
+<p>{{ words.reachSays }}</p>
+{% elif view.reachNotYours %}<p>{{ words.reachNotYours(view.person.name) }}</p>
+{% else %}<p>{{ words.reachUnread }}</p>
+{% endif %}{#- Cowork 019 (p83), now in the prototype's two last sections: Sign-in (a new way in) and Account (stop or let them sign in, remove); the destructive one a warning button, each still opening its own asking page. -#}
+{% if view.lifecycle.resetHref %}<h2>{{ words.signInHeading }}</h2>
+<p>{{ button({ text: view.lifecycle.resetWords, href: view.lifecycle.resetHref, kind: "secondary" }) }}</p>
+{% elif view.lifecycle.entraSignIn %}<h2>{{ words.signInHeading }}</h2>
+<p id="entra-sign-in">{{ view.lifecycle.entraSignIn }}</p>
+{% endif %}<h2>{{ words.accountHeading }}</h2>
+<p>{% if view.lifecycle.disableHref %}{{ button({ text: view.lifecycle.words.disableLink, href: view.lifecycle.disableHref, kind: "secondary" }) }}
+{% endif %}{% if view.lifecycle.removeHref %}{{ button({ text: view.lifecycle.words.removeLink, href: view.lifecycle.removeHref, kind: "warning" }) }}
+{% endif %}</p>
+{% if view.lifecycle.enable %}<form data-working-area method="post" action="{{ action }}">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="enable">
+<input type="hidden" name="person" value="{{ view.person.id }}">
+{{ button({ text: view.lifecycle.words.enable }) }}
+</form>
+{% endif %}<p><a href="{{ peopleHref }}">{{ words.backToPeople }}</a></p>
+{% elif view.kind == "message" %}
+<p role="alert">{{ view.words }}</p>
+<p><a href="{{ peopleHref }}">{{ words.backToPeople }}</a></p>
+{% else %}
+<p role="alert">{{ words.unreadable }}</p>
+<p><a href="{{ peopleHref }}">{{ words.backToPeople }}</a></p>
+{% endif %}
+{% endblock %}

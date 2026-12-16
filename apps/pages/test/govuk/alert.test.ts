@@ -24,13 +24,16 @@ import { CLOSING_REASONS } from "@ospreyflow/glass-shared";
 import type { AlertExplanation } from "../../../../packages/schemas/generated/AlertExplanation.js";
 import { PAGES } from "../../server/pageList.js";
 import { build } from "../support/build.js";
+import { checkPage } from "../kit/pageRules.js";
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
-import { FRAME_READS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
+import { PAGES_REPORTS, treeLinks, treeStops } from "../support/placeTree.js";
 import { goldenConduit, goldenOf, goldenReaders } from "../support/goldenConduit.js";
 import type { GoldenConduit } from "../support/goldenConduit.js";
 import { request, signIn } from "../support/http.js";
 import type { Signed } from "../support/http.js";
 import { providerFor, textOf } from "../support/studioWorld.js";
+import { withoutCaseBar } from "../support/caseBar.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (...parts: string[]): string => {
@@ -74,7 +77,7 @@ interface Person {
   get(path: string): ReturnType<ReturnType<typeof request>["get"]>;
 }
 
-async function world(): Promise<{ conduit: GoldenConduit; as(reader: Who, tree?: "govuk" | "default"): Promise<Person> }> {
+async function world(): Promise<{ conduit: GoldenConduit; as(reader: Who, tree?: "govuk"): Promise<Person> }> {
   const conduit = await goldenConduit(ROUTES, Object.fromEntries(goldenReaders(ROUTES).map((r) => [r, `tok-${r}-${randomBytes(12).toString("hex")}`])));
   stops.push(() => conduit.stop());
   return {
@@ -196,7 +199,7 @@ describe("an alert's own page (the govuk tree)", () => {
     // are drawn by them), and the case's members for the Give to form, which the route refuses a Viewer: GETs and nothing else.
     const calls = w.conduit.calls.map((c) => `${c.method} ${c.path}`);
     expect(calls[0]).toBe(`GET ${addressPath(CLAIMED)}`);
-    expect(calls.slice(1).sort()).toEqual([`GET /v1/investigations/case-wing/alert-assignees`, `GET /v1/investigations/case-wing/alert-queue/${CLAIMED}`, "GET /v1/me", "GET /v1/me/rights", ...FRAME_READS].sort());
+    expect(calls.slice(1).sort()).toEqual([`GET /v1/investigations/case-wing/alert-assignees`, `GET /v1/investigations/case-wing/alert-queue/${CLAIMED}`, "GET /v1/me", "GET /v1/me/rights", ...CASE_FRAME_READS].sort());
     // The case's members are refused a Viewer (403, the route's own): that read is no golden, and the form is not drawn.
     expect(w.conduit.misses.map((m) => m.path)).toEqual(["/v1/investigations/case-wing/alert-assignees"]);
     // A Conduit that is not the route: the same explanation with no name for its holder. The page says "a member", never the id.
@@ -218,6 +221,25 @@ describe("an alert's own page (the govuk tree)", () => {
       "Closing as False positive (Duplicate of an earlier finding), proposed by Sam Example: waiting for a second person to approve it",
     );
     expect(headings(mainOf(res.text))[0]?.text).toBe("Raised by an analyst");
+  });
+
+  it("AL2b: the match is said to be inferred until a person closes the alert as a true match (prototype step 8; rule 5)", async () => {
+    const { body } = explanationOf("official-analyst", CLAIMED);
+    const w = await world();
+    const p = await w.as("official-analyst");
+    const open = await p.get(pageUrl(CLAIMED));
+    expect(said(open.text)).toContain("Match: Not yet confirmed: no one has confirmed this match.");
+    const confirmed = structuredClone(body);
+    confirmed.alert.status = "closed";
+    confirmed.alert.disposition = "true_positive";
+    w.conduit.fault = { path: `/v1/investigations/case-wing/alert-queue/${CLAIMED}`, body: confirmed };
+    const closed = await p.get(pageUrl(CLAIMED));
+    expect(said(closed.text)).toContain("Match: Confirmed as a true match.");
+    // Closed some other way, the match stays inferred: only a true match is the person's confirmation.
+    const referred = structuredClone(confirmed);
+    referred.alert.disposition = "referred";
+    w.conduit.fault = { path: `/v1/investigations/case-wing/alert-queue/${CLAIMED}`, body: referred };
+    expect(said((await p.get(pageUrl(CLAIMED))).text)).toContain("Not yet confirmed");
   });
 
   it("AL3: a hotlist alert's entry is said to the hotlist's owner alone, as the route sends it", async () => {
@@ -305,16 +327,19 @@ describe("an alert's own page (the govuk tree)", () => {
     expect(w.conduit.calls.filter((c) => c.path.includes("/alert-queue/")).map((c) => c.path)).toEqual([]);
   });
 
-  it("AL8: access control, the place and the right: refused as a missing alert is, in the same words", async () => {
+  it("AL8: access control, the place and the right: the person is told what they lack (REQ-044), and nothing of the alert is drawn", async () => {
+    // Batch 4 (0.7.5): the place and the right are refused before the alert is read (`services/api/app.py`,
+    // `open_alert_at_address`'s dependencies), so naming them says nothing about the alert (rule 3). Before batch 4 this case
+    // asserted the not-found page; the F1 look's finding 3 (a refusal shown as "Page not found") replaced that.
     const w = await world();
     for (const who of ["counts-only", "no-right"] as const) {
       const p = await w.as(who);
       const res = await p.get(pageUrl(CLAIMED));
-      expect(res.status, who).toBe(404);
-      expect(said(res.text), who).toContain(NO_ALERT);
-      expect(res.text, who).not.toMatch(/place_required|right_required|read_alert_queue|triage|rules/i);
-      const official = await w.as("official-analyst");
-      expect(sameFor(res.text, p.signed.csrf), who).toBe(sameFor((await official.get(pageUrl(MISSING))).text, official.signed.csrf));
+      expect(res.status, who).toBe(403);
+      expect(said(res.text), who).not.toContain(NO_ALERT);
+      expect(said(res.text), who).toMatch(/Ask an administrator/);
+      expect(res.text, who).not.toMatch(/place_required|right_required|read_alert_queue/);
+      expect(res.text, who).not.toContain(HIDDEN);
     }
   });
 
@@ -322,8 +347,11 @@ describe("an alert's own page (the govuk tree)", () => {
     const rows = goldenOf("alert-queue-route", "wing", "official-analyst", "").body as { alert: { id: string }; summary: string }[];
     const w = await world();
     const res = await (await w.as("official-analyst")).get("/alert-queue?case=case-wing");
-    const links = focusable(mainOf(res.text)).filter((s) => s.href?.startsWith("/alerts?"));
+    const links = focusable(mainOf(res.text)).filter((s) => s.href?.startsWith("/alerts?") && !s.href.includes("&show=graph"));
     expect(links.map((s) => [s.text, s.href])).toEqual(rows.map((r) => [r.summary, `/alerts?alert=${encodeURIComponent(r.alert.id)}`]));
+    // Group 5: and one Show on the graph for each, for the same alerts alone.
+    const shows = focusable(mainOf(res.text)).filter((s) => s.href?.includes("&show=graph"));
+    expect(shows.map((s) => s.href)).toEqual(rows.map((r) => `/alerts?alert=${encodeURIComponent(r.alert.id)}&show=graph#what-matched`));
     expect(res.text).not.toContain(HIDDEN);
   });
 
@@ -331,14 +359,21 @@ describe("an alert's own page (the govuk tree)", () => {
     const w = await world();
     const p = await w.as("official-analyst");
     const typology = focusable(mainOf((await p.get(pageUrl(CLAIMED))).text)).filter((s) => s.tag === "a").map((s) => [s.text, s.href]);
+    // Batch 9: Rules and alerts' tree first, for the alert's case, no leaf current (`b9-tree.test.ts`); then (R52) Show on the
+    // graph, in What matched, offered where the alert matched any item to a reader who may investigate.
+    const tree = treeLinks("case-wing", null, PAGES_REPORTS).map((l) => [l.text, l.href]);
     expect(typology).toEqual([
+      // R109: the alert's case is chosen, so the tree begins with a plain Change case.
+      ["Change case", "/alert-queue"],
+      ...tree,
+      ["Show on the graph", `/alerts?alert=${CLAIMED}&show=graph#what-matched`],
       ["See the trend", `/reports?case=case-wing&rule=${encodeURIComponent("typology:rapid_movement")}&weeks=12&from=${CLAIMED}`],
       ["Back to the queue", "/alert-queue?case=case-wing"],
       ["Back to Home", "/"],
     ]);
     // The links alone (the hotlist alert is open, so RM1d1's Claim is drawn for a holder of the right, as a button).
     const hotlist = focusable(mainOf((await p.get(pageUrl(HOTLIST))).text)).filter((s) => s.tag === "a").map((s) => s.text);
-    expect(hotlist).toEqual(["Back to the queue", "Back to Home"]);
+    expect(hotlist).toEqual(["Change case", ...tree.map(([text]) => text), "Show on the graph", "Back to the queue", "Back to Home"]);
     for (const page of [typology.map((t) => t[0]).join(" "), hotlist.join(" ")]) expect(page).not.toMatch(/Open the rule|Open the watch/);
   });
 
@@ -410,7 +445,7 @@ describe("an alert's own page (the govuk tree)", () => {
     const res = await p.get(pageUrl(CLAIMED));
     // Since RM1d1 and RM1d2 the page has work forms for a holder of the right (the route decides the level): each posts to the page
     // with its anti-forgery token, and there is no other.
-    const forms = [...strip(res.text).matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g)];
+    const forms = [...strip(withoutCaseBar(res.text)).matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g)];
     expect(forms.every((f) => /action="\/(alerts|session\/sign-out)"/.test(f[1] as string))).toBe(true);
     expect(forms.filter((f) => /action="\/alerts"/.test(f[1] as string)).every((f) => (f[2] as string).includes(`name="_csrf" value="${p.signed.csrf}"`))).toBe(true);
     expect(formProblems(res.text.replace("</main>", '<form method="post" action="/elsewhere"></form></main>'))).not.toEqual([]);
@@ -435,8 +470,16 @@ describe("an alert's own page (the govuk tree)", () => {
     const real = (await p.get(pageUrl(CITING))).text;
     expect(focusable(real).filter((s) => s.tag === "a" || s.tag === "button").map((s) => `${s.tag}: ${s.text}`)).toEqual([
       // The frame (FRM1): this reader's two places (HM2), the account link (SI2) and the footer's links, around the page's own.
-      "a: Skip to main content", "a: The Glass", "a: Rules and Monitoring", "button: Sign out", "a: Your account",
-      "button: Claim", "button: Close the alert", "a: See the trend", "a: Back to the queue", "a: Back to Home", ...FOOTER_TAB_STOPS,
+      "a: Skip to main content", "a: Home", "a: Analyse networks", "a: Rules and alerts", "a: Search", "button: Search", "a: Your account", "button: Sign out",
+      // R223 (P2): the alert's case flows through: its place a link in Where you are, and Ask AI.
+      "a: Rules and alerts", "a: AI Ask AI about this case",
+      // izi four-pages (p15, p17): the case bar links About this case beside Ask AI on every case page.
+      "a: About this case",
+      // Batch 9: Rules and alerts' tree, beside the alert, for its case; then (R52) Show on the graph, in What matched, before the
+      // work forms.
+      "a: Change case",
+      ...treeStops("case-wing", null, PAGES_REPORTS),
+      "a: Show on the graph", "button: Claim", "button: Close the alert", "a: See the trend", "a: Back to the queue", "a: Back to Home", ...FOOTER_TAB_STOPS,
     ]);
     // Each check is red against the real page with one thing changed.
     for (const [label, planted, expected] of [
@@ -457,13 +500,6 @@ describe("an alert's own page (the govuk tree)", () => {
     const listed = [...read("tree-govuk", "routes.yaml").matchAll(/^\s+-\s+(\S+)\s*$/gm)].map((m) => m[1]);
     expect(listed.filter((r) => r === "/alerts")).toEqual(["/alerts"]);
     expect(PAGES.filter((page) => page.path === "/alerts").map((page) => [page.id, page.trees, [...page.methods]])).toEqual([["alert-detail", ["govuk"], ["GET", "POST"]]]);
-    const w = await world();
-    const other = await w.as("official-analyst", "default");
-    const here = await other.get(pageUrl(CLAIMED));
-    expect(here.status).toBe(404);
-    expect(sameFor(here.text, other.signed.csrf)).toBe(sameFor((await other.get(NOWHERE)).text, other.signed.csrf));
-    expect((await other.get(`/alerts/${CLAIMED}`)).status).toBe(404);
-    expect(w.conduit.calls).toEqual([]);
     const { ALERT_WORDS, CLOSING_REASON_WORDS } = await import("../../server/views/alertWords.js");
     // The closing reasons are the shared table's, key by key, so the two trees never name one close in two ways.
     expect(CLOSING_REASON_WORDS).toEqual(CLOSING_REASONS);
@@ -477,5 +513,12 @@ describe("an alert's own page (the govuk tree)", () => {
     walk(ALERT_WORDS);
     for (const leaf of leaves.filter((l) => l.length > 6)) expect(template, `the template writes ${leaf} again`).not.toContain(leaf);
     expect(read("server", "views", "alertWords.ts")).not.toMatch(/\b(color|center|organization|behavior|analyze|catalog|gray)\b/i);
+  });
+
+  it("B4P4: batch 4 (0.7.5): an alert's own page passes every every-page rule (the kit's checkPage)", async () => {
+    const w = await world();
+    const res = await (await w.as("official-analyst")).get(pageUrl(CLAIMED));
+    expect(res.status).toBe(200);
+    await checkPage({ html: res.text, url: pageUrl(CLAIMED) });
   });
 });

@@ -12,15 +12,32 @@ export interface SourceRow {
   handling: Record<string, unknown>;
   legal_basis: string | null;
   version: number;
+  /** Its refresh as the source's own record holds it (batch 1, slice 7: a column of the table); absent for an older answer. */
+  refresh?: { trigger?: unknown; pattern?: unknown; paused?: unknown; paused_reason?: unknown };
 }
 
 export const SOURCES_WORDS = {
-  title: "Ingest Studio · Sources",
+  title: "Load data · Sources and pipelines",
   caption: "Source tables",
   intro: "Each source is registered once, with its marking, legal basis and refresh; every pipeline that reads it inherits them.",
-  columns: ["Source", "File", "Marking", "Legal basis", "Version"],
+  // Refresh since batch 1, slice 7 (the design's "every source shows its columns, marking and refresh in one table"); the columns
+  // themselves are each source's profile, on its own page.
+  // The prototype's table (hand-off 058, the owner's ruling on p46): Source, File, Columns, Marking, Refresh, and a last column that is a
+  // Register button for a file no source reads and a Registered tag for one that has a source. The legal basis and the version are on each
+  // source's own page. Columns are the profile's, read for one source on its own page (a read for every row would read every file).
+  columns: ["Source", "File", "Columns", "Marking", "Refresh"],
+  /** The last column's header, for a screen reader only. */
+  registrationHeader: "Registration",
+  columnsLink: "See the columns",
+  /** A file no source reads has no columns, marking or refresh yet: they are said when it is registered. */
+  notYet: "Not registered yet",
+  register: "Register",
+  registered: "Registered",
+  refreshByHand: "By hand",
+  refreshWatched: (pattern: string) => `When a file matching ${pattern} arrives`,
+  refreshPaused: (why: string | null) => (why ? `Paused: ${why}` : "Paused"),
   noSources: "No source is registered for this dataset yet.",
-  noDataset: "This case loads into no dataset, so it has no sources.",
+  noDataset: "No dataset is open, so there are no sources to show.",
   unreadable: "The sources could not be read. Try again in a few minutes.",
   refusedWhat: "Reading the sources",
   notMarked: "not marked",
@@ -66,6 +83,7 @@ export function readSources(value: unknown): SourceRow[] | undefined {
       handling: s["handling"] as Record<string, unknown>,
       legal_basis: s["legal_basis"] as string | null,
       version: s["version"],
+      ...(typeof s["refresh"] === "object" && s["refresh"] !== null && !Array.isArray(s["refresh"]) ? { refresh: s["refresh"] as NonNullable<SourceRow["refresh"]> } : {}),
     });
   }
   return rows;

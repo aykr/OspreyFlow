@@ -18,25 +18,83 @@ import type { Assets } from "./helpServer.js";
 
 export const OTHER_CASE = "case-other";
 export const OTHER_DATASET_NAME = "Second dataset (synthetic)";
+export const OTHER_DATASET = "second-ds";
 
-/** The frame's stops, in the page's own order: the skip link, the sign-out, the switch, the help, the reminder, the five places. */
-export const FRAME_TAB_ORDER = [
+/** The strip's stops (FE9): the seven sections, the seventh the provenance report's page (FC15). */
+export const STRIP_STOPS: readonly string[] = [
+  "a: Domain model",
+  "a: Data sources",
+  "a: Data mappings",
+  "a: Lists",
+  "a: Runs and schedules",
+  "a: Data submissions",
+  "a: Provenance reports",
+];
+
+/**
+ * The side navigation's stops (option B, 0.7.5): the strip's five headings and, under the open step's, its leaves. The open step's own
+ * heading is said and not linked, so not a stop; the other four are links to their steps. `open` is the open leaf's words (marked, not
+ * a link), or null where no step is open (the frame alone: every heading is a link). With scripts on the menu's one stop first is its
+ * Hide button (`modules/side-nav.ts`); with scripts off there is none.
+ */
+export const STEP_LEAVES: readonly (readonly string[])[] = [
+  ["The model", "Proposals and versions"],
+  ["Sources", "Connect a source", "Cloud storage and other services", "A source and its settings", "Profile of a source", "Markings and handling codes"],
+  // No leaf carries the ↗ mark since uxf 029 (`studio-frame.test.ts` SF17); the walks follow the menu as drawn (dfl 001).
+  ["Dataset map", "Pipeline editor", "Test before loading", "Load rules"],
+  ["Reference lists", "Screening lists"],
+  ["Runs", "Held rows", "Deploy and run now", "Releases"],
+  ["Review submitted data", "Promotions from cases", "Drawn merges"],
+  [],
+];
+const HEADINGS = ["Domain model", "Data sources", "Data mappings", "Lists", "Runs and schedules", "Data submissions", "Provenance reports"];
+
+export function menuStops(open: string | null, scripts = true): string[] {
+  const at = open === null ? -1 : STEP_LEAVES.findIndex((leaves) => leaves.some((l) => l.replace(" ↗", "") === open));
+  return [
+    ...(scripts ? ["button: Hide the menu"] : []),
+    ...HEADINGS.flatMap((heading, i) => (i === at ? STEP_LEAVES[i]!.filter((l) => l.replace(" ↗", "") !== open).map((l) => `a: ${l}`) : [`a: ${i + 1} ${heading}`])),
+  ];
+}
+
+/** `menuStops` as a walk that reads each stop's visible text sees them: the Hide button's name is longer than its text (`mapTabOrder`). */
+export const textStops = (stops: string[]): string[] => stops.map((s) => (s === "button: Hide the menu" ? "button: Hide" : s));
+
+/** The Pipeline editor's frame stops with a dataset open (Amendment 29): the crumb's Load data link (dfl 004: Load data › the dataset, as
+ * the other Load data pages), the strip, Change dataset, Who can work on it, the menu with the editor's leaf open, then the other tab. */
+export const editorFrameStops = (scripts: boolean): string[] => ["a: Load data", ...STRIP_STOPS, "a: Change dataset", "a: Who can work on it", ...leafStopsBut("Pipeline editor", scripts), "a: Dataset map"];
+
+/** The side navigation's stops on a page that is one of its leaves: the open one is marked and not a link, so not a stop. */
+export const leafStopsBut = (open: string, scripts = true): string[] => menuStops(open, scripts);
+
+/** The frame's stops, in the page's own order: the skip link, the sign-out, the strip's steps (FE9), the switch, the help, the
+ * reminder, then the side navigation's leaves (FE9: the pages served; the strip's fifth step has no page yet). */
+export const frameTabOrder = (scripts: boolean): string[] => [
   "a: Skip to main content",
+  "a: Home",
   // The frame (FRM1): the reader's place, the Ingest Studio (HM2), and the account link (SI1); the footer last.
-  "a: Ingest Studio",
-  "button: Sign out",
+  "a: Load data",
+  // The frame's search of your cases, in the service navigation row before the account (FE1, R96): `helpServer.ts`'s `tabOrder` names
+  // a field by its aria-label or text, so none.
+  "a: Search", "input: ", "button: Search",
   "a: Your account",
-  `select: ${DATASET_NAME} ${OTHER_DATASET_NAME}`,
-  "button: Switch dataset",
-  "summary: Roles, teams and Authors",
-  "a: 2 proposed link types wait for you on the Model tab.",
-  "a: 1 Model · 2 proposed",
-  "a: 2 Sources",
-  "a: 3 Pipelines",
-  "a: 4 Runs",
-  "a: 5 Releases",
+  "button: Sign out", "a: Load data",
+  // The strip (FE9), first in the main landmark.
+  ...STRIP_STOPS,
+  // C-2314: the Dataset bar, above the navigation and the content. With a dataset open it is the dataset's name and Change (the owner's
+  // look of 12 December 2026): one stop, the summary that opens the switch (its radios and button are inside it, closed, and not stops).
+  "summary: Change dataset",
+  // "Who can work on it", beside Change dataset (option B: it left the menu).
+  "a: Who can work on it",
+  // The side navigation (option B): the strip's five headings, each a link to its step (no step is open on the frame alone).
+  ...menuStops(null, scripts),
+  // 0.7.5 group 1: the tracker's one stop, the next step's button, in the page's content (the steps' own pages are the strip's links).
+  "a: Do this step for me",
+  // C-2314: the frame's own parts after the page's content: the Needs-you note (izi 060: the help is on Who can work on it alone).
+  "a: 2 proposed link types wait for you in Proposals and versions.",
   ...FOOTER_TAB_STOPS,
 ];
+export const FRAME_TAB_ORDER = frameTabOrder(true);
 
 /**
  * The service for the GOV.UK tree against the fake Conduit, for one walk: `run` is given the address and the fake (to read what it
@@ -48,7 +106,7 @@ export async function withStudio(
   over: Partial<Person> = {},
 ): Promise<void> {
   const me = person({
-    cases: [caseRow(), caseRow({ id: OTHER_CASE, name: "Other work", datasets: [OTHER_DATASET_NAME], dataset_ids: ["second-ds"] })],
+    cases: [caseRow(), caseRow({ id: OTHER_CASE, name: "Other work", datasets: [OTHER_DATASET_NAME], dataset_ids: [OTHER_DATASET] })],
     proposals: [{ dataset_id: DATASET, dataset_name: DATASET_NAME, to_decide: 2 }],
     roles: ["data_engineer"],
     ...over,
@@ -84,9 +142,9 @@ export async function withStudio(
   }
 }
 
-export async function openStudio(page: Page, base: string, path = `/studio?case=${CASE_ID}`): Promise<void> {
+export async function openStudio(page: Page, base: string, path = `/studio?dataset=${DATASET}`): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
   await page.goto(`${base}${path}`);
 }
 
-export { CASE_ID };
+export { CASE_ID, DATASET };

@@ -1,0 +1,115 @@
+/* The GOV.UK theme's adjustments to its own components where the pages draw them in tight places: the case map's player and date strip,
+   and the graph page's timeline and inspector. They name GOV.UK Frontend's classes, so they live in this theme's folder and not in
+   `packages/design` (ADR-152 Amendment 4; `tools/theme_rule_check`). `pack.mjs` appends this file to the pack's stylesheet, after
+   GOV.UK Frontend's own, so each rule meets the component's rule in the cascade as it did when it sat in the design files (every one
+   is more specific than the Frontend rule it adjusts). The pages' own layout rules for the same parts stay in `caseMap.css` and
+   `graphPage.css`, and name no GOV.UK class. Order within this file is the order the rules had there. */
+
+/* The case map's player: the buttons and the speed group sit in one row with no gap of their own (`caseMap.css`, `.case-map__player`). */
+.case-map__player .govuk-button { margin: 0; }
+.case-map__player .govuk-form-group, .case-map__player .govuk-fieldset__legend { margin: 0; }
+/* The date strip's From and To (`caseMap.css`, `.case-map-strip__form`, a flex row with its own gap). */
+.case-map-strip__form .govuk-form-group, .case-map-strip__form .govuk-button { margin: 0; }
+
+/* The graph page: the inspector's folds and the timeline's heading are plain text, not a link-coloured fold (`graphPage.css`: the same rules
+   for the `summary` itself). */
+.inspector details.inspector__part > summary .govuk-details__summary-text { color: var(--text-primary); text-decoration: none; }
+/* The timeline dock (the last UX round, 12 December 2026; `timelineDock.css`) in the prototype's own colours: the dates chosen in link blue,
+   the rest a pale blue, the span on a pale ground outlined in blue; the dimmed count on GOV.UK's yellow. The Speed radios in one row. */
+.timeline-dock .graph-timeline__bar { fill: #1d70b8; }
+.timeline-dock .timeline-dock__bar--off { fill: #a9c5e0; fill-opacity: 1; }
+.timeline-dock .timeline-dock__span { fill: #e8f1f8; fill-opacity: 1; stroke: #1d70b8; }
+.timeline-dock .timeline-dock__mini rect { fill: #1d70b8; }
+.timeline-dock .timeline-dock__zoom-bar { fill: #5694ca; fill-opacity: 1; }
+.timeline-dock .timeline-dock__zoom-bar--off { fill: #b1b4b6; }
+.timeline-dock .timeline-dock__zoom-window { fill: #1d70b8; fill-opacity: 0.1; stroke: #0b0c0c; }
+.timeline-dock__speed .govuk-radios { display: flex; flex-wrap: nowrap; gap: 0 var(--sp-8); }
+.timeline-dock__speed .govuk-radios__item { margin: 0; }
+.timeline-dock__speed .govuk-form-group, .timeline-dock__speed .govuk-fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-8); margin: 0; }
+.timeline-dock__speed .govuk-fieldset__legend { float: none; margin: 0; font-size: 1rem; font-weight: 400; line-height: 1.25; }
+.timeline-dock__form .govuk-form-group, .timeline-dock__form .govuk-button, .timeline-dock__form .govuk-fieldset { margin: 0; }
+/* izi 002 (13 December 2026): the dock as the frozen prototype draws it (`.oftl`). One row of controls: Speed's word and its five choices on one
+   line, the radios no taller than the buttons beside them; a white ground, not the pale raised one; the chart's and the strip's words 12px
+   (ADR-155's label size; the theme's own scale would draw them 16px); the hint one line at 14px. */
+.timeline-dock { background: #ffffff; }
+.timeline-dock__play:not([hidden]), .timeline-dock__speed.govuk-fieldset { flex-wrap: nowrap; }
+.timeline-dock__speed.govuk-fieldset { align-items: center; gap: 0 var(--sp-8); margin: 0; padding: 0; }
+/* Speed (izi 003): the radios stay radios (REQ-006), drawn as one joined, segmented row like the graph toolbar's Communities, Ranking and Grid:
+   the input is invisible and covers its label (so a press, the arrow keys and the one tab stop are the radios' own), the chosen label filled. */
+.timeline-dock__speed .govuk-radios { display: inline-flex; flex-wrap: nowrap; gap: 0; margin: 0; }
+.timeline-dock__speed .govuk-radios__item { position: relative; float: none; display: block; min-height: 0; margin: 0; padding: 0; }
+.timeline-dock__speed .govuk-radios__input { position: absolute; z-index: 1; top: 0; left: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.timeline-dock__speed .govuk-radios__label { display: block; max-width: none; width: auto; margin: 0; padding: 6px 10px; min-height: 32px; box-sizing: border-box; font-size: 14px; line-height: 20px; background: #ffffff; color: #0b0c0c; border: 1px solid #0b0c0c; border-left-width: 0; cursor: pointer; white-space: nowrap; }
+.timeline-dock__speed .govuk-radios__item:first-child .govuk-radios__label { border-left-width: 1px; }
+.timeline-dock__speed .govuk-radios__label::before, .timeline-dock__speed .govuk-radios__label::after { display: none; }
+.timeline-dock__speed .govuk-radios__input:checked + .govuk-radios__label { background: #0b0c0c; color: #ffffff; }
+.timeline-dock__speed .govuk-radios__input:focus-visible + .govuk-radios__label { outline: 3px solid #ffdd00; outline-offset: 0; box-shadow: inset 0 0 0 2px #0b0c0c; position: relative; z-index: 2; }
+.timeline-dock__speed .govuk-fieldset__legend, .timeline-dock__speed legend { font-size: 14px; }
+.timeline-dock__speed .govuk-form-group, .timeline-dock__speed .govuk-fieldset { flex-wrap: nowrap; }
+.timeline-dock__speed .govuk-fieldset__legend { float: left; margin: 0 8px 0 0; }
+/* The dock's buttons and More at the controls' 14px (ADR-155), as the prototype's `.oftl .btn`, not the page's 19px. */
+.timeline-dock__controls .govuk-button, .timeline-dock__more > summary { font-size: 14px; line-height: 20px; padding: 6px 10px; min-height: 0; margin-bottom: 0; }
+/* Play's glyph, for the eye only (not in the button's name): the triangle, and the square while it plays. */
+.timeline-dock__play [data-action="play"]::before, .timeline-dock__play [data-action="map-play"]::before { content: "\25B6\00a0" / ""; position: static; display: inline; width: auto; height: auto; background: none; font-size: 0.85em; }
+.timeline-dock__play [data-action][aria-pressed="true"]::before { content: "\25A0\00a0" / ""; }
+.timeline-dock__count, .timeline-dock__date, .timeline-dock__zoom-word, .timeline-dock .graph-timeline__hour, .timeline-dock .graph-timeline__day { font-size: 12px; }
+.timeline-dock .timeline-dock__hint { font-size: 14px; line-height: 20px; }
+/* A floated legend is not the fieldset's drawn legend, so it takes its place in the flex row, before the radios. */
+.timeline-dock__speed.govuk-fieldset > .govuk-fieldset__legend { float: left; }
+.timeline-dock__more > summary { color: #0b0c0c; background: #f3f2f1; box-shadow: 0 2px 0 #929191; }
+.timeline-dock__more > summary:focus { outline: 3px solid transparent; background: #ffdd00; box-shadow: 0 -2px #ffdd00, 0 4px #0b0c0c; }
+.timeline-dock__fold > summary:focus { outline: 3px solid #ffdd00; outline-offset: 0; }
+#graph-timeline-time #live-graph-speed .govuk-radios__item { margin: 0; float: none; }
+#graph-timeline-time #live-graph-speed .govuk-radios__label { font-size: var(--fs-14); white-space: nowrap; }
+@media (min-width: 1100px) {
+  /* Both views side by side: the controls row across the whole width, then the bars beside the day-by-hour grid. */
+  .graph-timeline > details > .govuk-details__text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-16); }
+  .graph-timeline > details > .govuk-details__text > nav { flex: 0 0 100%; order: 0; }
+  /* A break between the controls and the two views. */
+  .graph-timeline > details > .govuk-details__text::after { content: ""; flex: 0 0 100%; order: 9; height: 0; }
+}
+.graph-timeline > details > .govuk-details__text { padding: var(--sp-4) 0 0; margin: 0; border-left: 0; }
+
+/* C-3360 (the 11 December re-capture; the prototype wins, R263): the pages whose headings the 6 December prototype draws at sizes other than
+   the two kinds of page's (`plain.css`: a case's view pages 27/19, every other page 36/24). Each carries its own key on `main` (`data-page`,
+   set by its template). The sizes are the prototype's at 1440 (`prototype_0606/inventory.json`), kept to windows of 40.0625em and over so
+   the narrow scale (27 and 18 at 390) is as it was. `heading-pages.spec.ts` measures each. NOT drawn, held for the conductor: the prototype's 17px
+   (the graph's panel titles), 22px (Where to start's and the board's sections) and 30px (Rules and alerts' h1) are not among the sizes the
+   frame's C4 allows (16px or a GOV.UK heading size: `test/kit/frameChecks.ts`), and FX1 fails for each. */
+main[data-page="where-to-start"] :where(h1) { font-size: 1.6875rem; line-height: 1.1111111111; }
+main[data-page="load-data"] :where(h2) { font-size: 1rem; line-height: 1.25; }
+@media (min-width: 40.0625em) {
+  main[data-page="case-settings"] :where(h2), main[data-page="dossiers"] :where(h2) { font-size: 1.6875rem; line-height: 1.1111111111; }
+  /* Dossiers: What this case is for (its own section, `#purpose-heading`) stays at 24; Dossiers and Saved results are 27. */
+  main[data-page="dossiers"] #purpose-heading { font-size: 1.5rem; line-height: 1.25; }
+}
+
+/* C-3360 item 4 (WCAG 1.4.10 Reflow): Connection strength's table of influencers was 551px wide at 390, so the page scrolled sideways. At
+   phone width each influencer is a block: its name, then each fact under the column's own word (the cell's `data-label`), as GOV.UK's
+   responsive tables are drawn. `heading-pages.spec.ts` HP4 measures the page's width. */
+@media (max-width: 40.0525em) {
+  .strength__table, .strength__table tbody, .strength__table tr, .strength__table th, .strength__table td { display: block; width: auto; }
+  .strength__table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .strength__table tr { border-bottom: 1px solid var(--border-strong, #b1b4b6); padding-bottom: 10px; margin-bottom: 10px; }
+  .strength__table th, .strength__table td { border: 0; padding: 4px 0; overflow-wrap: anywhere; }
+  .strength__table td[data-label]::before { content: attr(data-label) ": "; font-weight: 700; }
+}
+
+/* The drawing board's tool row (hand-off 004, sol 008; `primitives.css`, `.board-toolbar` and `.board-arrange`): GOV.UK's form group,
+   fieldset, button and radios drawn tight, and the Arrange choice as one segmented row. Moved here from `primitives.css` at the merge of
+   the board and timeline pages so the design files name no GOV.UK class (ADR-152 Amendment 4; `tools/theme_rule_check`). */
+.board-toolbar .board-arrange .govuk-form-group, .board-toolbar .board-arrange .govuk-fieldset { margin: 0; }
+.board-toolbar .board-arrange .govuk-button, .board-toolbar .board-undo .govuk-button { margin: 0; }
+.board-arrange .govuk-form-group, .board-arrange .govuk-fieldset { margin: 0; }
+.board-arrange .govuk-fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8); padding: 0; border: 0; min-width: 0; }
+.board-arrange .govuk-fieldset__legend { margin: 0; padding: 0; float: none; width: auto; max-width: none; font-size: var(--fs-16); line-height: var(--lh-16); font-weight: 700; }
+.board-arrange__top .govuk-fieldset__legend { font-weight: 400; }
+/* uxf 010: the Arrange radios are drawn by `segmentedChoice` (`.app-segmented`) and by nothing else here; a second look on the same elements is what squeezed the row. A segmented control's hints stay for a screen reader only. */
+.app-segmented .govuk-radios__hint { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.board-toolbar .govuk-button { margin-bottom: 0; }
+
+/* The timeline page (izi 007, p28; `primitives.css`, `.app-timeline`): the player's buttons in their row, and the rail's hints and legends
+   at the rail's size. Moved here from `primitives.css` for the same reason. */
+.app-timeline__player .govuk-button { margin: 0; }
+.app-timeline__rail .govuk-hint { font-size: 1rem; line-height: 1.25; margin-bottom: var(--sp-8); }
+.app-timeline__rail .govuk-fieldset__legend { font-size: 1rem; font-weight: 400; margin-bottom: var(--sp-8); }

@@ -10,8 +10,6 @@
  * browser are `live-graph.spec.ts`'s.
  */
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,8 +29,9 @@ import { cookieFrom, request } from "../support/http.js";
 import { noSessionEvents } from "../support/noSessionEvents.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
-import { NOT_FOUND_CASE, casesConduit } from "./casesConduit.js";
+import { NOT_FOUND_CASE, byRole, casesConduit } from "./casesConduit.js";
 import type { Case, CasesConduit, Reader, View } from "./casesConduit.js";
+import { closedAddress } from "./pageChecks.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (...parts: string[]): string => readFileSync(join(...parts), "utf8");
@@ -48,7 +47,8 @@ const MODULE_KEY = "modules/graph/live-graph.page.ts";
 const CASES: Case[] = [
   { id: CASE, name: "Harbour watch", created_at: "2026-10-02T09:05:00Z", created_by: "acct-reader", owning_unit: UNIT, domains: [], datasets: [], brief: { priority: "", requirements: [] } },
   { id: "c-empty", name: "Quiet case", created_at: "2026-10-03T09:05:00Z", created_by: "acct-reader", owning_unit: UNIT, domains: [], datasets: [], brief: { priority: "", requirements: [] } },
-  { id: "c-nolevel", name: "Not yours", created_at: "2026-10-04T09:05:00Z", created_by: "acct-other", owning_unit: UNIT, domains: [], datasets: [], brief: { priority: "", requirements: [] } },
+  // R90: a case the reader holds no level on is another unit's (a same-unit case is the reader's role's level).
+  { id: "c-nolevel", name: "Not yours", created_at: "2026-10-04T09:05:00Z", created_by: "acct-other", owning_unit: "third-unit", domains: [], datasets: [], brief: { priority: "", requirements: [] } },
   { id: "c-elsewhere", name: "Another unit's", created_at: "2026-10-05T09:05:00Z", created_by: "acct-other", owning_unit: "other-unit", domains: [], datasets: [], brief: { priority: "", requirements: [] } },
 ] as Case[];
 const VIEWS: View[] = [
@@ -68,10 +68,10 @@ interface World {
   cookie: string;
 }
 
-async function world(options: { tree?: "govuk" | "default"; conduitUrl?: string; views_answer?: { status: number; body: unknown } } = {}): Promise<World> {
+async function world(options: { tree?: "govuk"; conduitUrl?: string; views_answer?: { status: number; body: unknown }; rights?: string[]; rights_answer?: { status: number; body: unknown } } = {}): Promise<World> {
   const token = bearer();
-  const reader: Reader = { token, unit: UNIT, rights: ["investigate"], levels: { [CASE]: "viewer", "c-empty": "author", "c-elsewhere": "author" } };
-  const conduit = await casesConduit({ readers: [reader], cases: CASES, views: VIEWS, ...(options.views_answer ? { views_answer: options.views_answer } : {}) });
+  const reader: Reader = { token, unit: UNIT, rights: options.rights ?? ["investigate"], levels: { [CASE]: "viewer", "c-empty": "author" } };
+  const conduit = await casesConduit(byRole({ readers: [reader], cases: CASES, views: VIEWS, ...(options.views_answer ? { views_answer: options.views_answer } : {}), ...(options.rights_answer ? { rights_answer: options.rights_answer } : {}) }));
   conduits.push(conduit);
   const app = createApp({
     store: new MemorySessionStore({ clock: testClock() }),
@@ -97,14 +97,6 @@ const mainText = (html: string): string => unescape(textOf(mainOf(html)));
 const withoutNonce = (html: string): string => html.replace(/nonce="[^"]*"/g, 'nonce="N"');
 const dataBlockOf = (html: string): string => /<script type="application\/json" id="page-data"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
 const calls = (c: CasesConduit): string[] => c.calls.map((call) => `${call.method} ${call.url}`);
-
-async function closedAddress(): Promise<string> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return `http://127.0.0.1:${port}`;
-}
 
 // ------------------------------------------------------------------------------------------------ the module's logic
 
@@ -151,7 +143,7 @@ const edge = (id: string, source: string, target: string) => ({
   audit: { created_at: "2026-01-01T00:00:00Z", created_by: "loader" },
 });
 const snapshot = (seq: number, n: number) => ({ seq, op: "snapshot", withheld: false, nodes: Array.from({ length: n }, (_, i) => node(`n${i}`)), edges: [] });
-const LIMIT = { error: "limit_exceeded", cap_kind: "nodes", cap: 50_000, would_be: 61_000, options: ["save_as_view", "filter", "promote_to_batch"] };
+const LIMIT = { error: "limit_exceeded", cap_kind: "nodes", cap: 50_000, would_be: 61_000, options: ["filter", "promote_to_batch"] };
 
 function live(sessionStands: () => Promise<boolean> = async () => true) {
   const sockets: FakeSocket[] = [];
@@ -183,10 +175,17 @@ describe("the live graph page (scenario GW)", () => {
     expect(res.status).toBe(200);
     // GG4i3 adds the Match strictness section's read (the threshold, which this fixture does not model, so the section says it could not be
     // read and asks no more; `match-strictness.test.ts` RS1 holds its reads, the reader's level among them).
-    expect(calls(w.conduit)).toEqual([`GET /v1/investigations/${CASE}`, `GET /v1/investigations/${CASE}/views`, `GET /v1/investigations/${CASE}/resolution/threshold`, ...FRAME_READS]);
+    // FC2: the fixture answers the working set's members as the Conduit does (an empty case's `Subgraph`), so what the graph draws is
+    // read and the strip asks no `GET /v1/me` (it did only while the fixture answered no members, which the real route never does).
+    // FC1 (R96, C-0154 Q1): the case's saved views are not read; R103's gate is the rights read, made once, straight after the case.
+    // R201: an empty case's members, so the page asks the reader's own top five once, from Where to start's route.
+    expect(calls(w.conduit)).toEqual([`GET /v1/investigations/${CASE}`, "GET /v1/me/rights", `GET /v1/investigations/${CASE}/resolution/threshold`, "POST /v1/analytics/histogram", `GET /v1/investigations/${CASE}/working-set/members`, `GET /v1/investigations/${CASE}/explore/most-connected?limit=5&offset=0`, ...FRAME_READS]);
+    // Batch 8 (R50 D): the timeline under the canvas reads the case's histogram; this fixture answers none, so nothing more is read.
     const data = JSON.parse(dataBlockOf(res.text)) as Record<string, unknown>;
-    expect(Object.keys(data).sort()).toEqual(["case", "page", "words"]);
-    expect(data).toMatchObject({ page: "live-graph", case: CASE, words: LIVE_MODULE_WORDS });
+    // The R54 fixes' review (N2): and whether the reader holds the right to investigate, which the expansion's routes need.
+    // FC9 (R94 (2)): and whether the reader may submit data (this reader investigates but does not hold Submit data), which the canvas's Add to a board and Attach evidence… need.
+    expect(Object.keys(data).sort()).toEqual(["case", "investigates", "page", "submits", "words"]);
+    expect(data).toMatchObject({ page: "live-graph", case: CASE, words: LIVE_MODULE_WORDS, investigates: true, submits: false });
     const nonce = /'nonce-([^']+)'/.exec(String(res.headers["content-security-policy"]))?.[1];
     expect(res.text).toContain(`<script type="module" src="/assets/pages/live-graph.page-ABCD1234.js" nonce="${nonce}"></script>`);
     // GG2g3 adds the groups worker's address, from the page's own asset list; the region stays hidden until the module shows it.
@@ -286,24 +285,53 @@ describe("the live graph page (scenario GW)", () => {
     expect(said.options).toEqual(Object.values(LIVE_MODULE_WORDS.options));
   });
 
-  it("GW8: scripts off, the sentence and the case's saved views as links by name; none says so", async () => {
+  // FC1 (the owner's R96; the conductor's ruling C-0154, Q1 (a)): the graph lists and links no saved view, and reads none; with scripts off
+  // its sentence points at the case's map, which lists every item on the graph by name (R68).
+  it("GW8: scripts off, the sentence points at the case's map; no saved view is listed, linked or read", async () => {
     const w = await world();
     const res = await getAs(w, `${PATH}?case=${CASE}`);
     const text = mainText(res.text);
-    expect(text).toContain(LIVE_WORDS.needsScripts);
+    expect(text).toContain("The live graph needs scripts switched on.");
+    expect(text).toContain("Without scripts, the case's map lists every item on its graph by name.");
     const links = [...mainOf(res.text).matchAll(/<a href="([^"]*)">([^<]*)<\/a>/g)].map((m) => [unescape(m[1] as string), unescape(m[2] as string)]);
-    expect(links).toContainEqual([`/cases/views?case=${CASE}&view=v-quay`, "Quay sketch"]);
-    expect(links).toContainEqual([`/cases/views?case=${CASE}&view=v-night`, "Night crossings"]);
-    expect(text).not.toContain("Someone else's");
-    const empty = await getAs(w, `${PATH}?case=c-empty`);
-    expect(mainText(empty.text)).toContain("This case has no saved views.");
-    expect(empty.text).not.toContain("<ul class=\"live-graph__views\">");
-    // A views list that cannot be read is the page's could-not-be-read, never an empty list.
-    const broken = await world({ views_answer: { status: 200, body: [{ id: "v-x" }] } });
-    expect((await getAs(broken, `${PATH}?case=${CASE}`)).status).toBe(502);
+    expect(links).toContainEqual([`/cases/map?case=${CASE}&graph=now`, "the case's map"]);
+    expect(links.filter(([href]) => (href as string).startsWith("/cases/views"))).toEqual([]);
+    expect(text).not.toMatch(/saved view/i);
+    expect(res.text).not.toContain("graph-below-views");
+    expect(calls(w.conduit).filter((c) => c.includes("/views"))).toEqual([]);
+    // The review's S1: no state names saved views either, the sections hidden (`&below=hidden`) nor the module's own words (its
+    // unreachable sentence among them, said when the stream cannot be reached).
+    const hidden = await getAs(w, `${PATH}?case=${CASE}&below=hidden`);
+    expect(mainText(hidden.text)).not.toMatch(/saved view/i);
+    // The module's sentences for those states (the cap's own options, held for the owner with Q2, are not these and still name a view).
+    for (const said of [LIVE_MODULE_WORDS.unreachable, LIVE_MODULE_WORDS.showBelowSays]) expect(said).not.toMatch(/saved view/i);
+    expect(LIVE_MODULE_WORDS.unreachable).toContain("the case's map");
   });
 
-  it("GW9: a case the reader may not open, another unit's, none, a malformed address: the 404 page; the views not asked; no module", async () => {
+  // R151 (superseding R103 here) on the rights read (FC1, C-0154 Q1): a reader without the right to investigate is given the case's
+  // 404 page, with no word of the right, and nothing more of the case is asked; rights that cannot be read are the page's
+  // could-not-be-read, never a missing right (rule 4).
+  it("GW8b: without the right to investigate, the case's 404 page (R151), nothing more asked; rights unread, the graph drawn and no right said missing", async () => {
+    const w = await world({ rights: ["read_cases"] });
+    const res = await getAs(w, `${PATH}?case=${CASE}`);
+    expect(res.status).toBe(404);
+    expect(mainText(res.text)).toContain("If you typed the web address, check it is correct.");
+    expect(mainText(res.text)).not.toMatch(/investigate|right/i);
+    expect(calls(w.conduit)).toEqual([`GET /v1/investigations/${CASE}`, "GET /v1/me/rights"]);
+    const unread = await world({ rights_answer: { status: 500, body: { detail: "boom" } } });
+    const broken = await getAs(unread, `${PATH}?case=${CASE}`);
+    expect(broken.status).toBe(200);
+    expect(mainText(broken.text)).not.toContain("You need the right “Investigate” to open the case's graph.");
+    // The review's S2: never shown as if allowed: none of the tools that ask the right, the rights said unread, no About this case.
+    const hrefs = [...mainOf(broken.text).matchAll(/href="([^"]*)"/g)].map((m) => unescape(m[1] as string));
+    for (const tool of ["/cases/explore", "/cases/connections", "/cases/paths", "/cases/graph/add", "/cases/history"]) {
+      expect(hrefs.filter((h) => h.startsWith(`${tool}?`)), tool).toEqual([]);
+    }
+    expect(mainText(broken.text)).toContain(LIVE_WORDS.toolsUnread);
+    expect(hrefs.filter((h) => h === `/cases?case=${CASE}` || h.startsWith(`/cases?case=${CASE}#`))).toEqual([]);
+  });
+
+  it("GW9: a case the reader may not open, another unit's, none, a malformed address: the 404 page; the rights not asked; no module", async () => {
     const w = await world();
     const nowhere = withoutNonce((await getAs(w, NOWHERE)).text);
     for (const path of [`${PATH}?case=c-nolevel`, `${PATH}?case=c-elsewhere`, `${PATH}?case=c-missing`]) {
@@ -324,10 +352,10 @@ describe("the live graph page (scenario GW)", () => {
     expect((await getAs(closed, `${PATH}?case=${CASE}`)).status).toBe(502);
   });
 
-  it("GW10: no internal id in the markup: a view's id only in its link's query; the canvas names an item by its label, never its id", async () => {
+  it("GW10: no internal id in the markup: no saved view's id anywhere, in a link or not; the canvas names an item by its label, never its id", async () => {
     const w = await world();
     const res = await getAs(w, `${PATH}?case=${CASE}`);
-    expect(res.text.replace(/href="[^"]*"/g, "").replace(dataBlockOf(res.text), "")).not.toMatch(/\bv-quay\b|\bv-night\b/);
+    expect(res.text.replace(dataBlockOf(res.text), "")).not.toMatch(/\bv-quay\b|\bv-night\b/);
     const source = read(PAGES_DIR, "modules", "graph", "live-graph.page.ts");
     expect(source).toContain("labelOf: (id) =>");
     expect(source).not.toMatch(/labelOf: \(id\) => id\b/);
@@ -350,15 +378,11 @@ describe("the live graph page (scenario GW)", () => {
     expect(spec).toContain("FIXTURE_NODE_COUNT");
   });
 
-  it("GW14: /cases/graph is in the route list once; the GOV.UK tree serves it; the Default tree answers it as a path nothing serves", async () => {
+  it("GW14: /cases/graph is in the route list once; the GOV.UK tree serves it", async () => {
     const routes = (read(PAGES_DIR, "tree-govuk", "routes.yaml").match(/^\s*-\s*(\S+)\s*$/gm) ?? []).map((l) => l.replace(/^\s*-\s*/, "").trim());
     expect(routes.filter((r) => r === PATH)).toHaveLength(1);
     // GG3d2: the inspector's note forms, and GG4i3: the Match strictness form (`match-strictness.test.ts`), post to the page's own path.
     expect(PAGES.find((p) => p.path === PATH)).toMatchObject({ id: "working-set", methods: ["GET", "POST"], trees: ["govuk"] });
-    const w = await world({ tree: "default" });
-    const res = await getAs(w, `${PATH}?case=${CASE}`);
-    expect(res.status).toBe(404);
-    expect(w.conduit.calls).toEqual([]);
     const ended = await world();
     expect(mainText((await request(ended.app).get(`${PATH}?case=${CASE}`)).text)).not.toContain(refusalWords(401, undefined, ""));
   });

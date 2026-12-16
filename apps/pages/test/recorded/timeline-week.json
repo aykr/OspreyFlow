@@ -1,0 +1,100 @@
+{
+  "about": "The same case's weekday and hour grid. The kinds' counts (FC6 part 4) answer the case's five events by kind. Synthetic.",
+  "answers": [
+    {
+      "request": "POST /v1/analytics/histogram",
+      "status": 200,
+      "body": {
+        "bucketing": "weekday_hour",
+        "buckets": [
+          {
+            "start": null,
+            "end": null,
+            "weekday": 0,
+            "hour": 9,
+            "label": null,
+            "count": 3
+          },
+          {
+            "start": null,
+            "end": null,
+            "weekday": 2,
+            "hour": 22,
+            "label": null,
+            "count": 2
+          }
+        ],
+        "total": 5
+      }
+    },
+    {
+      "request": "GET /v1/me/rights",
+      "status": 200,
+      "body": {
+        "rights": [
+          "investigate"
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/handling-scheme",
+      "status": 200,
+      "body": {
+        "name": "synthetic",
+        "classification": [
+          "OFFICIAL",
+          "OFFICIAL-SENSITIVE",
+          "SECRET"
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/investigations",
+      "status": 200,
+      "body": [
+        {
+          "id": "c-quay",
+          "name": "Quay lights",
+          "level": "viewer",
+          "created_at": "2026-10-02T09:05:00Z",
+          "created_by": "acct-reader",
+          "created_by_name": null,
+          "domains": [],
+          "tab_hidden": false,
+          "datasets": [],
+          "dataset_ids": []
+        }
+      ]
+    },
+    {
+      "request": "POST /v1/analytics/histogram",
+      "when": {
+        "bucketing": "categorical",
+        "field": "edge_type"
+      },
+      "status": 200,
+      "body": {
+        "bucketing": "categorical",
+        "buckets": [
+          {
+            "start": null,
+            "end": null,
+            "weekday": null,
+            "hour": null,
+            "label": "CALLED",
+            "count": 4
+          },
+          {
+            "start": null,
+            "end": null,
+            "weekday": null,
+            "hour": null,
+            "label": "VISITED",
+            "count": 1
+          }
+        ],
+        "total": 5
+      }
+    }
+  ]
+}

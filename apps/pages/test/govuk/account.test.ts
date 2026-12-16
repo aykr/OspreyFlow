@@ -8,7 +8,7 @@
  *  - the page served before the session                                          -> SG3 (access control)
  *  - a partial list on a refusal or a body that is not the route's              -> SG4
  *  - the person's id (the identity provider's subject) drawn                     -> SG5
- *  - the header's link missing from a page                                       -> SG6
+ *  - the header's link missing from a page, or not before the sign-out              -> SG6
  *  - a control needing a script                                                  -> SG7
  *
  * The fixture Conduit models the real `GET /v1/me` (`services/api/app.py`'s `me_route`, `MeResponse`): any signed-in person, no right;
@@ -40,6 +40,11 @@ interface MeConduit {
   stop(): Promise<void>;
 }
 
+/** A case as `GET /v1/investigations` lists it (the route's own row, every field). */
+const listing = (id: string): Record<string, unknown> => ({ id, name: `Case ${id}`, level: "editor", created_at: "2026-08-01T09:05:00Z", created_by: "acct-x", created_by_name: null, domains: [], tab_hidden: false, datasets: [], dataset_ids: [] });
+type Said = { status: number; body: unknown } | "hang";
+let listAnswer: () => Said = () => ({ status: 200, body: [listing("c-1"), listing("c-2")] });
+
 async function meConduit(token: string, answer: () => { status: number; body: unknown } | "hang"): Promise<MeConduit> {
   const calls: MeConduit["calls"] = [];
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -48,10 +53,10 @@ async function meConduit(token: string, answer: () => { status: number; body: un
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
-    if (req.url !== "/v1/me") return send(404, { detail: "Not Found" });
+    if (req.url !== "/v1/me" && req.url !== "/v1/investigations") return send(404, { detail: "Not Found" });
     if (req.method !== "GET") return send(405, { detail: "Method Not Allowed" });
     if (req.headers.authorization !== `Bearer ${token}`) return send(401, { detail: "Not authenticated" });
-    const said = answer();
+    const said = req.url === "/v1/me" ? answer() : listAnswer();
     if (said === "hang") return void req.socket.destroy();
     send(said.status, said.body);
   });
@@ -70,6 +75,7 @@ const ME = {
 
 const conduits: MeConduit[] = [];
 afterEach(async () => {
+  listAnswer = () => ({ status: 200, body: [listing("c-1"), listing("c-2")] });
   while (conduits.length > 0) await conduits.pop()?.stop();
 });
 
@@ -80,7 +86,7 @@ interface World {
   csrf: string;
 }
 
-async function world(answer: () => { status: number; body: unknown } | "hang" = () => ({ status: 200, body: ME }), tokenSeen?: string): Promise<World> {
+async function world(answer: () => { status: number; body: unknown } | "hang" = () => ({ status: 200, body: ME }), tokenSeen?: string, signInAccount?: string): Promise<World> {
   const token = bearer();
   const conduit = await meConduit(tokenSeen ?? token, answer);
   conduits.push(conduit);
@@ -90,6 +96,7 @@ async function world(answer: () => { status: number; body: unknown } | "hang" = 
     sessionSecret: generateSecret(48),
     pages: PAGES,
     tree: "govuk",
+    ...(signInAccount === undefined ? {} : { signInAccount }),
     forward: { conduitUrl: conduit.url, bodyMaxBytes: 1024, uploadMaxBytes: 1024, upstreamTimeoutSeconds: 2 },
   });
   const res = await request(app).get("/session/sign-in");
@@ -103,7 +110,8 @@ const get = (w: World, path = "/account") => request(w.app).get(path).set("Cooki
 const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
 const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(html)?.[1] ?? "";
 const rowsOf = (html: string): [string, string][] =>
-  [...mainOf(html).matchAll(/<dt class="govuk-summary-list__key">([\s\S]*?)<\/dt><dd class="govuk-summary-list__value">([\s\S]*?)<\/dd>/g)].map((m) => [textOf(m[1] as string), textOf(m[2] as string)]);
+  // 0.7.5 batch 5: the pack's summary list puts white space between a row's key and its value.
+  [...mainOf(html).matchAll(/<dt class="govuk-summary-list__key">([\s\S]*?)<\/dt>\s*<dd class="govuk-summary-list__value">([\s\S]*?)<\/dd>/g)].map((m) => [textOf(m[1] as string), textOf(m[2] as string)]);
 function stops(html: string): string[] {
   return [...strip(html).matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/g)].filter((m) => m[1] !== "a" || /\shref=/.test(m[2] as string)).map((m) => `${m[1]}: ${textOf(m[3] ?? "")}`);
 }
@@ -119,6 +127,9 @@ describe("the account page", () => {
       ["Unit", "unit-harbour"],
       ["Handling codes you may receive", "P, C"],
       ["Roles", `${roleSaid("analyst")}, A custom role`],
+      // 0.7.5 group 7: Your work, the cases open to the person.
+      ["Your cases", "2 cases open to you"],
+      ["Alerts you have claimed", ""],
     ]);
     expect(roleSaid("analyst")).not.toBe("analyst");
     expect(res.text).not.toContain("role:01J9ZX3K-synthetic");
@@ -133,7 +144,7 @@ describe("the account page", () => {
     const w = await world();
     await get(w).set("Origin", "https://browser.example.test").set("Referer", "https://browser.example.test/x").set("X-CSRF-Token", w.csrf).set("X-Forwarded-For", "203.0.113.7");
     // The page's one read, then the frame's two (the places' rights, HM2; the marking scheme, SB2), each as the person.
-    expect(w.conduit.calls.map((c) => `${c.method} ${c.url}`)).toEqual(["GET /v1/me", ...FRAME_READS]);
+    expect(w.conduit.calls.map((c) => `${c.method} ${c.url}`)).toEqual(["GET /v1/me", "GET /v1/investigations", ...FRAME_READS]);
     const allowed = new Set(["authorization", "accept", "host", "connection", "user-agent", "accept-language", "accept-encoding", "sec-fetch-mode"]);
     for (const call of w.conduit.calls) {
       for (const header of Object.keys(call.headers)) expect(allowed.has(header), header).toBe(true);
@@ -169,22 +180,60 @@ describe("the account page", () => {
     }
   });
 
+  it("SG8: Your work says how many cases are open to the person, one case in the singular, and links to them; a list the page cannot read is said, never shown as none", async () => {
+    listAnswer = () => ({ status: 200, body: [listing("c-1")] });
+    const one = await get(await world());
+    expect(textOf(mainOf(one.text))).toContain("Your work");
+    expect(rowsOf(one.text).find((r) => r[0] === "Your cases")).toEqual(["Your cases", "1 case open to you"]);
+    expect(mainOf(one.text)).toContain('href="/cases"');
+    listAnswer = () => ({ status: 200, body: [] });
+    expect(rowsOf((await get(await world())).text).find((r) => r[0] === "Your cases")).toEqual(["Your cases", "0 cases open to you"]);
+    for (const bad of [{ status: 500, body: { detail: "boom" } }, { status: 200, body: [{ id: "c-1" }] }, "hang" as const]) {
+      listAnswer = () => bad;
+      const res = await get(await world());
+      expect(res.status).toBe(200);
+      expect(textOf(mainOf(res.text))).toContain("Your cases could not be counted just now.");
+      expect(textOf(mainOf(res.text))).not.toMatch(/\b0 cases/);
+      // The person's own details are still there.
+      expect(rowsOf(res.text)[0]).toEqual(["Name", "Alex Example"]);
+    }
+    // A session that has ended while the list is read is the session's words, and no counts.
+    listAnswer = () => ({ status: 401, body: { detail: "Not authenticated" } });
+    const ended = await get(await world());
+    expect(ended.status).toBe(401);
+  });
+
+  it("SG8b: Signing in links to the sign-in service's own account page, Alerts you have claimed to the queue filtered to the person with no count, and no Settings", async () => {
+    const ACCOUNT = "https://id.example.test/realms/osprey/account";
+    const res = await get(await world(undefined, undefined, ACCOUNT));
+    const rows = rowsOf(res.text);
+    expect(rows.map((r) => r[0]).slice(-3)).toEqual(["Your cases", "Alerts you have claimed", "Signing in"]);
+    expect(mainOf(res.text)).toContain('href="' + ACCOUNT + '"');
+    expect(mainOf(res.text)).toContain('href="/alert-queue?show=mine"');
+    expect(rows.find((r) => r[0] === "Alerts you have claimed")?.[1]).toBe("");
+    expect(textOf(mainOf(res.text))).not.toMatch(/Settings/);
+    // Without a sign-in service set, the row is left out rather than linked to nothing.
+    const none = await get(await world());
+    expect(rowsOf(none.text).map((r) => r[0])).not.toContain("Signing in");
+    expect(mainOf(none.text)).toContain('href="/alert-queue?show=mine"');
+  });
+
   it("SG5: the person's id, the identity provider's subject, is nowhere in the page", async () => {
     const res = await get(await world());
     expect(res.status).toBe(200);
     expect(res.text).not.toContain(SUBJECT);
   });
 
-  it("SG6: every page's header links Your account, after the sign-out", async () => {
+  it("SG6: every page's header links Your account, before the sign-out (the sketches' order, R79 point 1)", async () => {
     const w = await world();
     for (const path of ["/help", "/account", "/accessibility-statement"]) {
       const all = stops((await get(w, path)).text);
       const at = all.indexOf("button: Sign out");
       expect(at, path).toBeGreaterThan(-1);
-      expect(all[at + 1], path).toBe("a: Your account");
+      expect(all[at - 1], path).toBe("a: Your account");
     }
     const html = strip((await get(w, "/help")).text);
-    expect(/<a class="app-header__account-link" href="\/account">Your account<\/a>/.test(html)).toBe(true);
+    expect(/<a class="govuk-service-navigation__link app-account__link" href="\/account">Your account<\/a>/.test(html)).toBe(true);
   });
 
   it("SG7: the page needs no script and holds no control of its own; it answers GET alone", async () => {

@@ -29,7 +29,7 @@ afterEach(async () => {
   while (open.length > 0) await open.pop()?.stop();
 });
 
-const PAGE = `/studio/sources?case=${CASE_ID}`;
+const PAGE = `/studio/sources?dataset=${DATASET}`;
 const WORKSPACE = `/?investigation=${CASE_ID}&amp;from=case&amp;view=ingest`;
 const REFUSED = "Reading the sources is not available to you: it needs rights you do not hold, or the dataset is not one of yours.";
 const NONE = "No source is registered for this dataset yet.";
@@ -53,31 +53,43 @@ function tableOf(html: string): Table | null {
     })),
   };
 }
-const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\/div>\s*<\/main>/.exec(html)?.[1] ?? html;
+const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\/div>\s*<div class="studio-after">/.exec(html)?.[1] ?? html;
 const reads = (w: World) => w.conduit.calls.filter((c) => c.method === "GET" && /^\/v1\/datasets\/[^/]+\/sources$/.test(c.path));
 
 describe("the Studio's Sources on the GOV.UK tree (Scenario SN)", () => {
-  it("SN1: the registered sources are a table captioned Source tables, five columns, a row each, the name the row's header", async () => {
+  it("SN1: the registered sources are a table captioned Source tables, the prototype's columns, a row each, the name the row's header", async () => {
     const w = await make();
     const res = await w.get(PAGE);
     expect(res.status).toBe(200);
-    expect(res.text).toMatch(/<html lang="en-GB" data-tree="govuk">/);
+    expect(res.text).toMatch(/<html lang="en-GB" class="govuk-template" data-tree="govuk" data-brand="govuk">/);
     const table = tableOf(res.text) as Table;
     expect(table.caption).toBe("Source tables");
-    expect(table.headers).toEqual(["Source", "File", "Marking", "Legal basis", "Version"]);
+    // The prototype's Sources step (hand-off 058, the owner's ruling on p46): Source, File, Columns, Marking, Refresh and a last column (a Registered
+    // tag, or Register on a file no source reads). The columns are each source's profile, on its own page (a profile read for every row would read
+    // every file); the legal basis and the version are on the source's own page.
+    expect(table.headers).toEqual(["Source", "File", "Columns", "Marking", "Refresh", "Registration"]);
     expect(table.rows).toEqual([
-      { header: "Call records 2026", cells: ["calls_2026.csv", "OFFICIAL", "Synthetic test basis", "2"] },
-      { header: "Subscribers", cells: ["subscribers.csv", "not marked", "not given", "1"] },
+      { header: "Call records 2026", cells: ["calls_2026.csv", "See the columns of Call records 2026", "OFFICIAL", "By hand", "Registered"] },
+      { header: "Subscribers", cells: ["subscribers.csv", "See the columns of Subscribers", "not marked", "By hand", "Registered"] },
     ]);
     expect(textOf(res.text)).toContain("Each source is registered once, with its marking, legal basis and refresh; every pipeline that reads it inherits them.");
     // Sources is the open place.
-    expect(res.text).toMatch(/<a class="govuk-link" href="\/studio\/sources\?case=case-harbour" aria-current="page">2 Sources<\/a>/);
+    expect(res.text).toContain('<strong class="app-side-nav__current" aria-current="page">Sources</strong>');
     // Each name links to the source's own page (slice IS5b2); below the table, Register a source links to its first step (IS5b4).
     expect([...placeOf(res.text).matchAll(/<th scope="row" class="govuk-table__header"><a class="govuk-link" href="([^"]*)">/g)].map((m) => m[1])).toEqual([
-      "/studio/sources?case=case-harbour&amp;source=src-calls",
-      "/studio/sources?case=case-harbour&amp;source=src-subscribers",
+      "/studio/sources?dataset=harbour-extract&amp;source=src-calls",
+      "/studio/sources?dataset=harbour-extract&amp;source=src-subscribers",
     ]);
-    expect(placeOf(res.text)).toContain('<a class="govuk-link" href="/studio/sources?case=case-harbour&amp;register=1&amp;step=connection">Register a source</a>');
+    expect(placeOf(res.text)).toContain('<a class="govuk-link" href="/studio/sources?dataset=harbour-extract&amp;register=1&amp;step=connection">Register a source</a>');
+  });
+
+  it("SN9 (hand-off 066): Register a source is one link of the page's own content, after the rows and before the screening lists (the keyboard spec holds the frame's and the guide's stops before it)", async () => {
+    const w = await make();
+    const main = (await w.get(PAGE)).text;
+    const links = [...main.slice(main.indexOf("<main")).matchAll(/<a [^>]*href="[^"]*"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => textOf(m[1] as string));
+    expect(links.filter((l) => l === "Register a source")).toHaveLength(1);
+    expect(links.indexOf("Subscribers")).toBeLessThan(links.indexOf("Register a source"));
+    expect(links.indexOf("Register a source")).toBeLessThan(links.indexOf("Screening lists"));
   });
 
   it("SN2: a dataset with no source registered says so, with no table", async () => {
@@ -88,11 +100,11 @@ describe("the Studio's Sources on the GOV.UK tree (Scenario SN)", () => {
     expect(res.text).not.toContain("<table");
   });
 
-  it("SN3: a case that loads into no dataset says so, and the sources are never read", async () => {
+  it("SN3: a unit with no dataset says so, and the sources are never read", async () => {
     const w = await make(person({ cases: [caseRow({ datasets: [], dataset_ids: [] })], sources: SOURCES() }));
-    const res = await w.get(PAGE);
+    const res = await w.get("/studio/sources");
     expect(res.status).toBe(200);
-    expect(textOf(res.text)).toContain("This case loads into no dataset, so it has no sources.");
+    expect(textOf(res.text)).toContain("Your unit has no dataset to load data into yet.");
     expect(res.text).not.toContain("<table");
     expect(reads(w)).toEqual([]);
     expect(w.conduit.calls.some((c) => c.path.includes("/datasets/null") || c.path.includes("/datasets/undefined"))).toBe(false);
@@ -107,7 +119,8 @@ describe("the Studio's Sources on the GOV.UK tree (Scenario SN)", () => {
       noRight: await noRight.get(PAGE),
       noRole: await noRole.get(PAGE),
       theirs: await denied.get(PAGE),
-      nowhere: await ghost.get(PAGE),
+      // A dataset its unit's list holds, which the Conduit refuses as one that does not exist (R102: one not in the list is the frame's).
+      nowhere: await ghost.get(PAGE.replace(DATASET, "no-such-ds")),
     };
     expect([pages.noRight.status, pages.noRole.status, pages.theirs.status, pages.nowhere.status]).toEqual([403, 403, 404, 404]);
     for (const page of Object.values(pages)) {
@@ -186,18 +199,27 @@ describe("the Studio's Sources on the GOV.UK tree (Scenario SN)", () => {
     }
   });
 
-  it("SN8: on the GOV.UK tree the Sources tab is this page, marked open; on the Default tree it is still the workspace's", async () => {
+  it("SN8: on the GOV.UK tree the strip's step 2 and the Sources leaf are this page, marked open (FE9)", async () => {
     const govuk = await make();
-    const frame = await govuk.get(`/studio?case=${CASE_ID}`);
-    expect(frame.text).toMatch(/<a class="govuk-link" href="\/studio\/sources\?case=case-harbour">2 Sources<\/a>/);
+    const frame = await govuk.get(`/studio?dataset=${DATASET}`);
+    expect(frame.text).toMatch(/<a href="\/studio\/sources\?dataset=harbour-extract">Data sources<\/a>/);
+    // 0.7.5: only the current step is open in the menu, so on the Domain model's page Sources is not a leaf of it.
+    expect(frame.text).not.toMatch(/<a class="govuk-link" href="\/studio\/sources\?dataset=harbour-extract">Sources<\/a>/);
     const own = await govuk.get(PAGE);
-    expect(own.text).toContain('href="/studio/sources?case=case-harbour" aria-current="page">2 Sources</a>');
+    expect(own.text).toContain('<strong class="app-side-nav__current" aria-current="page">Sources</strong>');
+    expect(own.text).toContain('href="/studio/sources?dataset=harbour-extract" aria-current="step">Data sources</a>');
     // In the page itself: the frame's header marks its own place, the Ingest Studio, as current too (FRM1: HM2).
     expect((own.text.slice(own.text.indexOf("<main")).match(/aria-current="page"/g) ?? []).length).toBe(1);
-    const onDefault = await make(person({ sources: SOURCES() }), { tree: "default" });
-    const defaultFrame = await onDefault.get(`/studio?case=${CASE_ID}`);
-    expect(defaultFrame.text).toContain(`href="${WORKSPACE}">2 Sources</a>`);
-    expect(defaultFrame.text).not.toContain("/studio/sources");
-    expect((await onDefault.get(PAGE)).status).toBe(404);
+  });
+});
+
+describe("Sources' refresh column (batch 1, slice 7)", () => {
+  it("SN-B1: a watched source says when it refreshes, and a paused one says it is paused and why", async () => {
+    const w = await make();
+    const sources = w.me.sources as Record<string, unknown>[];
+    sources[0] = { ...sources[0], refresh: { trigger: "watch", pattern: "calls_*.csv", mode: "snapshot", dropped_rows: "keep", watermark_column: null, owner: "eng-1", set_at: null, paused: false, paused_reason: null } };
+    sources[1] = { ...sources[1], refresh: { trigger: "watch", pattern: "subs_*.csv", mode: "snapshot", dropped_rows: "keep", watermark_column: null, owner: "eng-1", set_at: null, paused: true, paused_reason: "supplier outage" } };
+    const table = tableOf((await w.get(PAGE)).text) as Table;
+    expect(table.rows.map((r) => r.cells[3])).toEqual(["When a file matching calls_*.csv arrives", "Paused: supplier outage"]);
   });
 });

@@ -47,7 +47,7 @@
 //                             `help/roles`, which reads a record the workspace holds)
 //   marking/highestMarking   the marking order's `highestMarking` and `screenMarking`, out of the React strip's file (slice F2)
 //   export/withheldSentence, export/api, alerts/api, alerts/names, alerts/closingReasons, patterns/api,
-//   models/modelDeadline, reports/api, caseHttp, dashboards, trendsApi, packsApi, packText
+//   models/modelDeadline, reports/api, caseHttp, dashboards, trendsApi, packText
 //                             the Conduit clients of the export, the alert queue and rules, the patterns and the reports,
 //                             and the words they and the print document share (PL4 slice D3a: each calls `fetch` and takes
 //                             the bearer token as an argument; `WITHHELD_SENTENCE` came out of the status bar's React file)
@@ -114,9 +114,9 @@
 //   react, react-dom, react/jsx-runtime        no React, so `pages` can use it (ADR-152 decision 1)
 //   zustand (the main entry), zustand/react    they import React: only `zustand/vanilla` is named here
 //   sigma, @sigma/*, maplibre-gl               the drawing libraries are bound by each front end's own modules
-// Two checks hold that: `scripts/no_react_check.mjs` and `scripts/version_isolation_check.mjs` (what a bundle
-// reaches) and the `no-restricted-imports` block for this folder in `eslint.config.js` (what a source file
-// names, a type import included: a bundler drops a type-only import, so only the lint rule sees it).
+// Two checks hold that: `scripts/no_react_check.mjs` (what a bundle reaches of React) and the
+// `no-restricted-imports` block for this folder in `eslint.config.js` (what a source file names, a value or a type
+// import: a bundler drops a type-only import, so only the lint rule sees it).
 // `package.json` declares `sideEffects: false`: the registry registers itself at import, which a bundler would keep
 // in every bundle that imports the package for one function (`src/manifest.test.ts` holds the flag).
 export * from "./keyboard/actionRegistry";
@@ -180,7 +180,6 @@ export * from "./reports/caseHttp";
 export * from "./reports/dashboards";
 export * from "./reports/trendsApi";
 export * from "./reports/packText";
-export * from "./reports/packsApi";
 export * from "./dossier/models";
 export * from "./dossier/api";
 export * from "./inspector/emailDocuments";
@@ -237,7 +236,6 @@ export {
   answered,
   boardPromotions,
   promote,
-  promotionSheet,
   send as sendPromotion,
   startingTicks,
 } from "./boards/promotionsApi";

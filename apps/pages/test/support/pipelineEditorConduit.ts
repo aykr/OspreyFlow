@@ -14,7 +14,7 @@ import { MemorySessionStore } from "../../server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import type { Assets, Govuk } from "../govuk/helpServer.js";
-import { fakeConduit } from "./fakeConduit.js";
+import { fakeConduit, readsDataset, twinCase } from "./fakeConduit.js";
 import type { CaseRow, FakeConduit, Person } from "./fakeConduit.js";
 import { generateSecret } from "./secret.js";
 import { ALL_RIGHTS, CASE_ID, DATASET, caseRow, person } from "./studioWorld.js";
@@ -176,7 +176,7 @@ const expertParts = (graph: unknown): string =>
       .sort(),
   );
 
-const ROUTE = /^\/v1\/investigations\/([^/]+)\/ingest\/recipes\/([^/]+)\/(staging-preview|preview-graph|profile|map\/handling-preview|map\/sample-rows\/(-?\d+))$/;
+const ROUTE = /^\/v1\/datasets\/([^/]+)\/ingest\/recipes\/([^/]+)\/(staging-preview|preview-graph|profile|map\/handling-preview|map\/sample-rows\/(-?\d+))$/;
 
 /**
  * The editor's own routes, in the real routes' order (`services/api/app.py`): the bearer (401), the route's right (403
@@ -201,9 +201,8 @@ function answerEditor(inner: FakeConduit, req: IncomingMessage, body: string, re
   if (planted !== undefined && planted !== "dropped") return void send(res, planted.status, planted.body), true;
   const right = route === "graph" ? "verify_pipelines" : "edit_pipelines";
   if (!person.rights.includes(right)) return void send(res, 403, { detail: { error: "right_required", right } }), true;
-  const opened = person.cases.find((c) => c.id === decodeURIComponent(found[1] as string));
-  if (!opened || (person.casesDenied ?? []).includes(opened.id)) return void send(res, 404, { error: "investigation_not_found" }), true;
-  if (route === "graph" && opened.level === "viewer") return void send(res, 403, { detail: "editor access is needed on this case; this account has viewer" }), true;
+  const opened = twinCase(person, decodeURIComponent(found[1] as string));
+  if (!opened || (person.casesDenied ?? []).includes(opened.id)) return void send(res, 404, { detail: "not_found" }), true;
   const id = decodeURIComponent(found[2] as string);
   const reach = new Set(opened.dataset_ids ?? []);
   const recipe = (person.pipelines ?? []).find(
@@ -214,7 +213,9 @@ function answerEditor(inner: FakeConduit, req: IncomingMessage, body: string, re
   const failure = seed.fail?.[route];
   if (failure !== undefined) return void send(res, failure.status, failure.body), true;
   const rows = seed.rows ?? [];
-  if (route === "profile") return void send(res, 200, seed.profile ?? { rows_sampled: rows.length, sample_is_whole_source: true, values_masked: seed.masked === true, columns: [], anomalies: [] }), true;
+  // The profile's columns are the sample's own, as the real profile reads them (rule 15; batch 1, slice 10 reads their names).
+  const profiled = Object.keys(rows[0] ?? {}).map((name) => ({ name, sample_size: rows.length, null_count: 0, distinct_count: rows.length, inferred_type: "string", type_confidence: 1, sample_values: [], pattern_matches: [] }));
+  if (route === "profile") return void send(res, 200, seed.profile ?? { rows_sampled: rows.length, sample_is_whole_source: true, values_masked: seed.masked === true, columns: profiled, anomalies: [] }), true;
   if (route === "sample") {
     const at = Number(found[4]);
     if (at < 0 || at >= Math.min(rows.length, 10_000)) return void send(res, 404, { error: "row_index_out_of_range", detail: `row ${at} is past the sample` }), true;
@@ -252,7 +253,10 @@ function answerEditor(inner: FakeConduit, req: IncomingMessage, body: string, re
     return void send(res, 200, none), true;
   }
   const first = rows.slice(0, 10);
-  send(res, 200, { step: sent.step, problems, columns: Object.keys(first[0] ?? {}), rows: first, values_masked: false, rows_sampled: first.length, counts: [], rejections: [], profile: null });
+  const kindOf = held.nodes?.find((n) => n.id === sent.step)?.kind ?? "";
+  // Each step's counts, as `StagingPreview.counts` gives them (rule 15): the fake filters nothing, so every row read is kept.
+  const counts = [{ step: sent.step, kind: kindOf, rows_in: first.length, rows_out: first.length, rejected: [] }];
+  send(res, 200, { step: sent.step, problems, columns: Object.keys(first[0] ?? {}), rows: first, values_masked: false, rows_sampled: first.length, counts, rejections: [], profile: null });
   return true;
 }
 
@@ -261,7 +265,7 @@ function answerEditor(inner: FakeConduit, req: IncomingMessage, body: string, re
 /** The definition as the fake writes it: JSON, which is YAML, so `yaml.safe_load` would read it as the real route's text. */
 export const definitionOf = (graph: unknown): string => `${JSON.stringify(graph, null, 2)}\n`;
 
-const DEFINITION = /^\/v1\/investigations\/([^/]+)\/ingest\/recipes\/([^/]+)\/pipeline\/yaml$/;
+const DEFINITION = /^\/v1\/datasets\/([^/]+)\/ingest\/recipes\/([^/]+)\/pipeline\/yaml$/;
 const EXPERT_RIGHT_WORDS =
   "This change adds, edits or removes an expert step (a SQL transform or a fuzzy match), which needs the right to write SQL transforms (write_sql_transforms), granted by an administrator. The pipeline's other steps can be edited without it.";
 
@@ -305,9 +309,8 @@ function answerDefinition(inner: FakeConduit, req: IncomingMessage, body: string
   if (method === "PUT" && person.datasetKind === "composite") {
     return void send(res, 409, { error: "composite_read_only", detail: "This case reads a composite dataset, which is read-only: nothing is loaded into it." }), true;
   }
-  const opened = person.cases.find((c) => c.id === decodeURIComponent(found[1] as string));
-  if (!opened || (person.casesDenied ?? []).includes(opened.id)) return void send(res, 404, { error: "investigation_not_found" }), true;
-  if (method === "PUT" && opened.level === "viewer") return void send(res, 403, { detail: "editor access is needed on this case; this account has viewer" }), true;
+  const opened = twinCase(person, decodeURIComponent(found[1] as string));
+  if (!opened || (person.casesDenied ?? []).includes(opened.id)) return void send(res, 404, { detail: "not_found" }), true;
   const id = decodeURIComponent(found[2] as string);
   const reach = new Set(opened.dataset_ids ?? []);
   const recipe = (person.pipelines ?? []).find(
@@ -405,7 +408,7 @@ export function gateProblems(graph: Graph): string[] {
 function answerEditing(inner: FakeConduit, req: IncomingMessage, body: string, res: ServerResponse): boolean {
   const target = new URL(req.url ?? "/", "http://conduit.test");
   const method = req.method ?? "GET";
-  const save = /^\/v1\/investigations\/([^/]+)\/ingest\/recipes\/([^/]+)\/pipeline$/.exec(target.pathname);
+  const save = /^\/v1\/datasets\/([^/]+)\/ingest\/recipes\/([^/]+)\/pipeline$/.exec(target.pathname);
   const listing = /^\/v1\/datasets\/([^/]+)\/(sources|reference-lists\/offered)$/.exec(target.pathname);
   if (!(save && method === "PUT") && !(listing && method === "GET")) return false;
   inner.calls.push({ method, url: req.url ?? "", path: target.pathname, query: target.searchParams, headers: req.headers, rawHeaders: req.rawHeaders, body });
@@ -418,15 +421,14 @@ function answerEditing(inner: FakeConduit, req: IncomingMessage, body: string, r
     const right = listing[2] === "sources" ? "add_ingest_files" : "edit_pipelines";
     if (!person.rights.includes(right)) return void send(res, 403, { detail: { error: "right_required", right } }), true;
     const dataset = decodeURIComponent(listing[1] as string);
-    if (!person.cases.some((c) => c.dataset_ids?.includes(dataset))) return void send(res, 404, { detail: "Not Found" }), true;
-    return void send(res, 200, listing[2] === "sources" ? SOURCES : OFFERED), true;
+    if (!readsDataset(person, dataset)) return void send(res, 404, { detail: "Not Found" }), true;
+    return void send(res, 200, listing[2] === "sources" ? (person.sources ?? SOURCES) : OFFERED), true;
   }
   const found = save as RegExpExecArray;
   if (!person.rights.includes("edit_pipelines")) return void send(res, 403, { detail: { error: "right_required", right: "edit_pipelines" } }), true;
   if (person.datasetKind === "composite") return void send(res, 409, { error: "composite_read_only", detail: "This case reads a composite dataset, which is read-only: nothing is loaded into it." }), true;
-  const opened = person.cases.find((c) => c.id === decodeURIComponent(found[1] as string));
-  if (!opened || (person.casesDenied ?? []).includes(opened.id)) return void send(res, 404, { error: "investigation_not_found" }), true;
-  if (opened.level === "viewer") return void send(res, 403, { detail: "editor access is needed on this case; this account has viewer" }), true;
+  const opened = twinCase(person, decodeURIComponent(found[1] as string));
+  if (!opened || (person.casesDenied ?? []).includes(opened.id)) return void send(res, 404, { detail: "not_found" }), true;
   const id = decodeURIComponent(found[2] as string);
   const reach = new Set(opened.dataset_ids ?? []);
   const recipe = (person.pipelines ?? []).find(
@@ -517,9 +519,9 @@ export const TRANSFORMS = [
 type Item = { ref: string; type: string; on_match?: string; match_on?: string | null; properties?: Record<string, unknown> };
 
 /** The rules `check_recipe_rules` applies at a Map save that the fake models, in their words (`services/ingest/recipe_rules.py`). */
-export function templateProblems(template: { entities?: Item[]; edges?: { type: string; from: string; to: string }[] }): string[] {
+export function templateProblems(template: { entities?: Item[]; edges?: { type: string; from: string; to: string }[] }, ontology: typeof ONTOLOGY = ONTOLOGY): string[] {
   const problems: string[] = [];
-  const types = new Map(ONTOLOGY.entity_types.map((t) => [t.name, t]));
+  const types = new Map(ontology.entity_types.map((t) => [t.name, t]));
   const items = new Map((template.entities ?? []).map((e) => [e.ref, e]));
   for (const e of template.entities ?? []) {
     const def = types.get(e.type);
@@ -546,13 +548,20 @@ export function templateProblems(template: { entities?: Item[]; edges?: { type: 
   for (const l of template.edges ?? []) {
     const from = items.get(l.from);
     const to = items.get(l.to);
-    const def = ONTOLOGY.edge_types.find((t) => t.name === l.type);
+    const def = ontology.edge_types.find((t) => t.name === l.type);
     if (from === undefined || to === undefined) problems.push(`link ${l.type}: it joins an item the template does not hold`);
     else if (def === undefined || def.system || !(def.from.includes(from.type) || def.from[0] === "*") || !(def.to.includes(to.type) || def.to[0] === "*")) {
       problems.push(`a ${l.type} link may not join ${from.type} to ${to.type}`);
     }
   }
   return problems;
+}
+
+/** The deployment's ontology with `dataset`'s own types added, as the Conduit composes it (B1). */
+function ontologyOf(person: Person, dataset: string): typeof ONTOLOGY {
+  const own = person.ownTypes?.[dataset];
+  if (own === undefined) return ONTOLOGY;
+  return { ...ONTOLOGY, entity_types: [...ONTOLOGY.entity_types, ...(own.entity_types as typeof ONTOLOGY.entity_types)], edge_types: [...ONTOLOGY.edge_types, ...(own.edge_types as typeof ONTOLOGY.edge_types)] };
 }
 
 /**
@@ -571,20 +580,29 @@ function answerTargets(inner: FakeConduit, req: IncomingMessage, body: string, r
     if (planted !== undefined && planted !== "dropped") return void send(res, planted.status, planted.body), true;
     return void send(res, 200, TRANSFORMS), true;
   }
-  const save = /^\/v1\/investigations\/([^/]+)\/ingest\/recipes\/([^/]+)\/row-template$/.exec(target.pathname);
-  if (!(target.pathname === "/v1/ontology" && method === "GET") && !(save && method === "PUT")) return false;
+  const save = /^\/v1\/datasets\/([^/]+)\/ingest\/recipes\/([^/]+)\/row-template$/.exec(target.pathname);
+  const own = /^\/v1\/datasets\/([^/]+)\/ontology$/.exec(target.pathname);
+  if (!(target.pathname === "/v1/ontology" && method === "GET") && !(own && method === "GET") && !(save && method === "PUT")) return false;
   inner.calls.push({ method, url: req.url ?? "", path: target.pathname, query: target.searchParams, headers: req.headers, rawHeaders: req.rawHeaders, body });
   const header = req.headers["authorization"];
   const person = typeof header === "string" && header.startsWith("Bearer ") ? inner.people.get(header.slice(7)) : undefined;
   if (!person) return void send(res, 401, { detail: "Not authenticated" }), true;
   const planted = inner.planted.get(target.pathname);
   if (planted !== undefined && planted !== "dropped") return void send(res, planted.status, planted.body), true;
+  if (own) {
+    // The real route's order (B1): the bearer, Edit pipelines, then the dataset's own gate (404 as for none, for a dataset none
+    // of the person's cases reads, or one denied them).
+    const dataset = decodeURIComponent(own[1] as string);
+    if (!person.rights.includes("edit_pipelines")) return void send(res, 403, { detail: { error: "right_required", right: "edit_pipelines" } }), true;
+    const reads = readsDataset(person, dataset);
+    if (!reads) return void send(res, 404, { detail: "Not Found" }), true;
+    return void send(res, 200, ontologyOf(person, dataset)), true;
+  }
   if (!save) return void send(res, 200, ONTOLOGY), true;
   if (!person.rights.includes("edit_pipelines")) return void send(res, 403, { detail: { error: "right_required", right: "edit_pipelines" } }), true;
   if (person.datasetKind === "composite") return void send(res, 409, { error: "composite_read_only", detail: "This case reads a composite dataset, which is read-only: nothing is loaded into it." }), true;
-  const opened = person.cases.find((c) => c.id === decodeURIComponent(save[1] as string));
-  if (!opened || (person.casesDenied ?? []).includes(opened.id)) return void send(res, 404, { error: "investigation_not_found" }), true;
-  if (opened.level === "viewer") return void send(res, 403, { detail: "editor access is needed on this case; this account has viewer" }), true;
+  const opened = twinCase(person, decodeURIComponent(save[1] as string));
+  if (!opened || (person.casesDenied ?? []).includes(opened.id)) return void send(res, 404, { detail: "not_found" }), true;
   const id = decodeURIComponent(save[2] as string);
   const reach = new Set(opened.dataset_ids ?? []);
   const recipe = (person.pipelines ?? []).find(
@@ -601,7 +619,8 @@ function answerTargets(inner: FakeConduit, req: IncomingMessage, body: string, r
   if (typeof sent?.row_template !== "object" || sent.row_template === null || !Array.isArray(sent.row_template.entities)) {
     return void send(res, 422, { detail: [{ type: "missing", loc: ["body", "row_template"], msg: "Field required" }] }), true;
   }
-  const problems = templateProblems(sent.row_template);
+  // The recipe's own dataset's ontology (B1): its own types are checked as the core's are.
+  const problems = templateProblems(sent.row_template, ontologyOf(person, String(recipe["dataset_id"] ?? DATASET)));
   if (problems.length > 0) return void send(res, 422, { error: "recipe_rule", problems }), true;
   // `validate_handling_tightens` (`services/api/studio_map.py`): an element's override may tighten the source's marking, never
   // loosen it (422 `handling_loosened`, its words in `detail`).
@@ -639,16 +658,15 @@ export function sqlProblems(step: { label?: string; config?: Record<string, unkn
  */
 function answerExpert(inner: FakeConduit, req: IncomingMessage, body: string, res: ServerResponse): boolean {
   const target = new URL(req.url ?? "/", "http://conduit.test");
-  const found = /^\/v1\/investigations\/([^/]+)\/ingest\/recipes\/([^/]+)\/sql-check$/.exec(target.pathname);
+  const found = /^\/v1\/datasets\/([^/]+)\/ingest\/recipes\/([^/]+)\/sql-check$/.exec(target.pathname);
   if (!found || req.method !== "POST") return false;
   inner.calls.push({ method: "POST", url: req.url ?? "", path: target.pathname, query: target.searchParams, headers: req.headers, rawHeaders: req.rawHeaders, body });
   const header = req.headers["authorization"];
   const person = typeof header === "string" && header.startsWith("Bearer ") ? inner.people.get(header.slice(7)) : undefined;
   if (!person) return void send(res, 401, { detail: "Not authenticated" }), true;
   if (!person.rights.includes("write_sql_transforms")) return void send(res, 403, { detail: { error: "right_required", right: "write_sql_transforms" } }), true;
-  const opened = person.cases.find((c) => c.id === decodeURIComponent(found[1] as string));
-  if (!opened) return void send(res, 404, { error: "investigation_not_found" }), true;
-  if (opened.level === "viewer") return void send(res, 403, { detail: "editor access is needed on this case; this account has viewer" }), true;
+  const opened = twinCase(person, decodeURIComponent(found[1] as string));
+  if (!opened) return void send(res, 404, { detail: "not_found" }), true;
   const recipe = (person.pipelines ?? []).find((r) => r["recipe_id"] === decodeURIComponent(found[2] as string));
   if (recipe === undefined) return void send(res, 404, { error: "studio_recipe_not_found" }), true;
   let sent: { pipeline?: Graph; step?: string };
@@ -695,7 +713,7 @@ export const VERIFIED = {
  */
 function answerActions(inner: FakeConduit, req: IncomingMessage, body: string, res: ServerResponse): boolean {
   const target = new URL(req.url ?? "/", "http://conduit.test");
-  const found = /^\/v1\/investigations\/([^/]+)\/ingest\/recipes\/([^/]+)\/(verify|publish|run)$/.exec(target.pathname);
+  const found = /^\/v1\/datasets\/([^/]+)\/ingest\/recipes\/([^/]+)\/(verify|publish|run)$/.exec(target.pathname);
   if (!found || req.method !== "POST") return false;
   const header = req.headers["authorization"];
   const person = typeof header === "string" && header.startsWith("Bearer ") ? inner.people.get(header.slice(7)) : undefined;
@@ -707,9 +725,8 @@ function answerActions(inner: FakeConduit, req: IncomingMessage, body: string, r
   const right = route === "verify" ? "verify_pipelines" : route === "publish" ? "publish_pipelines" : "run_pipelines";
   if (!person.rights.includes(right)) return void send(res, 403, { detail: { error: "right_required", right } }), true;
   if (route !== "verify" && person.datasetKind === "composite") return void send(res, 409, { error: "composite_read_only", detail: "This case reads a composite dataset, which is read-only: nothing is loaded into it." }), true;
-  const opened = person.cases.find((c) => c.id === decodeURIComponent(found[1] as string));
-  if (!opened || (person.casesDenied ?? []).includes(opened.id)) return void send(res, 404, { error: "investigation_not_found" }), true;
-  if (opened.level === "viewer") return void send(res, 403, { detail: "editor access is needed on this case; this account has viewer" }), true;
+  const opened = twinCase(person, decodeURIComponent(found[1] as string));
+  if (!opened || (person.casesDenied ?? []).includes(opened.id)) return void send(res, 404, { detail: "not_found" }), true;
   const id = decodeURIComponent(found[2] as string);
   const reach = new Set(opened.dataset_ids ?? []);
   const recipe = (person.pipelines ?? []).find(

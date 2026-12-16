@@ -6,7 +6,7 @@ import type { Page } from "@playwright/test";
 
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
-import { openADaysRuns, runNowFromRuns, runsPerson, seedRunsDrafts } from "../studioRunsWalk.js";
+import { openADaysRuns, openARun, runNowFromRuns, runsPerson, seedRunsDrafts } from "../studioRunsWalk.js";
 import { withStudio } from "../studioServer.js";
 import type { FakeConduit } from "../../support/fakeConduit.js";
 
@@ -31,4 +31,5 @@ const walk = (page: Page, step: (page: Page, base: string, conduit: FakeConduit)
 test.describe("The Runs place on the GOV.UK tree by keyboard", () => {
   test("RN10: a day's runs open from its cell by keyboard", async ({ page }) => walk(page, openADaysRuns));
   test("RN10: a deployed pipeline is run from Runs by keyboard, through Run now or schedule", async ({ page }) => walk(page, runNowFromRuns));
+  test("RL8: a run of the list opens by Enter, and its held rows are one more stop", async ({ page }) => walk(page, openARun));
 });

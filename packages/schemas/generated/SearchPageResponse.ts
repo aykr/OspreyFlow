@@ -87,6 +87,9 @@ export type Passage = PassagePart[];
 export type Date = string | null;
 export type Datasets2 = string[];
 export type IsDocument = boolean;
+export type Marking = string;
+export type OnGraph = "yes" | "no" | "added";
+export type Held = boolean;
 export type Results = SearchResult[];
 
 /**
@@ -236,6 +239,9 @@ export interface SearchResult {
   date?: Date;
   datasets?: Datasets2;
   is_document: IsDocument;
+  marking: Marking;
+  on_graph?: OnGraph;
+  held?: Held;
   [k: string]: unknown;
 }
 export interface SearchMatch {

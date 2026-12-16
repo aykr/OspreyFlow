@@ -26,12 +26,17 @@ test.describe("what raises alerts with scripts switched off", () => {
       // The sign-in's Home render (FRM1: HM1) reads the case the golden world lists: not the page's, so not a case's misses.
       conduit.misses.splice(0);
       await page.goto(`${service.base}/rules?case=case-rules`);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("What raises alerts");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("All alert rules"); // batch 9
       await expect(page.locator("table.rules__table tbody tr")).toHaveCount(5);
-      await expect(page.locator("table.rules__lists tbody tr")).toHaveCount(2);
-      await page.getByLabel("Filter by source").fill("watch");
+      // Batch 9: the lists are a view of their own (the tree's Screening lists leaf), not repeated under the inventory.
+      await expect(page.locator("table.rules__lists")).toHaveCount(0);
+      // The filters are folded (the final prototype's All alert rules): a details element, which opens with no script.
+      await page.locator("summary", { hasText: "Filter the rules" }).click();
+      await page.getByLabel("Filter by about").fill("identifier");
       await page.getByRole("button", { name: "Filter" }).press("Enter");
-      await expect(page.locator("table.rules__table tbody tr")).toHaveCount(2);
+      await expect(page.locator("table.rules__table tbody tr")).toHaveCount(1);
+      await page.goto(`${service.base}/rules?case=case-rules&part=screening`);
+      await expect(page.locator("table.rules__lists tbody tr")).toHaveCount(2);
       expect(conduit.misses).toEqual([]);
     } finally {
       await service.stop();
@@ -61,32 +66,8 @@ test.describe("what raises alerts with scripts switched off", () => {
     }
   });
 
-  test("RUO3: held rows are whole, and a rejection is asked and sent as plain forms without a script (RM6)", async ({ page }) => {
-    const routes = ["held-routes"];
-    const conduit = await goldenConduit(routes, Object.fromEntries(goldenReaders(routes).map((r, n) => [r, `tok-held-off-${n}-${r}`])));
-    const service = await startQueueService(assets, conduit.url, conduit.tokens["held-author"] as string);
-    try {
-      await page.goto(`${service.base}/session/sign-in`);
-      // The sign-in's Home render (FRM1: HM1) reads the case the golden world lists: not the page's, so not a case's misses.
-      conduit.misses.splice(0);
-      await page.goto(`${service.base}/rules?case=case-held&held=1`);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Held rows");
-      await expect(page.locator("section.held__load")).toHaveCount(4);
-      // Release load A first, as this world's golden does, so each read after a write is the route's own.
-      await page.locator("section.held__load").nth(0).getByRole("button", { name: /^Release and load/ }).press("Enter");
-      await page.getByRole("button", { name: "Yes, release and load" }).press("Enter");
-      await expect(page.getByText("Released and loaded: 2 link(s) made.")).toBeVisible();
-      const second = page.locator("section.held__load").nth(0);
-      await second.getByLabel(/^Reason \(required to reject\)/).fill("Checked with the bank: the payments are a payroll run");
-      await second.getByRole("button", { name: /^Reject/ }).press("Enter");
-      await page.getByRole("button", { name: "Yes, reject" }).press("Enter");
-      await expect(page.getByText("Rejected 1 row(s); they will not be loaded.")).toBeVisible();
-      expect(conduit.misses).toEqual([]);
-    } finally {
-      await service.stop();
-      await conduit.stop();
-    }
-  });
+  // Held rows (RM6) left Rules and alerts for Load data > the dataset > Runs (WP-DS item 3, Q1): RUO3 is
+  // `./studio-held-rows.spec.ts`'s.
 
   test("RUO4: a rule's frame is a plain form without a script: the dataset chosen by a GET form, the frame saved by a POST (RM2b1)", async ({ page }) => {
     const routes = ["rule-draft-routes"];
@@ -104,7 +85,7 @@ test.describe("what raises alerts with scripts switched off", () => {
       await page.getByLabel("On a schedule", { exact: true }).check();
       await page.getByLabel("At", { exact: true }).selectOption("7");
       await page.getByRole("button", { name: "Save as a draft" }).press("Enter");
-      await expect(page.getByText("Saved as a draft. A draft never runs.")).toBeVisible();
+      await expect(page.getByText("is saved as a draft. A draft never runs.")).toBeVisible();
       expect(conduit.misses).toEqual([]);
     } finally {
       await service.stop();

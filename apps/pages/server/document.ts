@@ -13,8 +13,10 @@
  * a film's address is the forwarder's path for the file, which the browser loads as its own read (audited `read_document_file`).
  *
  * What the page answers (the owner's rulings of 26 November 2026 on GG3b's draft, D268):
- *  - the read refused (a 404: a document the reader may not see, one in another case, one that does not exist, the case's gate; a
- *    403: the right to investigate): a 404 with the page of a path nothing serves, drawn from the same words and template, with none
+ *  - the read refused for want of the right to investigate (the route's 403 `right_required`): a 403 naming the right and saying to ask
+ *    an administrator (0.7.5, REQ-044);
+ *  - the read otherwise refused (a 404: a document the reader may not see, one in another case, one that does not exist, the case's
+ *    gate; any other 403): a 404 with the page of a path nothing serves, drawn from the same words and template, with none
  *    of the Conduit's words;
  *  - a `case` or a `document` missing, empty, repeated, a dot segment or not a plain value: the same 404, and nothing is asked;
  *  - a 401: the Studio's words, to sign in again (a 401);
@@ -32,7 +34,8 @@
  *   POST /cases/document?case=<case id>          the form's post, `multipart/form-data`: one call, `POST /v1/investigations/{case}/documents`
  *
  * The form is offered to a reader holding `extract_files` and the Editor level or above on the case (the route's own right and gate);
- * to anyone else, and for any other query, it is the 404 page and nothing more is asked. The reader page itself stays read-only.
+ * to a reader without the right, a 403 naming it (0.7.5, REQ-044); to anyone else, and for any other query, it is the 404 page and nothing
+ * more is asked. The reader page itself stays read-only.
  * The post is read by the one shared form translation the `/v1` forwarder also calls (`formUpload.ts`, `translateFormUpload`): the token
  * is the form's first part (`csrf.ts` leaves an upload page's multipart body to its own reader), every field comes before the file, the
  * fields become the route's query and the file's own name its `?name=`, and the file's bytes are streamed to the route as they arrive,
@@ -57,13 +60,16 @@ import { CSRF_REFUSED, csrfDeferred, formKind } from "./csrf.js";
 import { FORM_UPLOAD_WORDS, translateFormUpload } from "./formUpload.js";
 import { MultipartRefusal } from "./multipart.js";
 import type { PageModule } from "./pages.js";
-import { ADD_WORDS, DOCUMENT_WORDS, addFormView, addedId, caseHref, documentHref, documentView, fieldProblems, levelAdds, markingsOffered, mayAddFiles, refusalOf } from "./views/documentWords.js";
+import { caseGraphHref } from "./views/casesWords.js";
+import { CASE_DOCUMENTS_WORDS, caseDocumentsOf, dayOf } from "./views/caseDocumentsWords.js";
+import { ADD_RIGHT, ADD_WORDS, DOCUMENT_WORDS, addFormView, addedId, documentHref, documentView, fieldProblems, levelAdds, markingsOffered, mayAddFiles, refusalOf } from "./views/documentWords.js";
 import type { AddProblem } from "./views/documentWords.js";
 import { markGet, markPost } from "./documentDesignate.js";
 import { findingsGet, findingsHref, findingsPost, isFindingsPost } from "./documentFindings.js";
 import { FINDINGS_WORDS } from "./views/documentFindingsWords.js";
 import { MARK_WORDS } from "./views/documentMarkWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
+import { RIGHT_NEEDED_WORDS, rightNeeded, rightRequired } from "./views/rightNeededWords.js";
 import { refusalWords } from "./views/studioWords.js";
 
 declare module "express-session" {
@@ -99,6 +105,9 @@ const plain = (value: unknown): value is string => typeof value === "string" && 
  * 4xx (a 429, a 413) is not a refusal of this reader and says nothing of the document: it is "could not be read", never "not found". */
 const refused = (reply: Reply): boolean => reply.status === 403 || reply.status === 404;
 const notFound = (res: Response): void => void res.status(404).render("error", { ...NOT_FOUND });
+/** REQ-044: a refusal for want of a right, said with the right's name and what to do; true of the person whatever the case. */
+const needsRight = (res: Response, caseId: string, right: string, doing: string): void =>
+  void res.status(403).render("document", context(RIGHT_NEEDED_WORDS.title, { kind: "right" }, { needed: rightNeeded(right, doing, { text: DOCUMENT_WORDS.toCase, href: caseGraphHref(caseId) }) }));
 
 async function documentGet(req: Request, res: Response): Promise<void> {
   if (req.query["add"] !== undefined) return addGet(req, res);
@@ -110,7 +119,7 @@ async function documentGet(req: Request, res: Response): Promise<void> {
   const documentId = req.query["document"];
   if (!plain(caseId) || !plain(documentId)) return notFound(res);
   const title = DOCUMENT_WORDS.about;
-  const unreadable = (status = 502): void => void res.status(status).render("document", context(title, { kind: "unreadable", caseHref: caseHref(caseId) }));
+  const unreadable = (status = 502): void => void res.status(status).render("document", context(title, { kind: "unreadable", caseHref: caseGraphHref(caseId) }));
   const ended = (body?: unknown): void => void res.status(401).render("document", context(title, { kind: "ended" }, { ended: refusalWords(401, body, "") }));
 
   const settings = req.app.locals["studio"] as Settings;
@@ -128,19 +137,31 @@ async function documentGet(req: Request, res: Response): Promise<void> {
   const reply = await ask(conduit, v1("investigations", caseId, "documents", documentId, "reader"));
   if (reply === undefined) return unreadable();
   if (reply.status === 401) return ended(reply.json);
+  const right = rightRequired(reply.status, reply.json);
+  if (right !== undefined) return needsRight(res, caseId, right, DOCUMENT_WORDS.rightDoing);
   if (refused(reply)) return notFound(res);
   const view = reply.status === 200 ? documentView(caseId, documentId, reply.json) : undefined;
   if (view === undefined) return unreadable();
-  // A file just added as this document, or words just marked in it: said once, as its page is drawn.
+  // A file just added as this document: said once, as its page is drawn. (Words marked in it are a suggestion, said on the mark page, FC10.)
   const added = req.session.documentAdded === documentId;
   if (added) delete req.session.documentAdded;
-  const marked = req.session.documentMarked?.document === documentId ? req.session.documentMarked : undefined;
-  if (marked !== undefined) delete req.session.documentMarked;
-  const notice = added ? ADD_WORDS.added : marked !== undefined ? MARK_WORDS.marked(marked.type) : undefined;
+  const notice = added ? ADD_WORDS.added : undefined;
   // The way to mark words in it (slice GG3f1): an offer, for a document with text; the mark page says who may.
   // And its findings (slice GG3f2): an offer to every reader; the findings page says who may see them.
   const marking = { markHref: `${documentHref(caseId, documentId)}&mark=1`, markLink: MARK_WORDS.link, findingsHref: findingsHref(caseId, documentId), findingsLink: FINDINGS_WORDS.link };
-  res.render("document", context(view.title, view, notice === undefined ? marking : { ...marking, notice }));
+  // Cowork 019 (p34), the final prototype's details: who uploaded it, when, and its marking, from the case's own list of documents, read
+  // as the person (the Documents page's own read). Only this document's row is drawn; a list that cannot be read leaves the details out
+  // and the page whole. A session the provider ended is said as on any read.
+  const listed = await ask(conduit, v1("investigations", caseId, "documents"));
+  if (listed?.status === 401) return ended(listed.json);
+  const row = listed?.status === 200 ? caseDocumentsOf(listed.json)?.find((d) => d.id === documentId) : undefined;
+  const details = row === undefined ? undefined : [
+    { key: DOCUMENT_WORDS.details.uploadedBy, value: `${row.uploadedBy ?? CASE_DOCUMENTS_WORDS.unknownPerson}, ${dayOf(row.addedAt)}` },
+    { key: DOCUMENT_WORDS.details.marking, value: row.marking },
+  ];
+  // The final prototype's "Where you are: Analyse networks › ‹case› › Documents" (cowork 019, p34): the page's own leaf after the case.
+  const extra = { ...marking, whereHere: DOCUMENT_WORDS.whereHere, ...(details === undefined ? {} : { details }) };
+  res.render("document", context(view.title, view, notice === undefined ? extra : { ...extra, notice }));
 }
 
 // ------------------------------------------------------------------------------------------------ adding a file (slice GG3e)
@@ -151,7 +172,7 @@ const FORM_FIELDS = new Set(["classification", "legal_basis"]);
 /** The form, offered or not: the reads that decide it, each once, and the markings offered; `undefined` once the page has answered. */
 async function offer(req: Request, res: Response, conduit: Conduit, caseId: string): Promise<string[] | undefined> {
   const title = ADD_WORDS.title;
-  const unreadable = (): void => void res.status(502).render("document", context(title, { kind: "add-unreadable", caseHref: caseHref(caseId) }));
+  const unreadable = (): void => void res.status(502).render("document", context(title, { kind: "add-unreadable", caseHref: caseGraphHref(caseId) }));
   const ended = (): void => void res.status(401).render("document", context(title, { kind: "ended" }, { ended: refusalWords(401, undefined, "") }));
   const bodies: unknown[] = [];
   for (const path of [v1("me", "rights"), v1("investigations"), v1("me"), v1("handling-scheme")]) {
@@ -159,8 +180,9 @@ async function offer(req: Request, res: Response, conduit: Conduit, caseId: stri
     if (reply?.status === 401) return void ended();
     if (reply === undefined || reply.status !== 200) return void unreadable();
     bodies.push(reply.json);
-    // Not offered: the 404 page, and nothing more is asked.
-    if (bodies.length === 1 && mayAddFiles(reply.json) === false) return void notFound(res);
+    // Not offered for want of the right: said, naming it (REQ-044), and nothing more is asked. Below the Editor level, or no level: the
+    // 404 page, so a case the reader may not see is not revealed.
+    if (bodies.length === 1 && mayAddFiles(reply.json) === false) return void needsRight(res, caseId, ADD_RIGHT, ADD_WORDS.rightDoing);
     if (bodies.length === 2 && levelAdds(reply.json, caseId) === false) return void notFound(res);
   }
   const [rights, list, me, scheme] = bodies;
@@ -189,7 +211,7 @@ async function addGet(req: Request, res: Response): Promise<void> {
 async function conduitOf(req: Request, res: Response, caseId: string): Promise<Conduit | undefined> {
   const settings = req.app.locals["studio"] as Settings;
   const auth = req.session.auth;
-  const unreadable = (status = 502): void => void res.status(status).render("document", context(ADD_WORDS.title, { kind: "add-unreadable", caseHref: caseHref(caseId) }));
+  const unreadable = (status = 502): void => void res.status(status).render("document", context(ADD_WORDS.title, { kind: "add-unreadable", caseHref: caseGraphHref(caseId) }));
   if (!auth || !settings.forward) return void unreadable(503);
   try {
     return await conduitFor(settings.forward, auth, settings.log);
@@ -230,18 +252,11 @@ async function addPost(req: Request, res: Response): Promise<void> {
   const auth = req.session.auth;
   if (!auth || !settings.forward) {
     drain(req);
-    return void res.status(503).render("document", context(ADD_WORDS.title, { kind: "add-unreadable", caseHref: caseHref(caseId) }));
+    return void res.status(503).render("document", context(ADD_WORDS.title, { kind: "add-unreadable", caseHref: caseGraphHref(caseId) }));
   }
   const forward = settings.forward;
-  let token: string;
-  try {
-    token = await accessTokenFor(auth);
-  } catch (error) {
-    if (error instanceof SessionEnded) throw error;
-    settings.log("pages: document: the person's access could not be prepared (502)");
-    drain(req);
-    return void res.status(502).render("document", context(ADD_WORDS.title, { kind: "add-failed", caseHref: caseHref(caseId) }));
-  }
+  // The person's token is asked for in `open`, once the form's token has been checked (review M1): never before, so that a forgery
+  // makes no exchange with the identity provider.
 
   // The call to the route: opened by the shared translation when the file part begins; its answer is read here, never passed through.
   const base = new URL(forward.conduitUrl);
@@ -250,7 +265,8 @@ async function addPost(req: Request, res: Response): Promise<void> {
   let answered = false;
   let settle: (answer: Answer) => void = () => undefined;
   const answer = new Promise<Answer>((resolve) => (settle = resolve));
-  const open = (method: "POST" | "PUT", query: string): ClientRequest => {
+  const open = async (method: "POST" | "PUT", query: string): Promise<ClientRequest> => {
+    const token = await accessTokenFor(auth);
     const created = transport({
       hostname: base.hostname.replace(/^\[|\]$/g, ""),
       port: base.port || undefined,
@@ -293,27 +309,37 @@ async function addPost(req: Request, res: Response): Promise<void> {
   let kept: { classification?: string; legal?: string } = {};
   let ownProblems: AddProblem[] = [];
   const declaredRaw = req.headers["content-length"];
-  const outcome = await translateFormUpload({
-    path: v1("investigations", caseId, "documents"),
-    method: req.method,
-    contentType: req.headers["content-type"],
-    declared: declaredRaw !== undefined && /^\d+$/.test(declaredRaw) ? Number(declaredRaw) : undefined,
-    pending: csrfDeferred(req),
-    csrfToken: auth.csrfToken,
-    maxBytes: forward.uploadMaxBytes,
-    tooLarge: "That file is larger than the upload limit.",
-    body: () => untilStalled(req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>, settings.bodyStallMs),
-    beforeFile: (fields, filename) => {
-      kept = { classification: fields.get("classification") ?? undefined, legal: fields.get("legal_basis") ?? undefined };
-      if ([...fields.keys()].some((name) => !FORM_FIELDS.has(name)) || fields.getAll("classification").length > 1 || fields.getAll("legal_basis").length > 1) {
-        return new MultipartRefusal(422, FORM_UPLOAD_WORDS.unreadable);
-      }
-      ownProblems = fieldProblems(fields, filename);
-      return ownProblems.length > 0 ? new MultipartRefusal(422, "the form's own problems") : undefined;
-    },
-    open,
-    settled: () => answered,
-  });
+  let outcome: Awaited<ReturnType<typeof translateFormUpload>>;
+  try {
+    outcome = await translateFormUpload({
+      path: v1("investigations", caseId, "documents"),
+      method: req.method,
+      contentType: req.headers["content-type"],
+      declared: declaredRaw !== undefined && /^\d+$/.test(declaredRaw) ? Number(declaredRaw) : undefined,
+      pending: csrfDeferred(req),
+      session: auth,
+      maxBytes: forward.uploadMaxBytes,
+      tooLarge: "That file is larger than the upload limit.",
+      body: () => untilStalled(req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>, settings.bodyStallMs),
+      beforeFile: (fields, filename) => {
+        kept = { classification: fields.get("classification") ?? undefined, legal: fields.get("legal_basis") ?? undefined };
+        if ([...fields.keys()].some((name) => !FORM_FIELDS.has(name)) || fields.getAll("classification").length > 1 || fields.getAll("legal_basis").length > 1) {
+          return new MultipartRefusal(422, FORM_UPLOAD_WORDS.unreadable);
+        }
+        ownProblems = fieldProblems(fields, filename);
+        return ownProblems.length > 0 ? new MultipartRefusal(422, "the form's own problems") : undefined;
+      },
+      open,
+      settled: () => answered,
+    });
+  } catch (error) {
+    // The person's token, asked for once the form's was checked, could not be had.
+    upstream?.destroy();
+    if (error instanceof SessionEnded) throw error;
+    settings.log("pages: document: the person's access could not be prepared (502)");
+    drain(req);
+    return void res.status(502).render("document", context(ADD_WORDS.title, { kind: "add-failed", caseHref: caseGraphHref(caseId) }));
+  }
 
   const again = async (problems: AddProblem[], status: number): Promise<void> => {
     const conduit = await conduitOf(req, res, caseId);
@@ -327,7 +353,7 @@ async function addPost(req: Request, res: Response): Promise<void> {
     if (outcome.kind === "gone") return;
     if (outcome.kind === "stalled") {
       settings.log("pages: document: the browser stopped sending its file (408)");
-      res.status(408).render("document", context(ADD_WORDS.title, { kind: "add-failed", caseHref: caseHref(caseId) }, { failed: ADD_WORDS.stalled }));
+      res.status(408).render("document", context(ADD_WORDS.title, { kind: "add-failed", caseHref: caseGraphHref(caseId) }, { failed: ADD_WORDS.stalled }));
       if (res.writableFinished) req.destroy();
       else res.once("finish", () => req.destroy());
       return;
@@ -347,19 +373,21 @@ async function addPost(req: Request, res: Response): Promise<void> {
   const got = await answer;
   if (got === "unreachable" || got === "timeout") {
     settings.log(`pages: document: the Conduit ${got === "timeout" ? "gave no answer in time (504)" : "could not be reached (502)"}`);
-    return void res.status(got === "timeout" ? 504 : 502).render("document", context(ADD_WORDS.title, { kind: "add-failed", caseHref: caseHref(caseId) }));
+    return void res.status(got === "timeout" ? 504 : 502).render("document", context(ADD_WORDS.title, { kind: "add-failed", caseHref: caseGraphHref(caseId) }));
   }
   if (got.status === 401) return void res.status(401).render("document", context(ADD_WORDS.title, { kind: "ended" }, { ended: refusalWords(401, undefined, "") }));
-  // The route's right and gate: the very page of a path nothing serves.
+  // The route's right, said naming it (REQ-044); its gate: the very page of a path nothing serves.
+  const right = rightRequired(got.status, got.json);
+  if (right !== undefined) return needsRight(res, caseId, right, ADD_WORDS.rightDoing);
   if (got.status === 403 || got.status === 404) return notFound(res);
   if (got.status === 200) {
     const id = addedId(got.json);
-    if (id === undefined) return void res.status(502).render("document", context(ADD_WORDS.title, { kind: "add-failed", caseHref: caseHref(caseId) }));
+    if (id === undefined) return void res.status(502).render("document", context(ADD_WORDS.title, { kind: "add-failed", caseHref: caseGraphHref(caseId) }));
     req.session.documentAdded = id;
     return res.redirect(303, documentHref(caseId, id));
   }
   const refusal = refusalOf(got.status, got.json);
-  if (refusal === undefined) return void res.status(502).render("document", context(ADD_WORDS.title, { kind: "add-failed", caseHref: caseHref(caseId) }));
+  if (refusal === undefined) return void res.status(502).render("document", context(ADD_WORDS.title, { kind: "add-failed", caseHref: caseGraphHref(caseId) }));
   return again([refusal], got.status);
 }
 

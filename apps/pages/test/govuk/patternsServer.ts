@@ -10,8 +10,11 @@ import { patternsConduit, patternsWorld } from "./patternsConduit.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
+import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
+import { GLASS_PLACE_STOPS } from "../support/frameRead.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer } from "../support/studioWorld.js";
+import { CASE_BAR_STOPS, NAV_SEARCH_STOPS, caseNavStops } from "../support/caseBar.js";
 
 const WORLD = patternsWorld();
 export const CASE_ID = WORLD.case_id;
@@ -22,20 +25,28 @@ export const ASKED = (WORLD.asks["lines"] as { question: string }).question;
 
 /** The empty builder's stops: the skip link, the layout's sign-out, the ask's question and its button (slice GA1f: the analyst holds
  * `ask_model`, so the form is offered above the pattern; GG4i1's list gained these two), the part's type and its button, the find's words
- * and its button, each saved pattern's *Load*, the way to start again, the way back to the case and the way back to Home. */
+ * and its button, each saved pattern's *Load*, the way to start again, the way back to the case and the way back to Home. The frame's
+ * own stops come around them: the reader's place and the account link after the skip link (HM2, SI1), the footer's last (S3). */
 export const EMPTY_TAB_ORDER = [
+  // The frame's stops, as every other GOV.UK page's walk lists them since the 0.7.5 foundation (batch 2 brings this list up to date).
   "a: Skip to main content",
-  "button: Sign out",
-  "input: ",
+  // The Generic header's home link (FRAME_SKETCH_v3, layer 2).
+  "a: Home",
+  ...GLASS_PLACE_STOPS,
+  ...NAV_SEARCH_STOPS, "a: Your account",
+  "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }),
+  "textarea: ", // izi 025 (p20): the question is a textarea with a count
   "button: Propose a pattern",
-  "select: EndpointPersonOrder",
+  // Batch 2 (0.7.5, REQ-006): three types are radios; the group is one stop, its chosen radio.
+  "input: ",
   "button: Add the part",
   "input: ",
-  "button: Find",
+  "button: Find", "div: Your saved patterns",
   "a: Load Common contacts",
   "a: Start again",
   "a: Back to the case",
   "a: Back to Home",
+  ...FOOTER_TAB_STOPS,
 ];
 
 /** Tab through the builder once and say each stop as `helpServer.ts`'s `tabOrder` says it, stopping when focus leaves the page or comes back

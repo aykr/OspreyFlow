@@ -28,6 +28,7 @@
  * and on the real answer with one thing changed (where it must find the fault), so each check is shown red for the reason it claims
  * (rule 15).
  */
+import { withoutCaseBar } from "../support/caseBar.js";
 import type { Express } from "express";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -35,10 +36,11 @@ import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { ASSESSMENT_WORDS, CENSUS } from "../../server/views/assessmentWords.js";
+import { RIGHT_NEEDED_WORDS } from "../../server/views/rightNeededWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
-import { FRAME_READS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { EDITOR_NEEDED, assessmentConduit, assessmentWorld } from "./assessmentConduit.js";
 import type { AssessmentConduit, AssessmentConduitOptions, Call, World } from "./assessmentConduit.js";
@@ -48,7 +50,7 @@ const NOWHERE = "/nothing-is-served-here";
 const CASE = assessmentWorld().case_id;
 const pageOf = (caseId: string, view?: string): string => `${PATH}?case=${encodeURIComponent(caseId)}${view === undefined ? "" : `&view=${encodeURIComponent(view)}`}`;
 const THE_PAGE = pageOf(CASE);
-const WITH_VIEW = pageOf(CASE, "v-orders");
+// C-0413 (FC1): the evidence is the case's graph now, so the page has one address; a view named is the 404 page (AS5).
 
 // ------------------------------------------------------------------------------------------------ the world
 
@@ -59,7 +61,7 @@ afterEach(async () => {
 
 interface Options extends Partial<Omit<AssessmentConduitOptions, "readers">> {
   as?: string;
-  tree?: "govuk" | "default";
+  tree?: "govuk";
 }
 
 interface Signed {
@@ -126,7 +128,8 @@ const JUDGEMENT = (supporting: string[], contradicting: string[] = [], statement
 
 /** AS1: what a reader's page holds of the judgements: the statements they were sent, and nothing that tells them of another. */
 function readsProblems(text: string, sent: string[], hidden: string[]): string[] {
-  const main = mainOf(text);
+  // The page's own words: the frame's parts (the case bar, the case's navigation: FE2) are not the page's.
+  const main = mainOf(withoutCaseBar(text));
   const found: string[] = [];
   for (const statement of sent) if (!main.includes(statement)) found.push(`the judgement "${statement}" the route sent is not drawn`);
   for (const statement of hidden) if (main.includes(statement)) found.push(`the judgement "${statement}" the route did not send is drawn`);
@@ -136,7 +139,8 @@ function readsProblems(text: string, sent: string[], hidden: string[]): string[]
 
 /** AS2: a gap's linked entities said as the number sent, and nothing more. */
 function gapProblems(text: string, question: string, linked: string): string[] {
-  const row = new RegExp(`<tr><th scope="row">${question.replace(/[?.]/g, "\\$&")}</th><td>[^<]*</td><td>([^<]*)</td></tr>`).exec(text);
+  // The pack's table component (0.7.5 batch 3, slice A1): a row's and a cell's own classes and spacing.
+  const row = new RegExp(`<tr\\b[^>]*>\\s*<th scope="row"[^>]*>${question.replace(/[?.]/g, "\\$&")}</th>\\s*<td\\b[^>]*>[^<]*</td>\\s*<td\\b[^>]*>([^<]*)</td>\\s*</tr>`).exec(text);
   if (row === null) return [`the gap "${question}" has no row`];
   return row[1] === linked ? [] : [`the gap's linked entities are said as "${row[1]}", not "${linked}"`];
 }
@@ -166,10 +170,10 @@ function bandProblems(text: string, bands: string[]): string[] {
 }
 
 /** AS10 and AS11: a refused write asked the Conduit, once, and nothing is said saved. */
-function refusedWriteProblems(page: { status: number; text: string; location?: string }, calls: Call[], path: string): string[] {
+function refusedWriteProblems(page: { status: number; text: string; location?: string }, calls: Call[], path: string, status = 404): string[] {
   const found: string[] = [];
   if (saves(calls).filter((c) => c.url === path).length !== 1) found.push(`the Conduit was not asked once to save (${saves(calls).length} saves)`);
-  if (page.status !== 404) found.push(`the status is ${page.status}, not 404`);
+  if (page.status !== status) found.push(`the status is ${page.status}, not ${status}`);
   if (page.location !== undefined) found.push("the page sends the reader on as though saved");
   if (page.text.includes(ASSESSMENT_WORDS.bannerTitle)) found.push("the banner is drawn");
   return found;
@@ -189,10 +193,12 @@ function bodyProblems(calls: Call[], path: string, expected: Record<string, unkn
 /** AS16: past the cap, the figure and the three options in words, and no checkbox of evidence. */
 function capProblems(text: string): string[] {
   const found: string[] = [];
-  if (!mainOf(text).includes("This view is too large to list: 4 items against a limit of 2.")) found.push("the cap's figure is not said");
-  for (const option of ["save_as_view", "filter", "promote_to_batch"]) if (text.includes(`<li>${option}</li>`)) found.push(`the option ${option} is drawn as the route's word`);
-  for (const words of ["Save a smaller view", "Apply a filter", "Promote it to a batch job"]) if (!mainOf(text).includes(words)) found.push(`the option "${words}" is not said`);
-  if (/name="(supporting|contradicting|entities)"/.test(text)) found.push("evidence is drawn from a view past the cap");
+  if (!mainOf(text).includes("The case's graph is too large to list: 3 items against a limit of 2.")) found.push("the cap's figure is not said");
+  for (const option of ["filter", "promote_to_batch"]) if (text.includes(`<li>${option}</li>`)) found.push(`the option ${option} is drawn as the route's word`);
+  for (const words of ["Apply a filter", "Promote it to a batch job"]) if (!mainOf(text).includes(words)) found.push(`the option "${words}" is not said`);
+  // R146: no saved views in 0.7.5, so the cap offers no smaller view.
+  if (mainOf(text).includes("Save a smaller view")) found.push("a smaller view is offered");
+  if (/name="(supporting|contradicting|entities)"/.test(text)) found.push("evidence is drawn from a graph past the cap");
   return found;
 }
 
@@ -246,7 +252,7 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
   it("AS3: access control, an assumption's hidden judgement: left out, with no placeholder and no id drawn", async () => {
     const junior = await signedIn({ as: "junior" });
     const low = await getAs(junior, THE_PAGE);
-    const row = /<tr><th scope="row">The supplier&#39;s ledger is complete<\/th>[\s\S]*?<\/tr>/.exec(low.text)?.[0] ?? "";
+    const row = /<tr\b[^>]*>\s*<th scope="row"[^>]*>The supplier&#39;s ledger is complete<\/th>[\s\S]*?<\/tr>/.exec(low.text)?.[0] ?? "";
     expect(row).toContain("Order totals are understated");
     expect(row).toContain("<li>Northgate supplied order 4471</li>");
     expect(row).not.toContain("Delivery 88");
@@ -256,15 +262,22 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
     expect(idProblems(low.text.replace("</main>", "<p>j-diverted</p></main>"), junior.conduit.world)).not.toEqual([]);
   });
 
-  it("AS4: access control, no right or no case: the 404 page of a path nothing serves, after one call; unsigned to sign-in", async () => {
-    for (const as of ["noright", "outsider", "elsewhere"]) {
+  it("AS4: access control, no case: the 404 page of a path nothing serves, after one call; no right: the right in words; unsigned to sign-in", async () => {
+    // No right: since 0.7.5 (REQ-044, slice A1) the judgements' 403 right_required names the right (a 403), after the same one call; it is
+    // true of the person whatever the case (assessment-ux.test.ts AX2 holds the words).
+    const unrighted = await signedIn({ as: "noright" });
+    const refused = await getAs(unrighted, THE_PAGE);
+    expect(said(unrighted.conduit)).toEqual([`GET /v1/investigations/${CASE}/judgements`, "GET /v1/me/rights"]);
+    expect(refused.status).toBe(403);
+    expect(textOf(refused.text)).toContain(RIGHT_NEEDED_WORDS.happened("investigate", ASSESSMENT_WORDS.rightDoing.investigate));
+    for (const as of ["outsider", "elsewhere"]) {
       const w = await signedIn({ as });
       const page = await getAs(w, THE_PAGE);
       expect(said(w.conduit), as).toEqual([`GET /v1/investigations/${CASE}/judgements`]);
       const unknown = await getAs(w, NOWHERE);
       expect(refusalProblems(page, unknown), as).toEqual([]);
       // Planted: the 403 said in words, telling the reader the case exists.
-      expect(refusalProblems({ status: 403, text: page.text.replace("That page could not be found.", "You may not read this case.") }, unknown)).not.toEqual([]);
+      expect(refusalProblems({ status: 403, text: page.text.replace("If you typed the web address, check it is correct.", "You may not read this case.") }, unknown)).not.toEqual([]);
     }
     const w = await signedIn();
     const other = await getAs(w, pageOf("c-not-there"));
@@ -274,13 +287,19 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
     expect(bare.headers["location"]).toBe("/session/sign-in");
   });
 
-  it("AS5: a case or a view that is not one plain value is the 404 page, and nothing is asked", async () => {
+  it("AS5: a case that is not one plain value, and any view named (C-0413), is the 404 page, and nothing is asked", async () => {
     const w = await signedIn();
     const unknown = await getAs(w, NOWHERE);
     w.conduit.calls.splice(0);
-    for (const address of [PATH, `${PATH}?case=`, `${PATH}?case=${CASE}&case=c-other`, `${PATH}?case=..`, `${PATH}?case=.`, `${PATH}?case=${CASE}%2Fviews`, `${PATH}?case=${CASE}&view=`, `${PATH}?case=${CASE}&view=v-orders&view=v-all`, `${PATH}?case=${CASE}&view=..`]) {
+    for (const address of [PATH, `${PATH}?case=`, `${PATH}?case=${CASE}&case=c-other`, `${PATH}?case=..`, `${PATH}?case=.`, `${PATH}?case=${CASE}%2Fviews`, `${PATH}?case=${CASE}&view=`, `${PATH}?case=${CASE}&view=v-orders&view=v-all`, `${PATH}?case=${CASE}&view=..`, `${PATH}?case=${CASE}&view=v-orders`, `${PATH}?case=${CASE}&view=v-all`]) {
       const page = await getAs(w, address);
       expect(refusalProblems(page, unknown), address).toEqual([]);
+    }
+    expect(said(w.conduit)).toEqual([]);
+    // The review's S1 (03:46): on a post too, the judgement's form and the export's, nothing is asked.
+    for (const fields of [JUDGEMENT(["n-order"]), [["action", "export"], ["kind", "subgraph"]]] as [string, string][][]) {
+      const posted = await postAs(w, `${PATH}?case=${CASE}&view=v-orders`, fields);
+      expect(posted.status, fields[0]?.[1]).toBe(404);
     }
     expect(said(w.conduit)).toEqual([]);
   });
@@ -288,14 +307,14 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
   it("AS6: the flag's reason, replaced evidence, and the evidence counted as React counts it", async () => {
     const w = await signedIn();
     const page = await getAs(w, THE_PAGE);
-    const rowOf = (statement: string): string => new RegExp(`<tr><th scope="row">${statement}</th>[\\s\\S]*?</tr>`).exec(page.text)?.[0] ?? "";
+    const rowOf = (statement: string): string => new RegExp(`<tr\\b[^>]*>\\s*<th scope="row"[^>]*>${statement}</th>[\\s\\S]*?</tr>`).exec(page.text)?.[0] ?? "";
     expect(textOf(rowOf("The order was paid late"))).toContain("Flagged for review: a supporting item was corrected");
     expect(textOf(rowOf("The first order entry was cancelled"))).toContain("Rests on evidence that has since been replaced");
     expect(textOf(rowOf("Northgate supplied order 4471"))).toContain("2 supporting items");
     expect(textOf(rowOf("Northgate supplied order 4471"))).toContain("Not flagged");
     expect(textOf(rowOf("Northgate supplied order 4471"))).not.toContain("replaced");
     expect(textOf(rowOf("The order was paid late"))).toContain("1 supporting item");
-    expect(rowOf("The order was paid late")).toContain("<td>highly likely</td>");
+    expect(rowOf("The order was paid late")).toMatch(/<td\b[^>]*>highly likely<\/td>/);
     // A contradicting item the reader may not see flags the judgement at the read, in the route's own words.
     const world = assessmentWorld();
     world.judgements.push({ id: "j-contra", statement: "Depot 3 is the only depot", probability_band: "unlikely", supporting: ["n-depot"], contradicting: ["n-delivery"], author: "acct-senior", created_at: "2026-11-02T09:00:00Z", flagged_for_review: false, flag_reason: null });
@@ -320,7 +339,7 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
 
   it("AS8: who recorded a judgement or raised a gap is drawn nowhere", async () => {
     const w = await signedIn();
-    const page = await getAs(w, WITH_VIEW);
+    const page = await getAs(w, THE_PAGE);
     expect(idProblems(page.text, w.conduit.world)).toEqual([]);
     expect(page.text).not.toContain("Sam Carter");
     expect(page.text).not.toContain("acct-senior");
@@ -344,9 +363,9 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
     expect(bandProblems(page.text, [...bands].reverse())).not.toEqual([]);
   });
 
-  it("AS10: access control, a write by a reader without record_assessment: no form; a forged post asks the Conduit, and is the 404 page", async () => {
+  it("AS10: access control, a write by a reader without record_assessment: no form; a forged post asks the Conduit, whose refusal names the right", async () => {
     const w = await signedIn({ as: "reader" });
-    const page = await getAs(w, WITH_VIEW);
+    const page = await getAs(w, THE_PAGE);
     expect(page.status).toBe(200);
     expect(page.text).not.toMatch(/<form method="post" action="\/cases\/assessment/);
     expect(said(w.conduit)).not.toContain(`GET /v1/investigations/${CASE}/views`);
@@ -357,46 +376,48 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
       [[["action", "assumption"], ["statement", "It is late"], ["if_false", "It is not"]], `/v1/investigations/${CASE}/assumptions`],
     ] as [[string, string][], string][]) {
       w.conduit.calls.splice(0);
-      const res = await postAs(w, WITH_VIEW, fields);
+      const res = await postAs(w, THE_PAGE, fields);
       const answered = { status: res.status, text: res.text, location: res.headers["location"] as string | undefined };
-      expect(refusedWriteProblems(answered, w.conduit.calls, path)).toEqual([]);
-      expect(refusalProblems(answered, unknown)).toEqual([]);
+      // Since 0.7.5 (REQ-044, slice A1) the route's 403 right_required names the right, a 403, never "Page not found".
+      expect(refusedWriteProblems(answered, w.conduit.calls, path, 403)).toEqual([]);
+      expect(textOf(answered.text)).toContain(RIGHT_NEEDED_WORDS.happened("record_assessment", ASSESSMENT_WORDS.rightDoing.record_assessment));
+      expect(answered.text).not.toBe(unknown.text);
       // Planted: the page refusing by its own list and never asking.
-      expect(refusedWriteProblems(answered, w.conduit.calls.filter((c) => c.method !== "POST"), path)).not.toEqual([]);
+      expect(refusedWriteProblems(answered, w.conduit.calls.filter((c) => c.method !== "POST"), path, 403)).not.toEqual([]);
     }
     expect(w.conduit.world.judgements).toHaveLength(4);
   });
 
   it("AS11: access control, the editor gate: a Viewer holding record_assessment is offered the forms, and each write is refused as the 404 page", async () => {
     const w = await signedIn({ as: "viewer" });
-    const page = await getAs(w, WITH_VIEW);
+    const page = await getAs(w, THE_PAGE);
     expect(page.text).toContain(ASSESSMENT_WORDS.saveJudgement);
     w.conduit.calls.splice(0);
-    const res = await postAs(w, WITH_VIEW, JUDGEMENT(["n-order"]));
+    const res = await postAs(w, THE_PAGE, JUDGEMENT(["n-order"]));
     const answered = { status: res.status, text: res.text, location: res.headers["location"] as string | undefined };
     expect(refusedWriteProblems(answered, w.conduit.calls, `/v1/investigations/${CASE}/judgements`)).toEqual([]);
     expect(res.text).not.toContain(EDITOR_NEEDED);
     // Planted: a 303 and the banner on a refused write.
-    expect(refusedWriteProblems({ status: 303, text: `${ASSESSMENT_WORDS.bannerTitle}`, location: WITH_VIEW }, w.conduit.calls, `/v1/investigations/${CASE}/judgements`)).not.toEqual([]);
+    expect(refusedWriteProblems({ status: 303, text: `${ASSESSMENT_WORDS.bannerTitle}`, location: THE_PAGE }, w.conduit.calls, `/v1/investigations/${CASE}/judgements`)).not.toEqual([]);
   });
 
-  it("AS12: record a judgement with one supporting node from a chosen view: one save of exactly the route's fields, a 303 and the banner once", async () => {
+  it("AS12: record a judgement with one supporting node from the case's graph (C-0413): one save of exactly the route's fields, a 303 and the banner once", async () => {
     const w = await signedIn();
-    const page = await getAs(w, WITH_VIEW);
-    expect(page.text).toContain('Evidence is listed from the saved view &quot;Orders this month&quot;.');
-    expect(page.text).toContain('<label class="govuk-label govuk-checkboxes__label" for="judgement-supporting-2">Order: Order 4471</label>');
+    const page = await getAs(w, THE_PAGE);
+    expect(page.text.replace(/&#39;/g, "'")).toContain(ASSESSMENT_WORDS.fromGraph);
+    expect(page.text).toMatch(/<label class="govuk-label govuk-checkboxes__label" for="judgement-supporting-2">\s*Order: Order 4471\s*<\/label>/);
     w.conduit.calls.splice(0);
-    const res = await postAs(w, WITH_VIEW, JUDGEMENT(["n-order"], ["n-delivery"]));
+    const res = await postAs(w, THE_PAGE, JUDGEMENT(["n-order"], ["n-delivery"]));
     expect(res.status).toBe(303);
-    expect(res.headers["location"]).toBe(WITH_VIEW);
+    expect(res.headers["location"]).toBe(THE_PAGE);
     const expected = { investigation_id: CASE, statement: "Northgate holds stock at depot 3", probability_band: "likely", supporting: ["n-order"], contradicting: ["n-delivery"] };
     expect(bodyProblems(w.conduit.calls, `/v1/investigations/${CASE}/judgements`, expected)).toEqual([]);
     const sent = saves(w.conduit.calls)[0];
     expect(sent?.headers["cookie"]).toBeUndefined();
-    const after = await getAs(w, WITH_VIEW);
+    const after = await getAs(w, THE_PAGE);
     expect(after.text).toContain(ASSESSMENT_WORDS.done.judgement);
     expect(mainOf(after.text)).toContain("Northgate holds stock at depot 3");
-    expect((await getAs(w, WITH_VIEW)).text).not.toContain(ASSESSMENT_WORDS.done.judgement);
+    expect((await getAs(w, THE_PAGE)).text).not.toContain(ASSESSMENT_WORDS.done.judgement);
     // Planted: the anti-forgery token, or the view, in the body.
     const planted = (extra: Record<string, unknown>): Call[] => [{ ...sent!, body: { ...(sent!.body as object), ...extra } }];
     expect(bodyProblems(planted({ _csrf: w.csrf }), `/v1/investigations/${CASE}/judgements`, expected)).not.toEqual([]);
@@ -405,22 +426,23 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
 
   it("AS13: a judgement with no supporting node, no statement or no probability: the error summary, the words kept, nothing sent", async () => {
     const w = await signedIn();
-    await getAs(w, WITH_VIEW);
+    await getAs(w, THE_PAGE);
     w.conduit.calls.splice(0);
-    const res = await postAs(w, WITH_VIEW, JUDGEMENT([], ["n-order"], "Kept <words>"));
+    const res = await postAs(w, THE_PAGE, JUDGEMENT([], ["n-order"], "Kept <words>"));
     expect(res.status).toBe(422);
     expect(saves(w.conduit.calls)).toEqual([]);
     expect(res.text).toContain('<a href="#judgement-supporting">Choose at least one item of supporting evidence.</a>');
-    expect(res.text).toContain('<p id="judgement-supporting-error" class="govuk-error-message">Error: Choose at least one item of supporting evidence.</p>');
+    // The pack's error message: the prefix hidden but read, as GOV.UK writes it (0.7.5 batch 3, slice A1).
+    expect(res.text).toMatch(/<p id="judgement-supporting-error" class="govuk-error-message">\s*<span class="govuk-visually-hidden">Error:<\/span> Choose at least one item of supporting evidence\.\s*<\/p>/);
     expect(res.text).toContain(">Kept &lt;words&gt;</textarea>");
     expect(res.text).toMatch(/id="judgement-contradicting-2" name="contradicting" type="checkbox" value="n-order" checked>/);
     expect(res.text).toMatch(/id="judgement-band-5" name="band" type="radio" value="likely" checked>/);
-    expect(res.text).toContain("<title>Error: Assessment · OspreyFlow</title>");
-    const blank = await postAs(w, WITH_VIEW, [["action", "judgement"], ["statement", "  "], ["supporting", "n-order"]]);
+    expect(res.text).toContain("<title>Error: Assessment</title>");
+    const blank = await postAs(w, THE_PAGE, [["action", "judgement"], ["statement", "  "], ["supporting", "n-order"]]);
     expect(blank.status).toBe(422);
     expect(blank.text).toContain('<a href="#judgement-statement">Enter the judgement&#39;s statement.</a>');
     expect(blank.text).toContain('<a href="#judgement-band">Choose a probability.</a>');
-    const unknownBand = await postAs(w, WITH_VIEW, JUDGEMENT(["n-order"], [], "A statement", "fairly sure"));
+    const unknownBand = await postAs(w, THE_PAGE, JUDGEMENT(["n-order"], [], "A statement", "fairly sure"));
     expect(unknownBand.text).toContain('<a href="#judgement-band">Choose a probability.</a>');
     expect(saves(w.conduit.calls)).toEqual([]);
     // Planted: the call made (and the 422 drawn raw).
@@ -430,7 +452,7 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
   it("AS14: the Conduit refusing a citation or a link: its words on the field, never the Conduit's, the entry kept, nothing said saved", async () => {
     // The junior may not see delivery 88: a forged tick of it is the route's refusal.
     const junior = await signedIn({ as: "junior" });
-    const res = await postAs(junior, WITH_VIEW, JUDGEMENT(["n-delivery"], [], "Delivery 88 left late"));
+    const res = await postAs(junior, THE_PAGE, JUDGEMENT(["n-delivery"], [], "Delivery 88 left late"));
     expect(res.status).toBe(422);
     expect(saves(junior.conduit.calls)).toHaveLength(1);
     expect(res.text).toContain(`<a href="#judgement-supporting">${ASSESSMENT_WORDS.unverifiableCitation}</a>`);
@@ -438,24 +460,24 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
     expect(res.text).not.toContain("could not be confirmed as a visible graph node");
     expect(res.text).not.toContain("n-delivery");
     expect(res.text).not.toContain(ASSESSMENT_WORDS.bannerTitle);
-    const gap = await postAs(junior, WITH_VIEW, [["action", "gap"], ["question", "Who drove it?"], ["entities", "n-delivery"]]);
+    const gap = await postAs(junior, THE_PAGE, [["action", "gap"], ["question", "Who drove it?"], ["entities", "n-delivery"]]);
     expect(gap.status).toBe(422);
     expect(gap.text).toContain(`<a href="#gap-entities">${ASSESSMENT_WORDS.unverifiableEntity.replace(/'/g, "&#39;")}</a>`);
     expect(gap.text).toContain(">Who drove it?</textarea>");
-    const assumption = await postAs(junior, WITH_VIEW, [["action", "assumption"], ["statement", "It went north"], ["if_false", "It went south"], ["judgements", "j-diverted"]]);
+    const assumption = await postAs(junior, THE_PAGE, [["action", "assumption"], ["statement", "It went north"], ["if_false", "It went south"], ["judgements", "j-diverted"]]);
     expect(assumption.status).toBe(422);
     expect(assumption.text).toContain(`<a href="#assumption-judgements">${ASSESSMENT_WORDS.unverifiableJudgement}</a>`);
     expect(assumption.text).not.toContain("j-diverted");
     // Another 422 the page did not foresee: its words for the whole form.
     const other = await signedIn({ fail: { saveGap: { status: 422, body: { detail: [{ type: "string_too_long", loc: ["body", "question"], msg: "too long" }] } } } });
-    const odd = await postAs(other, WITH_VIEW, [["action", "gap"], ["question", "Why?"]]);
+    const odd = await postAs(other, THE_PAGE, [["action", "gap"], ["question", "Why?"]]);
     expect(odd.status).toBe(422);
     expect(odd.text).toContain(ASSESSMENT_WORDS.refusedWrite);
     expect(odd.text).not.toContain("too long");
     // A save that fails, or is not answered: nothing was saved.
     for (const fail of [{ status: 500, body: { detail: "boom" } }, "no-answer" as const]) {
       const broken = await signedIn({ fail: { saveAssumption: fail } });
-      const failed = await postAs(broken, WITH_VIEW, [["action", "assumption"], ["statement", "A"], ["if_false", "B"]]);
+      const failed = await postAs(broken, THE_PAGE, [["action", "assumption"], ["statement", "A"], ["if_false", "B"]]);
       expect(failed.status).toBe(502);
       expect(failed.text).toContain(ASSESSMENT_WORDS.writeFailed);
     }
@@ -465,13 +487,13 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
 
   it("AS15: record a gap, and an assumption linking two judgements: one save each, of exactly their fields; the gap open, no status offered", async () => {
     const w = await signedIn();
-    const page = await getAs(w, WITH_VIEW);
+    const page = await getAs(w, THE_PAGE);
     expect(page.text).not.toMatch(/name="status"/);
     w.conduit.calls.splice(0);
-    const gap = await postAs(w, WITH_VIEW, [["action", "gap"], ["question", "Who signed for order 4471?"], ["entities", "n-supplier"], ["entities", "n-order"]]);
+    const gap = await postAs(w, THE_PAGE, [["action", "gap"], ["question", "Who signed for order 4471?"], ["entities", "n-supplier"], ["entities", "n-order"]]);
     expect(gap.status).toBe(303);
     expect(bodyProblems(w.conduit.calls, `/v1/investigations/${CASE}/gaps`, { investigation_id: CASE, question: "Who signed for order 4471?", linked_entities: ["n-supplier", "n-order"], status: "open" })).toEqual([]);
-    expect((await getAs(w, WITH_VIEW)).text).toContain(ASSESSMENT_WORDS.done.gap);
+    expect((await getAs(w, THE_PAGE)).text).toContain(ASSESSMENT_WORDS.done.gap);
     w.conduit.calls.splice(0);
     const assumption = await postAs(w, THE_PAGE, [["action", "assumption"], ["statement", "The ledger is current"], ["if_false", "Late orders are missed"], ["judgements", "j-supplied"], ["judgements", "j-paid"]]);
     expect(assumption.status).toBe(303);
@@ -479,9 +501,9 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
     expect(bodyProblems(w.conduit.calls, `/v1/investigations/${CASE}/assumptions`, { investigation_id: CASE, statement: "The ledger is current", if_false_impact: "Late orders are missed", linked_judgements: ["j-supplied", "j-paid"] })).toEqual([]);
     const after = await getAs(w, THE_PAGE);
     expect(after.text).toContain(ASSESSMENT_WORDS.done.assumption);
-    expect(after.text).toMatch(/<th scope="row">The ledger is current<\/th><td>Late orders are missed<\/td><td><ul><li>Northgate supplied order 4471<\/li><li>The order was paid late<\/li><\/ul>/);
+    expect(after.text).toMatch(/<th scope="row"[^>]*>The ledger is current<\/th>\s*<td\b[^>]*>Late orders are missed<\/td>\s*<td\b[^>]*><ul><li>Northgate supplied order 4471<\/li><li>The order was paid late<\/li><\/ul>/);
     // The gap's and the assumption's forms need no view: the assumption's checkboxes are the judgements the page was sent.
-    expect(after.text).toContain('for="assumption-judgements-1">Northgate supplied order 4471</label>');
+    expect(after.text).toMatch(/for="assumption-judgements">\s*Northgate supplied order 4471\s*<\/label>/);
     // Planted: a status field offered and sent.
     const sent = saves(w.conduit.calls)[0]!;
     expect(bodyProblems([{ ...sent, body: { ...(sent.body as object), status: "tasked" } }], `/v1/investigations/${CASE}/assumptions`, { investigation_id: CASE, statement: "The ledger is current", if_false_impact: "Late orders are missed", linked_judgements: ["j-supplied", "j-paid"] })).not.toEqual([]);
@@ -489,39 +511,39 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
     const unknown = await getAs(w, NOWHERE);
     w.conduit.calls.splice(0);
     for (const fields of [[["action", "delete"]], [["action", "gap"], ["question", "A"], ["question", "B"]], [["action", "gap"], ["question", "A"], ["status", "closed"]]] as [string, string][][]) {
-      const res = await postAs(w, WITH_VIEW, fields);
+      const res = await postAs(w, THE_PAGE, fields);
       expect(refusalProblems({ status: res.status, text: res.text }, unknown), JSON.stringify(fields)).toEqual([]);
     }
-    const query = await postAs(w, `${WITH_VIEW}&action=gap`, [["action", "gap"], ["question", "A"]]);
+    const query = await postAs(w, `${THE_PAGE}&action=gap`, [["action", "gap"], ["question", "A"]]);
     expect(query.status).toBe(404);
     expect(said(w.conduit)).toEqual([]);
   });
 
-  it("AS16: a view past the cap says its figure and three options and draws no checkbox; a view the reader may not see is the 404 page", async () => {
-    const w = await signedIn();
-    const page = await getAs(w, pageOf(CASE, "v-all"));
+  it("AS16: the case's graph past the cap says its figure and two options and draws no checkbox; the evidence is the graph's, with no chooser (C-0413)", async () => {
+    const world = assessmentWorld();
+    world.graph.tooLarge = true;
+    const w = await signedIn({ world });
+    const page = await getAs(w, THE_PAGE);
     expect(page.status).toBe(200);
     expect(capProblems(page.text)).toEqual([]);
-    expect(said(w.conduit)).toContain(`GET /v1/investigations/${CASE}/views/v-all`);
+    expect(said(w.conduit)).toContain(`GET /v1/investigations/${CASE}/working-set/members`);
     // Planted: the first nodes drawn (rule 2).
     expect(capProblems(page.text.replace("</main>", '<input name="supporting" type="checkbox" value="n-supplier"></main>'))).not.toEqual([]);
-    const unknown = await getAs(w, NOWHERE);
-    for (const view of ["v-private", "v-none"]) {
-      const refused = await getAs(w, pageOf(CASE, view));
-      expect(refusalProblems(refused, unknown), `${view}: ${refused.status} ${textOf(refused.text).slice(0, 300)}`).toEqual([]);
-    }
-    // The view's list is the chooser: the reader's own and the shared, in the order sent, the one chosen selected.
-    const chosen = await getAs(w, WITH_VIEW);
-    expect(chosen.text).toContain('<select class="govuk-select" id="evidence-view" name="view"><option value="v-orders" selected>Orders this month</option><option value="v-all">Every delivery</option></select>');
-    // What the junior may see of the same view: only their nodes.
+    // The evidence is the items on the case's graph, read as the person: no saved view is listed, chosen or read.
+    const real = await signedIn();
+    const listed = await getAs(real, THE_PAGE);
+    expect(listed.text.replace(/&#39;/g, "'")).toContain(ASSESSMENT_WORDS.fromGraph);
+    expect(listed.text).not.toMatch(/name="view"|Saved view|Use this view/);
+    expect(said(real.conduit).some((c) => c.includes("/views"))).toBe(false);
+    // What the junior may see of the same graph: only their nodes (the route's projection).
     const junior = await signedIn({ as: "junior" });
-    const low = await getAs(junior, WITH_VIEW);
+    const low = await getAs(junior, THE_PAGE);
     expect(low.text).toContain("Organisation: Northgate Supplies Ltd");
     expect(low.text).not.toContain("Delivery 88");
-    // A failed read of the views, or of the view, offers no form and says so; the lists are still drawn.
-    for (const fail of [{ views: { status: 500, body: {} } }, { view: { status: 503, body: {} } }, { yardstick: "no-answer" as const }]) {
+    // A failed read of the graph, or of the yardstick, offers no form and says so; the lists are still drawn.
+    for (const fail of [{ members: { status: 500, body: {} } }, { members: { status: 200, body: { nodes: "many" } } }, { yardstick: "no-answer" as const }]) {
       const broken = await signedIn({ fail });
-      const res = await getAs(broken, WITH_VIEW);
+      const res = await getAs(broken, THE_PAGE);
       expect(res.status, JSON.stringify(fail)).toBe(200);
       expect(res.text).toContain(ASSESSMENT_WORDS.formsUnread);
       expect(res.text).not.toContain(ASSESSMENT_WORDS.saveJudgement);
@@ -532,9 +554,9 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
     const w = await signedIn();
     for (const fields of [JUDGEMENT(["n-order"]), [["action", "gap"], ["question", "Q"]], [["action", "assumption"], ["statement", "S"], ["if_false", "F"]]] as [string, string][][]) {
       w.conduit.calls.splice(0);
-      const none = await postAs(w, WITH_VIEW, fields, null);
+      const none = await postAs(w, THE_PAGE, fields, null);
       expect(none.status).toBe(403);
-      const wrong = await postAs(w, WITH_VIEW, fields, "not-the-token");
+      const wrong = await postAs(w, THE_PAGE, fields, "not-the-token");
       expect(wrong.status).toBe(403);
       expect(said(w.conduit)).toEqual([]);
     }
@@ -549,7 +571,7 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
     world.nodes[0]!.properties["name"] = "<b>x</b>";
     world.views[0]!.name = "<b>x</b>";
     const w = await signedIn({ world });
-    const page = await getAs(w, WITH_VIEW);
+    const page = await getAs(w, THE_PAGE);
     expect(markupProblems(page.text)).toEqual([]);
     expect((page.text.match(/&lt;b&gt;x&lt;\/b&gt;/g) ?? []).length).toBeGreaterThanOrEqual(6);
     // Planted: `| safe` on a statement.
@@ -557,42 +579,33 @@ describe("a case's assessment on the GOV.UK tree (scenario AS)", () => {
     expect(markupProblems(page.text.replace("</main>", '<p style="color: red">x</p></main>'))).not.toEqual([]);
   });
 
-  it("AS19: whole without a script: one first-level heading, no skipped level, every field labelled, the view chosen by a button of a GET form", async () => {
+  it("AS19: whole without a script: one first-level heading, no skipped level, every field labelled, and no GET form (no view to choose: C-0413)", async () => {
     const w = await signedIn();
-    const page = await getAs(w, WITH_VIEW);
+    const page = await getAs(w, THE_PAGE);
     const levels = [...page.text.matchAll(/<h([1-6])\b/g)].map((m) => Number(m[1]));
     expect(levels.filter((l) => l === 1)).toHaveLength(1);
     for (let i = 1; i < levels.length; i += 1) expect(levels[i]! - levels[i - 1]!).toBeLessThanOrEqual(1);
-    expect(page.text).toContain('<form method="get" action="/cases/assessment">');
-    expect(page.text).toContain(`<button type="submit" class="btn">${ASSESSMENT_WORDS.chooseButton}</button>`);
+    expect(page.text).not.toContain('<form method="get" action="/cases/assessment">');
     for (const id of [...page.text.matchAll(/<(?:input|textarea|select) class="[^"]*" id="([^"]+)"/g)].map((m) => m[1])) expect(page.text, id).toContain(`for="${id}"`);
     // The three forms, and for this holder of `export` the export's (slice AE2).
-    expect(page.text.match(/<form method="post" action="\/cases\/assessment\?case=c-supply&amp;view=v-orders" novalidate>/g)).toHaveLength(4);
+    expect(page.text.match(/<form method="post" action="\/cases\/assessment\?case=c-supply" novalidate>/g)).toHaveLength(4);
     // Each table has its caption and its column headers.
-    expect(page.text.match(/<caption class="caption">/g)).toHaveLength(3);
+    expect(page.text.match(/<caption class="govuk-table__caption[^"]*">/g)).toHaveLength(3);
   });
 });
 
 describe("the page's lists, its failures and its tree", () => {
-  it("the Default tree answers /cases/assessment as a path nothing serves and asks nothing", async () => {
-    const w = await signedIn({ tree: "default" });
-    const page = await getAs(w, THE_PAGE);
-    expect(page.status).toBe(404);
-    expect(said(w.conduit)).toEqual([]);
-  });
-
   it("one render reads each route once, in order, as the person", async () => {
     const w = await signedIn();
-    await getAs(w, WITH_VIEW);
+    await getAs(w, THE_PAGE);
     expect(said(w.conduit)).toEqual([
       `GET /v1/investigations/${CASE}/judgements`,
       `GET /v1/investigations/${CASE}/gaps`,
       `GET /v1/investigations/${CASE}/assumptions`,
       "GET /v1/me/rights",
       "GET /v1/yardstick",
-      `GET /v1/investigations/${CASE}/views`,
-      `GET /v1/investigations/${CASE}/views/v-orders`,
-      ...FRAME_READS,
+      `GET /v1/investigations/${CASE}/working-set/members`,
+      ...CASE_FRAME_READS,
     ]);
     for (const call of w.conduit.calls) {
       expect(call.headers["authorization"]).toMatch(/^Bearer /);

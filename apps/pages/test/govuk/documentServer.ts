@@ -19,7 +19,7 @@ import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import type { Assets } from "./helpServer.js";
-import { casesConduit } from "./casesConduit.js";
+import { byRole, casesConduit } from "./casesConduit.js";
 import { PNG, documentConduit } from "./documentConduit.js";
 import type { Doc } from "./documentConduit.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
@@ -27,6 +27,8 @@ import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer } from "../support/studioWorld.js";
+import { CASE_BAR_STOPS, NAV_SEARCH_STOPS, NAV_SEARCH_STOPS_BY_ID_ONLY, caseNavStops } from "../support/caseBar.js";
+import { CASE_BAR_STOPS_BY_ID_ONLY } from "../support/caseBar.js";
 
 const UNIT = "keyboard-unit";
 export const CASE_ID = "k-harbour";
@@ -67,11 +69,11 @@ export const KEYBOARD_DOCUMENTS: Doc[] = [
     // What each engine finds in it (slice GG3f2).
     scan: {
       recogniser: [
-        { id: "kf-ada", entity_type: "Person", name: "Ada Quill", status: "pending" },
-        { id: "kf-dusk", entity_type: "Location", name: "The east berth", status: "pending" },
-        { id: "kf-gate", entity_type: "Location", name: "The north gate", status: "pending" },
+        { id: "kf-ada", entity_type: "Person", name: "Ada Quill", status: "pending", span: [0, 9] },
+        { id: "kf-dusk", entity_type: "Location", name: "The east berth", status: "pending", span: [18, 22] },
+        { id: "kf-gate", entity_type: "Location", name: "The north gate", status: "pending", span: [43, 47] },
       ],
-      model: [{ id: "kf-ferry", entity_type: "Location", name: "The night ferry", status: "pending" }],
+      model: [{ id: "kf-ferry", entity_type: "Location", name: "The night ferry", status: "pending", span: [34, 38] }],
     },
   }),
   doc({ id: "k-kept", title: "Kept text", text: "A kept note.", media_kind: "text", has_file: true, file: { bytes: Buffer.from("A kept note, from the file."), type: "text/plain" } }),
@@ -79,26 +81,30 @@ export const KEYBOARD_DOCUMENTS: Doc[] = [
 
 /** The stops of a document's page: the skip link, the layout's sign-out, the way back to the case, the way back to Home. */
 // A document with text links to the page that marks words in it (slice GG3f1), before the way back.
-export const DOCUMENT_TAB_ORDER = ["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "a: Mark words as an entity", "a: Findings from this document", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const DOCUMENT_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "a: Findings from this document", "div: Words marked in the document's text", "a: Mark words as an entity", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 /** A picture with no text: nothing to mark, so no link to mark words (slice GG3f1). */
-export const PHOTO_TAB_ORDER = ["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "a: Findings from this document", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const PHOTO_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "a: Findings from this document", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 /** A kept text's page has the file's link before the ways back. */
-export const KEPT_TAB_ORDER = ["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "a: Open the document's file", "a: Mark words as an entity", "a: Findings from this document", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const KEPT_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "a: Findings from this document", "a: Mark words as an entity", "a: Open the document's file", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 /** A film's page has one stop more, the film's own controls, before the ways back. */
-export const FILM_TAB_ORDER = ["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "video: A film from the document", "a: Findings from this document", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const FILM_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "a: Findings from this document", "video: A film from the document", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 export async function withDocuments(assets: Assets, run: (base: string) => Promise<void>): Promise<void> {
   const token = bearer();
-  const reader = { token, unit: UNIT, rights: ["investigate", "extract_files"], levels: { [CASE_ID]: "editor" as const } };
-  const documents = await documentConduit({ readers: [{ ...reader, clearance: 0 }], cases: [{ id: CASE_ID, owning_unit: UNIT }], documents: KEYBOARD_DOCUMENTS });
-  const cases = await casesConduit({
+  // `submit_data` too: placing a finding on a board is a drawing (FC10), and the place form is offered to one who may.
+  const reader = { token, unit: UNIT, rights: ["investigate", "extract_files", "submit_data"], levels: { [CASE_ID]: "editor" as const } };
+  // The person's own board (`acct-reader` is who the cases fixture says they are), for the place form to offer.
+  const boards = [{ id: "kb-pier", case_id: CASE_ID, name: "Pier board", created_by: "acct-reader" }];
+  const documents = await documentConduit({ readers: [{ ...reader, clearance: 0 }], cases: [{ id: CASE_ID, owning_unit: UNIT }], documents: KEYBOARD_DOCUMENTS, boards });
+  const cases = await casesConduit(byRole({
     readers: [reader],
     cases: [{ id: CASE_ID, name: "Harbour watch", created_at: "2026-10-02T09:05:00Z", created_by: "acct-k", owning_unit: UNIT, domains: [], datasets: [], brief: { priority: "", requirements: [] } }],
-  });
+  }));
   // One front: a document's path, the upload and the scheme to the reader's fixture, every other path to the cases fixture.
   const front: Server = createServer((req, res) => {
     // (A document's findings, slice GG3f2, are the reader's fixture's too.)
-    const ours = /^\/v1\/(?:investigations\/[^/]+\/(?:documents(?:[/?]|$)|ingest\/candidates(?:\?|$))|handling-scheme$)/.test(req.url ?? "");
+    // (And the boards the place form reads, FC10: the person's own board and what it may be marked and graded.)
+    const ours = /^\/v1\/(?:investigations\/[^/]+\/(?:documents(?:[/?]|$)|ingest\/candidates(?:\?|$)|boards(?:\/[^/?]+)?(?:\?|$))|handling-scheme$)/.test(req.url ?? "");
     const target = new URL(ours ? documents.url : cases.url);
     const upstream = httpRequest({ host: target.hostname, port: target.port, path: req.url, method: req.method, headers: req.headers }, (answer) => {
       res.writeHead(answer.statusCode ?? 502, answer.headers);
@@ -148,6 +154,7 @@ export async function withDocuments(assets: Assets, run: (base: string) => Promi
  */
 export async function tabOrderPastControls(page: Page): Promise<string[]> {
   const seen: string[] = [];
+  const walkToken = `walk-${Date.now()}-${Math.random()}`;
   for (let i = 0; i < 60; i += 1) {
     await page.keyboard.press("Tab");
     const name = await page.evaluate(() => {
@@ -158,7 +165,15 @@ export async function tabOrderPastControls(page: Page): Promise<string[]> {
     });
     if (name === "(page)") break;
     if (seen[seen.length - 1] === name) continue;
-    if (seen.includes(name)) break;
+    // The element itself, not its name, says the walk has come round: the breadcrumb's place shares the navigation's name.
+    const again = await page.evaluate((token) => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el || el === document.body) return true;
+      if (el.getAttribute("data-tab-walked") === token) return true;
+      el.setAttribute("data-tab-walked", token);
+      return false;
+    }, walkToken);
+    if (again) break;
     seen.push(name);
   }
   return seen;
@@ -175,10 +190,11 @@ export async function openDocument(page: Page, base: string, id: string): Promis
  * frame (FRM1) draws the place the reader's rights open before the sign-out, the account link after it, and the footer's two links last. */
 export const ADD_TAB_ORDER = [
   "a: Skip to main content",
+  "a: Home",
   ...GLASS_PLACE_STOPS,
-  "button: Sign out",
-  "a: Your account",
-  "input#marking-1",
+  ...NAV_SEARCH_STOPS_BY_ID_ONLY, "a: Your account",
+  "button: Sign out", ...CASE_BAR_STOPS_BY_ID_ONLY, ...caseNavStops(null, { submitted: true }), // Add a file: its gate is a right other than investigate (R54 review M1)
+  "input#marking",
   "input#legal-basis",
   "input#file-to-add",
   "button: Add the file",
@@ -190,6 +206,7 @@ export const ADD_TAB_ORDER = [
 /** Tab through the whole page once: a link or a button by its words, a field by its id; until focus leaves the page or comes back. */
 export async function namedTabOrder(page: Page): Promise<string[]> {
   const seen: string[] = [];
+  const walkToken = `walk-${Date.now()}-${Math.random()}`;
   for (let i = 0; i < 40; i += 1) {
     await page.keyboard.press("Tab");
     const name = await page.evaluate(() => {
@@ -199,7 +216,15 @@ export async function namedTabOrder(page: Page): Promise<string[]> {
       if (tag === "input") return `input#${el.id}`;
       return `${tag}: ${(el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s+/g, " ").trim()}`;
     });
-    if (name === "(page)" || seen.includes(name)) break;
+    // The element itself, not its name, says the walk has come round: the breadcrumb's place shares the navigation's name.
+    const again = await page.evaluate((token) => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el || el === document.body) return true;
+      if (el.getAttribute("data-tab-walked") === token) return true;
+      el.setAttribute("data-tab-walked", token);
+      return false;
+    }, walkToken);
+    if (name === "(page)" || again) break;
     seen.push(name);
   }
   return seen;
@@ -222,33 +247,36 @@ export async function markByKeyboard(page: Page, base: string): Promise<void> {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Mark words as an entity");
   await tabUntil(page, page.locator("#mark-words"));
   await page.keyboard.type("Ada Quill");
-  await tabUntil(page, page.locator("#mark-type-1"));
+  await tabUntil(page, page.locator("#mark-type"));
   await page.keyboard.press("Space");
   await tabUntil(page, page.getByRole("button", { name: "Mark the words" }));
   await page.keyboard.press("Enter");
-  await expect(page.getByText("The words are marked as a Person.")).toBeVisible();
-  await expect(page.locator("mark", { hasText: "Ada Quill" })).toBeVisible();
+  // FC10: the person stays on the mark page, told the words are a suggestion now; nothing is marked in the document.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Mark words as an entity");
+  await expect(page.getByText("Ada Quill is a suggestion now.")).toBeVisible();
   await openDocument(page, base, "k-twice");
   await tabUntil(page, page.getByRole("link", { name: "Mark words as an entity" }));
   await page.keyboard.press("Enter");
   await tabUntil(page, page.locator("#mark-words"));
   await page.keyboard.type("Ada Quill");
-  await tabUntil(page, page.locator("#mark-type-1"));
+  await tabUntil(page, page.locator("#mark-type"));
   await page.keyboard.press("Space");
   await tabUntil(page, page.getByRole("button", { name: "Mark the words" }));
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Which place in the document?");
-  await tabUntil(page, page.locator("#mark-place-1"));
+  await tabUntil(page, page.locator("#mark-place"));
   await page.keyboard.press("ArrowDown");
   await expect(page.locator("#mark-place-2")).toBeChecked();
   await tabUntil(page, page.getByRole("button", { name: "Mark the words here" }));
   await page.keyboard.press("Enter");
-  await expect(page.getByText("The words are marked as a Person.")).toBeVisible();
+  // FC10: the person stays on the mark page, told the words are a suggestion now; nothing is marked in the document.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Mark words as an entity");
+  await expect(page.getByText("Ada Quill is a suggestion now.")).toBeVisible();
 }
 
-/** A document's findings by keyboard alone (slice GG3f2; DR62): *Quick scan* and *Deep read*, one accepted, one rejected, and the two
- * left accepted together by *Accept all 2 pending*, each by Tab and Enter and each ending at its banner. */
-export async function findingsByKeyboard(page: Page, base: string): Promise<void> {
+/** A document's findings by keyboard alone, from the document to the findings page and its two scans (slice GG3f2; DR62): *Quick scan*
+ * and *Deep read*, each by Tab and Enter and each ending at its banner. */
+export async function scanByKeyboard(page: Page, base: string): Promise<void> {
   await openDocument(page, base, "k-twice");
   await tabUntil(page, page.getByRole("link", { name: "Findings from this document" }));
   await page.keyboard.press("Enter");
@@ -259,14 +287,50 @@ export async function findingsByKeyboard(page: Page, base: string): Promise<void
     await expect(page.getByText("The document was scanned. Its findings are listed below.")).toBeVisible();
   }
   await expect(page.getByRole("rowheader")).toHaveCount(4);
-  await tabUntil(page, page.getByRole("button", { name: /^Accept as inferred/ }).first());
+}
+
+/** *Place on the board* by keyboard alone (FC10, rule 13; DR62): the link, then the form's three choices by Tab and Space (the board, the
+ * marking, and each part of the grading: none is chosen for the person), then Enter; it ends at the banner and the finding's new state. */
+export async function placeByKeyboard(page: Page): Promise<void> {
+  await tabUntil(page, page.getByRole("link", { name: "Place on the board Ada Quill" }));
   await page.keyboard.press("Enter");
-  await expect(page.getByText("The finding is accepted as inferred.")).toBeVisible();
-  await tabUntil(page, page.getByRole("button", { name: /^Reject/ }).first());
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Place Ada Quill on the board");
+  for (const field of ["#place-board", "#place-marking", "#place-grade-source", "#place-grade-intelligence", "#place-grade-handling"]) {
+    await tabUntil(page, page.locator(field));
+    await page.keyboard.press("Space");
+    await expect(page.locator(field)).toBeChecked();
+  }
+  await tabUntil(page, page.getByRole("button", { name: "Place on the board", exact: true }));
   await page.keyboard.press("Enter");
-  await expect(page.getByText("The finding is rejected.")).toBeVisible();
-  await tabUntil(page, page.getByRole("button", { name: "Accept all 2 pending" }));
+  await expect(page.getByText("Ada Quill is on the board as Added, with this document as its evidence.")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "On the board, by Priya Shah" })).toBeVisible();
+}
+
+/** *Show on the board* by keyboard alone, from a finding already placed: Enter on the link opens the board it was placed on. */
+export async function showByKeyboard(page: Page, base: string): Promise<void> {
+  await tabUntil(page, page.getByRole("link", { name: "Show on the board Ada Quill" }));
   await page.keyboard.press("Enter");
-  await expect(page.getByText("2 findings are accepted as inferred.")).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Not yet reviewed" })).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`^${base}/cases/boards\\?case=${CASE_ID}&board=kb-pier$`));
+}
+
+/** *Dismiss* by keyboard alone (FC10, rule 13; DR62): the link, the reason typed, then Enter; it ends at the banner and the new state. */
+export async function dismissByKeyboard(page: Page): Promise<void> {
+  await tabUntil(page, page.getByRole("link", { name: "Dismiss The east berth" }));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dismiss The east berth");
+  await tabUntil(page, page.locator("#dismiss-reason"));
+  await page.keyboard.type("Not at the quay");
+  await tabUntil(page, page.getByRole("button", { name: "Dismiss", exact: true }));
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("The east berth is dismissed.")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Dismissed by Priya Shah: Not at the quay" })).toBeVisible();
+}
+
+/** The whole walk: the scans, a finding placed, shown on its board, and another dismissed. */
+export async function findingsByKeyboard(page: Page, base: string): Promise<void> {
+  await scanByKeyboard(page, base);
+  await placeByKeyboard(page);
+  await showByKeyboard(page, base);
+  await page.goBack();
+  await dismissByKeyboard(page);
 }

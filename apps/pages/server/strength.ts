@@ -5,8 +5,9 @@
  *   GET  /connection-strength?case={case id}[&done=saved]   the influencers in force in the case, in words; the Author's override form
  *   POST /connection-strength?case={case id}                 the override changed (`PUT …/strength-influencers`), then a 303 back
  *
- * Reads, as the person: `GET /v1/investigations/{id}/strength-influencers` (`investigate`, a Viewer's level). Any refusal of it is the
- * unknown path's page. The override's form is drawn only where the route says the reader may override (`can_override`, the case's Author;
+ * Reads, as the person: `GET /v1/investigations/{id}/strength-influencers` (`investigate`, a Viewer's level). Its refusal for want of the
+ * right (`right_required`) names the right in words, a 403 (O2 of the sweep's review, REQ-044); any other refusal of it is the unknown
+ * path's page. The override's form is drawn only where the route says the reader may override (`can_override`, the case's Author;
  * not a gate: the route decides). On a change, the page reads the case afresh and sends **the case's own added influencers back exactly as
  * read** (Q2 (a): the `PUT` replaces the whole override, so a switch-off never drops one; adding one is RM4b2's), with the influencers
  * switched off, the composition and why. A refused influencer is said against its row in the route's words; the level's refusal is the
@@ -20,6 +21,8 @@ import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
 import { identifier } from "./plainName.js";
+import { caseGraphHref } from "./views/casesWords.js";
+import { rightName } from "./views/helpWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import {
   COMPOSITIONS,
@@ -74,11 +77,25 @@ async function open(req: Request, res: Response, settings: Settings): Promise<Co
   }
 }
 
+/** The right a Conduit answer refuses for, when it is a `403` whose detail is `right_required` naming one. */
+function rightRequiredOf(reply: Reply): string | undefined {
+  const body = reply.json as Record<string, unknown> | undefined;
+  const detail = reply.status === 403 && typeof body === "object" && body !== null ? body["detail"] : undefined;
+  if (typeof detail !== "object" || detail === null) return undefined;
+  const { error, right } = detail as Record<string, unknown>;
+  return error === "right_required" && typeof right === "string" && /^[a-z][a-z_]*$/.test(right) ? right : undefined;
+}
+
 /** The case's influencers read as the person, or `undefined` once the page's own answer is sent. */
 async function readCase(conduit: Conduit, caseId: string, res: Response, settings: Settings): Promise<ReturnType<typeof readStrength>> {
   const reply = await ask(conduit, { path: v1("investigations", caseId, "strength-influencers") });
   if (reply === undefined || reply.status >= 500) return void draw(res, 502, { kind: "unreadable" });
   if (reply.status === 401) return void draw(res, 401, { kind: "ended", ended: refusalWords(401, undefined, "") });
+  // O2 of the sweep's review (REQ-044): the route's refusal for want of a right (`require_right`, which the Conduit checks before it looks
+  // at the case, so it is the same for any case and says nothing of this one) names the right in words, with the case's graph as the way
+  // on; any other refusal (no level, no such case) stays the unknown path's page.
+  const right = rightRequiredOf(reply);
+  if (right !== undefined) return void draw(res, 403, { kind: "right", says: STRENGTH_WORDS.needsRight(rightName(right).toLowerCase()), graph: caseGraphHref(caseId) });
   if (reply.status >= 400) return void notFound(res);
   const read = reply.status === 200 ? readStrength(reply.json) : undefined;
   if (read === undefined) {
@@ -271,7 +288,13 @@ async function formReads(conduit: Conduit, caseId: string, state: FormState, res
   if (reads.ontology === undefined) return void draw(res, 502, { kind: "unreadable" });
   if (state.when === "dataset") {
     const listing = await ask(conduit, { path: v1("investigations") });
-    const datasets = listing?.status === 200 ? readDatasets(listing.json) : undefined;
+    // R109 (the adviser's answer of 6 December, 13:05, point 2): for the case's own influencers, only the case's own datasets; for the
+    // installation's set, those of the reader's own cases, as before.
+    const listed =
+      listing?.status === 200 && state.add === "case" && Array.isArray(listing.json)
+        ? (listing.json as unknown[]).filter((c) => typeof c === "object" && c !== null && (c as Record<string, unknown>)["id"] === caseId)
+        : listing?.json;
+    const datasets = listing?.status === 200 ? readDatasets(listed) : undefined;
     if (datasets === undefined) return void draw(res, 502, { kind: "unreadable" });
     reads.datasets = datasets;
   }
@@ -418,6 +441,8 @@ function drawForm(res: Response, status: number, caseId: string, state: FormStat
       typedValues: property?.values ? "" : state.values.join("\n"),
       dataset: state.when === "dataset",
       datasets: reads.datasets.map((d) => ({ value: d.id, label: d.name, checked: state.datasets.includes(d.id) })),
+      // R109: the case's own influencer on a case that reads one dataset asks nothing: that dataset, said and carried.
+      onlyDataset: state.add === "case" && reads.datasets.length === 1 ? reads.datasets[0] : undefined,
       links: [
         ...(ontology?.links ?? []).map((l) => ({ value: l.name, label: l.label, checked: state.types.includes(l.name) })),
         { value: SHARED_VALUE, label: FORM_WORDS.sharedValue, checked: state.types.includes(SHARED_VALUE) },

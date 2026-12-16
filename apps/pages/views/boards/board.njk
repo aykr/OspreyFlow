@@ -1,0 +1,202 @@
+{% from "ui/segmentedChoice.njk" import segmentedChoice %}
+{% from "ui/emptyState.njk" import emptyState %}
+{#- One board (slices GG4a, GG4c to GG4f3; 0.7.5 batch 3, slices B3 and M5), included by `boards.njk`: what a drawing write did, said once
+    (the pack's notification); the board's name, who can see it and when it was made; its picture (`board-picture.njk`), then its drawn
+    items, its loaded items and its links, each a table of the pack's in the order sent, each row's first cell its header; its pictures;
+    the suggested matches, each a suggestion with its tag; its promotions; drawing's links and the reader's own items, each with its
+    three actions named in its own words; and the creator's share (a grey button: not the page's main action) and delete. -#}
+{% from "ui/button.njk" import button %}
+{% from "ui/fileUpload.njk" import fileUpload %}
+{% from "ui/notification.njk" import notification %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/select.njk" import select %}
+{% from "ui/textarea.njk" import textarea %}
+{% from "ui/table.njk" import table %}
+{% from "ui/tag.njk" import tag %}
+{#- A table of the pack's: `columns` its head, `rows` each [{ text } or { html }], the first cell each row's header. -#}
+{% macro boardTable(caption, columns, rows) %}
+{% set head = [] %}{% for column in columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
+{{ table({ caption: caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% endmacro %}
+{% if said %}
+{% if (saidMore and saidMore.length) or (saidList and saidList.length) %}
+{% set saidHtml %}<p>{{ said }}</p>{% for line in saidMore %}<p>{{ line }}</p>{% endfor %}{% if saidList and saidList.length %}<h3>{{ words.leftOutTitle }}</h3><dl>{% for l in saidList %}<dt>{{ l.label }}</dt><dd>{{ l.why }}</dd>{% endfor %}</dl>{% endif %}{% endset %}
+{{ notification({ kind: "success", title: words.bannerTitle, html: saidHtml }) }}
+{% else %}{{ notification({ kind: "success", title: words.bannerTitle, text: said }) }}
+{% endif %}
+{% endif %}
+{#- B1 (0.7.5 group 4): the tool row, then three columns: Suggested from documents, the board, Your board; the tables fold away under them. -#}
+{#- 0.7.5 hand-off 004: the prototype's one tool row, Add an item, Arrange (one segmented choice and its button) and Undo on one line. -#}
+<div class="board-toolbar">
+<{{ "h2" if (caseBar and caseBar.caseHeading and framePlaces and framePlaces.where and framePlaces.where.caseName) else "h1" }}>{{ view.name }}</{{ "h2" if (caseBar and caseBar.caseHeading and framePlaces and framePlaces.where and framePlaces.where.caseName) else "h1" }}>
+<div class="board-tools" role="group" aria-label="{{ words.toolsLabel }}">
+{% if view.draw %}{{ button({ text: words.addAnItem, href: view.draw.addHref, attributes: { id: "board-add" } }) }}
+{% endif %}</div>
+{% if not view.empty %}
+{#- FE3 (R94): Arrange, a plain form above the picture, the same with a script and without: five arrangements as radios (REQ-006: a short
+    choice), and the item Hierarchy starts from, by name, its value its place in the picture's order (no id on the page). -#}
+{% if view.arrange %}
+<form method="post" action="{{ view.own.here }}" class="board-arrange" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="arrange">
+{% set ways = [] %}{% for l in arrangeLayouts %}{% set ways = (ways.push({ value: l.value, text: l.text, hint: l.hint, checked: (l.value == arranged) if arranged else loop.first }), ways) %}{% endfor %}
+{{ segmentedChoice({ name: "layout", id: "arrange-layout", legend: words.arrangeLabel, items: ways }) }}
+<div class="board-arrange__top">
+{% if view.arrange.tops.length < 7 %}{% set tops = [] %}{% for t in view.arrange.tops %}{% set tops = (tops.push({ value: loop.index0 | string, text: t, checked: loop.first }), tops) %}{% endfor %}
+{{ segmentedChoice({ name: "top", id: "arrange-top", legend: words.arrangeTopLabel, items: tops }) }}
+{% else %}{% set tops = [] %}{% for t in view.arrange.tops %}{% set tops = (tops.push({ value: loop.index0 | string, text: t, selected: loop.first }), tops) %}{% endfor %}
+{{ select({ name: "top", id: "arrange-top", label: words.arrangeTopLabel, items: tops }) }}
+{% endif %}
+</div>
+{{ button({ text: words.arrangeButton, kind: "secondary" }) }}
+</form>
+{% endif %}
+{#- The owner's ruling (a) of 6 December: Undo, one step, the last Arrange or the last Add, a plain form the module's Ctrl+Z sends. Offered
+    only while a step is kept; what it takes back is said above its button. -#}
+{% if undo and view.own %}
+<form method="post" action="{{ view.own.here }}" class="board-undo" id="board-undo" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="undo">
+<p class="visually-hidden" id="board-undo-said">{{ undo }}</p>
+{{ button({ text: words.undoButton, kind: "secondary", attributes: { "aria-describedby": "board-undo-said" } }) }}
+</form>
+{% endif %}{% endif %}
+</div>
+<h2 class="board-about__title">{{ words.about }}</h2>
+<dl class="board-about">
+<dt>{{ words.sharedLabel }}</dt><dd>{{ view.shared }}</dd>
+<dt>{{ words.made }}</dt><dd>{{ view.made }}</dd>
+</dl>
+{% if view.withdrawn %}<p>{{ view.withdrawn }}</p>{% endif %}
+{% if not view.empty %}
+{#- FE3: what the module adds, the prototype's tool-row line above the board (the FE3 review's S5), said only once the module runs (it
+    shows this); with no script none of it is true. -#}
+{% if moves %}<p class="board-hint" id="board-hint" hidden>{{ words.boardHint }}</p>
+{% endif %}{% endif %}
+<div class="board-columns">
+{% if suggested and suggested.kind != "hidden" %}
+<section class="board-suggested" aria-labelledby="board-suggested-title">
+<h2 id="board-suggested-title">{{ words.suggestedTitle }}</h2>
+{% if suggested.kind == "unreadable" %}<p>{{ words.suggestedUnread }}</p>
+{% else %}<p>{{ words.suggestedLede }}</p>
+{% if suggested.cards.length %}<ul class="board-suggested__list">
+{% for c in suggested.cards %}<li><strong>{{ c.name }}</strong><br>{{ c.type }} · {{ words.suggestedFrom(c.from) }}<br><a href="{{ c.placeHref }}">{{ words.place }}<span class="visually-hidden"> {{ c.name }}</span></a></li>
+{% endfor %}</ul>
+{% elif not suggested.unreadDocuments %}{{ emptyState({ text: words.noneWaiting }) }}
+{% endif %}{% if suggested.more %}<p>{{ words.suggestedMore(suggested.more) }}</p>
+{% endif %}{% if suggested.unreadDocuments %}<p>{{ words.suggestedSome(suggested.unreadDocuments) }}</p>
+{% endif %}{% if suggested.documentsTotal > suggested.documentsRead %}<p>{{ words.suggestedRecent(suggested.documentsRead, suggested.documentsTotal) }}</p>
+{% endif %}{% endif %}<p><a href="{{ documentsHref }}">{{ words.documentsLink }}</a></p>
+</section>
+{% endif %}
+<div class="board-main">
+{% if view.empty %}<p>{{ words.emptyBoard }}</p>
+{% else %}{% include "board-picture.njk" %}
+{% if moves %}<p class="board-picture__said" id="board-moves" role="status" aria-live="polite"></p>
+{#- FE3: a file dropped on one of the reader's own items opens this, its picture's upload (the picture page's own fields), filled with the
+    file and the item by the module. Hidden, and so never a stop, until then; with no script each item's picture page is the way. -#}
+{% if view.draw and view.draw.mine.length %}
+<section class="board-drop" id="board-drop" hidden aria-labelledby="board-drop-title">
+<h2 id="board-drop-title" tabindex="-1">{{ words.dropTitle }}</h2>
+<form method="post" action="{{ view.own.here }}" enctype="multipart/form-data" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="upload-picture">
+<input type="hidden" name="node" value="">
+{% set marks = [] %}{% for m in view.draw.markings %}{% set marks = (marks.push({ value: m, text: m }), marks) %}{% endfor %}
+{{ radios({ name: "marking", id: "drop-marking", legend: words.markingLegend, items: marks }) }}
+{{ textarea({ name: "source_note", id: "drop-note", label: words.noteLabel, hint: words.noteHint, rows: 3 }) }}
+{{ fileUpload({ name: "file", id: "drop-file", label: words.fileLabel, hint: words.fileHint }) }}
+{{ button({ text: words.dropButton }) }}
+</form>
+</section>
+{% endif %}
+{% endif %}
+{% endif %}
+</div>
+<aside class="board-panel" aria-labelledby="board-panel-title">
+<h2 id="board-panel-title">{{ words.panelTitle }}</h2>
+<h3>{{ words.panelAdded }}</h3>
+{% if view.counts %}<p id="board-counts">{{ words.panelCounts(view.counts) }}</p>
+{% elif not view.empty %}<p>{{ words.panelCountsUnread }}</p>
+{% endif %}<p><a href="{{ submittedHref }}">{{ words.openSubmitted }}</a></p>
+</aside>
+</div>
+<details class="board-fold">
+<summary>{{ words.detailsTitle }}</summary>
+{% if not view.empty %}
+<h2>{{ words.drawnCaption }}</h2>
+{% if view.drawn.length %}
+{% set rows = [] %}{% for r in view.drawn %}{% set row = [{ html: (r.label | escape) ~ '<p>' ~ (words.drawnNote | escape) ~ '</p>' }] %}{% for cell in r.cells %}{% set row = (row.push({ text: cell }), row) %}{% endfor %}{% set rows = (rows.push(row), rows) %}{% endfor %}
+{{ boardTable(words.drawnCaption, words.drawnColumns, rows) }}
+{% if view.watchesUnread %}<p>{{ words.watchesUnread }}</p>{% endif %}
+{% else %}
+<p>{{ words.nothingDrawn }}</p>
+{% endif %}
+<h2>{{ words.loadedCaption }}</h2>
+{% if view.loaded.length %}
+{% set rows = [] %}{% for r in view.loaded %}{% set rows = (rows.push([{ html: (r.label | escape) ~ '<p>' ~ (words.loadedNote | escape) ~ '</p>' }, { text: r.type }, { text: r.marking }]), rows) %}{% endfor %}
+{{ boardTable(words.loadedCaption, words.loadedColumns, rows) }}
+{% else %}
+<p>{{ words.nothingLoaded }}</p>
+{% endif %}
+<h2>{{ words.linksCaption }}</h2>
+{% if view.links.length %}
+{% set rows = [] %}{% for r in view.links %}{% set row = [{ text: r.label }] %}{% for cell in r.cells %}{% set row = (row.push({ text: cell }), row) %}{% endfor %}{% set rows = (rows.push(row), rows) %}{% endfor %}
+{{ boardTable(words.linksCaption, words.linkColumns, rows) }}
+{% else %}
+<p>{{ words.noLinks }}</p>
+{% endif %}
+{% endif %}
+{% if picturesUnread %}<p>{{ words.picturesUnread }}</p>
+{% elif pictures.length %}
+<h2>{{ words.picturesTitle }}</h2>
+<ul>
+{% for p in pictures %}<li><img class="board-picture" src="{{ p.src }}" alt="{{ p.alt }}"></li>
+{% endfor %}</ul>
+{% endif %}
+<h2>{{ words.matchesTitle }}</h2>
+<p>{{ words.matchesLede }}</p>
+{% if matchesUnread %}<p>{{ words.matchesUnread }}</p>
+{% elif matches.suggestions.length %}
+<ul>
+{% for m in matches.suggestions %}<li class="board-match"><p>{{ m.says }} {{ tag({ text: words.suggested, kind: "neutral" }) }}</p>{% if m.same %}<p><a href="{{ m.same }}">{{ m.sameWords }}</a></p><p><a href="{{ m.different }}">{{ m.differentWords }}</a></p>{% endif %}</li>
+{% endfor %}</ul>
+{% else %}{{ emptyState({ text: words.noneAlike }) }}
+{% endif %}
+{% if matches and matches.more %}<p>{{ words.moreAlike }}</p>{% endif %}
+<p>{{ words.doesNothing }}</p>
+<h2>{{ words.promotionsTitle }}</h2>
+{% if promotionsUnread %}<p>{{ words.promotionsUnread }}</p>
+{% elif promotions.length %}
+{% set rows = [] %}{% for r in promotions %}{% set row = [{ text: r.label }] %}{% for cell in r.cells %}{% set row = (row.push({ text: cell }), row) %}{% endfor %}{% set rows = (rows.push(row), rows) %}{% endfor %}
+{{ boardTable(words.promotionsTitle, words.promotionsColumns, rows) }}
+{% else %}<p>{{ words.noPromotions }}</p>
+{% endif %}
+</details>
+{% if view.draw %}
+<h2>{{ words.drawTitle }}</h2>
+<ul>
+{% if view.draw.linkHref %}<li><a href="{{ view.draw.linkHref }}">{{ words.drawLink }}</a></li>{% endif %}
+{% if view.draw.sameAsHref %}<li><a href="{{ view.draw.sameAsHref }}">{{ words.sameAsLink }}</a></li>
+{% endif %}</ul>
+{% if view.draw.mine.length %}
+<h3>{{ words.yourItems }}</h3>
+<dl class="board-mine">
+{% for m in view.draw.mine %}<dt>{{ m.label }}</dt><dd>{{ m.type }}</dd><dd><ul><li><a href="{{ m.changeHref }}">{{ words.change }} {{ m.label }}</a></li><li><a href="{{ m.pictureHref }}">{{ words.pictureAction }} {{ m.label }}</a></li><li><a href="{{ m.withdrawHref }}">{{ words.withdraw }} {{ m.label }}</a></li></ul></dd>
+{% endfor %}</dl>
+{% endif %}
+{% endif %}
+{% if view.own %}
+{% if view.own.share %}
+<h2>{{ words.shareTitle }}</h2>
+<p>{{ words.shareSentence }}</p>
+<form method="post" action="{{ view.own.here }}">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="share">
+{{ button({ text: words.shareButton, kind: "secondary" }) }}
+</form>
+{% endif %}
+<p><a href="{{ view.own.confirm }}">{{ words.deleteLink }}</a></p>
+{% endif %}
+<p><a href="{{ view.toBoards }}">{{ words.toBoards }}</a></p>
+<p><a href="/">{{ words.back }}</a></p>

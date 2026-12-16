@@ -682,6 +682,20 @@ class Principal(BaseModel):
     #: `"<METHOD> <path template>"` (a dashboard identity on Entra ID: the case list and the report
     #: feed); `None`, every route its rights allow. `get_principal` refuses any other with 403.
     routes: list[str] | None = None
+    #: R89 (the owner's answer to Q5; ADR-145 Amendment 21): whether the principal's unit is on the
+    #: organisation's declared list, as `get_principal` found it. A person whose unit is not opens
+    #: nothing: `schemas.units.units_of` then gives them no unit.
+    org_unit_declared: bool = True
+
+    @property
+    def units(self) -> list[str]:
+        """The person's units, by the one helper (`schemas.units.units_of`). A store binds
+        `principal.units` into its own query, so the principal predicate is visibly in the
+        method's own SQL call (ADR-041's `authorized-query-check`) and the unit is still read only
+        through the helper (`test_units.py`). Not a field: never sent, never in the schema."""
+        from schemas.units import units_of
+
+        return units_of(self)
 
 
 # --- GraphPort request/response types (00_ARCHITECTURE.md §2.1) --------
@@ -979,7 +993,16 @@ WatchStatus = Literal["active", "stopped"]
 #: they could not be acted as, for no reason the caller was told (`unresolved`); a watch's saved
 #: pattern is no longer theirs (`pattern_gone`). `None` while active.
 StoppedReason = Literal[
-    "revoked", "out_of_date", "not_held", "refused", "unreachable", "unresolved", "pattern_gone"
+    "revoked",
+    "out_of_date",
+    "not_held",
+    "refused",
+    "unreachable",
+    "unresolved",
+    "pattern_gone",
+    # R53 (the review's W2): a hotlist's kept value RE2 no longer takes (a limit lowered, RE2
+    # upgraded).
+    "value_refused",
 ]
 
 
@@ -1025,11 +1048,22 @@ class Hotlist(BaseModel):
     #: ADR-099 Amendment 3: the dataset of the case it was made in; read only in a case reading
     #: it. `None` for one made before, until `stamp_datasets` places it.
     dataset_id: str | None = None
+    #: The case it was made in, whose queue its alerts are filed under (the owner, 13 December
+    #: 2026); one made before is placed in its dataset's home case. `None` until placed.
+    investigation_id: str | None = None
     #: ADR-133 decision 5 and ruling 3: who its alerts reach in the shared queue. `only_me` (its
     #: owner alone, as every hotlist before ADR-133) or `team` (also its owner's organisational
     #: unit). A new hotlist takes the deployment's `monitoring.hotlist_audience`; every hotlist
     #: made before keeps `only_me` until its owner changes it.
     audience: HotlistAudience = "only_me"
+    #: R53 (the owner's ruling of 3 December 2026; ADR-038 Amendment 1): how `identifier` is
+    #: matched against an item's identifier values: `exact` (every hotlist before R53),
+    #: `starts_with`, `contains` or `pattern` (a regular expression, run on RE2, a linear-time
+    #: engine, `services/api/value_match.py`).
+    match: HotlistMatch = "exact"
+    #: R53: where it looks: `any` identifier (every hotlist before R53), or one kind of item, by
+    #: the domain model's name.
+    look_in: str = "any"
 
 
 #: ADR-146 decision 4: how often a saved pattern runs on its own, beside every load.
@@ -1072,6 +1106,9 @@ class Monitor(BaseModel):
     #: ADR-099 Amendment 3: the dataset of the case it was made in; read only in a case reading
     #: it. `None` for one made before, until `stamp_datasets` places it.
     dataset_id: str | None = None
+    #: The case it was made in, whose queue its alerts are filed under (the owner, 13 December
+    #: 2026); one made before is placed in its dataset's home case. `None` until placed.
+    investigation_id: str | None = None
     #: ADR-146 decision 4 (G16): a saved pattern is also run on its own schedule, daily by default,
     #: set per watch, at a whole hour in Europe/London, as its owner resolved afresh; `never` runs
     #: it only as data loads.
@@ -1156,6 +1193,8 @@ AlertSeverity = Literal["low", "medium", "high"]
 AlertKind = Literal["typology", "hotlist", "monitor", "analyst", "drawn_watch"]
 #: ADR-133 ruling 3: whom a hotlist's alerts reach — its owner alone, or its owner's team too.
 HotlistAudience = Literal["only_me", "team"]
+#: R53: how a hotlist value is matched (`services/api/value_match.py`).
+HotlistMatch = Literal["exact", "starts_with", "contains", "pattern"]
 #: Who may see a queued alert, in words the Glass shows: the case's members (a typology alert), the
 #: owner's team (a hotlist with audience `team`, or a monitor), or its owner alone.
 AlertAudience = Literal["case", "team", "owner"]
@@ -1294,6 +1333,15 @@ class PatternRuleParams(BaseModel):
     typology: Literal["pattern"] = "pattern"
     pattern_id: str = Field(min_length=1)
     max_matches: int = Field(default=200, ge=1, le=1000)
+    #: ADR-146 Amendment 9 (the pages review's S4): the severity its alerts are raised at. Medium
+    #: when unsaid, as a pattern rule's alerts were raised before it was kept (the kind's default).
+    severity: AlertSeverity = "medium"
+    #: ADR-146 Amendment 9 (the S4 re-check's M-R1; the conductor's decision (a)): the drawn
+    #: pattern's version this rule runs, pinned when its draft is saved and deployed with it, so a
+    #: new version saved in the query builder changes nothing live until it is saved into a draft,
+    #: tested and deployed by another person. `None` only on a rule saved before pinning, which the
+    #: next start pins at its pattern's current version (`typology_rules.py`, `rule_pattern_pins`).
+    pattern_version: int | None = Field(default=None, ge=1)
 
 
 TypologyParams = Annotated[
@@ -1390,10 +1438,12 @@ class HeldRow(BaseModel):
     """A source row a pre-commit rule could not judge — it errored or overran its budget — held
     out of the graph for a reviewer (ADR-109 ruling 1, fail closed). Carries the row as read and its
     original row number, so a release loads it with its provenance unchanged; `handling` is the
-    marking the recipe would have given it, and a reader is filtered by it (rule 3)."""
+    marking the recipe would have given it, and a reader is filtered by it (rule 3). It is the
+    dataset's (WP-DS item 3 and Q1; ADR-140 Amendment 25): `dataset_id` is the run's, and it names
+    no case; it is released or rejected in Load data > the dataset > Runs."""
 
     id: str
-    investigation_id: str
+    dataset_id: str
     recipe_id: str
     recipe_version: int
     load_id: str
@@ -1408,7 +1458,6 @@ class HeldRow(BaseModel):
     decided_by: str | None = None
     decided_at: datetime | None = None
     decision_reason: str | None = None
-    dataset_id: str | None = None
 
 
 class RuleAuditEntry(BaseModel):
@@ -1713,6 +1762,17 @@ class FiredOn(BaseModel):
     sources_withheld: bool = False
 
 
+class AlertGraphWithheld(BaseModel):
+    """The owner's ruling of 9 December 2026: what an alert rests on, as counts alone, for a reader
+    without `investigate`. Each is the length of the list the same explanation shows a holder of
+    `investigate` (the entities without the alert's own node), read as the reader, so nothing
+    hidden from them is counted (rule 3)."""
+
+    entities: int
+    links: int
+    transactions: int
+
+
 class AlertExplanation(BaseModel):
     """What fired an alert, for the reader (ADR-109 phase B): the entities it concerns and its
     own node, the links it cites (and the `ALERTED_ON` links), and each transaction it cites. Every
@@ -1744,6 +1804,10 @@ class AlertExplanation(BaseModel):
     team_name: str | None = None
     suppressed: bool = False
     lead: bool = False
+    #: The owner's ruling of 9 December 2026: set for a reader without `investigate`, who is given
+    #: the alert, its rule and these counts, and no entity, link or transaction (`alert_queue.
+    #: without_its_graph`). `None` for a holder of `investigate`, who is given the lists.
+    graph_withheld: AlertGraphWithheld | None = None
 
 
 class AlertAtAddress(BaseModel):
@@ -1904,6 +1968,10 @@ class AlertSource(BaseModel):
     #: The share of its closed alerts closed as not of interest (false positive), 0 to 1, or
     #: `None` when none is closed.
     not_of_interest: float | None = None
+    #: 0.7.5 group 4 (the final prototype's All alert rules: Rule, About, State, Severity, Raised):
+    #: the severity its alerts are raised at. A sentence rule's own, else its kind's default
+    #: (ADR-133 stage (a), `alerts.DEFAULT_SEVERITY`): a hotlist high, a watched pattern medium.
+    severity: AlertSeverity = "medium"
     #: ADR-146 Amendment 1: the alerts of this rule or watch suppressed today, beside it.
     suppressed: list[SuppressedAlert] = Field(default_factory=list)
 

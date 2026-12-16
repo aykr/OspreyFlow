@@ -2,9 +2,9 @@
  * The proposed link types of the Studio's Model step, as a page of the GOV.UK tree (slice IS2d; ADR-143 decision 9, ADR-090
  * Amendment 4; ADR-152 decisions 6, 7 and 12; FUNCTIONS row `studio-model-proposals`; scenario MP). The route, and what it draws:
  *
- *   GET  /studio/model/proposals?case=<case>                                 the dataset's proposals, a summary card each
- *   GET  /studio/model/proposals?case=<case>&proposal=<id>&decide=<accept|decline>   the same, with that proposal's decision form
- *   POST /studio/model/proposals                                              a decision: `case`, `proposal`, `decide`, `basis`, `reason`
+ *   GET  /studio/model/proposals?dataset=<dataset>                                 the dataset's proposals, a summary card each
+ *   GET  /studio/model/proposals?dataset=<dataset>&proposal=<id>&decide=<accept|decline>   the same, with that proposal's decision form
+ *   POST /studio/model/proposals                                              a decision: `dataset`, `proposal`, `decide`, `basis`, `reason`
  *
  * In the Studio's frame, with Model as the open place. Every read and write is made as the person (`conduit.ts`) and the Conduit
  * authorises each (rules 3 and 4): the list is read behind the right to accept types and the dataset's gate, and a decision is
@@ -27,6 +27,10 @@ import type { Frame } from "./studio.js";
 import { PROPOSAL_WORDS, decidable, endsOf, offered, readProposals, statusOf, titleOf } from "./views/modelProposalsWords.js";
 import type { Basis, Decision, Proposal } from "./views/modelProposalsWords.js";
 import { PLACES, refusalWords } from "./views/studioWords.js";
+import { LIVE_WORDS } from "./views/modelLiveWords.js";
+import { readVersions } from "./views/modelImpact.js";
+import { personWords } from "./views/modelPageWords.js";
+import { whenWords } from "./views/modelWords.js";
 
 declare module "express-session" {
   interface SessionData {
@@ -54,7 +58,10 @@ interface CardView {
   name: string | null;
   status: { words: string; tag: string } | null;
   lines: string[];
-  actions: { text: string; href: string }[];
+  /** The From and Impact cells (izi 053): who proposed it and when; what it adds, in the proposal's own ends. */
+  from: string;
+  impact: string;
+  actions: { text: string; href: string; label: string }[];
   form: (OpenForm & { verb: string; cancel: string }) | null;
 }
 
@@ -69,9 +76,12 @@ interface PageView {
   /** The field the problem is about, for the error summary's link. */
   problemHref: string | null;
   back: string;
+  /** The Versions box: the rows, or why there are none to draw. */
+  versions: { kind: "rows"; rows: { name: string; live: boolean; made: string; changed: string }[] } | { kind: "refused" } | { kind: "none" };
+  makeLive: { text: string; href: string } | null;
 }
 
-const listHref = (caseId: string): string => `${PATH}?case=${encodeURIComponent(caseId)}`;
+const listHref = (datasetId: string): string => `${PATH}?dataset=${encodeURIComponent(datasetId)}`;
 
 async function ask(conduit: Conduit, call: Parameters<Conduit>[0]): Promise<Reply | undefined> {
   try {
@@ -82,31 +92,37 @@ async function ask(conduit: Conduit, call: Parameters<Conduit>[0]): Promise<Repl
   }
 }
 
-function cardsOf(list: Proposal[], caseId: string, form: OpenForm | null, readOnly: boolean): CardView[] {
+function cardsOf(list: Proposal[], datasetId: string, form: OpenForm | null, readOnly: boolean, makeLive: PageView["makeLive"]): CardView[] {
   return list.map((p) => {
     if (p.withheld) {
       // That it exists and is above the reader's clearance, and nothing else: no id, no word, no action.
-      return { anchor: null, title: PROPOSAL_WORDS.withheldTitle, name: null, status: null, lines: [PROPOSAL_WORDS.withheldWhy], actions: [], form: null };
+      return { anchor: null, title: PROPOSAL_WORDS.withheldTitle, name: null, status: null, lines: [PROPOSAL_WORDS.withheldWhy], from: "", impact: "", actions: [], form: null };
     }
     const title = titleOf(p);
     const href = (decision: Decision): string =>
-      `${PATH}?${new URLSearchParams({ case: caseId, proposal: p.id, decide: decision }).toString()}`;
-    const lines = [PROPOSAL_WORDS.means(p.reason), PROPOSAL_WORDS.proposed(endsOf(p), p.proposed_by, (p.proposed_at ?? "").slice(0, 10))];
+      `${PATH}?${new URLSearchParams({ dataset: datasetId, proposal: p.id, decide: decision }).toString()}`;
+    const lines = [PROPOSAL_WORDS.means(p.reason)];
+    const from = PROPOSAL_WORDS.proposedBy(p.proposed_by, (p.proposed_at ?? "").slice(0, 10));
+    const impact = `${endsOf(p)}.`;
     if (p.decision_reason && p.status !== "pending") lines.push(PROPOSAL_WORDS.decided(p.decided_by, p.decision_reason));
     const open = form !== null && form.id === p.id && !readOnly ? form : null;
     const actions: CardView["actions"] = [];
     if (!readOnly && open === null && decidable(p)) {
-      actions.push({ text: PROPOSAL_WORDS.addLink(title, p.status === "accepted"), href: href("accept") });
-      if (offered(p, "decline")) actions.push({ text: PROPOSAL_WORDS.declineLink(title), href: href("decline") });
+      actions.push({ text: PROPOSAL_WORDS.addText(p.status === "accepted"), href: href("accept"), label: PROPOSAL_WORDS.addLink(title, p.status === "accepted") });
+      if (offered(p, "decline")) actions.push({ text: PROPOSAL_WORDS.turnDownText, href: href("decline"), label: PROPOSAL_WORDS.declineLink(title) });
     }
+    // An accepted type waiting in the draft: the way on is the existing Make live page, naming the version it would make.
+    if (!readOnly && open === null && p.status === "accepted" && p.in_model === "draft" && makeLive !== null) actions.push({ ...makeLive, label: makeLive.text });
     return {
       anchor: `proposal-${p.id}`,
       title,
       name: p.name,
       status: statusOf(p),
       lines,
+      from,
+      impact,
       actions,
-      form: open === null ? null : { ...open, verb: PROPOSAL_WORDS.verb[open.decision], cancel: `${listHref(caseId)}#proposal-${p.id}` },
+      form: open === null ? null : { ...open, verb: PROPOSAL_WORDS.verb[open.decision], cancel: `${listHref(datasetId)}#proposal-${p.id}` },
     };
   });
 }
@@ -127,7 +143,7 @@ function withoutCounts(frame: Frame): Frame {
 
 function render(req: Request, res: Response, frame: Frame, view: PageView, status = 200): void {
   if (view.kind === "refused") frame = withoutCounts(frame);
-  res.status(status).render("studio/model-proposals", context(req, frame, { title: PROPOSAL_WORDS.title, pv: view, pw: PROPOSAL_WORDS }));
+  res.status(status).render("studio/model-proposals", context(req, frame, { title: PROPOSAL_WORDS.title, heading: PROPOSAL_WORDS.pageHeading, pv: view, pw: PROPOSAL_WORDS }));
 }
 
 function bare(frame: Frame, kind: PageView["kind"], problem: string | null = null): PageView {
@@ -140,7 +156,9 @@ function bare(frame: Frame, kind: PageView["kind"], problem: string | null = nul
     banner: null,
     problem,
     problemHref: null,
-    back: `/studio/model?case=${encodeURIComponent(frame.caseId ?? "")}`,
+    back: `/studio/model?dataset=${encodeURIComponent(frame.datasetId ?? "")}`,
+    versions: { kind: "none" },
+    makeLive: null,
   };
 }
 
@@ -154,7 +172,7 @@ async function show(
   frame: Frame,
   over: { form?: OpenForm | null; problem?: string | null; readOnly?: boolean; status?: number; problemHref?: string | null } = {},
 ): Promise<void> {
-  if (frame.caseId === null || frame.datasetId === null || frame.conduit === undefined) {
+  if (frame.datasetId === null || frame.conduit === undefined) {
     render(req, res, frame, bare(frame, "none"));
     return;
   }
@@ -165,6 +183,7 @@ async function show(
     return;
   }
   const list = reply?.status === 200 ? readProposals(reply.json) : undefined;
+  const versions = await versionsBox(frame);
   if (list === undefined) {
     render(req, res, frame, bare(frame, "unreadable", PROPOSAL_WORDS.unreadable), 502);
     return;
@@ -188,15 +207,45 @@ async function show(
       kind: "list",
       heading: PROPOSAL_WORDS.heading(list.filter(decidable).length),
       intro: PROPOSAL_WORDS.intro(frame.datasetName),
-      cards: cardsOf(list, frame.caseId, form, over.readOnly === true),
+      cards: cardsOf(list, frame.datasetId, form, over.readOnly === true, versions.makeLive),
       empty: list.length === 0,
       banner,
       problem,
       problemHref: problem !== null && form !== null ? (over.problemHref ?? null) : null,
-      back: `/studio/model?case=${encodeURIComponent(frame.caseId)}`,
+      back: `/studio/model?dataset=${encodeURIComponent(frame.datasetId)}`,
+      versions: versions.box,
+      makeLive: null,
     },
     over.status ?? 200,
   );
+}
+
+/**
+ * The Versions box (izi 053): `GET …/model/versions` as the person, read behind the right to edit the model as it always is. Refused, the box
+ * says so and draws no row; a version list the page cannot read whole is not drawn in part (rule 2). With a draft open, a link to the
+ * existing Make live page names the version it would make.
+ */
+async function versionsBox(frame: Frame): Promise<{ box: PageView["versions"]; makeLive: PageView["makeLive"] }> {
+  const none = { box: { kind: "none" } as PageView["versions"], makeLive: null };
+  if (frame.datasetId === null || frame.conduit === undefined) return none;
+  if (frame.rights !== null && !frame.rights.has("edit_target_model")) return { box: { kind: "refused" }, makeLive: null };
+  const reply = await ask(frame.conduit, { path: v1("datasets", frame.datasetId, "model", "versions") });
+  if (reply !== undefined && [401, 403, 404].includes(reply.status)) return { box: { kind: "refused" }, makeLive: null };
+  const versions = reply?.status === 200 ? readVersions(reply.json) : undefined;
+  if (versions === undefined) return none;
+  const newest = versions.reduce((n, v) => Math.max(n, v.version), 0);
+  return {
+    box: {
+      kind: "rows",
+      rows: versions.map((v) => ({
+        name: LIVE_WORDS.versionName(v.version),
+        live: v.state === "live",
+        made: [personWords(v.made_live_by, frame.meId, v.made_live_by_name), v.made_live_at === null ? null : whenWords(v.made_live_at)].filter((x) => x !== null && x !== "").join(" · "),
+        changed: LIVE_WORDS.holds(v.packs, v.extensions, v.reverted_from),
+      })),
+    },
+    makeLive: { text: PROPOSAL_WORDS.makeLiveText(newest + 1), href: `/studio/model?${new URLSearchParams({ dataset: frame.datasetId, view: "make-live" }).toString()}` },
+  };
 }
 
 const asDecision = (value: string | undefined): Decision | null => (value === "accept" || value === "decline" ? value : null);
@@ -208,8 +257,7 @@ async function proposalsGet(req: Request, res: Response): Promise<void> {
   const frame = await loadFrame(req, res, {
     path: PATH,
     place: "model",
-    caseId: one(req.query["case"]),
-    ...(one(req.query["dataset"]) === undefined ? {} : { wantsDataset: one(req.query["dataset"]) as string }),
+    dataset: one(req.query["dataset"]),
   });
   if (frame === "sent") return;
   const decision = asDecision(one(req.query["decide"]));
@@ -231,7 +279,7 @@ function fieldsOf(req: Request): Record<string, string> {
 
 async function proposalsPost(req: Request, res: Response): Promise<void> {
   const fields = fieldsOf(req);
-  const frame = await loadFrame(req, res, { path: PATH, place: "model", caseId: fields["case"] });
+  const frame = await loadFrame(req, res, { path: PATH, place: "model", dataset: fields["dataset"] });
   if (frame === "sent") return;
   const decision = asDecision(fields["decide"]);
   const id = plainId(fields["proposal"]);
@@ -252,7 +300,7 @@ async function proposalsPost(req: Request, res: Response): Promise<void> {
     await show(req, res, frame, { form: { ...typed, wrong: "reason" }, problem: PROPOSAL_WORDS.noReason, problemHref: "#decision-reason", status: 422 });
     return;
   }
-  if (frame.caseId === null || frame.datasetId === null || frame.conduit === undefined) {
+  if (frame.datasetId === null || frame.conduit === undefined) {
     await show(req, res, frame);
     return;
   }
@@ -266,7 +314,7 @@ async function proposalsPost(req: Request, res: Response): Promise<void> {
   if (reply?.status === 200) {
     const title = typeof said?.label === "string" && said.label.trim() !== "" ? said.label.trim() : typeof said?.name === "string" ? said.name : "The proposed link type";
     req.session.proposalDecided = { datasetId: frame.datasetId, words: decision === "accept" ? PROPOSAL_WORDS.added(title) : PROPOSAL_WORDS.declined(title) };
-    res.redirect(303, listHref(frame.caseId));
+    res.redirect(303, listHref(frame.datasetId));
     return;
   }
   const detail = typeof said?.detail === "string" && said.detail.trim() !== "" ? said.detail : null;

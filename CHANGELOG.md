@@ -6,7 +6,102 @@ update. Work not yet in a release is listed under *Unreleased*.
 
 ## Unreleased
 
-Nothing yet.
+## v0.7.5 — 2026-12-16
+
+**0.7.5 is a fresh install only. There is no upgrade from 0.7.0**, nor from 0.6.x, although 0.7.0's notes said an upgrade from
+0.7.0 was intended. `ospreyflow update`, an install over an existing deployment and the cloud runbook all refuse a 0.7.0 deployment
+before changing anything. To move to 0.7.5: back up, uninstall and install 0.7.5 as a new deployment. Later releases upgrade
+from 0.7.5.
+
+**Read this first.**
+
+- **The server-rendered pages are the front end, on every install** (Lite, Small and Enterprise). There is no switch: the
+  `pages.enabled` setting is gone, and a `pages:` key in `osprey.yaml` is refused.
+- **React is removed** from the product: the React workspace, its image and its service are deleted, and so is the guided install
+  page with its option, `ospreyflow install --gui`, which is now refused as an unknown option. Every install is answered in the
+  terminal: at the prompts, by flags, or from an answers file (`--config install.yaml --yes`).
+- **Report packs are gone** (ADR-113 Amendment 6). The Packs page, trends shown together, the Packs tab and the
+  `/v1/investigations/{id}/packs…` routes are removed, with no migration: no deployment held a pack, and 0.7.5 installs fresh.
+  Dossiers replace them. "Publish a closed version" stays a dossier feature, and Reports › Published lists the published dossiers.
+- **Dashboards are removed**: OspreyFlow is not a BI tool; outside reporting through a published API is planned (ADR-156). The
+  Dashboards page is gone from Reports, and an `osprey.yaml` that turns `reporting.superset` on is refused by the installer.
+  Reports keeps its own pages: Figures, Trends, the report canvas, Published and Data feeds.
+- **The default look is gone**, and so is the `pages.enabled` setting. The GOV.UK-styled pages replace it (below).
+- **A laptop signs in over HTTPS.** A local-lite install makes its own certificate authority, limited to `localhost` names, and serves
+  `https://ospreyflow.localhost` (or `https://<name>.localhost:<port>`). The installer says where its root certificate is: trust it once
+  in your browser or system. Its private key stays in the deployment's folder and is in no backup: after a restore, the
+  deployment answers with its own install's authority, and `ospreyflow restore` says which root to trust once more.
+
+**What is new.**
+
+- **GOV.UK-styled pages everywhere, made from shared patterns.** One design system, delivered as the GOV.UK theme's pack, replaces the
+  default look. Lists, filters, summaries, field groups and commands are drawn by the same parts on every page, so a page that needs a
+  table or a form uses the one the others do. The crown, the GOV.UK logotype and the GOV.UK typeface show only with
+  `appearance.govuk_identity` on and the service on a gov.uk address; otherwise the pages use the plain GOV.UK-style look. OspreyFlow
+  is designed to meet the GDS Service Standard; an independent accessibility audit, a penetration test and a DPIA are planned.
+- **The documentation describes the pages.** The guides, the specification's current-state text and the architecture diagrams
+  say the Glass is server-rendered pages from shared patterns. Load data's pictures are design mock-ups, captioned as such, until
+  the released screens replace them.
+- **The live graph and the map follow the 0.7.5 design** (ADR-155): a one-row toolbar, bubbles and communities with their boundaries,
+  a compact legend, the shared zoom and full-screen control, and a folded timeline under the graph. The map has a date strip with
+  **Play**.
+- **Load data in seven sections:** Domain model, Data sources, Data mappings, Lists, Runs and schedules, Data submissions and
+  Provenance reports, with a step strip that says where each stands.
+  - **Do this step for me** is on step 1 (Domain model): it opens the step's one action, filled in with the defaults the page already
+    offers, for you to confirm. On step 2 (Data sources) there is a link only; nothing in 0.7.5 chooses a marking or a legal basis for a person.
+  - **Build the next pipeline for me** is on the Dataset map, one source at a time. It uses only suggestions at or above 0.6, runs Test
+    and never Load, and lists each as "suggested, applied by you" (ADR-140 Amendment 23a).
+- **A second person closes a high-severity alert.** Closing one that someone other than its owner may read is a proposal, and a second
+  person's approval; the proposer cannot approve their own (ADR-133).
+- **Sign out** is on every page. It ends your session here and at the sign-in service.
+- **The places carry task names:** Analyse networks, Load data, and Rules and alerts.
+- **The Admin pages** (People, Roles, Connections, Datasets, Demo packs, Grading scheme, Base maps, Models, Operations, System,
+  Organisation and units, Dashboards, Audit) are pages like the rest. A model's key is write-only: typed once, never shown back. A
+  connection names a secret and never holds its value (ADR-140 Amendment 13).
+
+**Known limits, and what waits for 0.7.6.** Each is a thing 0.7.5 does not yet do, as it stands today.
+
+- **Known build gap: the cloud-platform shape.** It needs organisation sign-in (Entra), which is not in 0.7.5, so its installer still
+  refuses it, as in 0.7.0.
+- **Units and codes read raw.** A unit shows its real name (on the demo, "verify") and a handling code shows as the code alone ("P"),
+  on Your account and on Admin › Cases. A display name for units (or a rename that moves its members) and a plain-words glossary of
+  handling codes come in 0.7.6.
+- **Your cases** has Your level, Domains, Made and Details, but not the Note and Last worked columns the design shows.
+- **New case** pre-chooses no dataset, and its list offers every dataset, including the map gazetteers, each labelled with its unit.
+- **Submitted data (a case)** shows a state as plain bold text, with no Verified, Added or Rejected badge and no **Evidence** column, so
+  attached evidence cannot be seen there.
+- **Provenance** has four gaps. (1) **In dossiers** does not list the dossiers that cite the item, For and Against: it says it is not
+  built yet. (2) The item's type and marking are not shown above its title, because the read carries no marking. (3) Each fact does
+  not name its own source: every fact says "The item's own sources". (4) The "Merged" line of the item's audit is missing. All four
+  need a new read. The item history on the Studio's provenance page is switched off until its route exists.
+- **Watches** has no **Name**, **Severity** or **Runs** fields: a watch is a saved pattern to choose, then **Save as a rule**.
+- **Load data step 2 (Data sources)** is a link only. A per-dataset default marking, handling code, originator, owning unit and legal
+  basis, so that a button could register sources, comes in 0.7.6.
+- **Undoing a run** stays the operator's command until 0.7.6 (ADR-140 Amendment 29).
+- **Accessibility statement.** 0.7.5 carries holding lines. The full statement follows the planned independent accessibility audit.
+  The sign-in page's first box also shows a heavy focus ring on load; that is left as it is.
+- **The graph's selection bar** shows **Ask about these**, and says that asking arrives in the next release.
+- **Analyse** is a part of the graph's page, not a page of its own.
+- **Admin** shows **Approval rights** and **Uploads** as *Coming*, and the Dashboards tab stays where it is.
+- **Installing:** there is no terminal installer screen (the install is prompts, flags or an answers file), and `ospreyflow uninstall`
+  leaves the deployment's folder behind, so a later install of the same name refuses until it is removed.
+- **The graph store stays on ArcadeDB 26.10.1.** Its advisory CVE-2026-119577 concerns connections over ArcadeDB's Postgres, Bolt,
+  MongoDB and Redis wire protocols. OspreyFlow uses HTTP only and starts none of those servers; the store's HTTP port is published on
+  loopback only on Lite and not at all on Enterprise, so the advisory's path is not reachable. The upgrade comes in 0.7.6
+  (ADR-101 Amendment 3).
+
+**Known issues.**
+
+- ArcadeDB's built-in MCP endpoint is still loaded (ADR-101 Amendment 3). It is switched off with the move to ArcadeDB 26.11.1 in
+  0.7.6, and its port is not published outside the host.
+- Nothing yet refuses a deployment that uses the developer stack's gateway key. A deployment mints its own; the refusal comes in 0.7.6.
+- Releases and Promote to live are in 0.7.6, not in this release.
+
+**Fixed.**
+
+- An upload no longer acts before its anti-forgery check: the access token is not renewed, and the rest of the body is not read, for
+  a request whose token has not been checked.
+- The alert queue says an ended session as one, not as the "could not be read" or not-found page.
 
 ## v0.7.0 — 2026-12-01
 

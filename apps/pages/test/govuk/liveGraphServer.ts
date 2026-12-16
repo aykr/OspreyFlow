@@ -10,18 +10,18 @@
  * throughout (rule 9).
  */
 import { createServer, request as forward } from "node:http";
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { WebSocketServer } from "ws";
 import type { WebSocket } from "ws";
 
 import type { Assets } from "./helpServer.js";
 import { askConduit } from "./askConduit.js";
 import type { AskConduit, World as AskWorld } from "./askConduit.js";
-import { casesConduit } from "./casesConduit.js";
+import { byRole, casesConduit } from "./casesConduit.js";
 import { batchFixture, isBatchPath } from "./batchConduit.js";
 import type { BatchWorld, Recorded as BatchRecorded } from "./batchConduit.js";
 import { expandFixture } from "./expandConduit.js";
@@ -46,6 +46,7 @@ import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer } from "../support/studioWorld.js";
+import { focusThenEnter } from "./focusThenEnter.js";
 
 const UNIT = "keyboard-unit";
 export const CASE = "k-harbour";
@@ -138,19 +139,44 @@ export interface LiveServer {
   askCalls: AskConduit["calls"];
 }
 
+/**
+ * A forward to an inner fixture the browser gave up on (a page left mid-request: a save's reload aborts what is in flight). A real
+ * proxy answers 502 and goes on; with no listener the request's "error" (ECONNRESET, at connect or at read) was thrown in this test
+ * process and failed the case it happened in (IK6, CI run 47090313947). The answer, if any can still be sent, is 502.
+ */
+function dropped(res: ServerResponse): void {
+  if (!res.headersSent) res.writeHead(502);
+  res.end();
+}
+
+/**
+ * Batch 8 (R50 D): the case's histogram answers for the timeline under the canvas, by bucketing (`day`: `fixed_interval` by the day;
+ * `week`: `weekday_hour`), each the route's own shape. A case that gives none is answered as the cases fixture answers any path it
+ * does not hold, and the page says the timeline could not be read. The route's refusals are kept: no bearer of the case's readers, 401;
+ * a filter naming another case, 404 (`_case_event_filter`); a bucketing that is neither, 422.
+ */
+export interface TimelineHistograms {
+  day: unknown;
+  week: unknown;
+}
+
 export async function withLive(
   assets: Assets,
   run: (server: LiveServer) => Promise<void>,
-  options: { readers?: number; snapshots?: unknown[]; views?: View[]; snapshotOnOpen?: boolean; level?: Level; routeLevel?: Level; rights?: string[]; rightsByReader?: string[][]; levelsByReader?: Level[]; world?: ExpandWorld; batch?: BatchWorld; paths?: ExploreCase; pathsAnswer?: Canned; metrics?: MetricsOptions; resolution?: ResolutionOptions; pictures?: PictureWorld; clearance?: number; manual?: { hidden?: string[]; after?: unknown[] }; ask?: AskWorld; inspector?: InspectorWorld; chart?: Partial<ChartWorld>; chartClearance?: ChartMarking } = {},
+  options: { readers?: number; caseName?: string; snapshots?: unknown[]; views?: View[]; snapshotOnOpen?: boolean; level?: Level; routeLevel?: Level; rights?: string[]; rightsByReader?: string[][]; levelsByReader?: Level[]; world?: ExpandWorld; batch?: BatchWorld; paths?: ExploreCase; pathsAnswer?: Canned; metrics?: MetricsOptions; resolution?: ResolutionOptions; pictures?: PictureWorld; clearance?: number; manual?: { hidden?: string[]; after?: unknown[] }; ask?: AskWorld; inspector?: InspectorWorld; chart?: Partial<ChartWorld>; chartClearance?: ChartMarking; histogram?: TimelineHistograms; analyse?: { members: { nodes: unknown[]; edges: unknown[] }; paths: Record<string, unknown[]> }; provenance?: Record<string, unknown>; answer?: (req: IncomingMessage, res: ServerResponse, tokens: readonly string[]) => boolean } = {},
 ): Promise<void> {
   const readers = options.readers ?? 1;
   const tokens = Array.from({ length: readers }, () => bearer());
-  const cases: Case[] = [{ id: CASE, name: "Harbour watch", created_at: "2026-10-02T09:05:00Z", created_by: "acct-reader", owning_unit: UNIT, domains: [], datasets: [], brief: { priority: "", requirements: [] } }] as Case[];
-  const http = await casesConduit({
+  const cases: Case[] = [{ id: CASE, name: options.caseName ?? "Harbour watch", created_at: "2026-10-02T09:05:00Z", created_by: "acct-reader", owning_unit: UNIT, domains: [], datasets: [], brief: { priority: "", requirements: [] } }] as Case[];
+  const http = await casesConduit(byRole({
     readers: tokens.map((token, i) => ({ token, unit: UNIT, rights: options.rightsByReader?.[i] ?? options.rights ?? ["investigate"], levels: { [CASE]: options.levelsByReader?.[i] ?? options.level ?? ("viewer" as const) } })),
     cases,
     views: options.views ?? [{ id: "k-quay", case_id: CASE, name: "Quay sketch", created_by: "acct-reader", created_at: "2026-11-10T09:30:00Z", shared: true, items: [] }],
-  });
+    // FC2: the Analyse panel's world, the case's working set and the routes the paths route finds.
+    ...(options.analyse ? { members: { [CASE]: options.analyse.members }, paths: options.analyse.paths } : {}),
+    // FC4 (C-2135): each item's provenance, as the route answers it in this case.
+    ...(options.provenance ? { provenance: { [CASE]: options.provenance } } : {}),
+  }));
   const snapshots = options.snapshots ?? tokens.map(() => snapshotOf(1, 40));
   const wss = new WebSocketServer({ noServer: true });
   // The stream's sequence and the reader's item count, kept as the writes add (GG2f1a).
@@ -219,6 +245,8 @@ export async function withLive(
     caseId: CASE,
     readers: tokens.map((token, i) => ({ token, level: options.levelsByReader?.[i] ?? options.routeLevel ?? options.level ?? "viewer", rights: options.rightsByReader?.[i] ?? options.rights ?? ["investigate"], hidden: options.manual?.hidden ?? [] })),
     items: () => caseItems,
+    // C-2309: the pairs a scored SAME_AS joins in the snapshots, which *Confirm* acts on.
+    joined: () => snapshots.flatMap((s) => ((s as { edges?: { type?: string; source?: string; target?: string }[] }).edges ?? []).filter((e) => e.type === "SAME_AS" && typeof e.source === "string" && typeof e.target === "string").map((e) => [e.source as string, e.target as string] as [string, string])),
     push: (frame) => {
       written = true;
       push(frame);
@@ -258,6 +286,8 @@ export async function withLive(
     askCalls: asking?.calls ?? [],
   };
   const front = createServer((req, res) => {
+    // Batch 7 (R68): a case's own answers for another page reached from the graph (the case map's "the graph now"), tried first.
+    if (options.answer?.(req, res, tokens) === true) return;
     // The picture routes and the handling scheme are the picture fixture's (GG2h1); it reads the body itself.
     if (isPicturePath(decodeURIComponent((req.url ?? "").split("?")[0] ?? ""))) return pictures.handle(req, res);
     // The manual link and split are the manual fixture's (GG2h3).
@@ -268,12 +298,13 @@ export async function withLive(
       return;
     }
     // The conversation and an answer's add are the ask fixture's (GA1e), when the case gave it a world.
-    if (asking && new RegExp(`^/v1/investigations/${CASE}/(questions|working-set/add-by-ids)$`).test(decodeURIComponent((req.url ?? "").split("?")[0] ?? ""))) {
+    if (asking && new RegExp(`^/v1/investigations/${CASE}/(questions|working-set/add-by-ids|models/engines)$`).test(decodeURIComponent((req.url ?? "").split("?")[0] ?? ""))) {
       const target = new URL(asking.url);
       const onward = forward({ host: target.hostname, port: target.port, path: req.url, method: req.method, headers: req.headers }, (answer) => {
         res.writeHead(answer.statusCode ?? 502, answer.headers);
         answer.pipe(res);
       });
+      onward.on("error", () => dropped(res));
       req.pipe(onward);
       return;
     }
@@ -293,6 +324,7 @@ export async function withLive(
         res.writeHead(answer.statusCode ?? 502, answer.headers);
         answer.pipe(res);
       });
+      onward.on("error", () => dropped(res));
       req.pipe(onward);
       return;
     }
@@ -317,6 +349,31 @@ export async function withLive(
       req.on("end", () => void chart.handle(req, res, Buffer.concat(chunks).toString("utf8")));
       return;
     }
+    // Batch 8 (R50 D): the timeline's histogram, when the case gives one, with the route's refusals.
+    if (options.histogram && req.method === "POST" && (req.url ?? "").split("?")[0] === "/v1/analytics/histogram") {
+      const histogram = options.histogram;
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        const send = (status: number, body: unknown): void => {
+          res.writeHead(status, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(body));
+        };
+        const token = String(req.headers["authorization"] ?? "").replace(/^Bearer /, "");
+        if (!tokens.includes(token)) return send(401, { detail: "Not authenticated" });
+        let body: { filter?: { investigation_scope?: unknown }; bucketing?: unknown } = {};
+        try {
+          body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as typeof body;
+        } catch {
+          return send(422, { detail: [{ msg: "JSON decode error" }] });
+        }
+        if (body.filter?.investigation_scope !== CASE) return send(404, { detail: "Not Found" });
+        if (body.bucketing === "fixed_interval") return send(200, histogram.day);
+        if (body.bucketing === "weekday_hour") return send(200, histogram.week);
+        return send(422, { detail: [{ msg: "Input should be 'fixed_interval', 'weekday_hour' or 'categorical'", loc: ["body", "bucketing"] }] });
+      });
+      return;
+    }
     // The working-set routes are the expansion fixture's (GG2f1a); every other path is the cases fixture's.
     if (/^\/v1\/(ontology$|analytics\/first-seen$|investigations\/[^/]+\/(expand|expand\/preview|links-among|nodes|suppression-marks|nodes\/[^/]+\/suppression-mark)$)/.test(decodeURIComponent((req.url ?? "").split("?")[0] ?? ""))) {
       const chunks: Buffer[] = [];
@@ -329,7 +386,8 @@ export async function withLive(
       res.writeHead(answer.statusCode ?? 502, answer.headers);
       answer.pipe(res);
     });
-    req.pipe(onward);
+    onward.on("error", () => dropped(res));
+      req.pipe(onward);
   });
   front.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const header = String(req.headers["authorization"] ?? "");
@@ -346,6 +404,9 @@ export async function withLive(
     wss.handleUpgrade(req, socket, head, (ws) => {
       const stream: Stream = { socket: ws, bearer: token, sent: [] };
       state.streams.push(stream);
+      // A browser that leaves the page (a save's reload) resets its socket; ws then emits "error", which with no listener is
+      // thrown in this test process and fails the case though the page did nothing wrong (IK6 in CI run 47090313947).
+      ws.on("error", () => undefined);
       ws.on("message", (data) => {
         const text = data.toString("utf8");
         stream.sent.push(text);
@@ -421,6 +482,20 @@ export async function withLive(
 export async function openLive(page: Page, base: string, path = LIVE_PATH): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
   await page.goto(`${base}${path}`);
+}
+
+/** The owner's look at 17:08, item 4: a tool under the toolbar's More, found whether More is open or not. */
+export const moreTool = (page: Page, action: string): Locator =>
+  // ADR-155: Grid is on the toolbar's row now, not under Tools.
+  action === "grid" ? page.locator('.live-graph__toolbar button[data-action="grid"]') : page.locator(`details.live-graph__more button[data-action="${action}"]`);
+
+/** Opens the toolbar's More as a reader does by keyboard (its summary focused, Enter), if it is closed; waits until it is open. */
+export async function openMore(page: Page): Promise<void> {
+  const more = page.locator("details.live-graph__more");
+  if (await more.evaluate((el) => (el as HTMLDetailsElement).open)) return;
+  await focusThenEnter(page, more.locator("summary"));
+  // Open, though for a Viewer it may hold nothing the person may do: waiting for the list to be visible would wait for ever.
+  await more.evaluate((el) => new Promise<void>((done) => { const t = setInterval(() => { if ((el as HTMLDetailsElement).open) { clearInterval(t); done(); } }, 20); }));
 }
 
 /** The graph's ready mark (`modules/graph/index.ts`, `READY_ATTRIBUTE`). */

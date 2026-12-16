@@ -1,0 +1,11 @@
+{
+  "params": {
+    "id": "sample-dock",
+    "kind": "sample",
+    "label": "Timeline",
+    "open": true,
+    "head": "<span class=\"timeline-dock__title\">Timeline</span> <span class=\"timeline-dock__meta\">3 dated events</span>",
+    "status": "<p class=\"timeline-dock__status\">3 items</p>"
+  },
+  "shows": ["Timeline", "3 dated events", "3 items"]
+}

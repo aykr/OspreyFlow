@@ -21,6 +21,7 @@ import { FRAME_READS } from "../support/frameRead.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { rightRefusalProblems } from "../batch5/support/refusal.js";
 import { MANAGE_MODELS, USAGE_FAILURE, historyBody, modelsConduit, usageBody, viewBody } from "./adminModelsConduit.js";
 import type { ModelsConduit, ModelsConduitOptions } from "./adminModelsConduit.js";
 import type * as Real from "@ospreyflow/glass-shared";
@@ -87,18 +88,21 @@ describe("Admin › Models (the govuk tree)", () => {
   it("MO1: each key's state in the React section's words, never its identifier and never a key", async () => {
     const res = await getAs(await world(), SECTION);
     expect(res.status).toBe(200);
-    const engines = rowsOf(res.text, "Engines");
-    expect(engines.map((r) => r[0])).toEqual(["This deployment's own models", "Provider Alpha (pr-alpha)", "Provider Beta (pr-beta)", "Provider Gamma (pr-gamma)", "Bedrock London (pr-bedrock)"]);
-    expect(engines.map((r) => r[3]?.split(" Set on ")[0])).toEqual(["No key needed", "Key set", "No key", "Key lost: enter it again", "IAM role: no key kept"]);
-    expect(engines[1]?.[3]).toContain("Set on 20 Nov 2026");
-    expect(engines[1]?.[4]).toBe("60 requests a minute; 2,000,000 tokens a month");
+    // ADR-135 Amendment 18: the engines are the Subscriptions shelf; this service's own models are On this service's (MO43).
+    const engines = rowsOf(res.text, "Subscriptions");
+    expect(engines.map((r) => r[0])).toEqual(["Provider Alpha (pr-alpha)", "Provider Beta (pr-beta)", "Provider Gamma (pr-gamma)", "Bedrock London (pr-bedrock)"]);
+    expect(engines.map((r) => r[3]?.split(" Set on ")[0])).toEqual(["Key set", "No key", "Key lost: enter it again", "IAM role: no key kept"]);
+    expect(engines[0]?.[3]).toContain("Set on 20 Nov 2026");
+    expect(engines[0]?.[4]).toBe("60 requests a minute; 2,000,000 tokens a month");
     // No key cell says a state by its identifier (the history's outcome is the Conduit's own word, and another column).
     for (const row of engines) expect(row[3]).not.toMatch(/^(?:set|none|lost|iam_role)\b/);
   });
 
+  // 0.7.5 batch 5 (slice A11; REQ-044): a refusal for want of a right now names the right (rightRefusalProblems); "the 404 page" in this
+  // title stays true only for an item the person may not see, a write the section has not, or a refusal that is not the right's.
   it("MO2: a person without the right: the view refused, the 404 page, usage and history not asked", async () => {
     const w = await world({ rights: ["administer_system"] });
-    expect(notFoundProblems(await getAs(w, SECTION), await getAs(w, NOWHERE))).toEqual([]);
+    expect(rightRefusalProblems(await getAs(w, SECTION), "manage_models")).toEqual([]);
     expect(calls(w.conduit)).toEqual(["GET /v1/admin/models"]);
   });
 
@@ -165,11 +169,11 @@ describe("Admin › Models (the govuk tree)", () => {
     expect(res.status).toBe(200);
     expect(textOf(mainOf(res.text))).toContain(ADMIN_MODELS_WORDS.usageUnavailable);
     expect(res.text).not.toContain(USAGE_FAILURE);
-    expect(rowsOf(res.text, "Engines").length).toBe(5);
+    expect(rowsOf(res.text, "Subscriptions").length).toBe(4);
     // Usage served: the figures, the period, the total.
     const served = await getAs(await world(), SECTION);
     const usage = rowsOf(served.text, "Usage by engine and job, 2026-10-30 to 2026-11-28");
-    expect(usage[0]).toEqual(["Provider Alpha", "Extraction and Ask", "12", "1", "3,400", "1,200", "4,600"]);
+    expect(usage[0]).toEqual(["Provider Alpha", "Extraction from documents", "12", "1", "3,400", "1,200", "4,600"]);
   });
 
   it("MO6: the history says when, what, which engine and the outcome; never who", async () => {
@@ -186,8 +190,9 @@ describe("Admin › Models (the govuk tree)", () => {
     const text = textOf(mainOf(res.text));
     expect(text).toContain("Case content may leave this deployment only with handling code OPEN");
     expect(text).toContain("Settings come from models file.");
-    expect(text).toContain("Extraction and Ask: Provider Alpha");
-    expect(text).toContain("Image description: This deployment's own model");
+    expect(text).toContain("Extraction from documents: Provider Alpha");
+    // Each job's model (Amendment 18): a job with no local model says so.
+    expect(text).toContain("Image description: none on this service");
     expect(rowsOf(res.text, "Being checked").map((r) => r[0])).toEqual(["Provider Delta (pr-delta) Passed its check; not offered to analysts until it is added."]);
     expect(peopleProblems(res.text)).toEqual([]);
     const local = await getAs(await world({ view: viewBody({ local_only: true }) }), SECTION);

@@ -31,20 +31,20 @@
  * finds nothing in the real one (DR19, rule 15).
  */
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { Express } from "express";
 import { afterEach, describe, expect, it } from "vitest";
 import { FOOTER_HREFS, FOOTER_TEXTS } from "../support/footerStops.js";
-import { FRAME_READS, GLASS_PLACE_HREFS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS, GLASS_PLACE_HREFS } from "../support/frameRead.js";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { CENSUS, DOCUMENT_WORDS, REQUIRED, documentView } from "../../server/views/documentWords.js";
+import { typeWords } from "../../server/views/entityTypeWords.js";
+import { RIGHT_NEEDED_WORDS } from "../../server/views/rightNeededWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
@@ -52,6 +52,8 @@ import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor } from "../support/studioWorld.js";
 import { NOT_FOUND_CASE, NOT_FOUND_DOCUMENT, PDF_DISPOSITION, PNG, RIGHT_REFUSAL, UNKNOWN_BEARER, documentConduit, readerViewOf } from "./documentConduit.js";
 import type { Case, Doc, DocumentConduit, DocumentConduitOptions, Reader, Span } from "./documentConduit.js";
+import { heldClosedAddress } from "./pageChecks.js";
+import { withoutCaseBar } from "../support/caseBar.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (...parts: string[]): string => readFileSync(join(...parts), "utf8");
@@ -60,6 +62,7 @@ const PATH = "/cases/document";
 const NOWHERE = "/nothing-is-served-here";
 const pageOf = (caseId: string, documentId: string): string => `${PATH}?case=${encodeURIComponent(caseId)}&document=${encodeURIComponent(documentId)}`;
 const fileOf = (caseId: string, documentId: string): string => `/v1/investigations/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}/file`;
+const listOf = (caseId: string): string => `/v1/investigations/${encodeURIComponent(caseId)}/documents`;
 const readerOf = (caseId: string, documentId: string): string => `/v1/investigations/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}/reader`;
 
 // ------------------------------------------------------------------------------------------------ the world
@@ -188,7 +191,7 @@ interface World {
 interface WorldOptions extends Partial<Omit<DocumentConduitOptions, "readers">> {
   rights?: string[];
   levels?: Reader["levels"];
-  tree?: "govuk" | "default";
+  tree?: "govuk";
   conduitUrl?: string;
   unknownBearer?: boolean;
 }
@@ -218,17 +221,10 @@ async function world(options: WorldOptions = {}): Promise<World> {
 const getAs = (w: World, path: string) => request(w.app).get(path).set("Cookie", w.cookie);
 const calls = (c: DocumentConduit): string[] => c.calls.map((call) => `${call.method} ${call.url}`);
 
-async function closedAddress(): Promise<string> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return `http://127.0.0.1:${port}`;
-}
-
 // ------------------------------------------------------------------------------------------------ reading a page
 
-const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
+// The case bar is the frame's, as the sign-out is (0.7.5 batch 8): this page's own checks are of its own content.
+const strip = (html: string): string => withoutCaseBar(html).replace(/<!--[\s\S]*?-->/g, "");
 const attr = (tag: string, name: string): string | undefined => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 const withoutNonce = (html: string): string => html.replace(/nonce="[^"]*"/g, 'nonce="N"');
 const unescape = (s: string): string => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
@@ -425,7 +421,7 @@ function markProblems(html: string, d: Doc): string[] {
   if (!table) return [...found, "the page has no table of marked words"];
   if (table.caption !== DOCUMENT_WORDS.caption) found.push(`the caption is ${JSON.stringify(table.caption)}`);
   if (JSON.stringify(table.columns) !== JSON.stringify(DOCUMENT_WORDS.columns)) found.push(`the columns are ${JSON.stringify(table.columns)}`);
-  const want = spans.map((s) => ({ words: placed(d, s) ? wordsOf(d.text, s) : DOCUMENT_WORDS.notInText, type: s.entity_type, how: HOW[s.provenance_state] }));
+  const want = spans.map((s) => ({ words: placed(d, s) ? wordsOf(d.text, s) : DOCUMENT_WORDS.notInText, type: typeWords(s.entity_type), how: HOW[s.provenance_state] }));
   const said = mainText(html).includes(DOCUMENT_WORDS.someNotPlaced);
   if (said !== spans.some((s) => !placed(d, s))) found.push(`the page ${said ? "says" : "does not say"} that some marked words are not in the text`);
   if (JSON.stringify(table.rows) !== JSON.stringify(want)) found.push(`the rows are ${JSON.stringify(table.rows)}, not ${JSON.stringify(want)}`);
@@ -471,7 +467,10 @@ function fileProblems(html: string, d: Doc): string[] {
   const src = fileOf(d.case_id, d.id);
   if (!d.has_file) return drawn.kinds.length === 0 ? [] : [`a document with no file draws ${drawn.kinds.join(", ")}`];
   const want = d.media_kind === "image" ? "picture" : d.media_kind === "video" ? "film" : "link";
-  const name = want === "picture" ? DOCUMENT_WORDS.picture : want === "film" ? DOCUMENT_WORDS.film : DOCUMENT_WORDS.openFile;
+  // The owner's condition for 0.7.5: with the file store hung a picture is a broken image, so its alt is all a person gets, and it names
+  // the document it belongs to, never a file name, a reference or an id.
+  const titled = d.title === null || d.title.trim() === "" ? undefined : d.title;
+  const name = want === "picture" ? DOCUMENT_WORDS.picture(titled) : want === "film" ? DOCUMENT_WORDS.film : DOCUMENT_WORDS.openFile;
   const found: string[] = [];
   if (JSON.stringify(drawn.kinds) !== JSON.stringify([want])) found.push(`the file is drawn as ${JSON.stringify(drawn.kinds)}, not as a ${want}`);
   if (drawn.file?.src !== src) found.push(`the file's address is ${JSON.stringify(drawn.file?.src)}, not ${src}`);
@@ -491,7 +490,7 @@ const callProblems = (made: string[], want: string[]): string[] => (JSON.stringi
 
 // ------------------------------------------------------------------------------------------------ the sources
 
-const SOURCES = ["server/document.ts", "server/views/documentWords.ts", "tree-govuk/document.njk"];
+const SOURCES = ["server/document.ts", "server/views/documentWords.ts", "views/document.njk"];
 const sourcesOfThePage = (): { name: string; text: string }[] => SOURCES.map((name) => ({ name, text: read(PAGES_DIR, name) }));
 const withoutComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\/|\/\/.*$|\{#[\s\S]*?#\}/gm, "");
 /** The page does not choose what is drawn: no call in its code removes, cuts, sorts or turns a span round (decision 5). The census's own
@@ -651,7 +650,9 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
     const w = await world();
     const res = await getAs(w, pageOf(CASE, PHOTO.id));
     expect(fileProblems(res.text, PHOTO)).toEqual([]);
-    expect(DOCUMENT_WORDS.picture).toBe("A picture from the document");
+    expect(DOCUMENT_WORDS.picture("Gate photograph")).toBe("A picture from the document “Gate photograph”");
+    expect(DOCUMENT_WORDS.picture(undefined)).toBe("A picture from a document with no title");
+    expect(fileOn(res.text).name).toBe("A picture from the document “Gate photograph”");
     expect(markProblems(res.text, PHOTO)).toEqual([]);
     const src = fileOn(res.text).file?.src as string;
     const file = await getAs(w, src).buffer(true).parse((r, done) => {
@@ -691,7 +692,7 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
     expect(/<title>([^<]*)<\/title>/.exec(res.text)?.[1]).toContain("A document with no title");
   });
 
-  it("DR9: hidden, in another case, missing, no level, another unit, no right: the very page of a path nothing serves, after one call", async () => {
+  it("DR9: hidden, in another case, missing, no level, another unit: the very page of a path nothing serves, after one call (no right: its words)", async () => {
     const w = await world();
     const unknown = await getAs(w, NOWHERE);
     expect(unknown.status).toBe(404);
@@ -710,9 +711,13 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
       expect(refusalProblems(res, unknown), `${caseId} ${documentId}`).toEqual([]);
       expect(calls(w.conduit), `${caseId} ${documentId}`).toEqual([`GET ${readerOf(caseId, documentId)}`]);
     }
+    // No right: since 0.7.5 (REQ-044, slice D1) the route's 403 right_required names the right (a 403), never "Page not found"; it is
+    // true of the person whatever the case. document-ux.test.ts DX3 holds the words.
     const unrighted = await world({ rights: [] });
     const res = await getAs(unrighted, pageOf(CASE, LEDGER.id));
-    expect(refusalProblems(res, await getAs(unrighted, NOWHERE))).toEqual([]);
+    expect(res.status).toBe(403);
+    expect(mainText(res.text)).toContain(RIGHT_NEEDED_WORDS.happened("investigate", DOCUMENT_WORDS.rightDoing));
+    expect(mainText(res.text)).not.toContain("Page not found");
     const odd = await world({ reader_answer: { status: 403, body: { detail: "this needs the viewer level on the case" } } });
     expect(refusalProblems(await getAs(odd, pageOf(CASE, LEDGER.id)), await getAs(odd, NOWHERE))).toEqual([]);
     const queries = [
@@ -740,7 +745,8 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
   it("DR10: the Conduit is asked once per render, as the person, nothing of the browser's, no write, nothing unsigned", async () => {
     const w = await world();
     await getAs(w, pageOf(CASE, LEDGER.id)).set("Origin", "http://example.invalid").set("Referer", "http://example.invalid/x");
-    expect(callProblems(calls(w.conduit), [`GET ${readerOf(CASE, LEDGER.id)}`, ...FRAME_READS])).toEqual([]);
+    // The reader, then the case's list of documents for the details (cowork 019, p34), then the frame's reads.
+    expect(callProblems(calls(w.conduit), [`GET ${readerOf(CASE, LEDGER.id)}`, `GET ${listOf(CASE)}`, ...CASE_FRAME_READS])).toEqual([]);
     for (const call of w.conduit.calls) {
       expect(call.headers["authorization"]).toBe(`Bearer ${w.reader.token}`);
       for (const header of ["cookie", "origin", "referer", "x-csrf-token", "x-forwarded-for"]) expect(call.headers[header], header).toBeUndefined();
@@ -758,6 +764,7 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
   });
 
   it("DR11: a failed read draws nothing of the document (502); an ended session says to sign in again (401)", async () => {
+    const closed = await heldClosedAddress();
     const failures: WorldOptions[] = [
       // Any 4xx but a refusal (403, 404) or a 401 says nothing of the document: could not be read, never "not found".
       { reader_answer: { status: 429, body: { detail: "slow down" } } },
@@ -767,7 +774,7 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
       { reader_answer: { status: 503, body: { detail: "down" } } },
       { reader_answer: { status: 200, body: "not json" } },
       { reader_no_answer: true },
-      { conduitUrl: await closedAddress() },
+      { conduitUrl: closed.url },
     ];
     for (const options of failures) {
       const w = await world(options);
@@ -777,6 +784,8 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
       expect(failedProblems(res.text)).toEqual([]);
       expect(mainText(res.text)).not.toContain("Quay ledger note");
     }
+    // The page really asked the closed address, and was refused there, not by some other server.
+    expect(closed.dropped()).toBeGreaterThan(0);
     const ended = unescape(refusalWords(401, undefined, ""));
     for (const options of [{ unknownBearer: true }, { reader_answer: { status: 401, body: { detail: "Not authenticated" } } }] as WorldOptions[]) {
       const w = await world(options);
@@ -898,13 +907,16 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
       expect(scriptsOffProblems(res.text), d.id).toEqual([]);
       expect(res.text).toMatch(/<script type="application\/json" id="page-data"[^>]*>\{"page":"document"\}<\/script>/);
     }
-    expect(stops((await getAs(w, pageOf(CASE, LEDGER.id))).text)).toEqual(["#main", ...GLASS_PLACE_HREFS, "button: Sign out", "/account", mark(LEDGER.id), found(LEDGER.id), back, "/", ...FOOTER_HREFS]);
-    expect(stops((await getAs(w, pageOf(CASE, PHOTO.id))).text)).toEqual(["#main", ...GLASS_PLACE_HREFS, "button: Sign out", "/account", found(PHOTO.id), back, "/", ...FOOTER_HREFS]);
-    expect(stops((await getAs(w, pageOf(CASE, FILM.id))).text)).toEqual(["#main", ...GLASS_PLACE_HREFS, "button: Sign out", "/account", `video: ${DOCUMENT_WORDS.film}`, found(FILM.id), back, "/", ...FOOTER_HREFS]);
-    expect(stops((await getAs(w, pageOf(CASE, KEPT.id))).text)).toEqual(["#main", ...GLASS_PLACE_HREFS, "button: Sign out", "/account", fileOf(CASE, KEPT.id), mark(KEPT.id), found(KEPT.id), back, "/", ...FOOTER_HREFS]);
+    expect(stops((await getAs(w, pageOf(CASE, LEDGER.id))).text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "button: Sign out", found(LEDGER.id), mark(LEDGER.id), back, "/", ...FOOTER_HREFS]);
+    expect(stops((await getAs(w, pageOf(CASE, PHOTO.id))).text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "button: Sign out", found(PHOTO.id), back, "/", ...FOOTER_HREFS]);
+    expect(stops((await getAs(w, pageOf(CASE, FILM.id))).text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "button: Sign out", found(FILM.id), `video: ${DOCUMENT_WORDS.film}`, back, "/", ...FOOTER_HREFS]);
+    expect(stops((await getAs(w, pageOf(CASE, KEPT.id))).text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "button: Sign out", found(KEPT.id), mark(KEPT.id), fileOf(CASE, KEPT.id), back, "/", ...FOOTER_HREFS]);
     const ledger = (await getAs(w, pageOf(CASE, LEDGER.id))).text;
-    expect(focusable(ledger).map((s) => s.text).slice(3 + GLASS_PLACE_HREFS.length)).toEqual(["Mark words as an entity", "Findings from this document", DOCUMENT_WORDS.toCase, DOCUMENT_WORDS.back, ...FOOTER_TEXTS]);
+    expect(focusable(ledger).map((s) => s.text).slice(4 + GLASS_PLACE_HREFS.length)).toEqual(["Findings from this document", "Mark words as an entity", DOCUMENT_WORDS.toCase, DOCUMENT_WORDS.back, ...FOOTER_TEXTS]);
     expect(headings(mainOf(ledger)).map((h) => h.level)).toEqual([1, 2, 2]);
+    // Cowork 019 (p34), the final prototype's `document` screen: what the read found, then the document; no heading repeats the table's caption.
+    expect(headings(mainOf(ledger)).map((h) => h.text)).toEqual(["Quay ledger note", DOCUMENT_WORDS.findingsHeading, DOCUMENT_WORDS.documentHeading]);
+    expect(mainOf(ledger)).toContain(DOCUMENT_WORDS.findingsIntro);
   });
 
   // A census starts one service world a field, and in the whole suite it runs beside the other pages' files: a limit of its own, not vitest's 5 s.
@@ -912,13 +924,7 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
     expect(await censusProblems(CENSUS)).toEqual([]);
   }, CENSUS_LIMIT_MS);
 
-  it("DR18: the GOV.UK tree serves the page and the Default tree does not; the lists name it; its words are its own and British", async () => {
-    const w = await world({ tree: "default" });
-    const unknown = await getAs(w, NOWHERE);
-    const res = await getAs(w, pageOf(CASE, LEDGER.id));
-    expect(res.status).toBe(404);
-    expect(withoutNonce(res.text)).toBe(withoutNonce(unknown.text));
-    expect(calls(w.conduit)).toEqual([]);
+  it("DR18: the GOV.UK tree serves the page; the lists name it; its words are its own and British", async () => {
     const page = PAGES.find((p) => p.path === PATH);
     expect(page?.id).toBe("documents");
     expect(page?.trees).toEqual(["govuk"]);
@@ -928,6 +934,32 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
     const sources = sourcesOfThePage();
     for (const s of sources) expect([...withoutComments(s.text).matchAll(new RegExp(AMERICAN.source, "gi"))].map((m) => m[0]), s.name).toEqual([]);
     expect(choosingProblems(sources)).toEqual([]);
+  });
+
+  it("DR67: (cowork 019, p34) access control: the details are this document's row of the case's own list, read as the person, and left out when the list is not theirs", async () => {
+    const named = await world({ documents: DOCS.map((d) => (d.id === LEDGER.id ? { ...d, uploaded_by: "Priya Shah", added_at: "2026-12-01T09:15:00Z", marking_word: "OFFICIAL-SENSITIVE" } : d)) });
+    const main = mainOf((await getAs(named, pageOf(CASE, LEDGER.id))).text).replace(/\s+/g, " ");
+    expect(main).toContain(DOCUMENT_WORDS.details.uploadedBy);
+    expect(main).toContain("Priya Shah, 1 December 2026");
+    expect(main).toContain(DOCUMENT_WORDS.details.marking);
+    expect(main).toContain("OFFICIAL-SENSITIVE");
+    // Read as the person, once, and only after the document itself was read.
+    const asked = calls(named.conduit);
+    expect(asked.indexOf(`GET ${listOf(CASE)}`)).toBeGreaterThan(asked.indexOf(`GET ${readerOf(CASE, LEDGER.id)}`));
+    expect(asked.filter((c) => c === `GET ${listOf(CASE)}`)).toHaveLength(1);
+    // Where you are: the case, then Documents (the final prototype's breadcrumb).
+    expect(textOf((await getAs(named, pageOf(CASE, LEDGER.id))).text).replace(/\s+/g, " ")).toMatch(/Where you are: .*› Documents/);
+    // A list that is refused or broken leaves the details out, and the page stays whole.
+    for (const list_answer of [{ status: 404, body: { detail: "Not Found" } }, { status: 500, body: {} }, { status: 200, body: [{ document_id: 1 }] }]) {
+      const w = await world({ list_answer });
+      const res = await getAs(w, pageOf(CASE, LEDGER.id));
+      expect(res.status, String(list_answer.status)).toBe(200);
+      expect(mainOf(res.text), String(list_answer.status)).not.toContain(DOCUMENT_WORDS.details.uploadedBy);
+    }
+    // A document the person cannot read is the 404 before any list is asked for.
+    const refused = await world();
+    expect((await getAs(refused, pageOf(CASE, SECRET.id))).status).toBe(404);
+    expect(calls(refused.conduit)).not.toContain(`GET ${listOf(CASE)}`);
   });
 
   it("DR20: a PDF is never shown in the page: only the link, whose answer through the forwarder is a download under the Conduit's own name", async () => {
@@ -980,8 +1012,9 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
         ["a span's words doubled", real.replace("<mark>Ada Quill</mark>", "<mark>Ada Quill</mark>Ada Quill"), LEDGER],
         ["a span the page was not sent drawn", real.replace("Brook Vale", "<mark>Brook Vale</mark>"), LEDGER],
         ["a span whose place is not in the text left unsaid", stale.replace(DOCUMENT_WORDS.someNotPlaced, ""), STALE],
-        ["a span whose place is not in the text drawn as other words", stale.replace(`<th scope="row">${DOCUMENT_WORDS.notInText}</th>`, '<th scope="row">board.</th>'), STALE],
-        ["a row of the table dropped", real.replace(/<tr><th scope="row">Harbour Board<\/th>[\s\S]*?<\/tr>/, ""), LEDGER],
+        // The table component's own markup (0.7.5 batch 3, slice D1): a row's classes and its first cell's.
+        ["a span whose place is not in the text drawn as other words", stale.replace(new RegExp(`(<th scope="row"[^>]*>)${DOCUMENT_WORDS.notInText}</th>`), "$1board.</th>"), STALE],
+        ["a row of the table dropped", real.replace(/<tr\b[^>]*>\s*<th scope="row"[^>]*>Harbour Board<\/th>[\s\S]*?<\/tr>/, ""), LEDGER],
         ["overlapping spans each marked, the overlap doubled", overlap.replace("<mark>Harbour Board</mark>", "<mark>Harbour Board</mark><mark>Board</mark>"), OVERLAP],
         ["touching spans joined", overlap.replace("<mark>Ada</mark><mark>Quill</mark>", "<mark>AdaQuill</mark>"), OVERLAP],
         ["a line break lost", overlap.replace("<br>", " "), OVERLAP],
@@ -1005,9 +1038,11 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
         ["a film drawn as a picture", film.replace(/<video\b[^>]*>[\s\S]*?<\/video>/, `<img src="${fileOf(CASE, FILM.id)}" alt="${DOCUMENT_WORDS.film}">`), FILM],
         ["a film without its controls", film.replace(" controls", ""), FILM],
         ["a kept text embedded", kept.replace(/<p><a href="\/v1\/[^"]*">[^<]*<\/a><\/p>/, `<object data="${fileOf(CASE, KEPT.id)}"></object>`), KEPT],
-        ["a picture for a document with no file", gone.replace("</h1>", `</h1><img src="${fileOf(CASE, NO_FILE.id)}" alt="${DOCUMENT_WORDS.picture}">`), NO_FILE],
+        ["a picture for a document with no file", gone.replace("</h1>", `</h1><img src="${fileOf(CASE, NO_FILE.id)}" alt="${DOCUMENT_WORDS.picture("A document with no file")}">`), NO_FILE],
         ["the picture from the Conduit's own address", photo.replace(`src="${src}"`, `src="http://conduit.invalid${src}"`), PHOTO],
-        ["the picture named by its title", photo.replace(`alt="${DOCUMENT_WORDS.picture}"`, 'alt="Gate photograph"'), PHOTO],
+        ["the picture named by words that do not say which document (today's alt, before the owner's condition)", photo.replace(`alt="${DOCUMENT_WORDS.picture("Gate photograph")}"`, 'alt="A picture from the document"'), PHOTO],
+        ["the picture named by an empty alt", photo.replace(`alt="${DOCUMENT_WORDS.picture("Gate photograph")}"`, 'alt=""'), PHOTO],
+        ["the picture named by its file name", photo.replace(`alt="${DOCUMENT_WORDS.picture("Gate photograph")}"`, 'alt="d-photo.png"'), PHOTO],
       ];
       for (const [label, html, d] of plants) {
         expect(fileProblems(html, d), label).not.toEqual([]);
@@ -1019,7 +1054,7 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
       const unknown = await getAs(w, NOWHERE);
       const refused = await getAs(w, pageOf(CASE, SECRET.id));
       expect(refusalProblems(refused, unknown)).toEqual([]);
-      expect(refusalProblems({ status: 404, text: refused.text.replace("That page could not be found.", "You cannot see this document.") }, unknown)).not.toEqual([]);
+      expect(refusalProblems({ status: 404, text: refused.text.replace("If you typed the web address, check it is correct.", "You cannot see this document.") }, unknown)).not.toEqual([]);
       expect(refusalProblems({ status: 403, text: refused.text }, unknown)).not.toEqual([]);
       expect(neverProblems(refused.text.replace("</main>", "<p>document_not_found</p></main>"))).not.toEqual([]);
       const one = `GET ${readerOf(CASE, LEDGER.id)}`;
@@ -1043,7 +1078,7 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
       expect(structureProblems(ledger.replace("</h1>", "</h1><h3>Skipped</h3>"))).not.toEqual([]);
       expect(structureProblems(ledger.replace('scope="row"', ""))).not.toEqual([]);
       expect(structureProblems(ledger.replace(/<caption[^>]*>[^<]*<\/caption>/, ""))).not.toEqual([]);
-      expect(focusable(ledger.replace('<a class="skip-link" href="#main">Skip to main content</a>', "")).map((s) => s.href)[0]).not.toBe("#main");
+      expect(focusable(ledger.replace('<a href="#main" class="govuk-skip-link" data-module="govuk-skip-link">Skip to main content</a>', "")).map((s) => s.href)[0]).not.toBe("#main");
       expect(scriptsOffProblems(ledger.replace("</main>", '<script src="/x.js"></script></main>'))).not.toEqual([]);
       expect(scriptsOffProblems(ledger.replace("<mark>", '<mark style="color: red">'))).not.toEqual([]);
       expect(scriptsOffProblems(ledger.replace("<a ", '<a onclick="x()" '))).not.toEqual([]);
@@ -1074,8 +1109,8 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
       const planted = (name: string, change: (text: string) => string): { name: string; text: string }[] => sources.map((s) => (s.name === name ? { ...s, text: change(s.text) } : s));
       expect(choosingProblems(planted("server/views/documentWords.ts", (t) => `${t}\nconst x = [].filter(Boolean);\n`))).not.toEqual([]);
       expect(choosingProblems(planted("server/views/documentWords.ts", (t) => `${t}\nconst y = "".slice(0, 4000);\n`))).not.toEqual([]);
-      expect(choosingProblems(planted("tree-govuk/document.njk", (t) => t.replace("in view.rows %}", 'in view.rows | sort(attribute="type") %}')))).not.toEqual([]);
-      expect(choosingProblems(planted("tree-govuk/document.njk", (t) => t.replace("{{ line }}", "{{ line | truncate(40) }}")))).not.toEqual([]);
+      expect(choosingProblems(planted("views/document.njk", (t) => t.replace("in view.rows %}", 'in view.rows | sort(attribute="type") %}')))).not.toEqual([]);
+      expect(choosingProblems(planted("views/document.njk", (t) => t.replace("{{ line }}", "{{ line | truncate(40) }}")))).not.toEqual([]);
     });
 
     it("DR19: the fixture Conduit refuses what the real routes refuse, in their order", async () => {

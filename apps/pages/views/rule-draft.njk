@@ -1,0 +1,213 @@
+{#- A rule's frame and its draft (slice RM2b1; scenario RU from RU39; on the pack's components since 0.7.5 batch 4). First the dataset, a GET
+    form of radios; then the frame, a POST form of closed choices and the name, each group a fieldset with its visible legend (REQ-005), a
+    team's member count beside it as its hint; the dataset said, never a choice once chosen. The schedule is a heading over its fields, not a
+    fieldset around fieldsets. One main button per form (REQ-002), the pack's (REQ-003). The frame's own checks are an error summary with
+    each message at its field (REQ-008). A saved draft says what was made and where to find it (REQ-027). No id is drawn as text. The words
+    are `server/views/ruleDraftWords.ts`'s. No script, no handler, no inline style. -#}
+{% extends "layout.njk" %}
+{% from "ui/sideNav.njk" import sideNav %}
+{% from "ui/button.njk" import button %}
+{% from "ui/errorMessage.njk" import errorMessage %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/inset.njk" import inset %}
+{% from "ui/notification.njk" import notification %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/summaryList.njk" import summaryList %}
+{% from "ui/select.njk" import select %}
+{% from "ui/textField.njk" import textField %}
+{% from "ui/textarea.njk" import textarea %}
+{% macro group(name, legend, items, hint) -%}
+{% set choices = [] %}{% for i in items %}{% set choices = (choices.push({ value: i.value, text: i.label, hint: i.hint, checked: i.checked }), choices) %}{% endfor %}
+{{ radios({ name: name, legend: legend, items: choices, hint: hint, error: view.errors[name] if view.errors else none }) }}
+{%- endmacro %}
+{#- One remove button in its own form (REQ-002): its accessible name is the visible words, then the part said to a screen reader alone. -#}
+{% macro removeForm(act, text, hidden) -%}
+{% set removeHtml %}{{ text }}<span class="visually-hidden">{{ hidden }}</span>{% endset %}
+<form method="post" action="{{ view.editor.act }}" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="act" value="{{ act }}">{{ button({ html: removeHtml, kind: "secondary" }) }}</form>
+{%- endmacro %}
+{% block content %}
+{#- Batch 9: Rules and alerts' tree (the pack's side navigation, `server/rulesAndAlerts.ts`) with the page beside it, wherever the page set one. -#}
+{% call sideNav(placeTree) %}
+{% if view.kind == "choose" %}
+<h1>{{ words.newTitle }}</h1>
+{% if view.offers.length == 0 %}<p>{{ words.noDatasets }}</p>
+{% else %}<form method="get" action="{{ view.action }}" novalidate>
+<input type="hidden" name="case" value="{{ view.caseId }}">
+<input type="hidden" name="new" value="1">
+{{ group("dataset", words.chooseTitle, view.offers, words.chooseHint) }}
+{{ button({ text: words.continue }) }}
+</form>
+{% endif %}
+<p><a href="{{ view.back }}">{{ words.back }}</a></p>
+{% elif view.kind == "frame" %}
+{% if view.errors %}{% set listed = [] %}{% for key, message in view.errors %}{% set listed = (listed.push({ text: message, href: "#" + key }), listed) %}{% endfor %}{{ errorSummary({ title: words.errorTitle, errors: listed }) }}
+{% endif %}
+<h1>{% if view.isNew %}{{ words.newTitle }}{% else %}{{ words.draftTitle(view.frame.name) }}{% endif %}</h1>
+{% if view.said %}{% set savedHtml %}<p>{{ view.said.text }}</p><p>{{ words.savedWhereBefore }} <a href="{{ view.said.href }}">{{ words.savedWhereLink }}</a>{{ words.savedWhereAfter }}</p>{% endset %}{{ notification({ kind: "success", title: words.savedTitle, html: savedHtml }) }}
+{% endif %}{% if view.problem %}<p role="alert">{{ view.problem }}</p>
+{% endif %}
+<p>{{ words.watches(view.offer.name) }}</p>
+{% if view.isNew and view.sentence %}{#- The prototype's step 2 (the S4 review's S3): the rule as one sentence before any save. -#}
+<h2>{{ editorWords.sentenceHeading }}</h2>
+{{ inset({ text: view.sentence }) }}
+<p>{{ editorWords.sentenceNewHint }}</p>
+{% endif %}
+{% if view.editor %}{% set E = view.editor %}{% set EW = editorWords %}
+{#- RULE-ED (R113): what the draft holds, in words, each changed on its own page or removed by its own button; then Preview, Test and
+    Deploy, each its own form with one button (REQ-002). A draft never runs. -#}
+<p>{{ EW.neverRuns }}</p>
+{% if E.result %}<div role="status">{{ inset({ text: E.result }) }}</div>
+{% endif %}
+{% if E.sentence %}<h2>{{ EW.sentenceHeading }}</h2>
+{{ inset({ text: E.sentence }) }}
+{% if E.showPattern %}<p><a href="{{ E.showPattern }}">{{ EW.showPattern }}</a></p>{% endif %}
+{% endif %}
+<h2 id="conditions-heading">{{ EW.conditionsHeading }}</h2>
+<div id="conditions">
+{% if E.conditions.length %}{% set condRows = [] %}{% for c in E.conditions %}{% set condHtml %}{{ c.words }}{{ removeForm("remove-condition-" ~ c.at, EW.removeCondition, EW.removeConditionHidden(c.words)) }}{% endset %}{% set condRows = (condRows.push({ key: c.key, html: condHtml }), condRows) %}{% endfor %}{{ summaryList({ rows: condRows }) }}
+{% else %}<p>{{ EW.noConditions }}</p>
+{% endif %}</div>
+{% if E.full %}<p>{{ EW.fiveAtMost }}</p>{% else %}<p><a href="{{ E.addHref }}">{{ EW.addCondition }}</a></p>{% endif %}
+<h2>{{ EW.linkHeading }}</h2>
+{% if E.linkWords %}{% set linkWordsHtml %}{{ E.linkWords }}{{ removeForm("remove-link", EW.removeLink, EW.removeLinkHidden) }}{% endset %}{{ summaryList({ rows: [{ key: E.link, html: linkWordsHtml }] }) }}
+<p><a href="{{ E.linkHref }}">{{ EW.changeLink }}</a></p>
+{% else %}<p>{{ EW.noLink }}</p>
+<p><a href="{{ E.linkHref }}">{{ EW.addLink }}</a></p>
+{% endif %}
+<h2>{{ EW.countHeading }}</h2>
+{% if E.countWords %}{% set countWordsHtml %}{{ E.countWords }}{{ removeForm("remove-count", EW.removeCount, EW.removeCountHidden) }}{% endset %}{{ summaryList({ rows: [{ key: E.count, html: countWordsHtml }] }) }}
+<p><a href="{{ E.countHref }}">{{ EW.changeCount }}</a></p>
+{% else %}<p>{{ EW.noCount }}</p>
+<p><a href="{{ E.countHref }}">{{ EW.setCount }}</a></p>
+{% endif %}
+{% endif %}<form method="post" action="{{ view.action }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+{% if view.isNew %}<input type="hidden" name="dataset" value="{{ view.offer.id }}">
+{% endif %}{{ textField({ name: "name", label: words.name, hint: words.nameHint, value: view.frame.name, error: view.errors.name if view.errors else none, attributes: { maxlength: "120" } }) }}
+{{ group("subject", words.subject, view.groups.subject, words.subjectHint(view.groups.subject.length)) }}
+{{ group("severity", words.severity, view.groups.severity) }}
+{{ group("team", words.team, view.groups.team) }}
+{{ group("runs", words.runs, view.groups.runs) }}
+{{ group("on_hit", words.onHit, view.groups.onHit) }}
+<h2>{{ words.scheduleHeading }}</h2>
+{{ group("every", words.every, view.groups.every) }}
+{% set hours = [{ value: "", text: words.hourChoose }] %}{% for h in view.groups.hours %}{% set hours = (hours.push({ value: h.value, text: h.label, selected: h.selected }), hours) %}{% endfor %}
+{{ select({ name: "hour", label: words.hour, hint: words.hourHint, items: hours, error: view.errors.hour if view.errors else none }) }}
+{% set days = [{ value: "", text: words.weekdayChoose }] %}{% for d in view.groups.weekdays %}{% set days = (days.push({ value: d.value, text: d.label, selected: d.selected }), days) %}{% endfor %}
+{{ select({ name: "weekday", label: words.weekday, items: days, error: view.errors.weekday if view.errors else none }) }}
+{{ group("scope", words.scope, view.groups.scope) }}
+{{ button({ text: words.save }) }}
+</form>
+{% if view.editor %}{% set E = view.editor %}{% set EW = editorWords %}
+<h2>{{ EW.actionsHeading }}</h2>
+<form method="post" action="{{ E.act }}" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="act" value="preview">{{ button({ text: EW.previewButton, kind: "secondary" }) }}</form>
+<form method="post" action="{{ E.act }}" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="act" value="test">{{ button({ text: EW.testButton, kind: "secondary" }) }}</form>
+{% if E.tested %}<p>{{ EW.testedBefore }}</p>{% endif %}
+{% if E.deploy.offered %}{% if E.deploy.said %}<p>{{ E.deploy.said }}</p>{% endif %}<form method="post" action="{{ E.act }}" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="act" value="deploy">{{ button({ text: EW.deployButton }) }}</form>
+{% else %}<p>{{ E.deploy.said }}</p>
+{% endif %}{% endif %}
+<p><a href="{{ view.back }}">{{ words.back }}</a></p>
+{% elif view.kind == "condition" or view.kind == "count" %}{% set EW = editorWords %}
+{% if view.errors %}{% set listed = [] %}{% for key, message in view.errors %}{% set listed = (listed.push({ text: message, href: "#" + key }), listed) %}{% endfor %}{{ errorSummary({ title: words.errorTitle, errors: listed }) }}
+{% endif %}<h1>{{ view.title }}</h1>
+<p>{{ view.lede }}</p>
+{% if view.nothing %}<p>{{ view.nothing }}</p>
+{% elif view.kind == "condition" and view.full %}<p>{{ EW.fiveAtMost }}</p>
+{% else %}<form method="post" action="{{ view.action }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+{% if view.kind == "condition" %}{{ group("property", EW.property, view.properties) }}
+{{ group("test", EW.test, view.tests) }}
+{{ textField({ name: "value", label: EW.value, hint: EW.valueHint, value: view.value, error: view.errors.value if view.errors else none }) }}
+{{ button({ text: EW.addConditionButton }) }}
+{% else %}{{ group("link", EW.link, view.links) }}
+{{ textField({ name: "at_least", label: EW.atLeast, hint: EW.atLeastHint, value: view.atLeast, numeric: true, width: "short", error: view.errors.at_least if view.errors else none }) }}
+{{ textField({ name: "days", label: EW.days, hint: EW.daysHint, value: view.days, numeric: true, width: "short", error: view.errors.days if view.errors else none }) }}
+{{ button({ text: EW.setCountButton }) }}
+{% endif %}</form>
+{% endif %}<p><a href="{{ view.back }}">{{ EW.backToDraft }}</a></p>
+{% elif view.kind == "link" or view.kind == "link-detail" %}{% set EW = editorWords %}
+{% if view.errors %}{% set listed = [] %}{% for key, message in view.errors %}{% set listed = (listed.push({ text: message, href: "#" + key }), listed) %}{% endfor %}{{ errorSummary({ title: words.errorTitle, errors: listed }) }}
+{% endif %}<h1>{{ view.title }}</h1>
+<p>{{ view.lede }}</p>
+{% if view.nothing %}<p>{{ view.nothing }}</p>
+{% else %}<form method="post" action="{{ view.action }}" id="rule-area-form" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+{% if view.kind == "link" %}{{ group("kind", EW.kind, view.kinds) }}
+{{ button({ text: EW.continue }) }}
+{% else %}{% if view.linkKind == "linked" %}{{ group("link_type", EW.linkType, view.linkTypes) }}
+{% elif view.linkKind == "at_location" %}{% if view.areaMap %}
+{#- With scripts on (`modules/map/rule-area.page.ts`): the area drawn on the map writes the corners box below. Hidden until then. -#}
+<div id="case-map" hidden>
+<p class="case-map__status" id="case-map-status">{{ EW.mapDrawing }}</p>
+<p id="case-map-keys">{{ EW.mapKeys }}</p>
+<div class="case-map__map" id="map" role="region" aria-label="{{ EW.mapLabel }}" aria-describedby="case-map-keys"></div>
+<p class="case-map__place" id="case-map-place" aria-live="polite"></p>
+<div id="case-map-draw" role="group" aria-label="{{ EW.drawGroup }}" hidden>
+{{ button({ text: EW.drawStart, type: "button", kind: "secondary", attributes: { "data-draw": "start", "aria-pressed": "false", "aria-controls": "case-map-draw-controls" } }) }}
+<div id="case-map-draw-controls" hidden>
+<p id="case-map-draw-hint">{{ EW.drawHint }}</p>
+{{ button({ text: EW.drawAddCentre, type: "button", kind: "secondary", attributes: { "data-draw": "add-centre" } }) }}
+{{ button({ text: EW.drawUndo, type: "button", kind: "secondary", attributes: { "data-draw": "undo" } }) }}
+{{ button({ text: EW.drawFinish, type: "button", kind: "secondary", attributes: { "data-draw": "finish" } }) }}
+{{ button({ text: EW.drawCancel, type: "button", kind: "secondary", attributes: { "data-draw": "cancel" } }) }}
+</div>
+</div>
+</div>
+{% endif %}{{ group("link_type", EW.placeLink, view.linkTypes) }}
+{{ textField({ name: "area_name", label: EW.areaName, hint: EW.areaNameHint, value: view.areaName, error: view.errors.area_name if view.errors else none, attributes: { maxlength: "80" } }) }}
+{{ textarea({ name: "corners", label: EW.corners, hint: EW.cornersHint, value: view.corners, rows: 6, error: view.errors.corners if view.errors else none }) }}
+{% elif view.linkKind == "within_steps" %}{{ group("other_type", EW.otherType, view.otherTypes) }}
+{{ group("steps", EW.steps, view.steps) }}
+{% elif view.linkKind == "on_screening_list" %}{{ group("list_id", EW.list, view.lists) }}
+{% elif view.errors and view.errors.relationship %}{{ errorMessage({ id: "relationship-error", text: view.errors.relationship }) }}
+{% endif %}{{ button({ text: EW.setLink }) }}
+{% endif %}</form>
+{% endif %}<p><a href="{{ view.back }}">{{ EW.backToDraft }}</a></p>
+{% elif view.kind == "pattern-new" %}{% set EW = editorWords %}
+{% if view.errors %}{% set listed = [] %}{% for key, message in view.errors %}{% set listed = (listed.push({ text: message, href: "#" + key }), listed) %}{% endfor %}{{ errorSummary({ title: words.errorTitle, errors: listed }) }}
+{% endif %}<h1>{{ view.title }}</h1>
+<p>{{ EW.patternLede }}</p>
+{{ summaryList({ rows: [{ key: EW.patternRunsKey, value: EW.patternRuns }] }) }}
+{% if view.watches %}<p>{{ words.watches(view.watches) }}</p>{% endif %}
+{% if view.patterns.length == 0 %}<p>{{ EW.noPatterns }}</p>
+{% else %}<form method="post" action="{{ view.action }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+{{ textField({ name: "name", label: EW.patternName, hint: EW.patternNameHint, value: view.name, error: view.errors.name if view.errors else none, attributes: { maxlength: "120" } }) }}
+{{ group("pattern_id", EW.pattern, view.patterns) }}
+{{ group("severity", EW.severity, view.severities) }}
+{% if view.datasets %}{{ group("dataset", words.chooseTitle, view.datasets, words.chooseHint) }}{% endif %}
+{{ button({ text: words.save }) }}
+</form>
+{% endif %}<p><a href="{{ view.drawHref }}">{{ EW.drawPattern }}</a></p>
+<p><a href="{{ view.back }}">{{ words.back }}</a></p>
+{% elif view.kind == "pattern-draft" %}{% set EW = editorWords %}{% set E = view.editor %}
+<h1>{{ view.title }}</h1>
+{% if view.said %}{% set savedHtml %}<p>{{ view.said.text }}</p><p>{{ words.savedWhereBefore }} <a href="{{ view.said.href }}">{{ words.savedWhereLink }}</a>{{ words.savedWhereAfter }}</p>{% endset %}{{ notification({ kind: "success", title: words.savedTitle, html: savedHtml }) }}
+{% endif %}<p>{{ view.matches }}</p>
+{% if view.drawn %}<p>{{ view.drawn }}</p>{% endif %}
+{{ summaryList({ rows: [{ key: EW.severity, value: view.severity }, { key: EW.patternRunsKey, value: EW.patternRuns }] }) }}
+<p>{{ EW.neverRuns }}</p>
+{% if E.result %}<div role="status">{{ inset({ text: E.result }) }}</div>
+{% endif %}<h2>{{ EW.actionsHeading }}</h2>
+<p>{{ EW.patternTestNote }}</p>
+<form method="post" action="{{ E.act }}" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="act" value="test">{{ button({ text: EW.patternTestButton, kind: "secondary" }) }}</form>
+{% if E.tested %}<p>{{ EW.testedBefore }}</p>{% endif %}
+{% if E.deploy.offered %}{% if E.deploy.said %}<p>{{ E.deploy.said }}</p>{% endif %}<form method="post" action="{{ E.act }}" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="act" value="deploy">{{ button({ text: EW.deployButton }) }}</form>
+{% else %}<p>{{ E.deploy.said }}</p>
+{% endif %}<p><a href="{{ view.back }}">{{ words.back }}</a></p>
+{% elif view.kind == "deployed" %}
+{{ notification({ kind: "success", title: view.title, html: "<p>" ~ (view.said | escape) ~ "</p>" }) }}
+<p><a href="{{ view.href }}">{{ editorWords.allRules }}</a></p>
+{% elif view.kind == "refused" %}
+<h1>{{ words.newTitle }}</h1>
+<p role="alert">{{ view.message }}</p>
+<p><a href="{{ view.back }}">{{ words.back }}</a></p>
+{% elif view.kind == "ended" %}
+<p role="alert">{{ view.ended }}</p>
+{% else %}
+<p role="alert">{{ view.message }}</p>
+{% endif %}
+{% endcall %}
+{% endblock %}
+{% block page_data %}{% if view.areaMap %}<script type="application/json" id="page-data" nonce="{{ cspNonce }}">{{ view.areaMap | safe }}</script>{% else %}{{ super() }}{% endif %}{% endblock %}
+{% block scripts %}{% if view.areaMap %}{% set areaModule = assetIfBuilt('modules/map/rule-area.page.ts') %}{% if areaModule %}<script type="module" src="{{ areaModule }}" nonce="{{ cspNonce }}"></script>{% endif %}{% endif %}{% endblock %}

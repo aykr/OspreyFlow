@@ -9,11 +9,11 @@ export type ServiceName = string | null;
  */
 export type Organisation = string | null;
 /**
- * Default: none. The phase banner shows at alpha or beta.
+ * Default: none. At alpha or beta the phase's tag shows next to the service's name (ADR-132 Amendment 11).
  */
 export type Phase = "alpha" | "beta" | "live" | "none";
 /**
- * Default: none. The banner's own words, in place of "This is a new service.", in the Glass and on the sign-in page: after the phase's tag at alpha or beta, alone at live or none. One line of at most 200 characters (ADR-132 Amendment 7).
+ * Default: none. The deployment's own words, at the right of the organisation bar, in the Glass and on the sign-in page, at any phase. One line of at most 200 characters (ADR-132 Amendments 7 and 11).
  */
 export type BannerText = string | null;
 /**

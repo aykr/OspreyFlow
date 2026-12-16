@@ -32,6 +32,14 @@ test.describe("the pipeline canvas, with scripts", () => {
       await s.stop();
     }
   });
+  test("PC22m (dfl 006): the same walk, begun from the side menu's Pipeline editor leaf by Enter, which lands on the editing canvas", async ({ page }) => {
+    const s = await startEditorService(assets);
+    try {
+      await canvasEditWalk(page, s.base, "menu");
+    } finally {
+      await s.stop();
+    }
+  });
   test("PC33: in the editor, by keyboard alone: every dot is a tab stop, a line is joined by pressing one dot then the other, and removed with L and Delete, each said", async ({ page }) => {
     const s = await startEditorService(assets);
     try {

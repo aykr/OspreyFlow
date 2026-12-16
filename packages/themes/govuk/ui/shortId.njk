@@ -1,0 +1,11 @@
+{#- shortId (UX foundations, uxf 005; the adviser's note of 13 December 2026 on the Runs list): a long identifier shown as one unbroken short form,
+    its first six and last four characters round an ellipsis, never wrapped letter by letter. The full id stays in the page for a screen reader
+    (visually hidden, the short form hidden from it) and on hover (`title`). An id of twenty characters or fewer is shown whole. Parameter: id. -#}
+{% macro shortId(p) -%}
+{% if p.id | length > 20 %}<span class="app-short-id" title="{{ p.id }}"><span aria-hidden="true">{{ p.id | truncate(6, true, "") }}…{{ p.id.slice(-4) }}</span><span class="govuk-visually-hidden">{{ p.id }}</span></span>{% else %}{{ p.id }}{% endif %}
+{%- endmacro %}
+{#- shortLabel (hand-off 041, p53 and p55): an id as its first eight characters in the page's own type, not monospace, for a list that wants a label: the whole id on hover
+    (`title`) and for a screen reader (visually hidden, the short form hidden from it). An id of eight characters or fewer is shown whole. Parameter: id. -#}
+{% macro shortLabel(p) -%}
+{% if p.id | length > 8 %}<span class="app-short-id" title="{{ p.id }}"><span aria-hidden="true">{{ p.id | truncate(8, true, "") }}</span><span class="govuk-visually-hidden">{{ p.id }}</span></span>{% else %}{{ p.id }}{% endif %}
+{%- endmacro %}

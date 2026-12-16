@@ -165,6 +165,12 @@ describe("the Icons menu's store and drawing", () => {
     expect(nodeImageOf("Depot", PNG_URL, type, "#999999", glyph)).toEqual({ image: PNG_URL, from: "own" });
     expect(nodeImageOf("Depot", undefined, type, "#999999", glyph)).toEqual({ image: "glyph:building:#101314", from: "type" });
     expect(nodeImageOf("Depot", "data:image/svg+xml,<svg/>", {}, "#999999", glyph)).toEqual({ image: "", from: "none" });
+    // The type's own default icon is drawn where the reader has chosen nothing (13 December 2026: a case showed no icon at all until the
+    // reader chose one); the reader's choice, a picture or "No icon", comes before it, and an item's value icon before the type's.
+    expect(nodeImageOf("Depot", undefined, {}, "#999999", glyph, "building")).toEqual({ image: "glyph:building:#101314", from: "type" });
+    expect(nodeImageOf("Depot", undefined, {}, "#999999", glyph, "building", "flag")).toEqual({ image: "glyph:flag:#101314", from: "type" });
+    expect(nodeImageOf("Depot", undefined, { Depot: { kind: "none" } }, "#999999", glyph, "building")).toEqual({ image: "", from: "none" });
+    expect(nodeImageOf("Depot", undefined, {}, "#999999", glyph, null)).toEqual({ image: "", from: "none" });
     expect(nodeImageOf("Depot", undefined, { Depot: { kind: "none" } }, "#999999", glyph)).toEqual({ image: "", from: "none" });
   });
 });

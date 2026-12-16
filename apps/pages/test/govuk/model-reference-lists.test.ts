@@ -28,15 +28,20 @@ afterEach(async () => {
 });
 
 const ME = "alice-1";
-const MODEL = `/studio/model?case=${CASE_ID}`;
-const VIEW = `/studio/model?case=${CASE_ID}&view=lists`;
+const MODEL = `/studio/model?dataset=${DATASET}`;
+const VIEW = `/studio/model?dataset=${DATASET}&view=lists`;
+/** izi 061: the add form is behind one button, a page of its own. */
+const ADD = `${VIEW}&add=1`;
 const REFUSED = "The domain model is not available to you: it needs rights you do not hold, or the dataset is not one of yours.";
 const DEPOTS_FILE = `/ingest/uploaded/${DATASET}/depots.csv`;
 
 function lists(): FakeOwnList[] {
   return [
-    { id: "rl-suppliers", name: "Suppliers", key_column: "supplier_ref", version: 2, rows: "supplier_ref\nS1\n" },
-    { id: "rl-depots", name: "Depots", key_column: "depot_code", version: null },
+    {
+      id: "rl-suppliers", name: "Suppliers", key_column: "supplier_ref", version: 2, rows: "supplier_ref\nS1\nS2\nS3\n",
+      changed_at: "2026-12-02T10:15:00Z", used_by: ["Orders with suppliers", "Supplier names"],
+    },
+    { id: "rl-depots", name: "Depots", key_column: "depot_code", version: null, used_by: ["Depot names"] },
   ];
 }
 
@@ -55,7 +60,7 @@ async function make(over: Parameters<typeof person>[0] = {}, seed: { lists?: Fak
 
 const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
 function placeOf(html: string): string {
-  const found = /<div class="studio-place">([\s\S]*?)<\/div>\s*(?:<\/main>|$)/.exec(strip(html));
+  const found = /<div class="studio-place">([\s\S]*?)<\/div>\s*<div class="studio-after">/.exec(strip(html));
   return found ? (found[1] as string) : "";
 }
 const summaryOf = (html: string): string => textOf(/<div class="govuk-error-summary" role="alert">([\s\S]*?)<\/div><\/div>/.exec(html)?.[1] ?? "");
@@ -63,9 +68,9 @@ const bannerOf = (html: string): string => textOf(/<div class="govuk-notificatio
 const creates = (w: World) => w.conduit.calls.filter((c) => c.method === "POST" && /\/reference-lists$/.test(c.path));
 const imports = (w: World) => w.conduit.calls.filter((c) => c.method === "POST" && /\/reference-lists\/[^/]+\/import$/.test(c.path));
 const addList = (w: World, fields: Record<string, string> = {}, csrf?: string | false) =>
-  w.post("/studio/model", { case: CASE_ID, action: "add-list", name: "Vehicles", key_column: "vehicle_ref", ...fields }, csrf);
+  w.post("/studio/model", { dataset: DATASET, action: "add-list", name: "Vehicles", key_column: "vehicle_ref", ...fields }, csrf);
 const giveRows = (w: World, fields: Record<string, string> = {}, csrf?: string | false) =>
-  w.post("/studio/model", { case: CASE_ID, action: "list-rows", list: "rl-depots", file: "depots.csv", ...fields }, csrf);
+  w.post("/studio/model", { dataset: DATASET, action: "list-rows", list: "rl-depots", file: "depots.csv", ...fields }, csrf);
 const addFormOf = (html: string): string => /<form method="post" action="\/studio\/model" id="add-list"[\s\S]*?<\/form>/.exec(html)?.[0] ?? "";
 const rowFormsOf = (html: string): string[] => [...html.matchAll(/<form method="post" action="\/studio\/model" class="list-rows"[\s\S]*?<\/form>/g)].map((m) => m[0]);
 
@@ -86,25 +91,33 @@ describe("a dataset's reference lists on the GOV.UK Model page (Scenario ML)", (
   it("ML22: the dataset's own lists are a GOV.UK table; the deployment-wide lists it subscribes to are only named", async () => {
     const w = await make();
     const model = await w.get(MODEL);
-    const link = /<a class="govuk-link" href="([^"]*)">Reference lists<\/a>/.exec(placeOf(model.text));
+    // The Model step's Reference lists panel links to them (batch 1, slice 15).
+    const link = /<a class="app-link" href="([^"]*)">Add a list from CSV<\/a>/.exec(placeOf(model.text));
     expect(link?.[1]?.replace(/&amp;/g, "&")).toBe(VIEW);
     const res = await w.get(VIEW);
     expect(res.status).toBe(200);
     const place = placeOf(res.text);
+    // The leaf's own heading, as the prototype draws it (the leaves review's S1, found in the pairs): Reference lists, once.
+    expect(textOf(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(res.text)?.[1] ?? "")).toBe("Reference lists");
+    expect(res.text.match(/>\s*Reference lists\s*<\/h[1-6]>/g)).toHaveLength(1);
     const table = tableOf(place);
     expect(table?.caption).toBe("The dataset's own lists");
-    expect(table?.head).toEqual(["Name", "Key column", "Version"]);
+    // R125: the prototype's columns, List, Rows, Used by and Changed (the leaves review's S2).
+    // 0.7.5: a Kind column, from which list it is: a dataset's own lists are lookups.
+    expect(table?.head).toEqual(["List", "Kind", "Rows", "Used by", "Changed"]);
     expect(table?.rows).toEqual([
-      { header: "Depots", cells: ["depot_code", "No rows yet"] },
-      { header: "Suppliers", cells: ["supplier_ref", "Version 2"] },
+      { header: "Depots", cells: ["lookup", "No rows yet", "1 pipeline: Depot names", "Not yet"] },
+      { header: "Suppliers", cells: ["lookup", "3", "2 pipelines: Orders with suppliers, Supplier names", "2 December 2026"] },
     ]);
+    // izi 052 A0: no "Back to the domain model": the menu's Domain model section does that.
+    expect(textOf(place)).not.toContain("Back to the domain model");
     expect(textOf(place)).toContain("It also reads the deployment-wide lists it subscribes to: Client list.");
     expect(place).not.toMatch(/Client list[^<]*<\/th>|Version 7/);
   });
 
   it("ML23: Add a list sends exactly its name and key column, with no Make live, and the banner says so; an empty one is not sent", async () => {
     const w = await make();
-    const form = addFormOf(placeOf((await w.get(VIEW)).text));
+    const form = addFormOf(placeOf((await w.get(ADD)).text));
     expect(form).toContain('<input type="hidden" name="action" value="add-list">');
     expect(form).toMatch(/<label class="govuk-label" for="list-name">Name<\/label>/);
     expect(form).toContain('name="_csrf"');
@@ -168,11 +181,44 @@ describe("a dataset's reference lists on the GOV.UK Model page (Scenario ML)", (
     expect(w.conduit.calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 
+  it("ML31 (R125, rule 3): Used by is withheld from a reader who may not read pipelines, said so, never 'no pipeline'", async () => {
+    const w = await make({ rights: ["edit_target_model", "add_ingest_files"] });
+    const table = tableOf(placeOf((await w.get(VIEW)).text));
+    expect(table?.rows.map((r) => r.cells[2])).toEqual([
+      "Not shown: reading pipelines needs the right to edit pipelines",
+      "Not shown: reading pipelines needs the right to edit pipelines",
+    ]);
+    expect(placeOf((await w.get(VIEW)).text)).not.toMatch(/Depot names|Supplier names|Orders with suppliers/);
+  });
+
+  it("ML32 (R125): a list given its rows says how many and when, and a list no pipeline looks up says so", async () => {
+    const w = await make({}, { lists: [{ id: "rl-depots", name: "Depots", key_column: "depot_code", version: null }] });
+    await giveRows(w);
+    const row = tableOf(placeOf((await w.get(VIEW)).text))?.rows[0];
+    expect(row?.cells.slice(0, 3)).toEqual(["lookup", "2", "No pipeline"]);
+    expect(row?.cells[3]).toMatch(/^\d{1,2} [A-Z][a-z]+ \d{4}$/);
+  });
+
+  it("RL1 (izi 061): one button, Add a reference list, over the table; the form is behind it on a page of its own, with a way back, and the table is not drawn beside it", async () => {
+    const w = await make();
+    const list = placeOf((await w.get(VIEW)).text);
+    expect(list).toMatch(/<a [^>]*role="button"[^>]*href="[^"]*&amp;view=lists&amp;add=1"[^>]*>Add a reference list<\/a>/);
+    expect(addFormOf(list), "no add form on the list page").toBe("");
+    expect(list.indexOf("Add a reference list"), "the button is over the table").toBeLessThan(list.indexOf("<table"));
+    const adding = placeOf((await w.get(ADD)).text);
+    expect(addFormOf(adding)).not.toBe("");
+    expect(adding).not.toContain("<table");
+    expect(adding).toMatch(/<a class="govuk-link" href="[^"]*&amp;view=lists">Cancel<\/a>/);
+    // A refused add keeps the form open with what was typed.
+    const refused = await addList(w, { name: "", key: "" });
+    expect(addFormOf(placeOf(refused.text))).not.toBe("");
+  });
+
   it("ML26: a person who may add lists but not give them rows is offered Add a list alone, with a sentence for the other", async () => {
     const w = await make({ rights: ["edit_target_model", "edit_pipelines"] });
     const res = await w.get(VIEW);
     const place = placeOf(res.text);
-    expect(addFormOf(place)).not.toBe("");
+    expect(addFormOf(placeOf((await w.get(ADD)).text))).not.toBe("");
     expect(rowFormsOf(place)).toEqual([]);
     expect(textOf(place)).toContain("Giving a list its rows needs the right to add ingest files, which you do not hold.");
     expect(tableOf(place)?.rows).toHaveLength(2);
@@ -198,7 +244,8 @@ describe("a dataset's reference lists on the GOV.UK Model page (Scenario ML)", (
     const denied = await make({ datasetsDenied: [DATASET] });
     const theirs = await denied.get(VIEW);
     const ghost = await make({ cases: [caseRow({ dataset_ids: ["no-such-ds"], datasets: [DATASET_NAME] })], datasetsDenied: ["no-such-ds"] });
-    const nowhere = await ghost.get(VIEW);
+    // (It asks for a dataset its unit's list holds, which the Conduit refuses: one not in the list is the frame's own refusal, R102.)
+    const nowhere = await ghost.get(VIEW.replace(DATASET, "no-such-ds"));
     for (const one of [theirs, nowhere]) {
       expect(textOf(placeOf(one.text))).toContain(REFUSED);
       expect(placeOf(one.text)).not.toMatch(/Depots|<table/);
@@ -227,15 +274,4 @@ describe("a dataset's reference lists on the GOV.UK Model page (Scenario ML)", (
     expect(textOf(placeOf(res.text))).not.toContain("no lists of its own");
   });
 
-  it("the view is the GOV.UK tree's alone: the Default tree draws the Model page and refuses the actions", async () => {
-    const w = await world(person({ id: ME }), [], {});
-    open.push(w);
-    w.conduit.models.set(DATASET, { live: null, draft: null });
-    const res = await w.get(VIEW);
-    expect(res.text).not.toContain("The dataset's own lists");
-    expect((await addList(w)).status).toBe(400);
-    expect((await giveRows(w)).status).toBe(400);
-    expect(creates(w)).toEqual([]);
-    expect(imports(w)).toEqual([]);
-  });
 });

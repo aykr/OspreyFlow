@@ -13,23 +13,35 @@ import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
 
 import type { Assets } from "./helpServer.js";
-import { casesConduit } from "./casesConduit.js";
+import { byRole, casesConduit } from "./casesConduit.js";
 import { exploreConduit } from "./exploreConduit.js";
 import { depotCase, routeCase } from "./exploreWorld.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
+import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
+import { GLASS_PLACE_STOPS } from "../support/frameRead.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer } from "../support/studioWorld.js";
+import { CASE_BAR_STOPS, NAV_SEARCH_STOPS, caseNavStops } from "../support/caseBar.js";
 
 const UNIT = "north-unit";
 export const CASE_ID = "k-depot";
 export const ROUTE_ID = "k-route";
 
 /** The Explore page's stops: the skip link, the sign-out, each block's next link and each type, the ways back. */
+// The frame's stops as every GOV.UK walk lists them since the 0.7.5 foundation, and (batch 2, REQ-065) each of the ten most connected,
+// a link that opens it in the Inspector.
 export const EXPLORE_TAB_ORDER = [
   "a: Skip to main content",
-  "button: Sign out",
+  "a: Home",
+  ...GLASS_PLACE_STOPS,
+  ...NAV_SEARCH_STOPS, "a: Your account",
+  "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }),
+  "a: Build a query of your own in the query builder", "div: Entity types in this case", "div: Link types in this case",
+  "a: Ashby Packaging · Supplier · 3,201 links",
+  "a: Northgate Depot · Site · 1,601 links",
+  ...[2, 4, 6, 8, 10, 12, 14, 16].map((n) => `a: Order ${String(n).padStart(4, "0")} · Order · 2 links`),
   "a: Show the next 10 most connected",
   "a: Order · 3,200",
   "a: Endpoint · 2",
@@ -40,19 +52,21 @@ export const EXPLORE_TAB_ORDER = [
   "a: Find paths",
   "a: Back to the case",
   "a: Back to Home",
+  ...FOOTER_TAB_STOPS,
 ];
 /** Find connections' first step: the two names and Find matches, then the ways back. */
-export const CONNECTIONS_TAB_ORDER = ["a: Skip to main content", "button: Sign out", "input: From", "input: To", "button: Find matches", "a: Find paths", "a: Back to the case", "a: Back to Home"];
+// Find connections' form is answered on the case's level alone: its bar offers no About this case (R54 review M1).
+export const CONNECTIONS_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "input: From", "input: To", "button: Find matches", "a: Find paths", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 export async function withExplore(assets: Assets, run: (base: string) => Promise<void>): Promise<void> {
   const token = bearer();
   const levels = { [CASE_ID]: "viewer" as const, [ROUTE_ID]: "viewer" as const };
   // The depot's figures for Explore, and the supplier routes for Find connections, each a case of its own.
   const explore = await exploreConduit({ readers: [{ token, unit: UNIT, rights: ["investigate"], levels, clearance: 2 }], cases: [depotCase({ id: CASE_ID }), routeCase({ id: ROUTE_ID })] });
-  const cases = await casesConduit({
+  const cases = await casesConduit(byRole({
     readers: [{ token, unit: UNIT, rights: ["investigate"], levels }],
     cases: [CASE_ID, ROUTE_ID].map((id) => ({ id, name: id === CASE_ID ? "Depot deliveries" : "Supplier routes", created_at: "2026-10-02T09:05:00Z", created_by: "acct-k", owning_unit: UNIT, domains: [], datasets: [], brief: { priority: "", requirements: [] } })),
-  });
+  }));
   const front: Server = createServer((req, res) => {
     const ours = /^\/v1\/investigations\/[^/]+\/(?:explore\/|suggest$|connections$)/.test((req.url ?? "").split("?")[0] ?? "");
     const target = new URL(ours ? explore.url : cases.url);

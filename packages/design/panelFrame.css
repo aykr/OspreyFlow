@@ -1,3 +1,7 @@
+@import "./graphPage.css"; /* batch 8 (0.7.5, R50 C, D, E): the graph page's toolbar, timeline and sections under the frame */
+@import "./adminPage.css"; /* lane B2 (0.7.5): Admin's pages, Menu first */
+@import "./mapsAndSites.css"; /* lane B2 (0.7.5, FE8): Maps and sites */
+@import "./welcome.css"; /* lane B2 (0.7.5, FC16): the Welcome page after a first sign-in */
 /* The panel frame of the server-rendered pages (slice PL8b; ADR-152 decisions 3 and 8; spec/02, "The ten panel actions" and
    "Resizing panels"; DESIGN.md v0.3 §5a). The pages' stylesheet alone takes this file (`apps/pages/scripts/assets.mjs`):
    the React workspace draws its own frame.
@@ -22,7 +26,8 @@
    so the frame stayed at its 480px floor and the live graph ran over the sections after the frame, taking their pointer events. */
 .panel-frames--flow .panel-frames__work { flex: none; align-items: flex-start; }
 .panel-frames--flow .panel-frames__canvas { flex: none; overflow: visible; }
-.panel-frames--flow .panel-frames__side { position: sticky; top: 0; max-height: 100vh; overflow-y: auto; }
+/* G4 GRAPH (d, B and C; R79): the window's height, so the graph and its side column fill it, held in view and scrolling on its own. */
+.panel-frames--flow .panel-frames__side { position: sticky; top: 0; height: 100vh; max-height: 100vh; overflow-y: auto; }
 /* The canvas's side: the row *Details* stands in, which does not scroll, and under it what the page draws, which does. */
 .panel-frames__main { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
 .panel-frames__canvas { flex: 1 1 0; min-height: 0; overflow: auto; padding: 0 var(--sp-8); }
@@ -39,6 +44,8 @@
    `overscroll-behavior: contain`, which in Chromium also stops the wheel over a box with nothing to scroll. */
 .panel-frames__scroll { overflow: auto; }
 
+/* The column's own controls at the dense size (R79: 16px in dense areas), with no space under them. */
+.panel-frames__controls button, .panel-frames__header button, .panel-frames__arrange > summary { margin: 0; font-size: var(--fs-16); line-height: var(--lh-16); }
 /* The targets, 24px at least (WCAG 2.2, 2.5.8). */
 .panel-frames button, .panel-frames__arrange > summary { min-width: var(--h-control-24); min-height: var(--h-control-24); }
 .panel-frames__title { margin: 0; font-size: var(--fs-12); line-height: var(--lh-12); }
@@ -99,4 +106,19 @@
   .panel-frames__side[data-panel-mode="normal"] > .panel-frames__sash { display: none; }
   .panel-frames--details .panel-frames__side[data-panel-mode="normal"] { top: var(--h-canvas-toolbar); }
   .panel-frames--details .panel-frames__side[data-panel-mode="collapsed"] { display: none; }
+}
+
+/* Batch 2 (0.7.5, REQ-001 and REQ-002): the graph's controls are GOV.UK Frontend's buttons and fields, whose classes set their own
+   display, which would show an element its module has hidden. Inside the frame, `hidden` wins. */
+.panel-frames [hidden] { display: none !important; }
+
+/* The Preview's graph gaps, item 7 (every page with a frame): on paper the side column comes after the canvas's side, its full height,
+   nothing held in view or scrolling on its own. */
+@media print {
+  .panel-frames, .panel-frames--flow { height: auto; min-height: 0; }
+  .panel-frames__work { display: block; }
+  .panel-frames__side, .panel-frames--flow .panel-frames__side {
+    position: static; width: auto; height: auto; max-height: none; overflow: visible; border-left: 0; border-top: 1px solid var(--border-subtle);
+  }
+  .panel-frames__canvas, .panel-frames__scroll { overflow: visible; }
 }

@@ -21,19 +21,27 @@ export interface Draft {
   owned_externally_by: string | null;
 }
 
+import { pickerWords } from "./pipelinePicker.js";
+
 export const DEPLOY_WORDS = {
-  title: "Ingest Studio · Deploy",
+  title: "Load data · Run now and schedules",
+  picker: pickerWords("Deploy or run"),
   heading: "Deploy",
   choose: "Choose a pipeline to deploy it, or to run one that is deployed.",
   noPipelines: "No pipeline loads into this dataset yet.",
   pipelinesUnreadable: "The pipelines could not be read. Try again in a few minutes.",
-  noDataset: "This case loads into no dataset, so it has no pipelines.",
+  noDataset: "No dataset is open, so there are no pipelines to show.",
   back: "Back to the pipelines",
   deployAs: (version: number) => `Deploy as v${version}`,
   deployAndRun: "Deploy and run now",
   runNow: "Run now",
+  testLoad: "Test, then load",
+  testedThenLoaded: "Tested, then loaded.",
+  testStopped: "The Test did not pass, so nothing was loaded.",
+  pipelineLabel: "Pipeline",
+  choosePipeline: "Choose pipeline",
   committed:
-    "Deploying commits a version; it does not run it or schedule it. This pipeline is run, and its schedule and folder watch are set, on the Runs tab.",
+    "Deploying commits a version; it does not run it or schedule it. This pipeline is run, and its schedule and folder watch are set, in Runs.",
   runReads:
     "Runs on the file Test checked. If that file has changed since, or the source is another file, Run says so and loads nothing: run Test again first.",
   flagged:
@@ -52,7 +60,8 @@ export const DEPLOY_WORDS = {
   runFailed: "The run",
   bannerTitle: "Success",
   withheld: "Counts withheld — some of what it loaded is above your clearance or restricted to another unit",
-  held: (n: number) => `Rows held for review: ${n} — a reviewer releases or rejects them on the Runs tab or in Monitoring › Held rows`,
+  // Held rows are the dataset's (WP-DS item 3, Q1): released or rejected in Load data > the dataset > Runs > the run.
+  held: (n: number) => `Rows held for review: ${n} — a reviewer releases or rejects them in Runs, from the run that held them`,
   notUnderstood: "That request was not understood.",
   // Reopen for editing (slice IS5e3). The store supersedes the deployed version and makes a draft one version ahead holding no
   // schedule (`studio_recipes.py` `create_new_version`), so the banner says so: never that the deployed version keeps running.
@@ -64,7 +73,6 @@ export const DEPLOY_WORDS = {
     `v${version - 1} is no longer deployed, so it does not run, by hand or on a schedule, until a version is deployed again.`,
     "A schedule or folder watch is not carried to the new version: set it again once it is deployed.",
   ],
-  reopenAsViewer: "You can read this case but not change it: reopening a pipeline needs editor access to the case.",
   reopenWhat: "Reopening this pipeline",
   reopenFailed: "Reopening",
 } as const;

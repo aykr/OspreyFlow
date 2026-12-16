@@ -3,7 +3,11 @@
     model carries; no id is drawn but the alert's own, inside its own links. The forms are the layout's sign-out and RM1d1's (Claim, Release, Give to), each drawn only where the person may use it and
     each posting to /alerts with the anti-forgery token; a person in a radio is drawn by name, their identifier only its value. -#}
 {% extends "layout.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/sideNav.njk" import sideNav %}
 {% block content %}
+{#- Batch 9: Rules and alerts' tree (the pack's side navigation, `server/rulesAndAlerts.ts`) with the page beside it, wherever the page set one. -#}
+{% call sideNav(placeTree) %}
 {% if refused %}
 <h1>{{ words.noAlert.title }}</h1>
 <p>{{ words.noAlert.message }}</p>
@@ -25,6 +29,7 @@
 <h2>{{ words.summaryHeading }}</h2>
 <p>{{ a.summary }}</p>
 <p>{{ a.state }}</p>
+<p>{{ a.match }}</p>
 {% if a.mark %}<p>{{ a.mark }}</p>{% endif %}
 <p>{{ words.raised }} <time datetime="{{ a.raised.iso }}">{{ a.raised.words }}</time></p>
 {% if a.team %}<p>{{ words.team }}: {{ a.team }}</p>{% endif %}
@@ -35,11 +40,23 @@
 {% for item in a.firedOn %}<li>{{ item }}</li>
 {% endfor %}</ul>{% endif %}
 {% endif %}
+{#- Batch 9 (R52): every item it matched (not the Alert itself), each by name and type, and Show on the graph: a link to this page's
+    own address (`show=graph`), which says what it would change before anything changes, then its button, a POST. -#}
 {% if a.concerns.length %}
-<h2>{{ words.concernsHeading }}</h2>
+<h2 id="what-matched">{{ words.matchedHeading }}</h2>
+<p>{{ words.matchedCount(a.concerns.length) }}</p>
 <ul>
 {% for item in a.concerns %}<li>{{ item }}</li>
 {% endfor %}</ul>
+{% if matched.confirm %}
+<p>{{ words.brings(a.concerns.length, matched.links) }}</p>
+<p>{{ words.showWill(a.concerns.length, matched.links) }}</p>
+<form method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="show">
+<button type="submit" class="btn btn--primary">{{ words.show }}</button>
+</form>
+<p><a href="{{ matched.back }}">{{ words.cancel }}</a></p>
+{% elif matched.show %}<p><a href="{{ matched.show }}">{{ words.show }}</a></p>
+{% endif %}
 {% endif %}
 {% if a.links.length %}
 <h2>{{ words.linksHeading }}</h2>
@@ -48,7 +65,7 @@
 {% endfor %}</ul>
 {% endif %}
 {% if a.transactions.length %}
-<table class="table">
+{% call listTableFrame() %}<table class="table">
 <caption class="caption">{{ words.transactionsCaption }}</caption>
 <thead>
 <tr>{% for column in words.transactionColumns %}<th scope="col">{{ column }}</th>{% endfor %}</tr>
@@ -56,7 +73,7 @@
 <tbody>
 {% for t in a.transactions %}<tr><th scope="row"><time datetime="{{ t.iso }}">{{ t.when }}</time></th><td>{{ t.from }}</td><td>{{ t.to }}</td><td>{{ t.amount }}</td></tr>
 {% endfor %}</tbody>
-</table>
+</table>{% endcall %}
 {% endif %}
 {% if forms.claim %}
 <form method="post" action="/alerts"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="alert" value="{{ alertId }}"><input type="hidden" name="action" value="claim">
@@ -133,4 +150,5 @@
 <p><a href="{{ a.backToQueue }}">{{ words.backToQueue }}</a></p>
 {% endif %}
 <p><a href="/">{{ words.back }}</a></p>
+{% endcall %}
 {% endblock %}

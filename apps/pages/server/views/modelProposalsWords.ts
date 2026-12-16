@@ -26,8 +26,18 @@ export type Decision = "accept" | "decline";
 export type Basis = "direct" | "probabilistic";
 
 export const PROPOSAL_WORDS = {
-  title: "Ingest Studio · Proposed link types",
-  heading: (toDecide: number) => `Proposed link types${toDecide > 0 ? ` (${toDecide} to decide)` : ""}`,
+  title: "Load data · Domain model: proposals and versions",
+  pageHeading: "Domain model: proposals and versions",
+  proposalsCaption: "Proposals",
+  columns: { proposal: "Proposal", from: "From", impact: "Impact if made live", actions: "Actions" },
+  versionsCaption: "Versions",
+  versionColumns: { version: "Version", madeLive: "Made live", changed: "What changed" },
+  noVersions: "No version has been made live yet.",
+  versionsRefused: "The versions are not shown: reading them needs the right to edit the model.",
+  addText: (again: boolean) => (again ? "Add to the draft again…" : "Add to the draft…"),
+  turnDownText: "Turn it down…",
+  makeLiveText: (next: number | null) => (next === null ? "Make the draft live…" : `Make version ${next} live…`),
+  heading: (toDecide: number) => (toDecide > 0 ? `${toDecide} to decide` : "Nothing to decide"),
   intro: (datasetName: string) =>
     `Analysts proposed these in cases reading ${datasetName}. Added to the draft model, a type is made live with the next model version, and its links can then be promoted into the dataset. Declined, its links stay in their case.`,
   noProposals: "No link types have been proposed for this dataset.",
@@ -37,6 +47,7 @@ export const PROPOSAL_WORDS = {
   withheldWhy:
     "It was proposed in a case marked above your clearance, so its words are not shown and a data engineer of the dataset cleared for it decides it.",
   means: (reason: string) => `What it means: “${reason}”`,
+  proposedBy: (by: string, on: string) => `Proposed by ${by} on ${on}.`,
   proposed: (ends: string, by: string, on: string) => `${ends}. Proposed by ${by} on ${on}.`,
   decided: (by: string | null, reason: string) => `Decided by ${by ?? "someone"}: “${reason}”`,
   addLink: (title: string, again: boolean) => (again ? `Add ${title} to the draft model again…` : `Add ${title} to the draft model…`),
@@ -56,7 +67,7 @@ export const PROPOSAL_WORDS = {
   bannerTitle: "Success",
   added: (title: string) => `${title} added to the draft model: its links can be promoted once that version is made live.`,
   declined: (title: string) => `${title} declined: its links stay in their case and are never promoted.`,
-  back: "Back to 1 Model",
+  back: "Back to the model",
 } as const;
 
 /** The status tag, in the screen's words: an accepted proposal says where its type stands in the model (`in_model`). */

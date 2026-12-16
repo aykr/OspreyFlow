@@ -106,7 +106,8 @@ UPDATE investigation_history SET label = 'Opened an alert' WHERE label LIKE 'Ope
 UPDATE investigation_history SET label = 'Changed' WHERE label NOT IN (
     'Branched', 'Seeded', 'Expanded', 'Showed links among the view', 'Removed',
     'Ran a starter question', 'Showed two who share contacts', 'Opened from an alert',
-    'Showed an ownership structure', 'Opened an alert', 'Edited the brief', 'Changed'
+    'Showed an ownership structure', 'Opened an alert', 'Edited the brief',
+    'Edited the purpose or questions', 'Changed'
 );
 """
 
@@ -239,9 +240,14 @@ class InvestigationHistoryStore:
         return int(status.split()[-1])
 
     async def list_steps(self, investigation_id: str) -> list[HistoryStepSummary]:
+        return [step for step, _ in await self.list_steps_by(investigation_id)]
+
+    async def list_steps_by(self, investigation_id: str) -> list[tuple[HistoryStepSummary, str]]:
+        """Each step, as `list_steps` gives it, with who made it (FS7: the case's History names
+        them)."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT id, label, created_at "
+                "SELECT id, label, created_at, created_by "
                 "FROM investigation_history WHERE investigation_id = $1 "
                 "ORDER BY seq ASC, created_at ASC",
                 investigation_id,
@@ -250,10 +256,40 @@ class InvestigationHistoryStore:
         # upgrade an old instance can still write a numbered label after `relabel` has run.
         shown = [row["label"] if row["label"] in _SHOWN_LABELS else CHANGED for row in rows]
         return [
-            HistoryStepSummary(
-                **{**dict(row), "label": label, "restorable": label not in NOT_RESTORABLE}
+            (
+                HistoryStepSummary(
+                    id=row["id"],
+                    label=label,
+                    created_at=row["created_at"],
+                    restorable=label not in NOT_RESTORABLE,
+                ),
+                row["created_by"],
             )
             for row, label in zip(rows, shown, strict=True)
+        ]
+
+    async def steps_holding(
+        self, investigation_id: str, node_id: str
+    ) -> list[tuple[str, datetime, bool]]:
+        """FC4 (ADR-112 Amendment 15, decision 1): for each of the case's steps that holds a canvas,
+        in order, its shown label, when, and whether its snapshot holds `node_id`. One item's
+        membership is all that is read of each snapshot (`nodes @> [{"id": …}]`, never a body), so
+        it tells a reader who may see that item nothing of any other. A step with no snapshot (an
+        edit to the brief) is left out: it never changed the canvas."""
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT label, created_at, "
+                "nodes @> jsonb_build_array(jsonb_build_object('id', $2::text)) AS held "
+                "FROM investigation_history WHERE investigation_id = $1 "
+                "ORDER BY seq ASC, created_at ASC",
+                investigation_id,
+                node_id,
+            )
+        shown = [row["label"] if row["label"] in _SHOWN_LABELS else CHANGED for row in rows]
+        return [
+            (label, row["created_at"], bool(row["held"]))
+            for row, label in zip(rows, shown, strict=True)
+            if label not in NOT_RESTORABLE
         ]
 
     async def last_seq(self, investigation_id: str) -> int:

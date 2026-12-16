@@ -29,15 +29,13 @@
  * finds nothing in the real one (BD17, rule 15).
  */
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { Express } from "express";
 import { afterEach, describe, expect, it } from "vitest";
 import { FOOTER_HREFS, FOOTER_TEXTS } from "../support/footerStops.js";
-import { FRAME_READS, GLASS_PLACE_HREFS, GLASS_PLACE_STOPS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS, GLASS_PLACE_HREFS, GLASS_PLACE_STOPS } from "../support/frameRead.js";
 import { utcStampOf } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
@@ -45,6 +43,7 @@ import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { BOARDS_WORDS, CENSUS, MAY_BE_ABSENT, NOT_SENT, REQUIRED, boardHref, boardView, boardsHref, limitView, listView } from "../../server/views/boardsWords.js";
 import { CASES_WORDS } from "../../server/views/casesWords.js";
+import { casePartLinks } from "../../server/views/casePartsWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
@@ -53,6 +52,9 @@ import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { NOT_FOUND_BOARD, NOT_FOUND_CASE, UNKNOWN_BEARER, boardOf, boardsConduit, openedOf, rightRefusal } from "./boardsConduit.js";
 import type { Board, BoardsConduit, BoardsConduitOptions, Item, Link, Reader } from "./boardsConduit.js";
 import { sharedPackageEntries } from "../../scripts/sharedEntries.mjs";
+import { closedAddress } from "./pageChecks.js";
+import { withoutCaseBar } from "../support/caseBar.js";
+import { saidTwice, withVisibleCaptions } from "../support/saidTwice.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CORE = join(PAGES_DIR, "..", "..");
@@ -144,7 +146,7 @@ interface WorldOptions extends Partial<Omit<BoardsConduitOptions, "readers">> {
   as?: string;
   rights?: string[];
   levels?: string[];
-  tree?: "govuk" | "default";
+  tree?: "govuk";
   conduitUrl?: string;
   unknownBearer?: boolean;
 }
@@ -158,7 +160,7 @@ async function world(options: WorldOptions = {}): Promise<World> {
     token,
     id: options.as ?? ALEX,
     unit: UNIT,
-    rights: options.rights ?? ["investigate", "draw_on_boards"],
+    rights: options.rights ?? ["investigate", "submit_data"],
     cases: options.levels ?? [CASE, "c-other", "c-elsewhere"],
     clearance: "OFFICIAL-SENSITIVE",
   };
@@ -187,17 +189,10 @@ const calls = (c: BoardsConduit): string[] => c.calls.map((call) => `${call.meth
 const listCall = (caseId = CASE): string => `GET /v1/investigations/${encodeURIComponent(caseId)}/boards`;
 const boardCall = (boardId: string, caseId = CASE): string => `GET /v1/investigations/${encodeURIComponent(caseId)}/boards/${encodeURIComponent(boardId)}`;
 
-async function closedAddress(): Promise<string> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return `http://127.0.0.1:${port}`;
-}
-
 // ------------------------------------------------------------------------------------------------ reading a page
 
-const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
+// The case bar is the frame's, as the sign-out is (0.7.5 batch 8): this page's own checks are of its own content.
+const strip = (html: string): string => withoutCaseBar(html).replace(/<!--[\s\S]*?-->/g, "");
 const attr = (tag: string, name: string): string | undefined => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 const withoutNonce = (html: string): string => html.replace(/nonce="[^"]*"/g, 'nonce="N"');
 const unescape = (s: string): string => s.replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"');
@@ -334,9 +329,12 @@ const hiddenProblems = (html: string): string[] =>
   [/\b4 drawn items\b/, /\b4\b/, /withheld|cannot see|may not see|not shown to you|hidden/i].filter((re) => re.test(mainText(html))).map((re) => `the page says ${re}`);
 /** The two hidden fields a write's form holds (slice GG4c): the anti-forgery token and which write it is. Only these two, as written,
  * are set aside: any other hidden field is read with the rest. And the address of a drawing link to one of the reader's own items (slice
- * GG4d: an item's id travels in a link's query, as a board's does, never in text): only that attribute, as written, is set aside. */
-const FORM_FIELDS = /<input type="hidden" name="_csrf" value="[A-Za-z0-9_-]+">|<input type="hidden" name="action" value="(?:make|share|delete)">| href="\/cases\/boards\?case=[^"&]+&amp;board=[^"&]+&amp;(?:change|withdraw|picture)=[^"&]+"/g;
-const neverProblems = (html: string): string[] => NEVER.filter((word) => mainOf(html).replace(FORM_FIELDS, "").includes(word)).map((word) => `the page shows ${JSON.stringify(word)}`);
+ * GG4d: an item's id travels in a link's query, as a board's does, never in text): only that attribute, as written, is set aside. FE3 (R94)
+ * adds the creator's Arrange form and the drop's picture form, whose `action` fields are set aside as GG4c's are, with the drop form's
+ * empty `node` (the module fills it) and the `hidden` attribute on the two parts only a script shows, each as written. */
+const FORM_FIELDS =
+  /<input type="hidden" name="_csrf" value="[A-Za-z0-9_-]+">|<input type="hidden" name="action" value="(?:make|share|delete|arrange|upload-picture)">|<input type="hidden" name="node" value="">|<p class="board-hint" id="board-hint" hidden>|<section class="board-drop" id="board-drop" hidden aria-labelledby="board-drop-title">| href="\/cases\/boards\?case=[^"&]+&amp;board=[^"&]+&amp;(?:change|withdraw|picture)=[^"&]+"/g;
+const neverProblems = (html: string): string[] => NEVER.filter((word) => mainOf(withoutCaseBar(html)).replace(FORM_FIELDS, "").replace(/\sclass="[^"]*"/g, "").includes(word)).map((word) => `the page shows ${JSON.stringify(word)}`);
 
 // ------------------------------------------------------------------------------------------------ what the page should draw
 
@@ -523,7 +521,7 @@ const callProblems = (made: string[], want: string[]): string[] => (JSON.stringi
 
 // ------------------------------------------------------------------------------------------------ the sources
 
-const SOURCES = ["server/boards.ts", "server/views/boardsWords.ts", "server/views/boardPicture.ts", "tree-govuk/boards.njk", "tree-govuk/board-picture.njk"];
+const SOURCES = ["server/boards.ts", "server/views/boardsWords.ts", "server/views/boardPicture.ts", "views/boards.njk", "views/boards/list.njk", "views/boards/board.njk", "views/boards/forms.njk", "views/boards/pages.njk", "views/board-picture.njk"];
 const sourcesOfThePage = (): { name: string; text: string }[] => SOURCES.map((name) => ({ name, text: read(PAGES_DIR, name) }));
 const withoutComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\/|\/\/.*$|\{#[\s\S]*?#\}/gm, "");
 /** The page does not choose what is drawn: no call in its code removes, cuts, sorts or turns a row round (decision 5). The census's own
@@ -552,7 +550,7 @@ const sampleOptions: BoardsConduitOptions = { readers: [sampleReader], cases: CA
 const listBody = (): Record<string, unknown>[] => ALEXS.map((id) => boardOf(boardById(id), sampleReader, sampleOptions));
 const openedBody = (): Record<string, unknown> => JSON.parse(JSON.stringify(openedOf(boardById("b-quay"), sampleReader, sampleOptions, UNIT))) as Record<string, unknown>;
 /** The cap's refusal as the route sends it (`LimitExceeded`). */
-const limitBody = (): Record<string, unknown> => ({ error: "limit_exceeded", cap_kind: "nodes", cap: 50000, would_be: 50012, options: ["save_as_view", "filter", "promote_to_batch"] });
+const limitBody = (): Record<string, unknown> => ({ error: "limit_exceeded", cap_kind: "nodes", cap: 50000, would_be: 50012, options: ["filter", "promote_to_batch"] });
 const quayView = (body: unknown): unknown => boardView(CASE, "b-quay", body);
 
 type Json = Record<string, unknown>;
@@ -582,7 +580,6 @@ const OTHER: Record<string, Record<string, unknown>> = {
     grading_grades: null,
     // The sample's reader may not draw (`sampleReader`): the other value is true, which draws the share and the delete.
     may_draw: true,
-    may_promote: true,
   },
   Node: {
     id: "n-owner-2",
@@ -630,7 +627,7 @@ const OTHER: Record<string, Record<string, unknown>> = {
   DrawnAssertion: { provenance_class: "analyst_guessed", item_id: "i-other", asserted_by: "acct-other", board_id: "b-other", case_id: "c-other", label: "Another label", grading: OTHER_GRADING, original_grading: OTHER_GRADING, source_note: "Another note", source_document: "doc-another", icon: "anchor" },
   Grading: { scheme: "3x5x2", source: "C", intelligence: "4", handling: "P" },
   Handling: { classification: "OFFICIAL", handling_code: "H9", action_code: "act", sanitisation_code: "san", originator: "unit-o", owning_unit: "unit-p", review_date: "2027-01-01", legal_basis: "a basis" },
-  LimitExceeded: { error: "conflict", cap_kind: "edges", cap: 250000, would_be: 250031, options: ["promote_to_batch", "filter", "save_as_view"] },
+  LimitExceeded: { error: "conflict", cap_kind: "edges", cap: 250000, would_be: 250031, options: ["promote_to_batch", "filter"] },
 };
 
 interface Bodies {
@@ -759,16 +756,29 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
     const res = await getAs(w, listOf());
     expect(res.status).toBe(200);
     expect(listProblems(res.text, w, ALEXS)).toEqual([]);
+    // Hand-off 030 (p31): the caption repeats the heading, so it is for a screen reader alone.
+    expect(/<caption class="[^"]*govuk-visually-hidden/.test(res.text), "the list's caption is drawn once, as the heading").toBe(true);
     expect(headings(mainOf(res.text))[0]).toEqual({ level: 1, text: BOARDS_WORDS.listTitle });
     expect(neverProblems(res.text)).toEqual([]);
     // The route's own count: the quay board has four drawn items, one hidden from Alex by its marking; three are said, never four.
     expect(tableCalled(res.text, BOARDS_WORDS.caption)?.rows.map((r) => r.cells[2])).toEqual(["3 drawn items", "0 drawn items", "1 drawn item"]);
-    expect([BOARDS_WORDS.shared, BOARDS_WORDS.private]).toEqual(["Shared with the case", "Only you"]);
+    expect([BOARDS_WORDS.shared, BOARDS_WORDS.private]).toEqual(["Visible to everyone in the case", "Visible only to you"]);
     // How a board began is not said: the route's `start` says only whether a reference the reader may see is on it (`Boards.wire`).
-    expect(BOARDS_WORDS.columns).toEqual(["Board", "Shared", "Drawn items", "Made"]);
+    expect(BOARDS_WORDS.columns).toEqual(["Board", "Who can see it", "Drawn items", "Made"]);
     expect(mainText(res.text)).not.toMatch(/From a selection|From a view|Blank/);
     // The way back is the case's own page.
     expect(focusable(res.text).map((s) => s.href)).toContain(`/cases?case=${CASE}`);
+  });
+
+  it("BD18 (039 A1): the list says its heading once: the caption of its table is said to a screen reader alone", async () => {
+    const w = await world();
+    const res = await getAs(w, listOf());
+    expect(res.status).toBe(200);
+    expect(saidTwice(res.text)).toEqual([]);
+    // Rule 15: the same function finds it when the real page's caption is drawn to the eye.
+    const planted = withVisibleCaptions(res.text);
+    expect(planted).not.toBe(res.text);
+    expect(saidTwice(planted)).toEqual([`“${BOARDS_WORDS.listTitle}” is said 2 times`]);
   });
 
   it("BD2: a case with no board the reader may see is told so in one sentence, with no table, and a way back to the case", async () => {
@@ -777,7 +787,7 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
     expect(res.status).toBe(200);
     expect(emptyListProblems(res.text)).toEqual([]);
     expect(BOARDS_WORDS.noBoards).toBe("No boards in this case yet.");
-    expect(focusable(res.text).map((s) => s.href ?? s.text)).toEqual(["#main", ...GLASS_PLACE_HREFS, "Sign out", "/account", `/cases?case=${CASE}`, "/", ...FOOTER_HREFS]);
+    expect(focusable(res.text).map((s) => s.href ?? s.text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", `/cases?case=${CASE}`, "/", ...FOOTER_HREFS]);
   });
 
   it("BD3: one board draws its facts, then its drawn items, its loaded items and its links, each in the Conduit's order", async () => {
@@ -802,12 +812,9 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
     expect(loadedRows.map((r) => r.head)).toEqual([`Morning Star ${BOARDS_WORDS.loadedNote}`, `Rowan Hale ${BOARDS_WORDS.loadedNote}`]);
     expect(BOARDS_WORDS.loadedNote).toBe("A dataset this case reads: a live reference, not editable here");
     expect(neverProblems(res.text)).toEqual([]);
-    // The item's name is the React board's rule: the same keys, in the same order, and the same name for an item with none.
-    const react = read(CORE, "apps", "workspace", "src", "boards", "boardModel.ts");
-    expect(react).toContain('const NAME_KEYS = ["name", "family_name", "value_normalised", "account_number", "title"] as const;');
+    // The item's name is the React board's rule (the React workspace went in 0.7.5 slice D3): the same keys, in the same order.
     expect(read(PAGES_DIR, "server", "views", "boardsWords.ts")).toContain('const NAME_KEYS = ["name", "family_name", "value_normalised", "account_number", "title"] as const;');
     for (const line of ['if (key === "family_name" && typeof given === "string" && given.trim()) return `${given} ${value}`;', "return `Unnamed ${node.type}`;", 'if (edge.type === "SAME_AS") return "same as";', 'if (edge.type === "NOT_SAME_AS") return "not the same as";', 'return edge.type.toLowerCase().replaceAll("_", " ");']) {
-      expect(react, line).toContain(line);
       expect(read(PAGES_DIR, "server", "views", "boardsWords.ts"), line).toContain(line);
     }
     const unnamed = await world({ items: ITEMS.map((i) => (i.id === "n-vessel" ? { ...i, properties: {} } : i)) });
@@ -895,10 +902,18 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
       expect(refusalProblems(res, unknown), query).toEqual([]);
       expect(calls(w.conduit), query).toEqual([]);
     }
-    // A reader without the right to investigate: the same page, for the list and for a board; and any other 4xx but a 401 and the cap's.
+    // A reader without the right to investigate: since 0.7.5 (batch 3, REQ-044; the F1 look's finding 3) the right is said, with whom to
+    // ask, and never the missing page; the route checks the right before the case, so a case that does not exist is told the same, and
+    // nothing more is asked (boards-rights.test.ts RR1 and RR2 hold the words). Any other 4xx but a 401 and the cap's stays the 404.
     const unrighted = await world({ rights: [] });
-    const unknown2 = await getAs(unrighted, NOWHERE);
-    for (const path of [listOf(), boardOfPath("b-quay")]) expect(refusalProblems(await getAs(unrighted, path), unknown2), path).toEqual([]);
+    for (const path of [listOf(), boardOfPath("b-quay"), listOf("c-no-such-case")]) {
+      unrighted.conduit.calls.splice(0);
+      const res = await getAs(unrighted, path);
+      expect(res.status, path).toBe(403);
+      expect(mainText(res.text), path).toContain("You need the right to investigate. Ask an administrator to give it to you.");
+      // The refusal, then the way back's read of the person's rights (`wayBack.ts`; true whatever the case).
+      expect(calls(unrighted.conduit), path).toHaveLength(2);
+    }
     for (const status of [403, 404, 409, 422]) {
       const w3 = await world({ list_answer: { status, body: { detail: "refused" } }, board_answer: { status, body: { error: "not_the_boards_creator" } } });
       const unknown3 = await getAs(w3, NOWHERE);
@@ -966,7 +981,7 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
     expect(byLinks.status).toBe(409);
     expect(tooLargeProblems(byLinks.text)).toEqual([]);
     expect(mainText(byLinks.text)).toContain("Too many to show: 3 links against a limit of 2.");
-    expect(limitView({ error: "limit_exceeded", cap_kind: "edges", cap: 250000, would_be: 250001, options: ["save_as_view", "filter", "promote_to_batch"] })?.says).toBe(
+    expect(limitView({ error: "limit_exceeded", cap_kind: "edges", cap: 250000, would_be: 250001, options: ["filter", "promote_to_batch"] })?.says).toBe(
       "Too many to show: 250,001 links against a limit of 250,000. Nothing of the board is shown.",
     );
   });
@@ -974,11 +989,12 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
   it("BD9: the Conduit is asked as the person, each route exactly once per render, nothing of the browser's, no write, nothing unsigned", async () => {
     const w = await world();
     await getAs(w, listOf()).set("Origin", "http://example.invalid").set("Referer", "http://example.invalid/x");
-    expect(callProblems(calls(w.conduit), [listCall(), "GET /v1/me/rights", ...FRAME_READS])).toEqual([]);
+    // No saved view is read: a new board starts blank (FC1, C-0154 Q1 (a)).
+    expect(callProblems(calls(w.conduit), [listCall(), "GET /v1/me/rights", ...CASE_FRAME_READS])).toEqual([]);
     w.conduit.calls.splice(0);
     await getAs(w, boardOfPath("b-quay")).set("Origin", "http://example.invalid");
     // Since GG4f1 a board also reads its matches, the case's drawn watches and the person's own id, once each, after the board.
-    expect(callProblems(calls(w.conduit), [boardCall("b-quay"), `${boardCall("b-quay")}/matches`, `GET /v1/investigations/${CASE}/drawn-watches`, "GET /v1/me", `${boardCall("b-quay")}/pictures`, `${boardCall("b-quay")}/promotions`, ...FRAME_READS])).toEqual([]);
+    expect(callProblems(calls(w.conduit), [boardCall("b-quay"), `${boardCall("b-quay")}/matches`, `GET /v1/investigations/${CASE}/drawn-watches`, "GET /v1/me", `${boardCall("b-quay")}/pictures`, `${boardCall("b-quay")}/promotions`, `GET /v1/investigations/${CASE}/submissions`, `GET /v1/investigations/${CASE}/documents`, ...CASE_FRAME_READS])).toEqual([]);
     for (const call of w.conduit.calls) {
       expect(call.headers["authorization"]).toBe(`Bearer ${w.reader.token}`);
       for (const header of ["cookie", "origin", "referer", "x-csrf-token", "x-forwarded-for"]) expect(call.headers[header], header).toBeUndefined();
@@ -1042,7 +1058,7 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
         tried += 1;
       }
     }
-    expect(tried).toBe(80);
+    expect(tried).toBe(79); // BoardOpened.may_promote went with the Promote… sheet (FC8)
     // A field that may be absent from what is sent is not required, and is still read strictly when it is there.
     expect(MAY_BE_ABSENT).toEqual(["Provenance.drawn", "Provenance.gazetteer"]);
     expect(NOT_SENT).toEqual(["Edge.weight_components"]);
@@ -1146,7 +1162,7 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
     expect(empty.status).toBe(200);
     expect(mainText(empty.text)).toContain("No items are shown on this board.");
     expect(mainOf(empty.text)).not.toMatch(/<table|<caption|<th\b/);
-    expect(focusable(empty.text).map((s) => s.href ?? s.text)).toEqual(["#main", ...GLASS_PLACE_HREFS, "Sign out", "/account", listOf(), "/", ...FOOTER_HREFS]);
+    expect(focusable(empty.text).map((s) => s.href ?? s.text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", `/cases/documents?case=${CASE}`, `/cases/submitted?case=${CASE}`, listOf(), "/", ...FOOTER_HREFS]);
     // The shared board: one drawn item, nothing loaded, no link.
     const shift = await getAs(w, boardOfPath("b-shift"));
     expect(boardProblems(shift.text, w, "b-shift")).toEqual([]);
@@ -1168,12 +1184,13 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
     expect(structureProblems(list.text)).toEqual([]);
     expect(structureProblems(one.text)).toEqual([]);
     const hrefs = (html: string): (string | undefined)[] => focusable(html).map((s) => s.href ?? s.text);
-    expect(hrefs(list.text)).toEqual(["#main", ...GLASS_PLACE_HREFS, "Sign out", "/account", ...ALEXS.map((id) => boardOfPath(id)), `/cases?case=${CASE}`, "/", ...FOOTER_HREFS]);
-    expect(hrefs(one.text)).toEqual(["#main", ...GLASS_PLACE_HREFS, "Sign out", "/account", listOf(), "/", ...FOOTER_HREFS]);
-    expect(focusable(list.text).map((s) => s.text).slice(-4)).toEqual([BOARDS_WORDS.toCase, BOARDS_WORDS.back, ...FOOTER_TEXTS]);
-    expect(focusable(one.text).map((s) => s.text).slice(3 + GLASS_PLACE_HREFS.length)).toEqual([BOARDS_WORDS.toBoards, BOARDS_WORDS.back, ...FOOTER_TEXTS]);
-    // The fifth second-level heading is GG4f1's *Looks like a loaded item*, the sixth GG4f3's *Promotions from this board*.
-    expect(headings(mainOf(one.text)).map((h) => h.level)).toEqual([1, 2, 2, 2, 2, 2, 2]);
+    expect(hrefs(list.text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", ...ALEXS.map((id) => boardOfPath(id)), `/cases?case=${CASE}`, "/", ...FOOTER_HREFS]);
+    expect(hrefs(one.text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", `/cases/documents?case=${CASE}`, `/cases/submitted?case=${CASE}`, listOf(), "/", ...FOOTER_HREFS]);
+    expect(focusable(list.text).map((s) => s.text).slice(-(2 + FOOTER_TEXTS.length))).toEqual([BOARDS_WORDS.toCase, BOARDS_WORDS.back, ...FOOTER_TEXTS]);
+    expect(focusable(one.text).map((s) => s.text).slice(4 + GLASS_PLACE_HREFS.length)).toEqual(["All the case's documents", "Open Submitted data", BOARDS_WORDS.toBoards, BOARDS_WORDS.back, ...FOOTER_TEXTS]);
+    // The name, About, Suggested from documents, Your board (with its Added on this board under it), then the folded tables' five: the
+    // drawn, the loaded, the links, GG4f1's *Looks like a loaded item* and GG4f3's *Promotions from this board*.
+    expect(headings(mainOf(one.text)).map((h) => h.level)).toEqual([1, 2, 2, 2, 3, 2, 2, 2, 2, 2]);
   });
 
   it("BD15: with scripts off both pages are whole: no script but the data block, no handler, no inline style", async () => {
@@ -1188,15 +1205,7 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
     expect(scriptsOffProblems((await getAs(capped, boardOfPath("b-quay"))).text)).toEqual([]);
   });
 
-  it("BD16: the GOV.UK tree serves the page and the Default tree does not; the lists name it; the case links to it; its words are British", async () => {
-    const w = await world({ tree: "default" });
-    const unknown = await getAs(w, NOWHERE);
-    for (const path of [listOf(), boardOfPath("b-quay")]) {
-      const res = await getAs(w, path);
-      expect(res.status, path).toBe(404);
-      expect(withoutNonce(res.text)).toBe(withoutNonce(unknown.text));
-    }
-    expect(calls(w.conduit)).toEqual([]);
+  it("BD16: the GOV.UK tree serves the page; the lists name it; the case links to it; its words are British", async () => {
     const page = PAGES.find((p) => p.path === PATH);
     expect(page?.id).toBe("drawing-boards");
     expect(page?.trees).toEqual(["govuk"]);
@@ -1205,8 +1214,9 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
     expect(boardsHref(CASE)).toBe(listOf());
     expect(boardHref(CASE, "b-quay")).toBe(boardOfPath("b-quay"));
     // The case's own page links to its boards (Scenario CS's page; its own test pins the stops).
-    expect(read(PAGES_DIR, "tree-govuk", "cases.njk")).toContain("{{ view.boards }}");
-    expect(CASES_WORDS.boards).toBe("Drawing boards in this case");
+    // Slice C1: the link is one of the case's pages, drawn from `casePartsWords.ts` and the pages served (`case-parts.test.ts`).
+    expect(casePartLinks(CASE, new Set(["/cases/boards"])).flatMap((g) => g.links)).toEqual([expect.objectContaining({ href: boardsHref(CASE), text: "Whiteboards in this case" })]);
+    expect(CASES_WORDS.boards).toBe("Whiteboards in this case");
     const sources = sourcesOfThePage();
     for (const s of sources) expect([...withoutComments(s.text).matchAll(new RegExp(AMERICAN.source, "gi"))].map((m) => m[0]), s.name).toEqual([]);
     expect(choosingProblems(sources)).toEqual([]);
@@ -1223,17 +1233,19 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
       const real = (await getAs(w, listOf())).text;
       expect(listProblems(real, w, ALEXS)).toEqual([]);
       expect(structureProblems(real)).toEqual([]);
-      const rowsOf = (html: string): string[] => [...(/<tbody>([\s\S]*?)<\/tbody>/.exec(html)?.[1] ?? "").matchAll(/<tr>[\s\S]*?<\/tr>/g)].map((m) => m[0]);
+      const rowsOf = (html: string): string[] => [...(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(html)?.[1] ?? "").matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)].map((m) => m[0]);
       const rows = rowsOf(real);
       expect(rows).toHaveLength(3);
-      const withRows = (next: string[]): string => real.replace(rows.join("\n"), next.join("\n"));
+      // The table's body as served (the pack's table puts its own spacing between rows), with the rows given in its place.
+      const body = /<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(real)?.[1] as string;
+      const withRows = (next: string[]): string => real.replace(body, next.join("\n"));
       const plants: [string, string][] = [
         // The page counting the opened board's nodes (five: three drawn, two loaded) in place of the route's `drawn`.
         ["the opened board's nodes counted in place of drawn", real.replace(">3 drawn items<", ">5 drawn items<")],
         ["a board added from a second read", withRows([...rows, (rows[0] as string).replace("Quay sketch", "Blake&#39;s private board")])],
         ["a row skipped", withRows([rows[0] as string, rows[2] as string])],
         ["the rows sorted by name", withRows([rows[1] as string, rows[2] as string, rows[0] as string])],
-        ["shared said in other words", real.replace(">Shared with the case<", ">Shared<")],
+        ["shared said in other words", real.replace(">Visible to everyone in the case<", ">Shared<")],
         ["headings with no rows", withRows([])],
       ];
       for (const [label, html] of plants) {
@@ -1247,12 +1259,12 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
       const real = (await getAs(w, boardOfPath("b-quay"))).text;
       expect(boardProblems(real, w, "b-quay")).toEqual([]);
       expect(boardProblems(real.replace(">A11 (5x5x5)<", "><"), w, "b-quay")).not.toEqual([]);
-      expect(boardProblems(real.replace(/(Unknown male “Tall”[\s\S]*?<td>Person<\/td><td>)OFFICIAL/, "$1"), w, "b-quay")).not.toEqual([]);
+      expect(boardProblems(real.replace(/(Unknown male “Tall”[\s\S]*?<td\b[^>]*>Person<\/td>\s*<td\b[^>]*>)OFFICIAL/, "$1"), w, "b-quay")).not.toEqual([]);
       // A link's end looked up outside the route's items: the end said by an identifier, or as unknown.
-      expect(boardProblems(real.replace(/(<td>KNOWS<\/td><td>Unknown male “Tall”<\/td><td>)Rowan Hale/, "$1n-owner"), w, "b-quay")).not.toEqual([]);
-      expect(boardProblems(real.replace(/(<td>KNOWS<\/td><td>Unknown male “Tall”<\/td><td>)Rowan Hale/, "$1An item you cannot see"), w, "b-quay")).not.toEqual([]);
+      expect(boardProblems(real.replace(/(<td\b[^>]*>KNOWS<\/td>\s*<td\b[^>]*>Unknown male “Tall”<\/td>\s*<td\b[^>]*>)Rowan Hale/, "$1n-owner"), w, "b-quay")).not.toEqual([]);
+      expect(boardProblems(real.replace(/(<td\b[^>]*>KNOWS<\/td>\s*<td\b[^>]*>Unknown male “Tall”<\/td>\s*<td\b[^>]*>)Rowan Hale/, "$1An item you cannot see"), w, "b-quay")).not.toEqual([]);
       // A link drawn twice.
-      const linkRow = /<tr><th scope="row">Seen with<\/th>[\s\S]*?<\/tr>/.exec(real)?.[0] as string;
+      const linkRow = /<tr\b[^>]*>\s*<th scope="row"[^>]*>Seen with<\/th>[\s\S]*?<\/tr>/.exec(real)?.[0] as string;
       expect(linkRow).toBeDefined();
       expect(boardProblems(real.replace(linkRow, `${linkRow}\n${linkRow}`), w, "b-quay")).not.toEqual([]);
       // A hidden item said, as a count, a row or a line.
@@ -1260,6 +1272,9 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
       expect(hiddenProblems(real.replace("</main>", "<p>Some items are withheld from you.</p></main>"))).not.toEqual([]);
       expect(neverProblems(real.replace("</main>", "<p>1 item is hidden from you</p></main>"))).not.toEqual([]);
       expect(neverProblems(real.replace("White van", "Hidden informant"))).not.toEqual([]);
+      // FE3: only its own fields, as written, are set aside: a hidden field or a hidden part of another shape is still read.
+      expect(neverProblems(real.replace("</main>", '<input type="hidden" name="node" value="d-x"></main>'))).not.toEqual([]);
+      expect(neverProblems(real.replace("</main>", '<p class="board-note" hidden>x</p></main>'))).not.toEqual([]);
       // A document said by its identifier, or by its kind.
       for (const said of ["doc-photo-7", "A document of the case"]) {
         const planted = real.replace(">B21 (5x5x5)<", `>${said}<`);
@@ -1277,12 +1292,12 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
       const w = await sourceWorld();
       const real = (await getAs(w, boardOfPath("b-sources"))).text;
       expect(sourceProblems(real)).toEqual([]);
-      const inCell = (said: string): string => real.replace("<td>OFFICIAL</td>", `<td>${said}</td>`);
+      const inCell = (said: string): string => real.replace('<td class="govuk-table__cell">OFFICIAL</td>', `<td class="govuk-table__cell">${said}</td>`);
       for (const value of NOTES_AND_DOCUMENTS) expect(sourceProblems(inCell(value)), value).toContain(`the page holds ${JSON.stringify(value)}`);
       // Anywhere in the whole HTML, not only in a table: a title, an attribute.
       expect(sourceProblems(real.replace("<table", '<table data-from="doc-pilot-log"'))).toContain('the page holds "doc-pilot-log"');
       for (const said of ["No note given", "Source note", "A dataset this case reads"]) expect(sourceProblems(inCell(said)), said).not.toEqual([]);
-      const header = real.replace('<th scope="col">Grading</th>', '<th scope="col">Grading</th><th scope="col">Source note</th>');
+      const header = real.replace('<th scope="col" class="govuk-table__header">Grading</th>', '<th scope="col" class="govuk-table__header">Grading</th><th scope="col">Source note</th>');
       expect(header).not.toBe(real);
       expect(sourceProblems(header)).toContain('the table "Drawn items on this board" says "Source"');
       expect(sourceProblems(real.replace(`>${BOARDS_WORDS.linksCaption}</caption>`, ">Links</caption>"))).not.toEqual([]);
@@ -1293,7 +1308,7 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
       const unknown = await getAs(w, NOWHERE);
       const refused = await getAs(w, boardOfPath("b-blake"));
       expect(refusalProblems(refused, unknown)).toEqual([]);
-      expect(refusalProblems({ status: 404, text: refused.text.replace("That page could not be found.", "This board is not shared with you.") }, unknown)).not.toEqual([]);
+      expect(refusalProblems({ status: 404, text: refused.text.replace("If you typed the web address, check it is correct.", "This board is not shared with you.") }, unknown)).not.toEqual([]);
       expect(refusalProblems({ status: 403, text: refused.text }, unknown)).not.toEqual([]);
       expect(refusalProblems({ status: 404, text: refused.text.replace("</main>", "<p>board_not_found</p></main>") }, unknown)).not.toEqual([]);
       expect(neverProblems(refused.text.replace("</main>", "<p>This board is not shared with you</p></main>"))).not.toEqual([]);
@@ -1335,7 +1350,7 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
       expect(structureProblems(real.replace(/<caption[^>]*>[^<]*<\/caption>/, ""))).not.toEqual([]);
       expect(structureProblems(real.replace('scope="row"', ""))).not.toEqual([]);
       expect(structureProblems(real.replace("</h1>", "</h1><h3>Skipped</h3>"))).not.toEqual([]);
-      const hrefs = focusable(real.replace('<a class="skip-link" href="#main">Skip to main content</a>', "")).map((s) => s.href);
+      const hrefs = focusable(real.replace('<a href="#main" class="govuk-skip-link" data-module="govuk-skip-link">Skip to main content</a>', "")).map((s) => s.href);
       expect(hrefs[0]).not.toBe("#main");
       expect(scriptsOffProblems(real.replace("</main>", '<script src="/x.js"></script></main>'))).not.toEqual([]);
       expect(scriptsOffProblems(real.replace("<table", '<table style="color: red"'))).not.toEqual([]);
@@ -1351,9 +1366,10 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
       // Neither source field changes any page (until GG4b).
       expect(await censusProblems(moved("DrawnAssertion", "source_note", "drawn"))).toEqual(["DrawnAssertion.source_note is drawn but changes no page that is still drawn"]);
       expect(await censusProblems(moved("DrawnAssertion", "source_document", "drawn"))).toEqual(["DrawnAssertion.source_document is drawn but changes no page that is still drawn"]);
-      // A board's positions are drawn in its picture (GG4e1), so naming them as left out is red; the item ids stay left out.
+      // A board's positions are drawn in its picture (GG4e1), so naming them as left out is red; the item ids are drawn too (where each drawn item stands is read by them); the grading scheme stays left out.
       expect(await censusProblems(moved("BoardOpened", "layout", "left"))).toEqual(["BoardOpened.layout is left out but changes the page"]);
-      expect(await censusProblems(moved("BoardOpened", "items", "drawn"))).toEqual(["BoardOpened.items is drawn but changes no page that is still drawn"]);
+      expect(await censusProblems(moved("BoardOpened", "items", "left"))).toEqual(["BoardOpened.items is left out but changes the page"]);
+      expect(await censusProblems(moved("BoardOpened", "grading_scheme", "drawn"))).toEqual(["BoardOpened.grading_scheme is drawn but changes no page that is still drawn"]);
       expect(await censusProblems(moved("Grading", "handling", "left"))).toEqual(["Grading.handling is left out but changes the page"]);
       expect(await censusProblems(moved("Board", "drawn", "left"))).toEqual(["Board.drawn is left out but changes the page"]);
       // A field the page only checks, claimed as drawn (the review of 25 November: a refusal is not a drawing); a drawn one claimed as checked.
@@ -1368,8 +1384,8 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
       const planted = (name: string, change: (text: string) => string): { name: string; text: string }[] => sources.map((s) => (s.name === name ? { ...s, text: change(s.text) } : s));
       expect(choosingProblems(planted("server/views/boardsWords.ts", (t) => `${t}\nconst x = [].sort();\n`))).not.toEqual([]);
       expect(choosingProblems(planted("server/views/boardsWords.ts", (t) => `${t}\nconst y = [1].slice(0, 1);\n`))).not.toEqual([]);
-      expect(choosingProblems(planted("tree-govuk/boards.njk", (t) => t.replace("in view.rows %}", 'in view.rows | sort(attribute="name") %}')))).not.toEqual([]);
-      expect(choosingProblems(planted("tree-govuk/boards.njk", (t) => t.replace("in view.links %}", 'in view.links | reject("odd") %}')))).not.toEqual([]);
+      expect(choosingProblems(planted("views/boards/list.njk", (t) => t.replace("in view.rows %}", 'in view.rows | sort(attribute="name") %}')))).not.toEqual([]);
+      expect(choosingProblems(planted("views/boards/board.njk", (t) => t.replace("in view.links %}", 'in view.links | reject("odd") %}')))).not.toEqual([]);
     });
 
     it("BD17: the fixture Conduit refuses what the real routes refuse, in their order", async () => {
@@ -1388,14 +1404,15 @@ describe("the boards page on the GOV.UK tree (scenario BD)", () => {
       // A route the real Conduit serves and the fixture does not model: never a 404 the real router would not give.
       // Drawing's routes are modelled since GG4d: a GET of the items route is the real router's 405, never a 404.
       expect(await ask(`${base}/b-quay/items`, as)).toEqual({ status: 405, body: { detail: "Method Not Allowed" } });
-      // The matches and the drawn watches are modelled since GG4f1; the case's views and brief are not.
-      expect((await ask(`/v1/investigations/${CASE}/views`, as)).status).toBe(500);
+      // The matches and the drawn watches are modelled since GG4f1, and the list of the case's views since REQ-071 (0.7.5); saving a
+      // view and the brief are not.
+      expect((await ask(`/v1/investigations/${CASE}/views`, { method: "POST", ...as })).status).toBe(500);
       expect((await ask(`/v1/investigations/${CASE}/brief`, as)).status).toBe(500);
       expect(await ask("/v1/boards", as)).toEqual({ status: 404, body: { detail: "Not Found" } });
       // The right is checked before the case's gate and the board, as the route-level dependency runs first.
       expect(await ask(`/v1/investigations/c-no-such-case/boards`, as)).toEqual({ status: 403, body: rightRefusal("investigate") });
       expect(await ask(`${base}/b-no-such-board`, as)).toEqual({ status: 403, body: rightRefusal("investigate") });
-      expect(await ask(base, { method: "POST", ...as })).toEqual({ status: 403, body: rightRefusal("draw_on_boards") });
+      expect(await ask(base, { method: "POST", ...as })).toEqual({ status: 403, body: rightRefusal("submit_data") });
       const w2 = await world();
       const as2 = { headers: { Authorization: `Bearer ${w2.reader.token}` } };
       const ask2 = async (path: string, init: RequestInit = {}): Promise<{ status: number; body: unknown }> => {

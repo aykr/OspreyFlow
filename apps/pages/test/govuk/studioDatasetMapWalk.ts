@@ -10,9 +10,10 @@ import type { Page } from "@playwright/test";
 import type { FakeConduit, Person } from "../support/fakeConduit.js";
 import { CASE_ID, DATASET, DATASET_NAME, caseRow } from "../support/studioWorld.js";
 // (A control is named by its label here, so the dataset select is "Dataset".)
-import { openStudio } from "./studioServer.js";
+import { STRIP_STOPS, leafStopsBut, openStudio, textStops } from "./studioServer.js";
+import { focusThenEnter } from "./focusThenEnter.js";
 
-export const PATH = `/studio/dataset-map?case=${CASE_ID}`;
+export const PATH = `/studio/dataset-map?dataset=${DATASET}`;
 
 const graph = (kinds: string[]): { nodes: { id: string; kind: string }[]; edges: { source: string; target: string }[] } => ({
   nodes: kinds.map((kind, i) => ({ id: `n${i}`, kind })),
@@ -32,32 +33,54 @@ export const MAP_PERSON: Partial<Person> = {
 /** The page's stops in its own order: the frame's (skip link, sign-out, switch, help, the places), then the form's. */
 export const MAP_TAB_ORDER = [
   "a: Skip to main content",
+  "a: Home",
   // The frame (FRM1): the reader's place, the Ingest Studio (HM2), and the account link (SI1); the footer last.
-  "a: Ingest Studio",
-  "button: Sign out",
+  "a: Load data",
+  "a: Search", "input: Search your cases", "button: Search",
   "a: Your account",
-  "select: Dataset",
-  "button: Switch dataset",
-  "summary: Roles, teams and Authors",
-  "a: 1 Model",
-  "a: 2 Sources",
-  "a: 3 Pipelines",
-  "a: 4 Runs",
-  "a: 5 Releases",
-  // The dataset's model, a link to the Model page of this tree (DM10, since slice GS1).
-  "a: 1 Model",
+  "button: Sign out", "a: Load data",
+  // The strip (FE9), first in the main landmark.
+  ...STRIP_STOPS,
+  // One dataset: named in the heading, no switch (batch 1, slice 14).
+  // "Who can work on it", in the dataset line (option B).
+  "a: Who can work on it",
+  // The side navigation (FE9), this page its open leaf.
+  ...textStops(leafStopsBut("Dataset map")),
+  // Data mappings' two tabs: the other tab is a link, the open one is said (Amendment 29).
+  "a: Pipeline editor",
+  // The drawing leads the map (batch 1, slice 4; dfl 001, p59: the prototype's map first, the filter folded after it): each box a
+  // stop, column by column (named here by its text: the box's title, then its drawn words, which are hidden from assistive
+  // technology). Calls and Visits record no file for their sources. Add a pipeline closes the pipelines' column (slice 3), then the
+  // model's types, each not mapped yet (slice 2).
+  // The shared zoom control (ADR-155 decision 6), named here by its text: −, +, fit, full screen.
+  "button: −", "button: +", "button: ⤢", "button: ⛶",
+  // The drawing's own scrolling frame, a named tab stop (hand-off 074), before the boxes it holds.
+  "div: The dataset map, scrolling",
+  "a: Source: File not recorded File not recorded Source",
+  "a: Source: File not recorded File not recorded Source",
+  // Each pipeline's last run, in words (slice 16): neither has run.
+  "a: Pipeline: Calls (draft), not run Calls draft · not run",
+  "a: Pipeline: Visits (deployed), not run Visits deployed · not run",
+  "a: Add a pipeline: start by connecting its source Add a pipeline",
+  "a: Domain model item: Location (location), not mapped yet Location location · not mapped yet",
+  "a: Domain model item: Vehicle (object), not mapped yet Vehicle object · not mapped yet",
+  "a: Domain model item: Person (person), not mapped yet Person person · not mapped yet",
+  // The drawing's twin link to Add a pipeline, with scripts off and for a screen reader.
+  "a: Add a pipeline: start by connecting its source",
+  // The filter, folded after the map and its Detail panel (dfl 001, p59; the filters panel, pattern 9), then the drawing's twin
+  // table in its own scrolling region (izi 042).
+  "summary: Show the pipelines whose name holds",
+  "div: What each pipeline reads and writes",
+  // GS2's section after it: the dataset's model, a link to the Model page of this tree (DM10, since slice GS1), then its table's region.
+  "a: The model: draft and make live",
+  "div: Pipelines loading Harbour prison extract (synthetic)",
   "input: Visits",
   "input: Calls (not deployed)",
   "button: Save the run order",
   // Load this dataset (slice IS6b3): its button, for a person who may run pipelines, and the link to the dataset's loads.
   "button: Load the dataset",
   "a: Loads of this dataset",
-  // The drawn map (slice DM1), after GS2's section: each box a stop, column by column (named here by its text: the box's title,
-  // then its drawn words, which are hidden from assistive technology). Calls and Visits record no file for their sources.
-  "a: Source: File not recorded Source File not recorded",
-  "a: Source: File not recorded Source File not recorded",
-  "a: Pipeline: Calls (draft) Calls draft",
-  "a: Pipeline: Visits (deployed) Visits deployed",
+  // izi 060: the help is on Who can work on it alone; the frame's own parts after the content are the Needs-you note, if any.
   ...FOOTER_TAB_STOPS,
 ];
 
@@ -66,7 +89,8 @@ export async function focusedName(page: Page): Promise<string> {
   return page.evaluate(() => {
     const el = document.activeElement as (HTMLElement & { labels?: NodeListOf<HTMLLabelElement> | null }) | null;
     if (!el || el === document.body) return "(page)";
-    const name = el.labels?.[0]?.textContent ?? el.textContent ?? "";
+    // izi 042: a scrolling table's frame is a named group (cowork 060): its name is its label, not the whole table's text.
+    const name = el.getAttribute("role") === "group" && el.hasAttribute("aria-label") ? (el.getAttribute("aria-label") ?? "") : el.labels?.[0]?.textContent ?? el.textContent ?? "";
     return `${el.tagName.toLowerCase()}: ${name.replace(/\s+/g, " ").trim()}`;
   });
 }
@@ -74,7 +98,7 @@ export async function focusedName(page: Page): Promise<string> {
 /** Tab through the page once, naming each stop by its label, until focus leaves the last. */
 export async function mapTabOrder(page: Page): Promise<string[]> {
   const seen: string[] = [];
-  for (let i = 0; i < 40; i += 1) {
+  for (let i = 0; i < 80; i += 1) {
     await page.keyboard.press("Tab");
     // Two stops may share a name (the Model tab and the model's link): the walk ends when focus leaves the page or comes back
     // round to its first stop.
@@ -158,9 +182,7 @@ export async function drawnBoxesWalk(page: Page, base: string): Promise<void> {
   expect(reached.map(column)).toEqual([...reached.map(column)].sort((a, b) => a - b));
   // Enter on the first pipeline's box follows its link.
   const first = page.locator("figure.dataset-map-drawing [data-key^='pipeline:']").first();
-  await first.focus();
-  await expect(first).toBeFocused();
-  await page.keyboard.press("Enter");
+  await focusThenEnter(page, first);
   await expect(page).toHaveURL(/[?&]chosen=pipeline%3A|[?&]chosen=pipeline:/);
 }
 
@@ -203,7 +225,7 @@ export async function panelWalk(page: Page, base: string): Promise<void> {
   await page.keyboard.press("Enter");
   await expect(page.getByRole("complementary", { name: "Supplier orders" })).toContainText("What happened");
   const close = page.getByRole("complementary", { name: "Supplier orders" }).getByRole("link", { name: "Close", exact: true });
-  for (let i = 0; i < 40 && !(await close.evaluate((b) => b === document.activeElement)); i += 1) await page.keyboard.press("Tab");
+  for (let i = 0; i < 80 && !(await close.evaluate((b) => b === document.activeElement)); i += 1) await page.keyboard.press("Tab");
   await expect(close).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("complementary", { name: "Supplier orders" })).toHaveCount(0);

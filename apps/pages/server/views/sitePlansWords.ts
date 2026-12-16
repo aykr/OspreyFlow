@@ -17,9 +17,19 @@ import { formsASimpleQuadrilateral, planBearing } from "@ospreyflow/glass-shared
 /** The page's own keyboard actions (rule 13), each proved by `test/govuk/keyboard/sites.spec.ts`. A list of the page service's own, not a
  * `glass-shared` registry: every registry there must be proved by a workspace keyboard spec, and the workspace has no route for these. */
 export const SITE_PLAN_ACTIONS = [
+  // B2 FE8 (the final prototype's `mapx`): Add a site's four steps, and Choose a map.
+  "name-a-site-by-keyboard",
   "upload-a-site-plan-by-keyboard",
-  "place-a-control-point-by-keyboard",
+  "place-the-points-by-keyboard",
+  "place-the-corners-for-me-by-keyboard",
+  "check-the-fit-by-keyboard",
+  "choose-the-points-again-by-keyboard",
+  "save-the-site-by-keyboard",
+  "choose-a-map-by-keyboard",
   "draw-the-grid-by-keyboard",
+  // SITE-STEP2 (ADR-010 Amendment 3): step 2's page of a PDF, and step 4 of a plan placed from its own coordinates.
+  "choose-a-pdf-page-by-keyboard",
+  "save-a-site-placed-from-its-file-by-keyboard",
   // GG5e2: the map's turn and tilt.
   "turn-to-the-plan-by-keyboard",
   "north-up-by-keyboard",
@@ -39,6 +49,8 @@ export const SITE_WORDS = {
   listUnavailable: "This service does not list a case's site plans yet. A site plan's page is reached from the address it was given when it was uploaded.",
   noSites: "This case has no site plan yet.",
   listFailed: "This case's site plans could not be read just now.",
+  // A site plan's own page needs the right to investigate (its route's gate): which, and whom to ask (REQ-044; the sweep, B8S1).
+  siteNeedsRight: (right: string): string => `You need the right “${right}” to open this site plan. Ask an administrator to give you the right, then try again.`,
   uploadHeading: "Upload a site plan",
   labelField: "Name",
   fileField: "Picture (PNG or JPEG)",
@@ -53,11 +65,13 @@ export const SITE_WORDS = {
   onlyPicture: "Only a PNG or JPEG picture can be a site plan.",
   tooLarge: (bytes: number): string => `The picture is too large: a site plan is at most ${(bytes / (1024 * 1024)).toLocaleString("en-GB", { maximumFractionDigits: 2 })} MB.`,
   tooMany: "Upload one picture at a time.",
-  noRight: "You may not change site plans: it needs the right to edit the graph.",
+  // ADR-112 Amendment 11: Add site plans, not Edit graph, adds and pins a site plan.
+  noRight: "You need the right “Add site plans” to add a site plan.",
   notEditor: "You may not change this case's site plans: it needs the case's Editor level.",
   uploadFailed: "The site plan could not be uploaded just now. Nothing was saved. Try again in a few minutes.",
   title: (label: string): string => `Site plan: ${label}`,
-  pictureAlt: (label: string): string => `The site plan ${label}, as uploaded`,
+  /** A plan's alt names the site (the owner's condition for 0.7.5): with the file store hung it is all a person gets. */
+  pictureAlt: (label: string): string => (label.trim() === "" ? "The plan of a site with no name, as uploaded" : `The site plan ${label}, as uploaded`),
   mapLabel: "The site plan over the map",
   gridLabel: "The site plan with its grid drawn over it",
   drawing: "Drawing the map…",
@@ -68,7 +82,7 @@ export const SITE_WORDS = {
   notCalibrated: "This plan has no points yet, so it is not on the map.",
   pointsHeading: "Place the four points",
   pointStep: (n: number, corner: Corner): string => `Point ${n} of 4: the plan's ${SITE_WORDS.cornerName[corner].toLowerCase()} corner`,
-  pickHint: "Choose the corner on the picture, or type its pixel below.",
+  pickHint: "Find the corner on the picture above, then type its pixel below: across from the left, down from the top.",
   pixelX: "Across, in pixels from the left",
   pixelY: "Down, in pixels from the top",
   where: "Where it is on the map: latitude, longitude",
@@ -159,6 +173,8 @@ export interface SiteRead {
   points: PointRecord[] | null;
   rows: number | null;
   cols: number | null;
+  /** C-0137b: the held PDF's pages while its page is to choose (no picture yet); `null` once it is drawn. */
+  pages: { page: number; title: string | null }[] | null;
 }
 
 /** `Site` (`services/api/sites.py`), read strictly for the case asked; `undefined` when it is not one. */
@@ -168,6 +184,19 @@ export function readSite(body: unknown, caseId: string): SiteRead | undefined {
   if (typeof s["id"] !== "string" || s["investigation_id"] !== caseId || typeof s["label"] !== "string") return undefined;
   const width = s["image_width_px"];
   const height = s["image_height_px"];
+  // C-0137b: a site waiting for its plan's page has its pages and no picture yet (its size nought).
+  let pages: SiteRead["pages"] = null;
+  if (s["plan_pages"] !== null && s["plan_pages"] !== undefined) {
+    const raw = s["plan_pages"];
+    if (!Array.isArray(raw) || raw.length < 2) return undefined;
+    pages = [];
+    for (const p of raw as unknown[]) {
+      const q = p as Record<string, unknown> | null;
+      if (q === null || typeof q !== "object" || !Number.isInteger(q["page"]) || (q["title"] !== null && q["title"] !== undefined && typeof q["title"] !== "string")) return undefined;
+      pages.push({ page: q["page"] as number, title: typeof q["title"] === "string" ? q["title"] : null });
+    }
+    return { id: s["id"], label: s["label"], width: 0, height: 0, points: null, rows: null, cols: null, pages };
+  }
   if (typeof width !== "number" || typeof height !== "number" || width < 1 || height < 1) return undefined;
   let points: PointRecord[] | null = null;
   if (s["control_points"] !== null && s["control_points"] !== undefined) {
@@ -183,7 +212,7 @@ export function readSite(body: unknown, caseId: string): SiteRead | undefined {
   const rows = s["grid_rows"] ?? null;
   const cols = s["grid_cols"] ?? null;
   if ((rows !== null && typeof rows !== "number") || (cols !== null && typeof cols !== "number")) return undefined;
-  return { id: s["id"], label: s["label"], width, height, points, rows: rows as number | null, cols: cols as number | null };
+  return { id: s["id"], label: s["label"], width, height, points, rows: rows as number | null, cols: cols as number | null, pages: null };
 }
 
 /** The grid's lines over the picture, in its own pixels (the bilinear map takes the picture's rectangle to the plan's four points, so

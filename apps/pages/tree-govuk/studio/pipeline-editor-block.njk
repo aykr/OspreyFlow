@@ -1,0 +1,27 @@
+{#- The Pipeline editor as the prototype's editor leaf draws it (dfl 013; `s:mappings:4`): one bordered block, its toolbar row
+    first (Back to the dataset map, the pipeline's name, its status), then palette | canvas | How to build a pipeline, then Finish with
+    its readiness line and Save beside it. The forms under the block (`pipeline-editor.njk`) are the same editor by keyboard and with no
+    script. The name is text: the Conduit has no rename for a pipeline. The prototype's pipeline-wide Edit as SQL has no route; Edit as
+    SQL stays on a step's own settings (IS4h). -#}
+{% set ed = pv.editor %}
+{% from "studio/pipeline-editor-macros.njk" import carried with context %}
+<section class="pipeline-editor-block" aria-label="{{ ew.blockLabel }}">
+<div class="pipeline-editor-block__bar">
+<a class="govuk-link" href="{{ ed.backToMapHref }}">{{ ew.backToMap }}</a>
+<p class="pipeline-editor-block__name"><span class="pipeline-editor-block__label">{{ ew.pipelineLabel }}</span> <strong>{{ pv.pipeline.name }}</strong></p>
+<strong class="govuk-tag govuk-tag--grey pipeline-editor-block__status">{{ pv.pipeline.status }}</strong>
+<span class="pipeline-editor-block__spacer"></span>
+<a class="govuk-link" href="{{ pv.definitionHref }}">{{ dfw.link }}</a>
+</div>
+<div class="pipeline-workspace{% if ed.open or ed.targets.open or ed.targets.newLink %} pipeline-workspace--open{% endif %}">
+{% include "studio/pipeline-canvas.njk" %}<div class="pipeline-workspace__side">{% include "studio/pipeline-side.njk" %}</div>
+</div>
+<div class="pipeline-editor-block__finish">
+<form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}<button type="submit" class="govuk-button" data-module="govuk-button" name="action" value="finish">{{ ew.finish }}</button></form>
+<p class="pipeline-editor-block__unsaved">{{ ed.notSaved }}</p>
+{% if ed.readiness %}<p class="govuk-hint pipeline-editor-block__ready">{{ ed.readiness }}</p>{% endif %}
+<span class="pipeline-editor-block__spacer"></span>
+<form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="save">{{ ew.save }}</button></form>
+<a class="govuk-link" href="{{ ed.discardHref }}">{{ ew.discard }}</a>
+</div>
+</section>

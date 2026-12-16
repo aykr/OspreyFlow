@@ -160,7 +160,9 @@ describe("the risk page", () => {
   it("a malformed address is the 404 page, and nothing is asked", async () => {
     const [alex] = await signedIn(world(), [TRACER]);
     const nowhere = await getAs(alex!, "/nothing-is-served-here");
-    for (const path of ["/cases/risk", `/cases/risk?case=${CASE}`, `/cases/risk?node=n-pier`, `/cases/risk?case=${CASE}&node=..`, `/cases/risk?case=${CASE}&node=a%2Fb`, `/cases/risk?case=${CASE}&node=n-pier&node=n-quiet`, `/cases/risk?case=${CASE}&node=n-pier&extra=1`, `/cases/risk?case=${CASE}&node=n-pier&name=${"x".repeat(201)}`]) {
+    // Batch 2 (0.7.5): the case alone is the page that finds the item (`test/batch2/risk-and-views.test.ts`), not a malformed address;
+    // a repeated or unknown field beside it still is.
+    for (const path of ["/cases/risk", `/cases/risk?case=${CASE}&q=ab&q=cd`, `/cases/risk?case=${CASE}&extra=1`, `/cases/risk?node=n-pier`, `/cases/risk?case=${CASE}&node=..`, `/cases/risk?case=${CASE}&node=a%2Fb`, `/cases/risk?case=${CASE}&node=n-pier&node=n-quiet`, `/cases/risk?case=${CASE}&node=n-pier&extra=1`, `/cases/risk?case=${CASE}&node=n-pier&name=${"x".repeat(201)}`]) {
       const res = await getAs(alex!, path);
       expect(res.status, path).toBe(404);
       expect(text(res.text), path).toBe(text(nowhere.text));
@@ -178,9 +180,10 @@ describe("the link to it, offered only to a reader the route would answer", () =
     expect(c.text).not.toContain("/cases/risk");
     // The module's half: the same view model, given the name the store holds.
     const offered = nodeInspection({ place: { caseId: CASE }, nodeId: "n-pier", details: { type: "Location", properties: { name: "Pier office" }, links: {} }, contactTypes: [], asks: [], risk: { may: true } });
-    const part = offered.parts.find((p) => p.id === "risk");
-    expect(part?.items[0]?.link).toEqual({ href: `/cases/risk?case=${CASE}&node=n-pier&name=Pier%20office`, words: "Neighbourhood risk", name: "Neighbourhood risk of Pier office" });
+    // PV-GRAPH item 5: the link is in the row under the item's heading, beside Show on the map and Relationships (IG5).
+    expect(offered.jumps?.find((j) => j.kind === "risk")).toEqual({ kind: "risk", href: `/cases/risk?case=${CASE}&node=n-pier&name=Pier%20office`, words: "Neighbourhood risk", name: "Neighbourhood risk of Pier office" });
     const refused = nodeInspection({ place: { caseId: CASE }, nodeId: "n-pier", details: { type: "Location", properties: { name: "Pier office" }, links: {} }, contactTypes: [], asks: [], risk: { may: false } });
+    expect(refused.jumps?.find((j) => j.kind === "risk")).toBeUndefined();
     expect(refused.parts.find((p) => p.id === "risk")).toBeUndefined();
   });
 

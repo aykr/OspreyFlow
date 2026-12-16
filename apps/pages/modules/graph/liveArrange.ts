@@ -1,14 +1,15 @@
 // Arranging and clearing the live graph on the GOV.UK page, with no browser in it (slice GG2g2; scenario GW74 to GW81; GG2g questions 3
 // and 4 (a)): the layouts (the shared `arrange` and `settleLayout`, as the workspace lays out), the previous positions they leave, and
 // taking items off the case's graph (`DELETE …/nodes`, Editor) through the `/v1` forwarder. Positions are this reader's alone: a drag
-// or a layout sends nothing (a selection saved as a view sends its places: `liveSelection.ts`, GG2g1). A drawn item (`provenance.drawn`, ADR-143 C15) is never taken off by the page: Remove and Clear leave it.
+// or a layout sends nothing. Remove from the case (FC1, R96) takes the selection off the case, never the dataset. A drawn item (`provenance.drawn`, ADR-143 C15) is never taken off by the page: Remove and Clear leave it.
 import { LAYOUT_MODES, arrange, settleLayout } from "@ospreyflow/glass-shared";
 import type { LayoutMode } from "@ospreyflow/glass-shared";
 
 const COUNT = new Intl.NumberFormat("en-GB");
 
 export const ARRANGE_WORDS = {
-  remove: "Remove from view",
+  // Batch 2: the list's name, as the page's legend says it (`server/views/liveGraphWords.ts`).
+  layout: "Layout",
   clearAll: (n: number): string => `Clear all ${COUNT.format(n)}`,
   wasAt: (name: string): string => `Where ${name} was`,
   tooLarge: "This layout is not drawn for a graph this large; the items stay where they are.",
@@ -16,7 +17,18 @@ export const ARRANGE_WORDS = {
   removeFailed: (status: number): string => `Removing failed (${status}). Nothing was removed. Try again.`,
 } as const;
 
-export const LAYOUT_CHOICES: readonly { mode: LayoutMode; label: string }[] = LAYOUT_MODES;
+/** The Layout list, as the frozen prototype draws it: the shared modes, with Clustered bubbles as two choices, "Bubbles by type" and "Bubbles
+ * by community" (`bubbles:type`, `bubbles:community`), so what the bubbles group by is chosen in the list itself. */
+export const LAYOUT_CHOICES: readonly { mode: string; label: string }[] = LAYOUT_MODES.flatMap((m) =>
+  m.mode === "bubbles" ? [{ mode: "bubbles:type", label: "Bubbles by type" }, { mode: "bubbles:community", label: "Bubbles by community" }] : [{ mode: m.mode, label: m.label }],
+);
+
+/** A Layout value's mode and, for bubbles, what they group by. */
+export function layoutValue(value: string): { mode: LayoutMode; by: "type" | "community" } {
+  if (value === "bubbles:community") return { mode: "bubbles", by: "community" };
+  if (value === "bubbles:type" || value === "bubbles") return { mode: "bubbles", by: "type" };
+  return { mode: value as LayoutMode, by: "type" };
+}
 
 interface Placed {
   id: string;

@@ -3,13 +3,26 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-import { CASE_ID, PIPELINE_ID } from "../support/pipelineEditorConduit.js";
+import { CASE_ID, DATASET, PIPELINE_ID } from "../support/pipelineEditorConduit.js";
 import { tabOrder } from "./helpServer.js";
+import { focusThenEnter } from "./focusThenEnter.js";
 
 /** The drawing shows, adds no tab stop, the steps' stops come in the drawing's order, and Enter on one opens its drawer. */
+/**
+ * dfl 021: in Expert the editor's forms below the canvas are folded into one closed details ("Change the pipeline by form instead"),
+ * opened here as a keyboard user opens it: its summary focused, then Enter. A page with no fold (Guided) is left as it is.
+ */
+export async function openForms(page: Page): Promise<void> {
+  const fold = page.locator("details#pipeline-forms");
+  if ((await fold.count()) === 0 || (await fold.getAttribute("open")) !== null) return;
+  await fold.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(fold).toHaveAttribute("open", "");
+}
+
 export async function canvasWalk(page: Page, base: string): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
-  await page.goto(`${base}/studio/pipelines?case=${CASE_ID}&pipeline=${PIPELINE_ID}`);
+  await page.goto(`${base}/studio/pipelines?dataset=${DATASET}&pipeline=${PIPELINE_ID}`);
   const drawing = page.getByRole("group", { name: /^The pipeline, drawn left to right/ });
   await expect(drawing).toBeVisible();
   const stops = await tabOrder(page);
@@ -19,28 +32,70 @@ export async function canvasWalk(page: Page, base: string): Promise<void> {
   expect(await page.locator("figure.pipeline-canvas a[tabindex='-1']").count()).toBeGreaterThan(10);
   // The list's order is the drawing's (left to right): the Join before the Filter.
   const at = (name: RegExp): number => steps.findIndex((s) => name.test(s));
-  expect(at(/ Join Orders with suppliers$/)).toBeLessThan(at(/ Filter Open orders$/));
+  expect(at(/ Orders with suppliers Join$/)).toBeLessThan(at(/ Open orders Filter$/));
   // Enter on the list's step opens its drawer, and the drawing outlines the chosen box.
-  await page.getByRole("link", { name: /^Step \d+ Join Orders with suppliers$/ }).focus();
-  await page.keyboard.press("Enter");
+  await focusThenEnter(page, page.getByRole("link", { name: /^Step \d+ Orders with suppliers Join$/ }));
   await expect(page).toHaveURL(/&step=join_suppliers#drawer$/);
   await expect(page.locator("figure.pipeline-canvas a.pipeline-canvas__box--chosen")).toHaveAttribute("data-key", "step:join_suppliers");
-  // A box of the drawing opens its drawer too (its link, given focus and Enter).
-  // The box focused before Enter (under load the press could land before the focus did, and follow the page's own address).
+  // A box of the drawing opens its drawer too (its link, given focus and Enter). The landing-A brief (21:59): the page Enter
+  // opened is settled first (loaded, its drawing drawn), so the focus lands on this page's box and not on the last page's.
+  await page.waitForLoadState("load");
   const item = page.locator("figure.pipeline-canvas a[data-key='item:1']");
-  await item.focus();
-  await expect(item).toBeFocused();
+  await expect(item).toBeVisible();
+  await focusThenEnter(page, item);
+  await expect(page).toHaveURL(/&item=1#drawer$/);
+  await expect(page.getByRole("complementary", { name: "The drawer of Organisation" })).toBeVisible();
+  // The boxes are not tab stops (`tabindex="-1"`), so a keyboard user with scripts off reaches every one of them another way: a
+  // step by the list of steps (above), an item or a link by the list of what the pipeline makes, each a link to its drawer. Proved
+  // from a fresh page by Tab and Enter alone.
+  await page.goto(`${base}/studio/pipelines?dataset=${DATASET}&pipeline=${PIPELINE_ID}`);
+  await page.waitForLoadState("load");
+  // Held for every box, not sampled (the A review's S3): each item and link box of the drawing has one link in that list to the
+  // same drawer, and the list has no link the drawing lacks.
+  const hrefs = (sel: string): Promise<string[]> => page.locator(sel).evaluateAll((els) => els.map((e) => e.getAttribute("href") ?? "").sort());
+  const boxHrefs = await hrefs("figure.pipeline-canvas a[data-key^='item:'], figure.pipeline-canvas a[data-key^='link:']");
+  expect(boxHrefs.length, "the drawing has item and link boxes").toBeGreaterThan(1);
+  expect(await page.locator("figure.pipeline-canvas a[data-key^='link:']").count(), "the drawing has a link box").toBeGreaterThan(0);
+  expect(await hrefs("ol.pipeline-made a"), "the list of what the pipeline makes has one link for each item and link box").toEqual(boxHrefs);
+  const madeItem = page.locator("ol.pipeline-made a").filter({ hasText: "Organisation" }).first();
+  let reached = false;
+  await page.locator("body").focus();
+  for (let i = 0; i < 160 && !reached; i += 1) {
+    await page.keyboard.press("Tab");
+    reached = await madeItem.evaluate((el) => el === document.activeElement).catch(() => false);
+  }
+  expect(reached, "the list of what the pipeline makes is reached by Tab").toBe(true);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/&item=1#drawer$/);
   await expect(page.getByRole("complementary", { name: "The drawer of Organisation" })).toBeVisible();
 }
 
-const EDIT_PATH = `/studio/pipelines?case=${CASE_ID}&pipeline=${PIPELINE_ID}&view=edit`;
+const EDIT_PATH = `/studio/pipelines?dataset=${DATASET}&pipeline=${PIPELINE_ID}&view=edit&mode=expert`; // expert mode: the canvas as the editor (0.7.5 group 1)
 const focusedKey = (page: Page): Promise<string | null> => page.evaluate(() => document.activeElement?.getAttribute("data-key") ?? null);
+
+/** The Tab presses a walk has made (izi 064): a walk that joins boxes asserts a ceiling on them. */
+let tabsPressed = 0;
+
+/** Arrow keys from the focused box to the box whose list button is `open` (e.g. `open:lookup_depot`), said by `data-open`. */
+async function arrowTo(page: Page, open: string): Promise<void> {
+  const at = (): Promise<string> => page.evaluate(() => document.activeElement?.getAttribute("data-open") ?? "");
+  for (let i = 0; i < 40; i += 1) {
+    if ((await at()) === open) return;
+    await page.keyboard.press("ArrowRight");
+  }
+  // Past the last box: Home, then forward again (the boxes' order is the editor's list: steps, then items).
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 40; i += 1) {
+    if ((await at()) === open) return;
+    await page.keyboard.press("ArrowRight");
+  }
+  throw new Error(`the arrow keys never reached ${open}`);
+}
 
 /** Tab from the top until the drawing's one stop has the focus; its key. */
 async function tabToCanvas(page: Page): Promise<string> {
-  for (let i = 0; i < 80; i += 1) {
+  for (let i = 0; i < 200; i += 1) {
+    tabsPressed += 1;
     await page.keyboard.press("Tab");
     const key = await focusedKey(page);
     if (key !== null) return key;
@@ -53,9 +108,18 @@ async function tabToCanvas(page: Page): Promise<string> {
  * back to the palette and Enter adds a Filter reading it, said in the status region, the new box focused; Delete removes it, said;
  * then Enter on a box opens its drawer.
  */
-export async function canvasEditWalk(page: Page, base: string): Promise<void> {
+export async function canvasEditWalk(page: Page, base: string, opening: "address" | "menu" = "address"): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
-  await page.goto(`${base}${EDIT_PATH}`);
+  if (opening === "menu") {
+    // dfl 006: from another Load data page, the side menu's Pipeline editor leaf by Enter lands on the editing canvas (Expert, named by
+    // the menu and not kept as the person's choice), then the same walk.
+    await page.goto(`${base}/studio/dataset-map?dataset=${DATASET}`);
+    await focusThenEnter(page, page.getByRole("link", { name: "Pipeline editor", exact: true }).first());
+    await expect(page).toHaveURL(new RegExp(`/studio/pipelines\\?dataset=${DATASET}&pipeline=${PIPELINE_ID}&view=edit&mode=expert&from=menu$`));
+    await expect(page.locator("figure.pipeline-canvas[data-editing]")).toBeVisible();
+  } else {
+    await page.goto(`${base}${EDIT_PATH}`);
+  }
   // The drawing adds one stop, and the arrow keys move along the boxes from it.
   let key = await tabToCanvas(page);
   for (let i = 0; i < 20 && key !== "step:join_suppliers"; i += 1) {
@@ -67,7 +131,12 @@ export async function canvasEditWalk(page: Page, base: string): Promise<void> {
   const filter = page.locator(".pipeline-palette").getByRole("button", { name: "Filter", exact: true });
   for (let i = 0; i < 80 && !(await filter.evaluate((b) => b === document.activeElement)); i += 1) await page.keyboard.press("Shift+Tab");
   await expect(filter).toBeFocused();
-  await expect(filter).toHaveAccessibleDescription("Adds a Filter reading Orders with suppliers");
+  // Its tooltip (batch 1, slice 9; PC48): shown on focus, read as its description before what Enter will do; Escape puts it away.
+  const tip = filter.locator("xpath=following-sibling::*[@role='tooltip']");
+  await expect(tip).toBeVisible();
+  await expect(filter).toHaveAccessibleDescription(/^Filter: keeps the rows that pass every test you set, and says how many of how many it kept\. Adds a Filter reading Orders with suppliers$/);
+  await page.keyboard.press("Escape");
+  await expect(tip).toBeHidden();
   await page.keyboard.press("Enter");
   await expect(page.locator("#editor").getByRole("status")).toHaveText("Added a Filter reading Orders with suppliers.");
   const added = (await focusedKey(page)) ?? "";
@@ -99,10 +168,10 @@ export async function canvasEditScriptsOffWalk(page: Page, base: string): Promis
   expect(await page.locator("figure.pipeline-canvas a:not([tabindex='-1'])").count()).toBe(0);
   const stops = await tabOrder(page);
   expect(stops.some((s) => s.startsWith("a: ") && s.includes("Orders with suppliers") && !s.includes("Step"))).toBe(false);
+  await openForms(page);
   await page.getByLabel("What to add").selectOption("step:filter");
   await page.getByLabel("Reads", { exact: true }).selectOption("join_suppliers");
-  await page.getByRole("button", { name: "Add", exact: true }).focus();
-  await page.keyboard.press("Enter");
+  await focusThenEnter(page, page.getByRole("button", { name: "Add", exact: true }));
   await expect(page.locator("#editor").getByRole("status")).toHaveText("Added a Filter reading Orders with suppliers.");
 }
 
@@ -116,28 +185,34 @@ async function tabTo(page: Page, label: string): Promise<void> {
 }
 
 /**
- * The editor's dots by keyboard alone (slice IS4g2b; scenario PC33; `CLAUDE.md` rule 13): every dot is a tab stop; Enter on the
- * output of Suppliers, then on the input of Depot names, joins them, said; then, with Depot names chosen, L says its line and
- * Delete removes it, said.
+ * The editor's dots by keyboard alone (slice IS4g2b, izi 064; scenario PC33; `CLAUDE.md` rule 13): the dots are not tab stops (the
+ * drawing is one); on the box Suppliers J holds its output, the arrow keys go to Depot names, and Enter joins them, said; then, with
+ * Depot names chosen, L says its line and Delete removes it, said. The whole walk is under a ceiling of Tab presses (it was 188 for
+ * one join).
  */
 export async function canvasDotsWalk(page: Page, base: string): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
   await page.goto(`${base}${EDIT_PATH}`);
   const dots = page.locator("figure.pipeline-canvas [data-dot]");
   expect(await dots.count()).toBeGreaterThan(10);
-  expect(await page.locator("figure.pipeline-canvas [data-dot]:not([tabindex='0'])").count()).toBe(0);
-  await tabTo(page, "Output of Suppliers");
-  await page.keyboard.press("Enter");
-  await expect(page.locator("figure.pipeline-canvas").getByRole("status")).toHaveText("Output of Suppliers chosen: now choose an input, or press Escape.");
-  await tabTo(page, "Input of Depot names");
+  expect(await page.locator("figure.pipeline-canvas [data-dot]:not([tabindex='-1'])").count(), "no dot is a tab stop").toBe(0);
+  tabsPressed = 0;
+  await tabToCanvas(page);
+  const tabsToTheCanvas = tabsPressed;
+  await arrowTo(page, "open:suppliers");
+  await page.keyboard.press("j");
+  await expect(page.locator("figure.pipeline-canvas").getByRole("status").filter({ hasNotText: /%$/ })).toHaveText("Output of Suppliers chosen: now choose an input, or press Escape.");
+  await arrowTo(page, "open:lookup_depot");
   await page.keyboard.press("Enter");
   await expect(page.locator("#editor").getByRole("status")).toHaveText("Depot names read Open orders; it now reads Suppliers.");
   // The box the line went into has the focus; L says its line, and Delete removes it.
   expect(await focusedKey(page)).toBe("step:lookup_depot");
   await page.keyboard.press("l");
-  await expect(page.locator("figure.pipeline-canvas").getByRole("status")).toHaveText("Line 1 of 1 into Depot names, from Suppliers. Press L for the next, Delete to remove it, or Escape.");
+  await expect(page.locator("figure.pipeline-canvas").getByRole("status").filter({ hasNotText: /%$/ })).toHaveText("Line 1 of 1 into Depot names, from Suppliers. Press L for the next, Delete to remove it, or Escape.");
   await page.keyboard.press("Delete");
   await expect(page.locator("#editor").getByRole("status")).toHaveText("Removed the line from Suppliers to Depot names.");
+  expect(tabsPressed - tabsToTheCanvas, "once on the drawing, one join takes no Tab at all (it took 188)").toBe(0);
+  expect(tabsPressed, "and the way to the drawing is not longer than the page above it").toBeLessThanOrEqual(80);
 }
 
 /** The editor with scripts off (scenario PC34): no dots, and Join two boxes still joins two boxes, by keyboard. */
@@ -146,10 +221,10 @@ export async function canvasDotsScriptsOffWalk(page: Page, base: string): Promis
   await page.goto(`${base}${EDIT_PATH}`);
   await expect(page.locator("figure.pipeline-canvas")).toBeVisible();
   expect(await page.locator("figure.pipeline-canvas [data-dot]").count()).toBe(0);
+  await openForms(page);
   await page.getByLabel("From", { exact: true }).selectOption("suppliers");
   await page.getByLabel("To", { exact: true }).selectOption("lookup_depot");
-  await page.getByRole("button", { name: "Add the line", exact: true }).focus();
-  await page.keyboard.press("Enter");
+  await focusThenEnter(page, page.getByRole("button", { name: "Add the line", exact: true }));
   await expect(page.locator("#editor").getByRole("status")).toHaveText("Depot names read Open orders; it now reads Suppliers.");
 }
 
@@ -180,13 +255,14 @@ export async function canvasTargetsWalk(page: Page, base: string): Promise<void>
   // Its choice, by keyboard: the radio focused and Space, then Apply.
   await drawer.getByLabel("Create", { exact: true }).focus();
   await page.keyboard.press("Space");
-  await drawer.getByRole("button", { name: "Apply step settings", exact: true }).focus();
-  await page.keyboard.press("Enter");
+  await focusThenEnter(page, drawer.getByRole("button", { name: "Apply step settings", exact: true }));
   await expect(page.locator("figure.pipeline-canvas a[data-key='item:3']")).not.toHaveClass(/pipeline-canvas__box--unchosen/);
-  // A link drawn by the two link dots.
-  await tabTo(page, `Link dot of ${ref}`);
-  await page.keyboard.press("Enter");
-  await tabTo(page, "Link dot of depot");
+  // A link drawn from the item's own box: K holds its link dot, the arrow keys go to the other item, Enter links them (izi 064).
+  await tabToCanvas(page);
+  await arrowTo(page, `open:item:${ref}`);
+  await page.keyboard.press("k");
+  await expect(page.locator("figure.pipeline-canvas").getByRole("status").filter({ hasNotText: /%$/ })).toHaveText(`Link dot of ${ref} chosen: now choose another item's link dot, or press Escape.`);
+  await arrowTo(page, "open:item:depot");
   await page.keyboard.press("Enter");
   await expect(page.locator("#editor").getByRole("status")).toHaveText(`Added the link SUPPLIES from ${ref} to depot.`);
 }
@@ -197,20 +273,20 @@ export async function canvasTargetsScriptsOffWalk(page: Page, base: string): Pro
   await page.goto(`${base}${EDIT_PATH}`);
   expect(await page.locator(".pipeline-palette").count()).toBe(0);
   expect(await page.locator("figure.pipeline-canvas [data-dot]").count()).toBe(0);
+  await openForms(page);
   await page.getByLabel("What to add").selectOption("item:Organisation");
-  await page.getByRole("button", { name: "Add", exact: true }).focus();
-  await page.keyboard.press("Enter");
+  await focusThenEnter(page, page.getByRole("button", { name: "Add", exact: true }));
   await expect(page.getByRole("complementary", { name: /^Settings of / })).toBeVisible();
   await expect(page.locator("#editor").getByRole("status")).toHaveText("Added an Organisation.");
+  await openForms(page);
   await page.getByLabel("What to add").selectOption("link");
-  await page.getByLabel("From item", { exact: true }).selectOption("org");
-  await page.getByLabel("To item", { exact: true }).selectOption("depot");
-  await page.getByRole("button", { name: "Add", exact: true }).focus();
-  await page.keyboard.press("Enter");
+  // A choice among few is radios (REQ-006; batch 1, slice 17).
+  await page.getByRole("group", { name: "From item" }).locator("input[value='org']").check();
+  await page.getByRole("group", { name: "To item" }).locator("input[value='depot']").check();
+  await focusThenEnter(page, page.getByRole("button", { name: "Add", exact: true }));
   const link = page.getByRole("complementary", { name: "A link between two items" });
   await link.getByLabel("SUPPLIES", { exact: true }).focus();
   await page.keyboard.press("Space");
-  await link.getByRole("button", { name: "Add the link", exact: true }).focus();
-  await page.keyboard.press("Enter");
+  await focusThenEnter(page, link.getByRole("button", { name: "Add the link", exact: true }));
   await expect(page.locator("#editor").getByRole("status")).toHaveText("Added the link SUPPLIES from org to depot.");
 }

@@ -1,0 +1,183 @@
+{
+  "about": "Batch 6: the case map of twelve synthetic depots, recorded from the case map's fixture Conduit (test/govuk/caseMapConduit.ts), the reader's rights []. Group 4 (f): the person's own record, which the marking strip reads when the page could not read what it draws (the owner, 5 December: never the floor). Since R103 (ADR-112 Amendment 10) the saved view's read itself asks investigate, so it is the route's 403 right_required. C-0154 Q3 (FC1): with the case's own read and its working set's members (`GET …/working-set/members`, a Subgraph sorted by id) holding the saved view's same items, or its same refusal, for the case's own map (`graph=now`).",
+  "answers": [
+    {
+      "request": "GET /v1/investigations/k-depots/sites",
+      "status": 403,
+      "body": { "detail": { "error": "right_required", "right": "investigate" } }
+    },
+    {
+      "request": "GET /v1/handling-scheme",
+      "status": 200,
+      "body": {
+        "name": "synthetic",
+        "classification": [
+          "OFFICIAL",
+          "OFFICIAL-SENSITIVE",
+          "SECRET"
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/me/rights",
+      "status": 200,
+      "body": {
+        "rights": []
+      }
+    },
+    {
+      "request": "GET /v1/investigations/k-depots/views/k-twelve",
+      "status": 403,
+      "body": {
+        "detail": {
+          "error": "right_required",
+          "right": "investigate"
+        }
+      }
+    },
+    {
+      "request": "GET /v1/ontology",
+      "status": 200,
+      "body": {
+        "version": 1,
+        "entity_types": [
+          {
+            "name": "Person",
+            "pole_class": "person",
+            "channel": "indigo",
+            "shape": "circle",
+            "icon": null,
+            "icon_by_value": null,
+            "identifiers": [],
+            "properties": [],
+            "resolution": null
+          },
+          {
+            "name": "Location",
+            "pole_class": "location",
+            "channel": "ochre",
+            "shape": "pin",
+            "icon": null,
+            "icon_by_value": null,
+            "identifiers": [],
+            "properties": [],
+            "resolution": null
+          },
+          {
+            "name": "Order",
+            "pole_class": "event",
+            "channel": "moss",
+            "shape": "diamond",
+            "icon": null,
+            "icon_by_value": null,
+            "identifiers": [],
+            "properties": [],
+            "resolution": null
+          }
+        ],
+        "edge_types": [],
+        "storage_aliases": {},
+        "overlay_revision": 0
+      }
+    },
+    {
+      "request": "GET /v1/map/providers",
+      "status": 200,
+      "body": {
+        "default": "synthetic-local",
+        "providers": [
+          {
+            "id": "synthetic-local",
+            "label": "Synthetic basemap synthetic-local",
+            "kind": "vector",
+            "style": null,
+            "attribution": "Synthetic tiles",
+            "licence_id": "synthetic",
+            "licence_note": null,
+            "client_scope": "open",
+            "source": "/v1/map/local-source/synthetic-local"
+          }
+        ]
+      }
+    },
+    {
+      "request": "POST /v1/analytics/geometries",
+      "status": 403,
+      "body": {
+        "detail": {
+          "error": "right_required",
+          "right": "investigate"
+        }
+      }
+    },
+    {
+      "request": "GET /v1/investigations/k-depots/map/gazetteers",
+      "status": 403,
+      "body": {
+        "detail": {
+          "error": "right_required",
+          "right": "investigate"
+        }
+      }
+    },
+    {
+      "request": "GET /v1/investigations/k-depots/datasets",
+      "status": 200,
+      "body": [
+        {
+          "id": "d-depots",
+          "name": "Depot records",
+          "kind": "source",
+          "owning_unit": "supply-unit"
+        }
+      ]
+    },
+    {
+      "request": "GET /v1/investigations",
+      "status": 200,
+      "body": [
+        {
+          "id": "k-depots",
+          "name": "Depots",
+          "level": "viewer",
+          "created_at": "2026-10-02T09:05:00Z",
+          "created_by": "acct-reader",
+          "created_by_name": null,
+          "domains": [],
+          "tab_hidden": false,
+          "datasets": [],
+          "dataset_ids": []
+        }
+      ]
+    },
+    {
+      "request": "GET /v1/me",
+      "status": 200,
+      "body": {
+        "id": "sub-kit-map",
+        "clearance": "OFFICIAL",
+        "org_unit": "supply-unit",
+        "roles": [],
+        "receivable_handling_codes": []
+      }
+    },
+    {
+      "request": "GET /v1/investigations/k-depots",
+      "status": 200,
+      "body": {
+        "id": "k-depots",
+        "name": "Depots watch"
+      }
+    },
+    {
+      "request": "GET /v1/investigations/k-depots/working-set/members",
+      "status": 403,
+      "body": {
+        "detail": {
+          "error": "right_required",
+          "right": "investigate"
+        }
+      }
+    }
+  ]
+}

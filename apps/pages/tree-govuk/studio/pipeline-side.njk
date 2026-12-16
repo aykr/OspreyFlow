@@ -1,0 +1,5 @@
+{#- The column beside the canvas in Expert (dfl 009; the prototype's editor: palette | drawing | How to build a pipeline): the
+    selected box's settings, when a box is open, then How to build a pipeline, open when nothing else is. -#}
+{% set ed = pv.editor %}{% include "studio/pipeline-editor-drawers.njk" %}
+<details class="govuk-details" id="pipeline-how-to"{% if not (ed.open or ed.targets.open or ed.targets.newLink) %} open{% endif %}><summary class="govuk-details__summary"><span class="govuk-details__summary-text">{{ ew.howTo }}</span></summary><div class="govuk-details__text"><ol class="govuk-list govuk-list--number">{% for step in ew.howToCanvasSteps %}<li>{{ step }}</li>{% endfor %}</ol><p class="govuk-hint">{{ ew.howToHint }}</p>
+<h3 class="govuk-heading-s">{{ ew.keysHeading }}</h3><ul class="govuk-list pipeline-editor-block__keys">{% for k in ew.keys %}<li>{{ k }}</li>{% endfor %}</ul></div></details>

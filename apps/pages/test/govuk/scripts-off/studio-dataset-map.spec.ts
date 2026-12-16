@@ -7,6 +7,7 @@ import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { withStudio } from "../studioServer.js";
 import { MAP_PERSON, MAP_TAB_ORDER, PANEL_PERSON, mapTabOrder, openMap, panelWalk, proveTheMap, refuseTheCycle, setTheOrder } from "../studioDatasetMapWalk.js";
+import { focusHeld, focusThenEnter } from "../focusThenEnter.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -18,16 +19,23 @@ test.beforeEach(async ({ context }) => {
 test.use({ javaScriptEnabled: false });
 
 test.describe("the dataset map on the GOV.UK tree with scripts switched off", () => {
-  test("GDO1 (DM12): the same page and the same stops, and Enter on Switch dataset comes back to the map", async ({ page }) => {
+  test("GDO1 (DM12, DM60): the same page and the same stops, and a filter sent by Enter with no script comes back to the map", async ({ page }) => {
     await withStudio(
       assets,
       async (base) => {
         await openMap(page, base);
         await proveTheMap(page);
-        expect(await mapTabOrder(page)).toEqual(MAP_TAB_ORDER);
-        await page.getByRole("button", { name: "Switch dataset" }).focus();
+        expect(await mapTabOrder(page)).toEqual(MAP_TAB_ORDER.filter((stop) => stop !== "button: Hide" && !["button: −", "button: +", "button: ⤢", "button: ⛶"].includes(stop)));
+        // One dataset offers no switch (batch 1, slice 14); the map's own GET form is its filter (slice 4).
+        // The filter is folded after the map (dfl 001, p59): Enter on its summary opens it, by keyboard.
+        await page.locator("#dataset-map-filters > summary").focus();
         await page.keyboard.press("Enter");
-        await expect(page).toHaveURL(/\/studio\/dataset-map\?case=case-harbour/);
+        await focusHeld(page, page.getByLabel("Show the pipelines whose name holds"));
+        await page.keyboard.type("Visits");
+        await page.keyboard.press("Enter");
+        await expect(page).toHaveURL(/\/studio\/dataset-map\?dataset=harbour-extract.*pipelines=Visits/);
+        await focusThenEnter(page, page.getByRole("link", { name: "Show every pipeline" }));
+        await expect(page).toHaveURL(/\/studio\/dataset-map\?dataset=harbour-extract/);
         await proveTheMap(page);
       },
       MAP_PERSON,

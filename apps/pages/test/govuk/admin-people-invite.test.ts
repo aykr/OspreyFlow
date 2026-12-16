@@ -24,10 +24,13 @@ import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { ADMIN_INVITE_WORDS } from "../../server/views/adminInviteWords.js";
+import { ADMIN_PEOPLE_WORDS } from "../../server/views/adminPeopleWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { rightRefusalProblems } from "../batch5/support/refusal.js";
+import { fieldError } from "../batch5/support/read.js";
 import { BUILT_IN_RIGHTS, MANAGE_PEOPLE, ONE_TIME_CODE, account, adminConduit } from "./adminPeopleConduit.js";
 import type { AdminConduit, AdminConduitOptions, Reader } from "./adminPeopleConduit.js";
 
@@ -66,6 +69,8 @@ async function world(options: Partial<Omit<AdminConduitOptions, "readers">> & { 
   const conduit = await adminConduit({
     readers: [{ token, rights: [MANAGE_PEOPLE], clearance: "OFFICIAL-SENSITIVE", codes: ["OPEN"], ...reader }],
     people: [account({ id: "p-alex", username: "alex.example", name: "Alex Example", roles: ["analyst"] })],
+    // R89: the organisation's units, a person's unit chosen from them.
+    units: ["unit-north", "unit-south"],
     ...rest,
   });
   conduits.push(conduit);
@@ -112,12 +117,13 @@ function choicesOf(html: string, name: string): Choice[] {
 const VALID = { username: "blake.sample", first_name: "Blake", last_name: "Sample", email: "", clearance: "OFFICIAL", org_unit: "unit-north", receivable_handling_codes: "OPEN", roles: "analyst" };
 
 describe("inviting a person (the govuk tree)", () => {
-  it("AP12: the list offers Invite a person on Keycloak only; on Entra ID no link, and the form is the 404 page", async () => {
+  it("AP12: the list offers Invite people on Keycloak only; on Entra ID no link, and the form is the 404 page", async () => {
     const k = await world();
     const list = await getAs(k, PEOPLE_PAGE);
-    expect(mainOf(list.text)).toMatch(/<a href="\/admin\?section=people&amp;invite=1">Invite a person<\/a>/);
+    // The 6 December prototype's green button.
+    expect(mainOf(list.text)).toMatch(/<a\b(?=[^>]*class="govuk-button")[^>]*href="\/admin\?section=people&amp;invite=1"[^>]*>\s*Invite people\s*<\/a>/);
     const e = await world({ sign_in_kind: "entra" });
-    expect(mainOf((await getAs(e, PEOPLE_PAGE)).text)).not.toContain("Invite a person");
+    expect(mainOf((await getAs(e, PEOPLE_PAGE)).text)).not.toContain("Invite people");
     expect(notFoundProblems(await getAs(e, FORM), await getAs(e, NOWHERE))).toEqual([]);
     // Planted: the form drawn whatever the kind is caught by the same comparison.
     expect(notFoundProblems({ status: 200, text: (await getAs(k, FORM)).text }, await getAs(e, NOWHERE))).not.toEqual([]);
@@ -130,6 +136,9 @@ describe("inviting a person (the govuk tree)", () => {
     const fields = [...mainOf(res.text).matchAll(/\sname="([^"]+)"/g)].map((m) => m[1] as string);
     for (const name of ["_csrf", "action", "username", "first_name", "last_name", "email", "clearance", "org_unit", "receivable_handling_codes", "roles"]) expect(fields).toContain(name);
     expect(choicesOf(res.text, "clearance").map((c) => c.value)).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE"]);
+    // R89: the unit is chosen from the organisation's list, never typed.
+    expect(choicesOf(res.text, "org_unit").map((c) => c.value)).toEqual(["unit-north", "unit-south"]);
+    expect(mainOf(res.text)).not.toMatch(/<input\b[^>]*name="org_unit"[^>]*type="text"|<input\b[^>]*type="text"[^>]*name="org_unit"/);
     expect(choicesOf(res.text, "receivable_handling_codes").map((c) => c.value)).toEqual(["OPEN"]);
     const roles = choicesOf(res.text, "roles");
     expect(roles.map((r) => r.value)).toEqual(ROLES.map((r) => r.id));
@@ -140,17 +149,39 @@ describe("inviting a person (the govuk tree)", () => {
     expect(roles.filter((r) => r.value !== "osprey-admin").every((r) => !r.disabled)).toBe(true);
   });
 
-  it("AP14: a person without the right who opens the form: the sign-in kind refused, the 404 page, nothing more asked", async () => {
+  // AX16 (0.7.5 batch 5, slice A11; REQ-044): a refusal for want of a right names the right (rightRefusalProblems).
+  it("AP14: a person without the right who opens the form: the sign-in kind refused, the missing right named, nothing more asked", async () => {
     const w = await world({ reader: { rights: ["administer_system"] } });
-    expect(notFoundProblems(await getAs(w, FORM), await getAs(w, NOWHERE))).toEqual([]);
+    expect(rightRefusalProblems(await getAs(w, FORM), "manage_people")).toEqual([]);
     expect(calls(w.conduit)).toEqual(["GET /v1/admin/sign-in"]);
   });
 
-  it("AP15: the invitation posted by a person without the right is refused by the Conduit, and it is the 404 page", async () => {
+  // 0.7.5 batch 5 (slice A11; REQ-044): a refusal for want of a right now names the right (rightRefusalProblems); "the 404 page" in this
+  // title stays true only for an item the person may not see, a write the section has not, or a refusal that is not the right's.
+  it("AP15: the invitation posted by a person without the right is refused by the Conduit, and the page names the right", async () => {
     const w = await world({ reader: { rights: ["administer_system"] } });
     const sent = await post(w, VALID);
-    expect(notFoundProblems(sent, await getAs(w, NOWHERE))).toEqual([]);
+    expect(rightRefusalProblems(sent, "manage_people")).toEqual([]);
     expect(textOf(mainOf(sent.text))).not.toMatch(/right_required|manage_people/);
+    // The security batch's S8 (AD3d): the refusal is the Conduit's, so the invitation reached it, once, and nothing else was asked;
+    // a page that refused on its own (a rights check of its own before the post) is red here.
+    expect(calls(w.conduit).filter((c) => !c.startsWith("GET /v1/admin/sign-in"))).toEqual(["POST /v1/admin/people"]);
+  });
+
+  it("AP65: the sign-in kind's read (AD3d): refused, the People list names the right; failing, the list is drawn with no invitation offered; failing on the form, its words", async () => {
+    const refusal = { status: 403, body: { detail: { error: "right_required", right: "manage_people" } } };
+    const refused = await world({ sign_in_answer: refusal });
+    expect(rightRefusalProblems(await getAs(refused, PEOPLE_PAGE), "manage_people")).toEqual([]);
+    const failing = await world({ sign_in_answer: { status: 500, body: { detail: "Internal Server Error" } } });
+    const list = await getAs(failing, PEOPLE_PAGE);
+    expect(list.status).toBe(200);
+    expect(mainOf(list.text)).toContain("<table");
+    expect(textOf(mainOf(list.text))).not.toContain(ADMIN_INVITE_WORDS.link);
+    expect(mainOf(list.text)).not.toContain(FORM.replace("&", "&amp;"));
+    const form = await getAs(failing, FORM);
+    expect(form.status).toBe(502);
+    expect(textOf(mainOf(form.text))).toContain(ADMIN_PEOPLE_WORDS.unreadable);
+    expect(mainOf(form.text)).not.toMatch(/<form\b/);
   });
 
   it("AP16: delivered by email: one POST with exactly the invitation's fields, a 303 to People, and the banner once", async () => {
@@ -197,7 +228,7 @@ describe("inviting a person (the govuk tree)", () => {
       const sent = await post(w, { ...VALID, ...fields });
       expect(sent.status, words).toBe(403);
       const main = mainOf(sent.text);
-      expect(main).toContain('class="error-summary"');
+      expect(main).toContain('class="govuk-error-summary"');
       expect(textOf(main)).toContain(words);
       expect(main).not.toMatch(/above_your_clearance|handling_code_you_do_not_hold/);
       expect(main).toContain('value="blake.sample"');
@@ -217,7 +248,8 @@ describe("inviting a person (the govuk tree)", () => {
     const w = await world();
     const held = await post(w, { ...VALID, username: "alex.example" });
     expect(held.status).toBe(409);
-    expect(mainOf(held.text)).toMatch(/id="username-error"[^>]*>[^<]*That sign-in name or email address is already held\./);
+    // 0.7.5 batch 5: the field's own message, read as GOV.UK draws it.
+    expect(fieldError(held.text, "username")).toContain("That sign-in name or email address is already held.");
     const pattern = await post(w, { ...VALID, username: "Blake Sample" });
     expect(pattern.status).toBe(422);
     expect(mainOf(pattern.text)).toMatch(/id="username-error"/);

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,7 +28,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from .home import LITE_ORIGIN, CommandRefused, deployment_dir, public_origin, read_config
+from .home import UNNAMED_ORIGIN, CommandRefused, deployment_dir, public_origin, read_config
 
 #: The name the checkout-rooted deployment is listed and chosen by.
 DEFAULT = "default"
@@ -185,13 +186,13 @@ def resolve(
 
 
 def address_of(config_path: Path) -> str:
-    """`network.public_origin` of the `osprey.yaml` at `config_path`, else the Lite default."""
+    """`network.public_origin` of the `osprey.yaml` at `config_path`, else the schema's default."""
     if config_path.name == "osprey.yaml" and config_path.parent.is_dir():
         try:
             return public_origin(config_path.parent)
         except (OSError, yaml.YAMLError, CommandRefused):
-            return LITE_ORIGIN
-    return LITE_ORIGIN
+            return UNNAMED_ORIGIN
+    return UNNAMED_ORIGIN
 
 
 def starter_of(config_path: Path) -> str | None:
@@ -243,15 +244,17 @@ def next_free_port(start: int, taken: Iterable[int], port_free: Callable[[int], 
 
 
 def default_address(name: str, port: int) -> str:
-    return f"http://{name}.localhost:{port}"
+    """A named Lite deployment's address: HTTPS with its own certificate authority (B20)."""
+    return f"https://{name}.localhost:{port}"
 
 
 def check_address(address: str) -> None:
     parts = urlsplit(address)
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.path not in ("", "/"):
         raise CommandRefused(
-            f"--address {address!r} is an origin such as http://{{name}}.localhost:8090: a scheme, "
-            "a host name and, if it is not 80, a port; no path."
+            f"--address {address!r} is an origin such as https://{{name}}.localhost:8090: a "
+            "scheme, a host name and, if it is not the scheme's own (443, or 80 for http), a "
+            "port; no path."
         )
 
 
@@ -284,3 +287,84 @@ def private_folder(folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     if os.name != "nt":
         folder.chmod(0o700)
+
+
+#: What an install puts at the top of a named deployment's folder: its `osprey.yaml`, the files
+#: the harness renders from it, its `deployment.env`, the local certificate authority (`pki`) and
+#: the harness's `state`. `tests/cli/test_remove_deployment.py` holds this to what a real render
+#: writes. **Not in it, on purpose:** `backups` (a person's backup sets, which an older install
+#: kept in this folder) and anything else.
+MADE_BY_INSTALL = frozenset(
+    {
+        "osprey.yaml", "deployment.env", "compose.yaml", "Caddyfile", "glass.json",
+        "keycloak-theme", "litellm.yaml", "realm.json", "RUNBOOK.md", "versions.lock",
+        "pki", "state", ".rendered",
+    }
+)  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Removal:
+    """What `remove_deployment` did: whether the folder is gone, and the folder's words."""
+
+    folder: Path
+    removed: bool
+
+
+def _what_else_is_in(folder: Path) -> list[str]:
+    """The names at the top of `folder` that an install does not make, or that are a link (a
+    link is never followed, so what it points at is unknown): sorted, hidden files included."""
+    return sorted(
+        entry.name
+        for entry in folder.iterdir()
+        if entry.name not in MADE_BY_INSTALL or entry.is_symlink()
+    )
+
+
+def remove_deployment(
+    target: Target,
+    *,
+    keep_data: bool,
+    down: Callable[[bool], None],
+    say: Callable[[str], None],
+) -> Removal:
+    """0.7.5 item 9b: a named deployment taken away, its folder too, **only what an install made**.
+
+    `down(keep_data)` runs first (`compose down`, with `-v` unless `keep_data`), and only where the
+    folder holds a `compose.yaml` to run it against. Then the folder is removed **only if it holds
+    nothing but what an install makes** (`MADE_BY_INSTALL`) and none of it is a link; otherwise it
+    is refused, naming what else is there, and left exactly as it is. `keep_data` keeps the volumes
+    and the folder with its `osprey.yaml`. The checkout's own deployment (`default`) is never
+    removed by this: its files are the checkout's. Says what it did, in `say`, line by line."""
+    folder = target.folder
+    if not target.named:
+        raise CommandRefused(
+            "The checkout's own deployment is not removed by name: its files are the checkout's."
+        )
+    if folder.name != target.name or folder.parent.name != "deployments":
+        raise CommandRefused(f"{folder} is not a deployment's own folder, so it is not removed.")
+    if folder.is_symlink() or not folder.is_dir():
+        raise CommandRefused(f"{folder} is not a folder an install made, so it is not removed.")
+    if (folder / "compose.yaml").is_file():
+        down(keep_data)
+        say(
+            "Removed the containers"
+            + ("; the data volumes are kept." if keep_data else " and the data volumes.")
+        )
+    if keep_data:
+        say(f"Kept {folder}, with its osprey.yaml.")
+        return Removal(folder, False)
+    elsewhere = _what_else_is_in(folder)
+    if elsewhere:
+        raise CommandRefused(
+            f"{folder} was left: it holds what an install did not make ({', '.join(elsewhere)}). "
+            "Nothing in it was removed. Move or delete those yourself, then remove the folder."
+        )
+    try:
+        shutil.rmtree(folder)
+    except OSError as failed:
+        raise CommandRefused(
+            f"{folder} could not be removed ({failed.strerror}); it is left as it is."
+        ) from failed
+    say(f"Removed {folder}.")
+    return Removal(folder, True)

@@ -17,13 +17,16 @@
    "unit": "harbour-unit",
    "clearance": "OFFICIAL",
    "roles": [
-    "analyst"
+    "reports_viewer",
+    "right:ask_model",
+    "right:extract_files",
+    "right:investigate"
    ],
    "level": "viewer"
   },
   "unshared": {
    "id": "acct-unshared",
-   "unit": "harbour-unit",
+   "unit": "third-unit",
    "clearance": "SECRET",
    "roles": [
     "analyst"
@@ -37,7 +40,7 @@
    "roles": [
     "analyst"
    ],
-   "level": "author"
+   "level": null
   },
   "no-right": {
    "id": "acct-noright",
@@ -132,7 +135,7 @@
     "given_names": "Dana"
    },
    "confidence": 0.82,
-   "model": "qwen2.5-test",
+   "model": "granite4-test",
    "locator": "char span 0-4",
    "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "handling": {
@@ -149,7 +152,10 @@
    "reviewed_at": null,
    "node_id": null,
    "dataset_id": null,
-   "view_id": null
+   "view_id": null,
+   "placed_board_id": null,
+   "placed_item_id": null,
+   "review_reason": null
   },
   {
    "id": "cand-accepted",
@@ -159,7 +165,7 @@
     "name": "Harbour Holdings"
    },
    "confidence": 0.74,
-   "model": "qwen2.5-test",
+   "model": "granite4-test",
    "locator": "char span 0-4",
    "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "handling": {
@@ -176,7 +182,10 @@
    "reviewed_at": "2026-09-03T11:00:00Z",
    "node_id": "n-accepted",
    "dataset_id": null,
-   "view_id": null
+   "view_id": null,
+   "placed_board_id": null,
+   "placed_item_id": null,
+   "review_reason": null
   },
   {
    "id": "cand-rejected",
@@ -186,7 +195,7 @@
     "name": "Berth four"
    },
    "confidence": 0.31,
-   "model": "qwen2.5-test",
+   "model": "granite4-test",
    "locator": "char span 0-4",
    "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "handling": {
@@ -203,7 +212,10 @@
    "reviewed_at": "2026-09-03T11:00:00Z",
    "node_id": null,
    "dataset_id": null,
-   "view_id": null
+   "view_id": null,
+   "placed_board_id": null,
+   "placed_item_id": null,
+   "review_reason": null
   },
   {
    "id": "cand-foreign",
@@ -213,7 +225,7 @@
     "family_name": "FOREIGNER"
    },
    "confidence": 0.9,
-   "model": "qwen2.5-test",
+   "model": "granite4-test",
    "locator": "char span 0-4",
    "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "handling": {
@@ -230,7 +242,10 @@
    "reviewed_at": null,
    "node_id": null,
    "dataset_id": null,
-   "view_id": null
+   "view_id": null,
+   "placed_board_id": null,
+   "placed_item_id": null,
+   "review_reason": null
   },
   {
    "id": "cand-view-pending",
@@ -241,7 +256,7 @@
     "given_names": "Robin"
    },
    "confidence": 0.64,
-   "model": "qwen2.5-test",
+   "model": "granite4-test",
    "locator": "char span 0-4",
    "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "handling": {
@@ -258,7 +273,10 @@
    "reviewed_at": null,
    "node_id": null,
    "dataset_id": null,
-   "view_id": "v-berths"
+   "view_id": "v-berths",
+   "placed_board_id": null,
+   "placed_item_id": null,
+   "review_reason": null
   }
  ],
  "entries": [
@@ -310,7 +328,7 @@
     "cand-foreign"
    ],
    "unplaced": 2,
-   "model": "qwen2.5-test",
+   "model": "granite4-test",
    "created_at": "2026-09-02T09:30:00Z",
    "engine": "local",
    "graph_node_ids": [],
@@ -402,7 +420,7 @@
    "read_ids": [],
    "candidate_ids": [],
    "unplaced": 0,
-   "model": "qwen2.5-test",
+   "model": "granite4-test",
    "created_at": "2026-09-21T16:45:00Z",
    "engine": "local",
    "graph_node_ids": [
@@ -456,7 +474,7 @@
    ],
    "candidate_ids": [],
    "unplaced": 0,
-   "model": "qwen2.5-test",
+   "model": "granite4-test",
    "created_at": "2026-10-03T07:10:00Z",
    "engine": "local",
    "graph_node_ids": [],
@@ -493,7 +511,7 @@
    "read_ids": [],
    "candidate_ids": [],
    "unplaced": 0,
-   "model": "qwen2.5-case-test",
+   "model": "granite4-case-test",
    "created_at": "2026-11-04T18:20:00Z",
    "engine": "local",
    "graph_node_ids": [],
@@ -549,7 +567,7 @@
     "cand-view-pending"
    ],
    "unplaced": 0,
-   "model": "qwen2.5-view-test",
+   "model": "granite4-view-test",
    "created_at": "2026-10-01T09:00:00Z",
    "engine": "local",
    "graph_node_ids": [],
@@ -586,7 +604,7 @@
    "read_ids": [],
    "candidate_ids": [],
    "unplaced": 0,
-   "model": "qwen2.5-view-test",
+   "model": "granite4-view-test",
    "created_at": "2026-10-01T10:00:00Z",
    "engine": "local",
    "graph_node_ids": [],
@@ -623,7 +641,7 @@
    "read_ids": [],
    "candidate_ids": [],
    "unplaced": 0,
-   "model": "qwen2.5-view-test",
+   "model": "granite4-view-test",
    "created_at": "2026-10-02T09:00:00Z",
    "engine": "local",
    "graph_node_ids": [],
@@ -660,7 +678,7 @@
    "read_ids": [],
    "candidate_ids": [],
    "unplaced": 0,
-   "model": "qwen2.5-view-test",
+   "model": "granite4-view-test",
    "created_at": "2026-10-03T09:00:00Z",
    "engine": "local",
    "graph_node_ids": [],
@@ -709,11 +727,12 @@
     "engine": null,
     "model": "old-model-test",
     "read": null,
-    "search_citations": []
+    "search_citations": [],
+    "in_dataset": []
    },
    {
     "id": "q-documents",
-    "author": "acct-junior",
+    "author": null,
     "author_name": null,
     "question": "Which berths does the ledger name?",
     "answer": "The ledger names berth four [1].\nIt does not say who used it [2].",
@@ -737,7 +756,7 @@
        "given_names": "Dana"
       },
       "confidence": 0.82,
-      "model": "qwen2.5-test",
+      "model": "granite4-test",
       "locator": "char span 0-4",
       "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "handling": {
@@ -752,13 +771,16 @@
       },
       "status": "pending",
       "owning_unit": "harbour-unit",
-      "created_by": "acct-junior",
+      "created_by": null,
       "created_at": "2026-09-02T10:00:00Z",
       "reviewed_by": null,
       "reviewed_at": null,
       "node_id": null,
       "dataset_id": null,
-      "view_id": null
+      "view_id": null,
+      "placed_board_id": null,
+      "placed_item_id": null,
+      "review_reason": null
      },
      {
       "id": "cand-accepted",
@@ -768,7 +790,7 @@
        "name": "Harbour Holdings"
       },
       "confidence": 0.74,
-      "model": "qwen2.5-test",
+      "model": "granite4-test",
       "locator": "char span 0-4",
       "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "handling": {
@@ -783,13 +805,16 @@
       },
       "status": "accepted",
       "owning_unit": "harbour-unit",
-      "created_by": "acct-junior",
+      "created_by": null,
       "created_at": "2026-09-02T10:00:00Z",
       "reviewed_by": "acct-senior",
       "reviewed_at": "2026-09-03T11:00:00Z",
       "node_id": "n-accepted",
       "dataset_id": null,
-      "view_id": null
+      "view_id": null,
+      "placed_board_id": null,
+      "placed_item_id": null,
+      "review_reason": null
      },
      {
       "id": "cand-rejected",
@@ -799,7 +824,7 @@
        "name": "Berth four"
       },
       "confidence": 0.31,
-      "model": "qwen2.5-test",
+      "model": "granite4-test",
       "locator": "char span 0-4",
       "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "handling": {
@@ -814,20 +839,23 @@
       },
       "status": "rejected",
       "owning_unit": "harbour-unit",
-      "created_by": "acct-junior",
+      "created_by": null,
       "created_at": "2026-09-02T10:00:00Z",
       "reviewed_by": "acct-senior",
       "reviewed_at": "2026-09-03T11:00:00Z",
       "node_id": null,
       "dataset_id": null,
-      "view_id": null
+      "view_id": null,
+      "placed_board_id": null,
+      "placed_item_id": null,
+      "review_reason": null
      }
     ],
     "unplaced": 2,
     "created_at": "2026-09-02T09:30:00Z",
     "graph_citations": [],
     "engine": "local",
-    "model": "qwen2.5-test",
+    "model": "granite4-test",
     "read": {
      "read_from": "selection",
      "documents": 2,
@@ -843,7 +871,8 @@
      "counts_exact": true,
      "more": false
     },
-    "search_citations": []
+    "search_citations": [],
+    "in_dataset": []
    },
    {
     "id": "q-graph-in",
@@ -886,7 +915,8 @@
      "counts_exact": true,
      "more": false
     },
-    "search_citations": []
+    "search_citations": [],
+    "in_dataset": []
    },
    {
     "id": "q-secret",
@@ -905,7 +935,7 @@
     "created_at": "2026-10-03T07:10:00Z",
     "graph_citations": [],
     "engine": "local",
-    "model": "qwen2.5-test",
+    "model": "granite4-test",
     "read": {
      "read_from": "selection",
      "documents": 1,
@@ -921,11 +951,12 @@
      "counts_exact": true,
      "more": false
     },
-    "search_citations": []
+    "search_citations": [],
+    "in_dataset": []
    },
    {
     "id": "q-case",
-    "author": "acct-junior",
+    "author": null,
     "author_name": null,
     "question": "Where is the Kestrel mentioned?",
     "answer": "The Kestrel is in the ledger [S-1].",
@@ -935,7 +966,7 @@
     "created_at": "2026-11-04T18:20:00Z",
     "graph_citations": [],
     "engine": "local",
-    "model": "qwen2.5-case-test",
+    "model": "granite4-case-test",
     "read": {
      "read_from": "case",
      "documents": 1,
@@ -962,13 +993,14 @@
        "n-vance"
       ]
      }
-    ]
+    ],
+    "in_dataset": []
    }
   ],
   "junior": [
    {
     "id": "q-old",
-    "author": "acct-senior",
+    "author": null,
     "author_name": "Sam Seniorname",
     "question": "What did we hold before the summer?",
     "answer": "Only the ledger [1].",
@@ -985,7 +1017,8 @@
     "engine": null,
     "model": "old-model-test",
     "read": null,
-    "search_citations": []
+    "search_citations": [],
+    "in_dataset": []
    },
    {
     "id": "q-documents",
@@ -1013,7 +1046,7 @@
        "given_names": "Dana"
       },
       "confidence": 0.82,
-      "model": "qwen2.5-test",
+      "model": "granite4-test",
       "locator": "char span 0-4",
       "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "handling": {
@@ -1034,7 +1067,10 @@
       "reviewed_at": null,
       "node_id": null,
       "dataset_id": null,
-      "view_id": null
+      "view_id": null,
+      "placed_board_id": null,
+      "placed_item_id": null,
+      "review_reason": null
      },
      {
       "id": "cand-accepted",
@@ -1044,7 +1080,7 @@
        "name": "Harbour Holdings"
       },
       "confidence": 0.74,
-      "model": "qwen2.5-test",
+      "model": "granite4-test",
       "locator": "char span 0-4",
       "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "handling": {
@@ -1061,11 +1097,14 @@
       "owning_unit": "harbour-unit",
       "created_by": "acct-junior",
       "created_at": "2026-09-02T10:00:00Z",
-      "reviewed_by": "acct-senior",
+      "reviewed_by": null,
       "reviewed_at": "2026-09-03T11:00:00Z",
       "node_id": "n-accepted",
       "dataset_id": null,
-      "view_id": null
+      "view_id": null,
+      "placed_board_id": null,
+      "placed_item_id": null,
+      "review_reason": null
      },
      {
       "id": "cand-rejected",
@@ -1075,7 +1114,7 @@
        "name": "Berth four"
       },
       "confidence": 0.31,
-      "model": "qwen2.5-test",
+      "model": "granite4-test",
       "locator": "char span 0-4",
       "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "handling": {
@@ -1092,18 +1131,21 @@
       "owning_unit": "harbour-unit",
       "created_by": "acct-junior",
       "created_at": "2026-09-02T10:00:00Z",
-      "reviewed_by": "acct-senior",
+      "reviewed_by": null,
       "reviewed_at": "2026-09-03T11:00:00Z",
       "node_id": null,
       "dataset_id": null,
-      "view_id": null
+      "view_id": null,
+      "placed_board_id": null,
+      "placed_item_id": null,
+      "review_reason": null
      }
     ],
     "unplaced": 2,
     "created_at": "2026-09-02T09:30:00Z",
     "graph_citations": [],
     "engine": "local",
-    "model": "qwen2.5-test",
+    "model": "granite4-test",
     "read": {
      "read_from": "selection",
      "documents": 2,
@@ -1119,11 +1161,12 @@
      "counts_exact": true,
      "more": false
     },
-    "search_citations": []
+    "search_citations": [],
+    "in_dataset": []
    },
    {
     "id": "q-graph-in",
-    "author": "acct-senior",
+    "author": null,
     "author_name": "Sam Seniorname",
     "question": "Who is Vance linked to?",
     "answer": "Vance is an associate of Marchbank [G-1].",
@@ -1162,7 +1205,8 @@
      "counts_exact": true,
      "more": false
     },
-    "search_citations": []
+    "search_citations": [],
+    "in_dataset": []
    },
    {
     "id": "q-case",
@@ -1176,7 +1220,7 @@
     "created_at": "2026-11-04T18:20:00Z",
     "graph_citations": [],
     "engine": "local",
-    "model": "qwen2.5-case-test",
+    "model": "granite4-case-test",
     "read": {
      "read_from": "case",
      "documents": 1,
@@ -1203,7 +1247,8 @@
        "n-vance"
       ]
      }
-    ]
+    ],
+    "in_dataset": []
    }
   ]
  },
@@ -1474,7 +1519,7 @@
       "name": "Harbour Holdings"
      },
      "confidence": 0.67,
-     "model": "qwen2.5-case-test",
+     "model": "granite4-case-test",
      "locator": "char span 40-56",
      "excerpt_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
      "handling": {
@@ -1495,14 +1540,17 @@
      "reviewed_at": null,
      "node_id": null,
      "dataset_id": null,
-     "view_id": null
+     "view_id": null,
+     "placed_board_id": null,
+     "placed_item_id": null,
+     "review_reason": null
     }
    ],
    "unplaced": 0,
    "created_at": "2026-11-29T09:00:00Z",
    "graph_citations": [],
    "engine": "local",
-   "model": "qwen2.5-case-test",
+   "model": "granite4-case-test",
    "read": {
     "read_from": "case",
     "documents": 1,
@@ -1529,7 +1577,8 @@
       "n-holdings"
      ]
     }
-   ]
+   ],
+   "in_dataset": []
   },
   "will_read": {
    "read": {
@@ -1549,7 +1598,7 @@
    },
    "engine": "local",
    "engine_label": "This deployment's own model",
-   "model": "qwen2.5-case-test",
+   "model": "granite4-case-test",
    "unusable": [
     {
      "name": "anthropic",
@@ -2157,34 +2206,18 @@
     "converted_from_case": null,
     "merged_load": null
    }
-  ],
-  "no-right": [
-   {
-    "id": "v-crossings",
-    "case_id": "c-harbour",
-    "name": "Shared crossings",
-    "created_by": "acct-junior",
-    "created_at": "2026-10-02T08:00:00Z",
-    "shared": true,
-    "chosen": null,
-    "first_item": null,
-    "filter": {
-     "entity_types": [
-      "Person",
-      "Location"
-     ],
-     "valid_from": null,
-     "valid_to": null
-    },
-    "window": null,
-    "threshold": null,
-    "drawing": false,
-    "converted_from_case": null,
-    "merged_load": null
-   }
   ]
  },
  "views_refusals": {
+  "no_right": {
+   "status": 403,
+   "body": {
+    "detail": {
+     "error": "right_required",
+     "right": "investigate"
+    }
+   }
+  },
   "unshared": {
    "status": 404,
    "body": {
@@ -2229,7 +2262,7 @@
         "given_names": "Robin"
        },
        "confidence": 0.64,
-       "model": "qwen2.5-test",
+       "model": "granite4-test",
        "locator": "char span 0-4",
        "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
        "handling": {
@@ -2250,14 +2283,17 @@
        "reviewed_at": null,
        "node_id": null,
        "dataset_id": null,
-       "view_id": "v-berths"
+       "view_id": "v-berths",
+       "placed_board_id": null,
+       "placed_item_id": null,
+       "review_reason": null
       }
      ],
      "unplaced": 0,
      "created_at": "2026-10-01T09:00:00Z",
      "graph_citations": [],
      "engine": "local",
-     "model": "qwen2.5-view-test",
+     "model": "granite4-view-test",
      "read": {
       "read_from": "case",
       "documents": 1,
@@ -2273,7 +2309,8 @@
       "counts_exact": true,
       "more": false
      },
-     "search_citations": []
+     "search_citations": [],
+     "in_dataset": []
     },
     {
      "id": "q-view-tug",
@@ -2287,7 +2324,7 @@
      "created_at": "2026-10-01T10:00:00Z",
      "graph_citations": [],
      "engine": "local",
-     "model": "qwen2.5-view-test",
+     "model": "granite4-view-test",
      "read": {
       "read_from": "case",
       "documents": 1,
@@ -2303,13 +2340,14 @@
       "counts_exact": true,
       "more": false
      },
-     "search_citations": []
+     "search_citations": [],
+     "in_dataset": []
     }
    ],
    "v-crossings": [
     {
      "id": "q-view-crossing",
-     "author": "acct-junior",
+     "author": null,
      "author_name": null,
      "question": "Which crossings were shared?",
      "answer": "Two crossings are in this view.",
@@ -2319,7 +2357,7 @@
      "created_at": "2026-10-02T09:00:00Z",
      "graph_citations": [],
      "engine": "local",
-     "model": "qwen2.5-view-test",
+     "model": "granite4-view-test",
      "read": {
       "read_from": "case",
       "documents": 1,
@@ -2335,7 +2373,8 @@
       "counts_exact": true,
       "more": false
      },
-     "search_citations": []
+     "search_citations": [],
+     "in_dataset": []
     }
    ]
   },
@@ -2353,7 +2392,7 @@
      "created_at": "2026-10-02T09:00:00Z",
      "graph_citations": [],
      "engine": "local",
-     "model": "qwen2.5-view-test",
+     "model": "granite4-view-test",
      "read": {
       "read_from": "case",
       "documents": 1,
@@ -2369,7 +2408,8 @@
       "counts_exact": true,
       "more": false
      },
-     "search_citations": []
+     "search_citations": [],
+     "in_dataset": []
     }
    ],
    "v-notes": [
@@ -2385,7 +2425,7 @@
      "created_at": "2026-10-03T09:00:00Z",
      "graph_citations": [],
      "engine": "local",
-     "model": "qwen2.5-view-test",
+     "model": "granite4-view-test",
      "read": {
       "read_from": "case",
       "documents": 1,
@@ -2401,7 +2441,8 @@
       "counts_exact": true,
       "more": false
      },
-     "search_citations": []
+     "search_citations": [],
+     "in_dataset": []
     }
    ]
   }
@@ -2868,7 +2909,6 @@
     "cap": 4,
     "would_be": 5,
     "options": [
-     "save_as_view",
      "filter",
      "promote_to_batch"
     ]

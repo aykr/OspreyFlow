@@ -47,6 +47,22 @@ ALTER TABLE monitors ADD COLUMN IF NOT EXISTS every TEXT NOT NULL DEFAULT 'daily
 ALTER TABLE monitors ADD COLUMN IF NOT EXISTS hour INTEGER NOT NULL DEFAULT 6;
 ALTER TABLE monitors ADD COLUMN IF NOT EXISTS weekday INTEGER;
 ALTER TABLE monitors ADD COLUMN IF NOT EXISTS last_slot TIMESTAMPTZ;
+-- The owner, 13 December 2026: a hotlist's or monitor's alerts are filed under the case it was
+-- made in. One made before is placed in its dataset's home case (option (a)), and so are the alerts
+-- it raised, which were filed under the dataset's own id. Run at every start; only NULL rows move.
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS investigation_id TEXT;
+DO $$ BEGIN
+  IF to_regclass('home_cases') IS NOT NULL THEN
+    UPDATE monitors w SET investigation_id = h.investigation_id FROM home_cases h
+      WHERE w.investigation_id IS NULL AND w.dataset_id = h.dataset_id;
+    IF to_regclass('alerts') IS NOT NULL AND to_regclass('investigations') IS NOT NULL THEN
+      UPDATE alerts a SET investigation_id = w.investigation_id FROM monitors w
+        WHERE a.rule_id = 'monitor:' || w.id AND w.investigation_id IS NOT NULL
+          AND a.investigation_id IS DISTINCT FROM w.investigation_id
+          AND NOT EXISTS (SELECT 1 FROM investigations i WHERE i.id = a.investigation_id);
+    END IF;
+  END IF;
+END $$;
 """
 
 
@@ -74,6 +90,7 @@ def _row_to_monitor(row: asyncpg.Record) -> Monitor:
         status_note=active_note(row["unreachable_in_a_row"]) if row["status"] == "active" else None,
         created_at=row["created_at"],
         dataset_id=row["dataset_id"],
+        investigation_id=row["investigation_id"],
         every=row["every"],
         hour=row["hour"],
         weekday=row["weekday"],
@@ -82,7 +99,7 @@ def _row_to_monitor(row: asyncpg.Record) -> Monitor:
 
 _SELECT = (
     "SELECT id, pattern_id, owner_id, status, status_detail, unreachable_in_a_row, created_at, "
-    "dataset_id, every, hour, "
+    "dataset_id, investigation_id, every, hour, "
     "weekday FROM monitors"
 )
 
@@ -103,7 +120,9 @@ class MonitorStore:
     async def close(self) -> None:
         await self._pool.close()
 
-    async def create(self, principal: Principal, *, pattern_id: str) -> Monitor:
+    async def create(
+        self, principal: Principal, *, pattern_id: str, investigation_id: str | None = None
+    ) -> Monitor:
         """The caller (a future route, or this stage's own tests) is responsible for proving
         `pattern_id` is a pattern `principal` actually owns first — via `PatternStore.
         get_authorized`, the same store `06_DECISIONS.md` ADR-036's own owning-principal
@@ -117,17 +136,19 @@ class MonitorStore:
             owner_id=principal.id,
             created_at=datetime.now(UTC),
             dataset_id=made_in(principal),
+            investigation_id=investigation_id,
         )
         async with self._pool.acquire() as conn:
             await conn.execute(
-                "INSERT INTO monitors (id, pattern_id, owner_id, status, created_at, dataset_id) "
-                "VALUES ($1, $2, $3, $4, $5, $6)",
+                "INSERT INTO monitors (id, pattern_id, owner_id, status, created_at, dataset_id, "
+                "investigation_id) VALUES ($1, $2, $3, $4, $5, $6, $7)",
                 monitor.id,
                 monitor.pattern_id,
                 monitor.owner_id,
                 monitor.status,
                 monitor.created_at,
                 monitor.dataset_id,
+                monitor.investigation_id,
             )
         return monitor
 
@@ -136,7 +157,7 @@ class MonitorStore:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT id, pattern_id, owner_id, status, status_detail, unreachable_in_a_row, "
-                "created_at, dataset_id, "
+                "created_at, dataset_id, investigation_id, "
                 "every, hour, weekday "
                 f"FROM monitors WHERE id = $1 AND owner_id = $2{reach}",
                 monitor_id,
@@ -152,7 +173,7 @@ class MonitorStore:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT id, pattern_id, owner_id, status, status_detail, unreachable_in_a_row, "
-                "created_at, dataset_id, "
+                "created_at, dataset_id, investigation_id, "
                 "every, hour, weekday "
                 f"FROM monitors WHERE owner_id = $1{reach} ORDER BY created_at DESC",
                 principal.id,
@@ -204,7 +225,7 @@ class MonitorStore:
                 f"WHERE id = $1 AND owner_id = $2{reach} "
                 "RETURNING id, pattern_id, owner_id, status, status_detail, "
                 "unreachable_in_a_row, created_at, "
-                "dataset_id, every, hour, weekday",
+                "dataset_id, investigation_id, every, hour, weekday",
                 monitor_id,
                 principal.id,
                 schedule.every,

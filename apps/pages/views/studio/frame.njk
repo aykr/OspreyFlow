@@ -1,0 +1,94 @@
+{#- Load data's frame (the Ingest Studio's; scenario S, SF1 to SF11; batch 1, slice 14: the design of 16 November, gaps row 2). The
+    heading names the place and the dataset ("Load data · dataset", the glossary's words: REQ-050), one line under it says where the
+    dataset stands, and the five places are links, the open one marked (the design's four steps stay five places: the scout's
+    section 4). The dataset switch stays (ruling R9): a GET form, radios for fewer than seven datasets and a select for more (REQ-006; sol2 018, 025)
+    (REQ-006), with a grey button (REQ-002); one dataset is named in the heading and offers no switch. The help opens in the page.
+    Written against the pack's named components (the seam check); complete without a script: `modules/studio-frame.ts` only saves
+    the press of the switch's button. Every Studio page extends this and fills `place`. With no dataset open (the unit has none, or
+    the one asked for is not the unit's) the page offers the switch, or says there is none, and draws no place. -#}
+{% extends "layout.njk" %}
+{#- C-2314: a working page, the window's width (the theme frame's rule: `packages/themes/govuk/frame.njk` names Load data). -#}
+{% set frameWidth = "full" %}
+{% from "ui/summaryList.njk" import summaryList %}
+{% from "ui/radios.njk" import radios as frameRadios %}
+{% from "ui/select.njk" import select as frameSelect %}
+{% from "ui/button.njk" import button as frameButton %}
+{% from "ui/details.njk" import details as frameDetails %}
+{% from "ui/inset.njk" import inset as frameInset %}
+{% from "ui/notification.njk" import notification as frameNotification %}
+{% from "ui/problem.njk" import problem as frameProblem %}
+{% from "ui/sideNav.njk" import sideNav as frameSideNav, subTabs as frameSubTabs %}
+{% from "ui/loadDataFrame.njk" import loadDataDatasetBar as frameDataBar %}
+{% set page = "studio" %}
+{% set pageKey = "load-data" %}
+{#- FE9: the five steps, in order, each its page on this dataset (`server/views/loadDataNav.ts`); the open page's step marked. A
+    band the window's width under the bar (the frame's `band` block). -#}
+{% block band %}{% include "studio/strip.njk" %}{% endblock %}
+{% block content %}
+{#- C-2314 (the prototype's `loaddata`): one compact Dataset bar, the window's width, above the side navigation and the content; it
+    holds the switch (or, with one dataset, its name). Then the side navigation, and beside it the heading directly over the page's own
+    content; the state line, the help and the Needs-you note after the content. With no dataset open there is no navigation, and the
+    content is drawn alone. -#}
+{#- Keyed by the dataset, never a case (owner's ruling R102; FC14): the switch is a GET form of the unit's datasets, with no case. -#}
+{%- set switchHtml -%}
+<form method="get" action="{{ f.path }}" id="studio-switch" novalidate>
+{%- set items = [] -%}
+{%- for d in f.datasets -%}{%- set items = (items.push({ value: d.id, text: d.name, checked: d.selected, selected: d.selected }), items) -%}{%- endfor -%}
+{% if f.datasets | length < 7 %}{{ frameRadios({ name: "dataset", id: "studio-dataset", legend: words.datasetLabel, items: items, error: f.switchProblem, inline: f.datasets | length < 3 }) }}
+{% else %}{{ frameSelect({ name: "dataset", id: "studio-dataset", label: words.datasetLabel, items: items, error: f.switchProblem }) }}
+{% endif %}
+{{ frameButton({ text: words.switchButton, kind: "secondary" }) }}
+</form>
+{%- endset -%}
+{#- The dataset bar is the pack's `ui/loadDataFrame.njk` (UX foundations, pattern 1), the same as the Pipeline editor's page draws. "Who can work on it" (the option B menu) stands beside Change dataset: Load data's own page (`&view=access`), said and not linked while it is open. -#}
+{% if not f.datasetsProblem and f.datasets | length > 0 %}
+{% if f.datasetId and f.datasets | length > 1 and not f.switchProblem %}{{ frameDataBar({ dataset: { label: words.datasetLabel, name: f.datasetName }, changeLabel: words.changeDataset, switchHtml: switchHtml, access: f.nav.access if f.nav else none }) }}
+{% elif f.datasets | length > 1 or not f.datasetId %}{{ frameDataBar({ switchHtml: switchHtml }) }}
+{% else %}{% for d in f.datasets %}{{ frameDataBar({ dataset: { label: words.datasetLabel, name: d.name }, access: f.nav.access if f.nav else none }) }}{% endfor %}
+{% endif %}
+{% endif %}
+{% call frameSideNav(f.nav.side if f.nav else none) %}
+<h1>{{ studioHeading }}</h1>
+{#- Data mappings' two tabs (Amendment 29): the dataset map and the pipeline editor, both canvases; links, the open one marked. -#}
+{% if f.nav and f.nav.tabs %}{{ frameSubTabs({ label: navWords.tabsLabel, groups: [{ items: f.nav.tabs }] }) }}
+{% endif %}
+
+{% if not f.datasetId and not f.datasetsProblem %}
+{% if f.datasets | length == 0 %}{% if f.switchProblem %}<p role="alert">{{ f.switchProblem }}</p>
+{% endif %}<p>{{ words.noDataset }}</p>
+{% endif %}
+{% if refusal %}<p role="alert">{{ refusal }}</p>{% endif %}
+{% else %}
+{% if f.datasetsProblem %}
+{{ frameProblem({ happened: words.problemTitle, todo: f.datasetsProblem }) }}
+{% endif %}
+{% if f.pipelinesProblem %}{% if f.pipelinesProblem.refused %}<p role="note">{{ f.pipelinesProblem.words }}</p>{% else %}<p role="alert">{{ f.pipelinesProblem.words }}</p>{% endif %}{% endif %}
+{% for problem in stripProblems %}<p role="alert">{{ problem }}</p>
+{% endfor %}{% if f.openingNote %}<div role="status">{{ frameInset({ text: f.openingNote }) }}</div>{% endif %}
+{% if f.stepNote %}{{ frameNotification({ kind: "success", title: words.stepDoneTitle, text: f.stepNote }) }}{% endif %}
+{%- set reminderHtml -%}{% if f.reminder %}<div class="studio-proposals-reminder">{{ frameInset({ html: '<p><a href="' + (f.reminder.href | escape) + '" aria-describedby="studio-proposals-tip">' + (f.reminder.text | escape) + '</a></p><p id="studio-proposals-tip" role="note">' + (f.reminder.tip | escape) + '</p>' }) }}</div>
+{% endif %}
+{% if f.needsUnread %}<p role="status">{{ needsWords.unreadProposals }}</p>{% endif %}{%- endset -%}
+<div class="studio-place">
+{% block place %}<p>{{ words.choosePlace }}</p>{% endblock %}
+</div>
+<div class="studio-after">
+{#- R208 (B5 (a)): the demo seed's load, from the dataset's loads, beside the state line it explains (for a holder of Edit pipelines). -#}
+{% if seededLine and not f.datasetsProblem %}<p class="studio-seeded">{{ seededLine }}</p>{% endif %}
+
+{% if showHelp %}{%- set helpHtml -%}
+<p>{{ words.help.intro }}</p>
+<h2>{{ words.help.roles }}</h2>
+{% if help.rolesRead %}<ul>{% for role in help.roles %}<li>{{ role }}</li>{% else %}<li>{{ words.help.nothing }}</li>{% endfor %}</ul>
+{% else %}<p>{{ words.help.rolesUnreadable }}</p>{% endif %}
+<h2>{{ words.help.rights }}</h2>
+{% if help.rights %}<ul>{% for right in help.rights %}<li>{{ right }}</li>{% else %}<li>{{ words.help.nothing }}</li>{% endfor %}</ul>
+{% else %}<p>{{ words.rightsUnreadable }}</p>{% endif %}
+{%- endset -%}
+{{ frameDetails({ id: "studio-help", summary: words.help.title, html: helpHtml }) }}{% endif %}
+{{ reminderHtml | safe }}
+</div>
+{% endif %}
+{% endcall %}
+{% endblock %}
+{% block scripts %}{% set enhance = assetIfBuilt('modules/studio-frame.ts') %}{% if enhance %}<script type="module" src="{{ enhance }}"></script>{% endif %}{% endblock %}

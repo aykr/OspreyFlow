@@ -1,0 +1,71 @@
+{#- Admin › Sign-in and access (sol2 019 and 020; the owner's go of 15 December 2026; the refrozen prototype's words and flow): "Where each value comes
+    from" and "If someone has no clearance or no unit", each row with its Change; "Where X comes from" and the defaults' form, each ending in Continue;
+    "Check the change" (nothing is written yet, and a refusal has no Save); Save, said once. Works with scripts off. The words are
+    `server/views/adminAccessWords.ts`'s. -#}
+{% extends "admin/frame.njk" %}
+{% from "ui/button.njk" import button %}
+{% from "ui/checkboxes.njk" import checkboxes %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/inset.njk" import inset %}
+{% from "ui/notification.njk" import notification %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/summaryList.njk" import summaryList %}
+{% block section %}
+{% if view.kind == "summary" %}
+{% if view.said %}{{ notification({ title: words.doneTitle, text: words.saved, kind: "success" }) }}
+<p><a href="{{ auditHref }}">{{ words.auditLink }}</a></p>
+{% endif %}<p>{{ words.lede }}</p>
+{% if view.lockedReason %}<div id="access-locked">{{ inset({ text: view.lockedReason }) }}</div>
+{% endif %}<h2>{{ words.valuesHeading }}</h2>
+<div class="app-no-measure">{{ summaryList({ id: "access-values", rows: view.values }) }}</div>
+<p id="access-values-note">{% if view.own %}{{ words.ownNoteBefore }}<a href="{{ words.ownNoteHref }}">{{ words.ownNoteLink }}</a>{{ words.ownNoteAfter }}{% else %}{{ view.valuesNote }}{% endif %}</p>
+<h2>{{ words.defaultsHeading }}</h2>
+<div class="app-no-measure">{{ summaryList({ id: "access-defaults", rows: view.defaults }) }}</div>
+<p id="access-defaults-note">{{ view.defaultsNote }}</p>
+<h2>{{ words.elsewhereHeading }}</h2>
+<ul id="access-elsewhere">{% for e in words.elsewhere %}<li>{{ e.label }}<a href="{{ e.href }}">{{ e.link }}</a></li>
+{% endfor %}</ul>
+{% elif view.kind == "change" %}
+{% if view.problem %}{{ errorSummary({ title: words.problemTitle, errors: [{ text: view.problem.words, href: view.problem.href }] }) }}
+{% endif %}<h2>{{ view.heading }}</h2>
+<form method="post" action="{{ sectionHref }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="check">
+<input type="hidden" name="change" value="{{ view.change }}">
+<input type="hidden" name="expected_version" value="{{ view.version }}">
+{% if view.defaults %}<p>{{ words.defaultsLede }}</p>
+{{ radios({ id: "default_clearance", name: "default_clearance", legend: words.clearanceLegend, hint: words.clearanceHint(view.highest), items: view.levels }) }}
+{{ radios({ id: "default_unit", name: "default_unit", legend: words.unitLegend, hint: words.unitHint, items: view.units }) }}
+{% else %}<p>{{ words.chooseOne }}</p>
+{{ radios({ id: "source", name: "source", legend: words.sourceLegend, items: [
+  { value: "entra", text: words.optEntra, hint: words.optEntraHint(view.claim, view.groups), checked: view.source == "entra" },
+  { value: "administrator", text: words.optHere, hint: words.optHereHint, checked: view.source == "administrator" }] }) }}
+{{ checkboxes({ id: "copy", name: "copy", legend: words.copyLabel, legendSize: "s", items: [{ value: "yes", text: words.copyLabel, hint: words.copyHint, checked: view.copy }] }) }}
+{% if view.groups %}<p>{{ words.groupsNote }}</p>
+{% endif %}{% endif %}
+<div class="app-actions">{{ button({ text: words.continue }) }}<a href="{{ sectionHref }}">{{ words.cancel }}</a></div>
+</form>
+{% elif view.kind == "check" %}
+{% if view.problem %}{{ errorSummary({ title: words.problemTitle, errors: [{ text: view.problem, href: view.back }] }) }}
+{% endif %}<div id="access-check"><ul>{% for l in view.lines %}<li>{{ l }}</li>
+{% endfor %}</ul></div>
+<p>{{ words.checkTail }}</p>
+{% if view.problem %}<p><a href="{{ sectionHref }}&amp;change={{ view.proposal.change }}">{{ words.goBack }}</a></p>
+{% else %}<form method="post" action="{{ sectionHref }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="save">
+<input type="hidden" name="change" value="{{ view.proposal.change }}">
+<input type="hidden" name="expected_version" value="{{ view.version }}">
+<input type="hidden" name="source" value="{{ view.proposal.source or '' }}">
+{% if view.proposal.copy %}<input type="hidden" name="copy" value="yes">
+{% endif %}<input type="hidden" name="default_clearance" value="{{ view.proposal.defaultClearance }}">
+<input type="hidden" name="default_unit" value="{{ view.proposal.defaultUnit }}">
+<div class="app-actions">{{ button({ text: words.save }) }}<a href="{{ sectionHref }}">{{ words.cancel }}</a></div>
+</form>
+{% endif %}
+{% elif view.kind == "ended" %}
+<p role="alert">{{ ended }}</p>
+{% else %}
+<p role="alert">{{ view.words }}</p>
+{% endif %}
+{% endblock %}

@@ -203,6 +203,17 @@ class GeneratedRule:
     command: str = ""
 
 
+@dataclass(frozen=True)
+class BuilderOnlyRule:
+    """Files a released image's build never reads (hand-off 035): copied into a build stage and
+    not carried, so `builder only` rather than `not determined`. `why` is the evidence, written
+    beside the rule; a file the final image copies exactly is never moved by it."""
+
+    image: str
+    paths: tuple[str, ...]
+    why: str
+
+
 @dataclass
 class Rules:
     languages: dict[str, str]
@@ -212,6 +223,7 @@ class Rules:
     areas: list[AreaRule]
     other_folders: tuple[str, ...]
     other_files: tuple[str, ...]
+    builder_only: tuple[BuilderOnlyRule, ...]
     header_lines: int
     header_markers: tuple[str, ...]
     sha256: str
@@ -261,6 +273,7 @@ def load_rules(path: Path) -> Rules:
         areas=areas,
         other_folders=_strings(other, "folders", "[other]"),
         other_files=_strings(other, "files", "[other]"),
+        builder_only=tuple(_builder_only(data.get("builder_only", []), path.name)),
         header_lines=int(header.get("lines", 10)),
         header_markers=tuple(
             m.lower()
@@ -269,6 +282,21 @@ def load_rules(path: Path) -> Rules:
         sha256=hashlib.sha256(raw).hexdigest(),
         name=path.name,
     )
+
+
+def _builder_only(tables: list, rules_name: str) -> Iterator[BuilderOnlyRule]:
+    for table in tables:
+        rule = BuilderOnlyRule(
+            image=str(table.get("image", "")),
+            paths=_strings(table, "paths", "a [[builder_only]]"),
+            why=str(table.get("why", "")),
+        )
+        if not rule.image or not rule.paths or not rule.why:
+            raise ManifestError(
+                f"the rules file {rules_name}: a [[builder_only]] needs an image, its paths and"
+                " the why (the evidence the build reads none of them)"
+            )
+        yield rule
 
 
 def prefix_match(pattern: str, path: str) -> bool:
@@ -1055,6 +1083,7 @@ def images_column(
     release: Release,
     files: dict[str, bytes],
     tree: Sequence[str],
+    builder_only: Sequence[BuilderOnlyRule] = (),
 ) -> tuple[dict[str, str], list[ImageResult], dict[str, set[str]]]:
     """Each file's `release_images`, the analysis of each released image, and the files each image
     leaves undetermined."""
@@ -1071,6 +1100,26 @@ def images_column(
         analyse_image(name, dockerfile, context, target, files, paths, overridden)
         for name, dockerfile, context, target in release.images
     ]
+    for rule in builder_only:
+        named_image = [r for r in results if r.name == rule.image]
+        if not named_image:
+            if not any(prefix_match(pattern, p) for pattern in rule.paths for p in tree):
+                # Nothing tracked here for it to say anything about (a smaller tree).
+                continue
+            raise ManifestError(
+                f"the rules file: a [[builder_only]] names the image {rule.image!r},"
+                " which the release workflow does not build"
+            )
+        image = named_image[0]
+        if image.unresolved:
+            continue  # a COPY the reader cannot resolve could carry anything: nothing is said
+        moved = {
+            p
+            for p in image.maybe
+            if p not in image.exact and any(prefix_match(pattern, p) for pattern in rule.paths)
+        }
+        image.maybe -= moved
+        image.builder |= moved
     unreleased = sorted(
         posixpath.dirname(p)
         for p in paths
@@ -1142,7 +1191,7 @@ def build_manifest(
     wanted = sorted(d for _, d, _, _ in release.images if d in by_path and d not in kept)
     for path, data in zip(wanted, read_blobs(repo, [by_path[p].oid for p in wanted]), strict=True):
         kept[path] = data
-    images, results, undetermined = images_column(release, kept, paths)
+    images, results, undetermined = images_column(release, kept, paths, rules.builder_only)
     rows: list[Row] = []
     for path in paths:
         hits = areas_of(rules, path)

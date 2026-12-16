@@ -1,0 +1,11 @@
+{
+  "params": {
+    "summary": "Filter the map",
+    "html": "<p>Show only these pipelines</p>",
+    "open": false
+  },
+  "shows": [
+    "Filter the map",
+    "Show only these pipelines"
+  ]
+}

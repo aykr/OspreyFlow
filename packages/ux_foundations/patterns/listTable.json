@@ -1,0 +1,89 @@
+{
+  "params": {
+    "caption": "Submitted items",
+    "label": "Submitted items, scrolls sideways",
+    "head": [
+      {
+        "text": "What"
+      },
+      {
+        "text": "Added by"
+      },
+      {
+        "text": "Where it stands"
+      },
+      {
+        "text": "Action",
+        "hidden": true
+      }
+    ],
+    "rows": [
+      [
+        {
+          "text": "R. Vance (alias)"
+        },
+        {
+          "text": "Demo Analyst, 13 December 2026"
+        },
+        {
+          "state": {
+            "text": "Verified",
+            "kind": "info"
+          },
+          "html": "<br>Checked against the search record."
+        },
+        {
+          "actions": [
+            {
+              "text": "Verify",
+              "href": "/cases/submitted?case=c1&verify=s1",
+              "hiddenText": "R. Vance (alias)"
+            }
+          ]
+        }
+      ],
+      [
+        {
+          "text": "Handset found in cell F2-17"
+        },
+        {
+          "text": "Demo Analyst, 13 December 2026"
+        },
+        {
+          "state": {
+            "text": "Added",
+            "kind": "neutral"
+          }
+        },
+        {
+          "forms": [
+            {
+              "action": "/cases/submitted",
+              "button": "Withdraw",
+              "hiddenText": "Handset found in cell F2-17",
+              "fields": {
+                "case": "c1",
+                "item": "s2"
+              },
+              "name": "action",
+              "value": "withdraw"
+            }
+          ]
+        }
+      ]
+    ],
+    "csrf": "token-1"
+  },
+  "shows": [
+    "Submitted items",
+    "What",
+    "Added by",
+    "Where it stands",
+    "R. Vance (alias)",
+    "Verified",
+    "Checked against the search record.",
+    "Verify",
+    "Handset found in cell F2-17",
+    "Withdraw"
+  ]
+}

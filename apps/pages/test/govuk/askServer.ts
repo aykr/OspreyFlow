@@ -10,7 +10,7 @@ import type { Page } from "@playwright/test";
 
 import { askConduit, askWorld } from "./askConduit.js";
 import type { AskConduit, AskConduitOptions } from "./askConduit.js";
-import { casesConduit } from "./casesConduit.js";
+import { byRole, casesConduit } from "./casesConduit.js";
 import type { CasesConduit } from "./casesConduit.js";
 import type { Assets } from "./helpServer.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
@@ -20,6 +20,7 @@ import { generateSecret } from "../support/secret.js";
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
 import { GLASS_PLACE_STOPS } from "../support/frameRead.js";
 import { bearer } from "../support/studioWorld.js";
+import { CASE_BAR_STOPS, NAV_SEARCH_STOPS, caseNavStops } from "../support/caseBar.js";
 
 const WORLD = askWorld();
 export const CASE_PATH = `/cases?case=${WORLD.case_id}`;
@@ -34,8 +35,15 @@ export const ASK_PATH = `/cases/ask?case=${WORLD.case_id}`;
 // A shared pin, added to and not rewritten (the owner's rule 5 widening of 28 November 2026).
 export const SHOWN_QUESTION = "Who is Vance linked to?";
 export const FOUND_QUESTION = "Where is the Kestrel mentioned?";
-export const ACTION_STOPS = (question: string): string[] => [`button: Show all on graph for “${question}”`, "input: ", `button: Save as a view for “${question}”`];
-export const ASK_TAB_ORDER = ["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "button: Accept as inferred Person · MERCER, Dana · 82%", "button: Reject Person · MERCER, Dana · 82%", ...ACTION_STOPS(SHOWN_QUESTION), ...ACTION_STOPS(FOUND_QUESTION), "textarea: ", "button: Check what will be read", "button: Ask", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+// 0.7.5 slice A1: the view's name is named by its question too (the pack's field, its `aria-label`), and the help beside the question's
+// form (the pack's details component, REQ-034) is a stop, its summary, before the field.
+// FC1 (C-0154, Q1 (a)): *Show all on graph* alone under an answer; *Save as a view* is the cap page's (held with Q2).
+export const ACTION_STOPS = (question: string): string[] => [`button: Show all on graph for “${question}”`];
+export const HELP_STOP = "summary: Help with asking a question";
+// 0.7.5 slice A3 (REQ-004): each answer's marker that acts is a link, before its answer's actions.
+export const SHOWN_MARKER = "[G-1] VANCE, Callum, associate of, MARCHBANK, Lewis";
+export const FOUND_MARKER = "[S-1] VANCE, Callum";
+export const ASK_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "button: Accept as inferred Person · MERCER, Dana · 82%", "button: Reject Person · MERCER, Dana · 82%", `a: ${SHOWN_MARKER}`, ...ACTION_STOPS(SHOWN_QUESTION), `a: ${FOUND_MARKER}`, ...ACTION_STOPS(FOUND_QUESTION), HELP_STOP, "textarea: ", "button: Check what will be read", "button: Ask", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 /** Tab through the page once and say each stop as `helpServer.ts`'s `tabOrder` says it, stopping when focus leaves the page or comes back
  * to a stop already seen, told apart by the element and not by its words (slice GA1e, as `patternsServer.ts`'s walk of slice GA1f): two
@@ -57,11 +65,10 @@ export async function askTabOrder(page: Page): Promise<string[]> {
   return seen;
 }
 
-/** Slice GA1d: the senior's own private saved view, its page, and its stops: its one pending proposal's two review buttons, then the
- * question's form, then the ways back. */
+/** Slice GA1d: the senior's own private saved view, and the address its conversation had (FC1 took it away). */
 export const VIEW_NAME = "Berth four watch";
 export const VIEW_PATH = `/cases/ask?case=${WORLD.case_id}&view=v-berths`;
-export const VIEW_TAB_ORDER = ["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "button: Accept as inferred Person · HOLT, Robin · 64%", "button: Reject Person · HOLT, Robin · 64%", "textarea: ", "button: Check what will be read", "button: Ask", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+// FC1 (C-0154, Q1 (a)): a view's conversation is the page of a path nothing serves; AK5 and AO5 open its old address to prove it.
 export const ASK_ABOUT = `Ask about this view ${VIEW_NAME}`;
 
 /** A question asked in the specs (synthetic), and what the fixture's will-read says of it (slice GA1b). */
@@ -109,13 +116,13 @@ async function oneConduit(conversation: string, rest: string): Promise<{ url: st
 export async function askConduits(token: string, key = "senior", options: Omit<AskConduitOptions, "readers"> = {}): Promise<{ url: string; ask: AskConduit; cases: CasesConduit; stop(): Promise<void> }> {
   const reader = WORLD.readers[key];
   const conversation = await askConduit({ ...options, readers: [{ token, key }] });
-  const cases = await casesConduit({
+  const cases = await casesConduit(byRole({
     // The reader's own account, so that the case's page offers share and delete on their own saved views (slice GA1d).
     readers: [{ token, unit: reader?.unit ?? WORLD.unit, rights: ["investigate"], levels: reader?.level ? { [WORLD.case_id]: reader.level } : {}, account: reader?.id ?? "" }],
     cases: [
       { id: WORLD.case_id, name: "Harbour watch", created_at: "2026-08-01T09:00:00Z", created_by: "acct-senior", owning_unit: WORLD.unit, domains: [], datasets: [], brief: { priority: "", requirements: [] } },
     ],
-  });
+  }));
   const one = await oneConduit(conversation.url, cases.url);
   return {
     url: one.url,
@@ -129,9 +136,9 @@ export async function askConduits(token: string, key = "senior", options: Omit<A
   };
 }
 
-export async function withAsk(assets: Assets, run: (base: string) => Promise<void>): Promise<void> {
+export async function withAsk(assets: Assets, run: (base: string) => Promise<void>, options: Omit<AskConduitOptions, "readers"> = {}): Promise<void> {
   const token = bearer();
-  const conduit = await askConduits(token);
+  const conduit = await askConduits(token, "senior", options);
   const io = { log: () => undefined, error: () => undefined, exit: () => undefined };
   const running: Running | undefined = await main(
     {

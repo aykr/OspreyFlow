@@ -1,0 +1,24 @@
+{#- Start a drawing (0.7.5 group 7; the final prototype's New case, Start a drawing; R87: no drawn datasets), a partial of `cases.njk`: one plain
+    form, posted once, complete without a script. It makes a case called "Drawing: <what is drawn>" that reads the chosen dataset, with the person as
+    its Author, and starts that case's board; the page then opens the board. The words are `server/views/casesWords.ts`'s `DRAWING_WORDS`. -#}
+{% from "ui/button.njk" import button %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/textField.njk" import textField %}
+{% if view.error %}{{ errorSummary({ title: words.errorTitle, errors: [{ text: view.error.says, href: view.error.href }] }) }}
+{% endif %}<p aria-label="{{ drawingWords.pagerLabel }}"><a href="{{ newCaseHref }}">{{ drawingWords.pagerNew }}</a> · <strong>{{ drawingWords.title }}</strong></p>
+<h1>{{ drawingWords.title }}</h1>
+{% if view.datasets.length %}
+<p>{{ drawingWords.lede }}</p>
+<form method="post" action="{{ view.action }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+{{ textField({ name: "title", id: "drawing-title", label: drawingWords.label, hint: drawingWords.hint, value: view.title, error: view.error.says if (view.error and view.error.field == "title") else none }) }}
+{% set items = [] %}{% for d in view.datasets %}{% set items = (items.push({ value: d.value, text: d.label, hint: d.hint, checked: d.checked, id: d.htmlId }), items) %}{% endfor %}
+{{ radios({ name: "dataset_id", id: "dataset", legend: drawingWords.datasetLegend, hint: drawingWords.datasetHint, items: items, error: view.error.says if (view.error and view.error.field == "dataset") else none }) }}
+{{ button({ text: drawingWords.button }) }}
+</form>
+{% else %}
+<p>{{ words.noDatasetToRead }}</p>
+{% endif %}
+<p><a href="/cases">{{ words.toCases }}</a></p>
+<p><a href="/">{{ words.back }}</a></p>

@@ -12,6 +12,8 @@ import type { StorageLike } from "./liveLabels.js";
 
 /** The words the module writes; the panel's heading, its sentence and its buttons are the server's (`views/liveGraphWords.ts`). */
 export const ICON_WORDS = {
+  // Batch 2: the picture's marking list's name, as the page's legend says it.
+  marking: "Marking",
   drawWith: (type: string): string => `Draw each ${type} with`,
   fromFile: (type: string): string => `Or a picture of your own for each ${type} (png, jpeg, webp or gif, up to 5 MB)`,
   default: "Its type's default",
@@ -107,20 +109,23 @@ export function ownPictureOf(own: string | undefined): string | undefined {
   return own !== undefined && isSafeImageDataUrl(own) && own.length <= MAX_IMAGE_ICON_CHARS ? own : undefined;
 }
 
-/** What a node is drawn with: its own picture (`own`), else the reader's choice for its type, a drawing in the colour that reads on
- * `fillHex` (`glyphUri` makes its address) or their picture, else nothing (`""`: the node is its type's circle, as before). */
+/** What a node is drawn with: its own picture (`own`), else the reader's choice for its type, else the item's value icon, else its type's
+ * default icon from the ontology (`ontologyIcon`), a drawing in the colour that reads on `fillHex` (`glyphUri` makes its address) or their
+ * picture, else nothing (`""`: the node is its type's shape alone). Until the sweep of 13 December 2026 only the reader's own choice was
+ * drawn and the ontology's default stayed in the legend, so a case whose reader had chosen nothing showed no icon at all; the prototype and
+ * 0.6.0 draw each item with its type's icon, and "No icon" (a choice) still takes it away. */
 export function nodeImageOf(
   type: string,
   own: string | undefined,
   choices: IconChoices,
   fillHex: string,
   glyphUri: (name: string, colourHex: string) => string | null,
+  ontologyIcon: string | null = null,
+  valueIcon: string | null = null,
 ): { image: string; from: "own" | "type" | "none" } {
   const picture = ownPictureOf(own);
   if (picture !== undefined) return { image: picture, from: "own" };
-  // Only the reader's own choice is drawn: the ontology's default and a value icon stay in the legend and the live region (GG2h2).
-  if (choices[type] === undefined) return { image: "", from: "none" };
-  const icon = resolveNodeIcon(choices, type, null, fillHex, null, (url) => String(url.length));
+  const icon = resolveNodeIcon(choices, type, ontologyIcon, fillHex, valueIcon, (url) => String(url.length));
   if (icon === null) return { image: "", from: "none" };
   if (icon.kind === "image") return { image: icon.dataUrl, from: "type" };
   const uri = glyphUri(icon.name, icon.colourHex);

@@ -109,8 +109,9 @@ const choicesOf = (html: string, name: string): string[] =>
   [...mainOf(html).matchAll(new RegExp(`<input class="govuk-radios__input" id="[^"]*" name="${name}" type="radio" value="([^"]*)"`, "g"))].map((m) => unescaped(m[1] as string));
 const checkedOf = (html: string, name: string): string | undefined =>
   (new RegExp(`name="${name}" type="radio" value="([^"]*)" checked`).exec(mainOf(html))?.[1] as string | undefined) ?? undefined;
+/** What the pages wrote: not a GET, nor the compile read (a POST that reads no store, as `goldenConduit.ts`'s `PURE_POSTS` holds). */
 const writesOf = (v: Visit): { method: string; url: string; json: unknown }[] =>
-  v.conduit.calls.filter((c) => c.method !== "GET").map((c) => ({ method: c.method, url: c.url, json: c.json }));
+  v.conduit.calls.filter((c) => c.method !== "GET" && !c.url.endsWith("/rules/sentence/compile")).map((c) => ({ method: c.method, url: c.url, json: c.json }));
 
 describe("a rule's frame and its draft on the GOV.UK rules page", () => {
   it("RU39: the dataset chosen first, the frame filled and saved: one save of exactly the frame chosen, then a 303 to the draft", async () => {
@@ -120,7 +121,7 @@ describe("a rule's frame and its draft on the GOV.UK rules page", () => {
     expect(words(first.text)).toContain("Which dataset does this rule watch?");
     expect(choicesOf(first.text, "dataset")).toEqual(["ds-harbour", "ds-harbour-two"]);
     const form = await v.get(`${NEW_PAGE}&dataset=ds-harbour`);
-    expect(words(form.text)).toContain("Watches Harbour payments (synthetic). A rule's dataset is chosen first and never changed.");
+    expect(words(form.text)).toContain("Watches Harbour payments (synthetic), a dataset this case reads. A rule's dataset never changes.");
     expect(choicesOf(form.text, "subject")).toEqual(["Person", "Organisation", "Account"]);
     expect(writesOf(v)).toEqual([]);
     const saved = await v.post(NEW_PAGE, FRAME);
@@ -130,7 +131,7 @@ describe("a rule's frame and its draft on the GOV.UK rules page", () => {
     // Rule 15: the anti-forgery token is the service's, never sent on.
     expect(JSON.stringify(writesOf(v))).not.toContain(v.csrf);
     const opened = await v.get(saved.headers["location"] as string);
-    expect(words(opened.text)).toContain("Saved as a draft. A draft never runs.");
+    expect(words(opened.text)).toContain("is saved as a draft. A draft never runs."); // batch 4, REQ-027: the rule named, and where it is
   });
 
   it("RU40: a draft reopened is drawn as saved, its dataset fixed and never a choice; saved again, its severity changed, with the rule's own dataset", async () => {
@@ -146,7 +147,7 @@ describe("a rule's frame and its draft on the GOV.UK rules page", () => {
     expect(checkedOf(opened.text, "severity")).toBe("medium");
     expect(checkedOf(opened.text, "team")).toBe("team:team-wing");
     expect(choicesOf(opened.text, "dataset")).toEqual([]);
-    expect(words(opened.text)).toContain("Watches Harbour payments (synthetic). A rule's dataset is chosen first and never changed.");
+    expect(words(opened.text)).toContain("Watches Harbour payments (synthetic), a dataset this case reads. A rule's dataset never changes.");
     // A dataset posted by hand is not sent: the rule's own is.
     const again = await v.post(draftPage(NEW), { ...FRAME, dataset: "ds-harbour-two", severity: "high" });
     expect(again.headers["location"]).toBe(draftPage(NEW, "&done=saved"));
@@ -250,9 +251,17 @@ describe("a rule's frame and its draft on the GOV.UK rules page", () => {
     for (const reader of ["draft-viewer", "draft-no-right"]) {
       const v = await visit(reader);
       const res = await v.get(NEW_PAGE);
-      expect(res.status, reader).toBe(404);
       for (const leak of ["author access is needed", "right_required", "author_rules"]) expect(res.text, reader).not.toContain(leak);
-      expect(sameFor(v.csrf, res.text), reader).toBe(sameFor(v.csrf, (await v.get("/nothing-is-served-here")).text));
+      expect(res.text, reader).not.toContain('name="subject"');
+      if (reader === "draft-viewer") {
+        // The case's own level: the page of a path nothing serves (rule 3).
+        expect(res.status, reader).toBe(404);
+        expect(sameFor(v.csrf, res.text), reader).toBe(sameFor(v.csrf, (await v.get("/nothing-is-served-here")).text));
+      } else {
+        // Batch 4, REQ-044: the right, refused before the case, is named (the F1 look's finding 3).
+        expect(res.status, reader).toBe(403);
+        expect(words(res.text), reader).toContain("You need the right “Author rules” to write a rule.");
+      }
       const posted = await v.post(NEW_PAGE, FRAME);
       expect(posted.status, reader).toBe(403);
       expect(words(posted.text), reader).toContain("Only an Author of this case who may write rules can save a rule.");

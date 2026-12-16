@@ -10,9 +10,10 @@ import type { Page } from "@playwright/test";
 import type { FakeConduit, FakeModel, Person } from "../support/fakeConduit.js";
 import { CASE_ID, DATASET, caseRow } from "../support/studioWorld.js";
 import { openStudio } from "./studioServer.js";
+import { focusThenEnter } from "./focusThenEnter.js";
 
 const ME = "alice-1";
-export const MODEL = `/studio/model?case=${CASE_ID}`;
+export const MODEL = `/studio/model?dataset=${DATASET}`;
 export const MAKE_LIVE_PERSON: Partial<Person> = { id: ME, cases: [caseRow({ domains: [] })], proposals: [] };
 
 function version(over: Partial<FakeModel>): FakeModel {
@@ -48,15 +49,14 @@ export function seedFirst(conduit: FakeConduit): void {
 const makes = (conduit: FakeConduit) => conduit.calls.filter((c) => c.method === "POST" && c.path.endsWith("/model/make-live"));
 
 async function enterOn(page: Page, name: string, role: "link" | "button" = "link"): Promise<void> {
-  await page.getByRole(role, { name, exact: true }).focus();
-  await page.keyboard.press("Enter");
+  await focusThenEnter(page, page.getByRole(role, { name, exact: true }));
 }
 
-/** From the Model page: "Make this draft live", the impact read, "Make live" pressed, and the banner read. */
+/** From the Model page: "See the impact", the impact read, "Make live" pressed, and the banner read. */
 export async function makeLiveFromTheModelPage(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   seedLater(conduit);
   await openStudio(page, base, MODEL);
-  await enterOn(page, "Make this draft live");
+  await enterOn(page, "See the impact", "button");
   await expect(page.getByRole("heading", { name: "Make version 4 live" })).toBeVisible();
   await expect(page.getByText("Version 4 becomes live; version 3 becomes a previous version.")).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "Supplier orders" })).toBeVisible();
@@ -70,7 +70,7 @@ export async function makeLiveFromTheModelPage(page: Page, base: string, conduit
 export async function firstMakeLiveWithOwners(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   seedFirst(conduit);
   await openStudio(page, base, MODEL);
-  await enterOn(page, "Make this draft live");
+  await enterOn(page, "See the impact", "button");
   await expect(page.getByText("Version 1 becomes the dataset's first live domain model.")).toBeVisible();
   const me = page.getByLabel(`Me (${ME})`);
   await expect(me).toBeChecked();
@@ -117,11 +117,14 @@ export function seedLists(conduit: FakeConduit): void {
   conduit.lists.files.set(DATASET, [{ name: "depots.csv", source_location: `/ingest/uploaded/${DATASET}/depots.csv`, text: "depot_code,depot_name\nD1,North\n" }]);
 }
 
-/** From the Model page: "Reference lists", a list added by its name and key column, then given rows from depots.csv (slice IS2c2). */
+/** From the Model page's Reference lists panel (batch 1, slice 15), a list added by its name and key column, then given rows from depots.csv (slice IS2c2). */
 export async function addAListAndGiveItRows(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   seedLists(conduit);
   await openStudio(page, base, MODEL);
-  await enterOn(page, "Reference lists");
+  await enterOn(page, "Add a list from CSV");
+  // izi 061 (22607e618): Reference lists opens on its table; its one "Add a reference list" button opens the form on a page of its own.
+  await enterOn(page, "Add a reference list", "button");
+  await page.waitForURL(/[?&]add=1(&|$)/);
   await page.getByLabel("Name", { exact: true }).focus();
   await page.keyboard.type("Depots");
   await page.getByLabel("Key column (the column that identifies a row)").focus();
@@ -130,7 +133,9 @@ export async function addAListAndGiveItRows(page: Page, base: string, conduit: F
   await expect(page.getByText("Depots was added. Give it rows from one of the dataset's own files.")).toBeVisible();
   const select = page.getByLabel("File for Depots");
   await select.focus();
-  await page.keyboard.press("ArrowDown");
+  // The file chosen by typing its first letter: a closed select takes typeahead alike on every platform, where ArrowDown on macOS opens
+  // the menu instead of moving the choice (CI is Linux; the walk also runs on a builder's Mac).
+  await page.keyboard.type("d");
   await expect(select).toHaveValue("depots.csv");
   await enterOn(page, "Give Depots its rows", "button");
   await expect(page.getByText("Depots is now version 1")).toBeVisible();

@@ -6,11 +6,14 @@
  * "not answering", or its notice. An engine's key is said as present, Yes or No, from the route's yes or no alone; nothing else of an
  * engine is read. A body that is not the shape the page draws from is not a view (rule 2). Plain words, British English.
  */
+import { SERVICE } from "../serviceName.js";
 import { OWNERS_MAY_BE, contractWords, convertedWords, formatNumber, updateWords } from "@ospreyflow/glass-shared";
 
 export const ADMIN_SYSTEM_WORDS = {
   title: "Admin: System",
   components: "Components",
+  up: "Up",
+  down: "Down",
   answered: (ms: number): string => `answered in ${formatNumber(ms)} ms`,
   notAnswering: "not answering",
   models: "Models",
@@ -23,7 +26,7 @@ export const ADMIN_SYSTEM_WORDS = {
   no: "No",
   enginesNote: "Engines, each job's default and their keys are changed in Admin › Models, or with ospreyflow models on the deployment's host.",
   version: "Version",
-  versionLine: (version: string): string => `OspreyFlow ${version}`,
+  versionLine: (version: string): string => `${SERVICE} ${version}`,
   release: (latest: string): string => `The ${latest} release`,
   whatIsNew: (latest: string): string => `What is new in ${latest}`,
   highestMarking: "Highest marking",
@@ -39,6 +42,10 @@ export const ADMIN_SYSTEM_WORDS = {
   ownersSaved: (label: string): string => `Dataset owners may now be: ${label.toLowerCase()}.`,
   ownersWrong: "Choose who dataset owners may be: people and teams, people only, or teams only.",
   errorTitle: "There is a problem",
+  // 0.7.5 batch 5 (slice A12; AD3n): the update check's own failure text can hold the checkout's origin with a credential in it (O-A6 (a)'s
+  // reading, applied to it): the page says the check failed and where its words are, and never draws them.
+  updateProblemHidden:
+    "Its own words are not shown here, as they can hold an address with a credential in it. Run ospreyflow update --check on the server to read them.",
   notDone: "That could not be done just now. Nothing has changed. Try again in a few minutes.",
   unreadable: "System could not be read just now. Nothing is shown, and nothing has changed. Try again in a few minutes.",
   backToSystem: "Back to System",
@@ -56,7 +63,7 @@ const isNumber = (v: unknown): v is number => typeof v === "number" && Number.is
 const optionalString = (v: unknown): boolean => v === undefined || v === null || isString(v);
 
 export interface SystemView {
-  components: { name: string; said: string }[];
+  components: { name: string; said: string; ok: boolean }[];
   modelNotice: string | null;
   models: { role: string; model: string; local: string | null; runsAt: string }[];
   engines: string[][];
@@ -73,7 +80,7 @@ export function systemView(body: unknown): SystemView | undefined {
     if (!isObject(c) || !isString(c["name"]) || typeof c["ok"] !== "boolean" || !isNumber(c["millis"]) || !optionalString(c["notice"])) return undefined;
     // `detail` is never read (O-A6 (a)).
     const said = c["ok"] ? ADMIN_SYSTEM_WORDS.answered(c["millis"]) : isString(c["notice"]) && c["notice"] !== "" ? c["notice"] : ADMIN_SYSTEM_WORDS.notAnswering;
-    components.push({ name: c["name"], said });
+    components.push({ name: c["name"], said, ok: c["ok"] });
   }
   const models: SystemView["models"] = [];
   for (const m of (body["models"] ?? []) as unknown[]) {
@@ -119,7 +126,7 @@ export function systemView(body: unknown): SystemView | undefined {
     version: isString(body["version"]) ? body["version"] : null,
     update: {
       headline: notice.headline,
-      detail: notice.detail,
+      detail: notice.tone === "problem" ? ADMIN_SYSTEM_WORDS.updateProblemHidden : notice.detail,
       problem: notice.tone === "problem",
       release: u?.update_available && isString(u.url) && /^https:\/\//.test(u.url) && isString(u.latest) ? { href: u.url, label: ADMIN_SYSTEM_WORDS.release(u.latest) } : null,
       notes: u?.update_available && isString(u.notes) && isString(u.latest) ? { summary: ADMIN_SYSTEM_WORDS.whatIsNew(u.latest), text: u.notes } : null,

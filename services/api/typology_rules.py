@@ -29,7 +29,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 import asyncpg
 from pydantic import TypeAdapter
@@ -45,6 +45,13 @@ from schemas.monitoring import LoadCheck, RuleRun, RuleVersion
 from schemas.sentences import SentenceRuleParams
 
 from .dataset_scope import made_in, reach_clause
+
+
+class CasesReading(Protocol):
+    """What `list_active_for_dataset` asks of the dataset store (`DatasetStore.cases_reading`)."""
+
+    async def cases_reading(self, dataset_id: str) -> list[str]: ...
+
 
 _BOOTSTRAP_SQL = """
 CREATE TABLE IF NOT EXISTS typology_rules (
@@ -108,10 +115,62 @@ ALTER TABLE typology_rule_versions ADD COLUMN IF NOT EXISTS tested_by TEXT;
 ALTER TABLE typology_rule_versions ADD COLUMN IF NOT EXISTS tested_days INTEGER;
 ALTER TABLE typology_rule_versions ADD COLUMN IF NOT EXISTS would_raise INTEGER;
 ALTER TABLE typology_rule_versions ADD COLUMN IF NOT EXISTS asked_by TEXT;
+-- ADR-146 Amendment 9 (the review's S6): a tested draft's make-live left waiting by the flow before
+-- R113 goes back to its draft, its test kept, for another holder of Deploy alert rules to deploy.
+-- It runs at every start, and moves nothing else: no route makes a tested draft wait any more, and
+-- an untested pending change (a whole-deployment rule's) carries no `tested_at`.
+UPDATE typology_rule_versions SET status = 'draft', asked_by = NULL
+    WHERE status = 'pending' AND tested_at IS NOT NULL;
 ALTER TABLE typology_rule_versions ADD COLUMN IF NOT EXISTS bpmn BYTEA;
 ALTER TABLE typology_rule_versions ADD COLUMN IF NOT EXISTS dmn BYTEA;
 CREATE UNIQUE INDEX IF NOT EXISTS typology_rule_versions_one_draft
     ON typology_rule_versions (rule_id) WHERE status = 'draft';
+-- ADR-146 Amendment 9 (the S4 re-check's M-R1; the conductor's decision (a)): a rule resting on a
+-- drawn pattern runs the version its draft pinned. A rule, or a draft or pending change, saved
+-- before pinning takes its pattern's current version, once, at the start that first finds it,
+-- and each such pin is recorded. Nothing is pinned again: a pinned rule is never matched here.
+CREATE TABLE IF NOT EXISTS rule_pattern_pins (
+    rule_id TEXT NOT NULL,
+    pattern_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    pinned_at TIMESTAMPTZ NOT NULL,
+    of_draft BOOLEAN NOT NULL DEFAULT false
+);
+DO $pin$
+BEGIN
+    IF to_regclass('saved_patterns') IS NOT NULL THEN
+        WITH latest AS (
+            SELECT pattern_id, max(version) AS v FROM saved_patterns GROUP BY pattern_id
+        ),
+        pinned AS (
+            UPDATE typology_rules r
+            SET params = jsonb_set(r.params, '{pattern_version}', to_jsonb(l.v))
+            FROM latest l
+            WHERE r.params->>'pattern_id' = l.pattern_id
+              AND r.params->>'typology' IN ('pattern', 'sentence')
+              AND COALESCE(r.params->'pattern_version', 'null'::jsonb) = 'null'::jsonb
+            RETURNING r.id, l.pattern_id, l.v
+        )
+        INSERT INTO rule_pattern_pins (rule_id, pattern_id, version, pinned_at)
+            SELECT id, pattern_id, v, now() FROM pinned;
+        WITH latest AS (
+            SELECT pattern_id, max(version) AS v FROM saved_patterns GROUP BY pattern_id
+        ),
+        pinned AS (
+            UPDATE typology_rule_versions t
+            SET params = jsonb_set(t.params, '{pattern_version}', to_jsonb(l.v))
+            FROM latest l
+            WHERE t.status IN ('draft', 'pending')
+              AND t.params->>'pattern_id' = l.pattern_id
+              AND t.params->>'typology' IN ('pattern', 'sentence')
+              AND COALESCE(t.params->'pattern_version', 'null'::jsonb) = 'null'::jsonb
+            RETURNING t.rule_id, l.pattern_id, l.v
+        )
+        INSERT INTO rule_pattern_pins (rule_id, pattern_id, version, pinned_at, of_draft)
+            SELECT rule_id, pattern_id, v, now(), true FROM pinned;
+    END IF;
+END
+$pin$;
 CREATE TABLE IF NOT EXISTS rule_runs (
     id TEXT PRIMARY KEY,
     rule_id TEXT NOT NULL,
@@ -172,6 +231,63 @@ class RuleChangeRefused(Exception):
     """A change, approval or rejection that may not be made, in words."""
 
 
+class NotTheRulesOwner(Exception):
+    """The owner's ruling R202 (item 5): a private (just-me) rule is changed, drafted, tested or
+    retired by its owner alone. Says nothing of the rule: its name, sentence and params stay out of
+    the refusal."""
+
+
+class PrivateRuleNotShared(Exception):
+    """S1 (the owner, 9 December 2026): a private rule's draft that would share it (with the case,
+    or a team) is refused when it is saved, before anything is written. Says nothing of the rule."""
+
+
+def private_rule_sql(alias: str = "") -> str:
+    """R208 (3) and (4): a private rule, in SQL, on the row (`kept_just_for_its_owner`'s test): the
+    just_me column, or a sentence scoped just_me. COALESCE, so a rule with no sentence is not
+    private by a NULL. The one place it is written (the review's S3): the owner clause here, the
+    handover (`admin_people`, as `r`) and held rows' names (`held_rows`) all read it."""
+    prefix = f"{alias}." if alias else ""
+    return f"({prefix}just_me OR COALESCE({prefix}params->'sentence'->>'scope', '') = 'just_me')"
+
+
+_PRIVATE = private_rule_sql()
+
+
+def owner_clause(principal: Principal, position: int) -> tuple[str, list[object]]:
+    """R208 (3): the SQL keeping a reader's read of the rules to the shared ones and their own
+    private ones, as `AND (...)` with its parameter at `$position`: another person's private rule
+    is read as one that does not exist (rule 3, in the store's query)."""
+    return f" AND (NOT {_PRIVATE} OR owner_id = ${position})", [principal.id]
+
+
+def kept_just_for_its_owner(rule: TypologyRule) -> bool:
+    """A rule whose alerts are its author's alone (`sentence_rules.is_just_me`'s test, here so the
+    store's write paths hold it without importing the rule engine): a pattern or template rule kept
+    just for them, or a sentence scoped `just_me`."""
+    if rule.just_me:
+        return True
+    return isinstance(rule.params, SentenceRuleParams) and rule.params.sentence.scope == "just_me"
+
+
+def would_widen(rule: TypologyRule, scope: str | None) -> bool:
+    """S1: whether a draft whose sentence is scoped `scope` (None for a draft that is no sentence, a
+    drawn pattern's) would share `rule`, a private rule. Any sentence not scoped just_me shares it,
+    in either shape: a sentence's alerts go by its scope, and the just_me column is read only for a
+    rule that is no sentence (`sentence_rules.sentence_alert_fields`; the opus review of
+    1474f2a0d, S1-1). A draft that is no sentence keeps a column-private rule private, and shares
+    one private by its sentence alone."""
+    if not kept_just_for_its_owner(rule):
+        return False
+    if scope is None:
+        return not rule.just_me
+    return scope != "just_me"
+
+
+def _scope_of(params: TypologyParams) -> str | None:
+    return params.sentence.scope if isinstance(params, SentenceRuleParams) else None
+
+
 class OwnChangeRefused(RuleChangeRefused):
     """ADR-133 decision 7: the person who proposed a change cannot approve it."""
 
@@ -182,6 +298,11 @@ class RuleDatasetFixed(RuleChangeRefused):
 
 class RuleUntested(RuleChangeRefused):
     """ADR-146 decision 3: a rule cannot go live untested, nor on a test of an older draft."""
+
+
+class RuleWriterCannotDeploy(RuleChangeRefused):
+    """R113 (ADR-146 Amendment 9): a rule is deployed by a holder of Deploy alert rules, never by
+    the person who wrote the draft, whatever rights they hold."""
 
 
 @dataclass(frozen=True)
@@ -333,6 +454,35 @@ class TypologyRuleStore:
             by if status == "applied" else None, at if status == "applied" else None, words,
         )  # fmt: skip
 
+    @staticmethod
+    async def _held_to_write(
+        conn: asyncpg.Connection, rule_id: str, principal: Principal
+    ) -> TypologyRule:
+        """The rule read again under its row's lock, in the write's own transaction (the opus review
+        of 1474f2a0d, S1-2): a make-live of a just-me draft between the first read and the lock may
+        have made it private since. Another person's private rule is then a rule that does not
+        exist, as their every read of it answers (the last round on c55b2b053, rule 3: never a
+        refusal that says it is private). Save, change and Make live lock the rule's row here
+        before its draft's (one order among them, so no deadlock between them). Approve and reject
+        lock their pending version's row first, then write the rule's row; none of save, change or
+        Make live waits on a pending version's row (save reads it unlocked), so no cycle. The
+        caller checks its draft (`_refuse_sharing`)."""
+        row = await conn.fetchrow(
+            f"SELECT {_READ} FROM typology_rules WHERE id = $1 FOR UPDATE", rule_id
+        )
+        if row is None:
+            raise TypologyRuleNotFoundError(rule_id)
+        held = _row_to_rule(row)
+        if kept_just_for_its_owner(held) and held.owner_id != principal.id:
+            raise TypologyRuleNotFoundError(rule_id)
+        return held
+
+    @staticmethod
+    def _refuse_sharing(held: TypologyRule, params: TypologyParams) -> None:
+        """S1, under the lock: a draft (or change) that would share the rule as it stands now."""
+        if would_widen(held, _scope_of(params)):
+            raise PrivateRuleNotShared(held.id)
+
     async def _read(self, rule_id: str) -> TypologyRule:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(f"SELECT {_READ} FROM typology_rules WHERE id = $1", rule_id)
@@ -347,13 +497,15 @@ class TypologyRuleStore:
         included (the record of what ran stays readable) — and every deployment-wide sentence,
         which watches this case's loads too (ADR-133 decision 1)."""
         reach, extra = reach_clause(principal, 2)
+        owned, mine = owner_clause(principal, 2 + len(extra))
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"SELECT {_READ} FROM typology_rules "
-                f"WHERE (investigation_id = $1 OR {_DEPLOYMENT_WIDE}){reach} "
+                f"WHERE (investigation_id = $1 OR {_DEPLOYMENT_WIDE}){reach}{owned} "
                 "ORDER BY created_at DESC",
                 investigation_id,
                 *extra,
+                *mine,
             )
         return [_row_to_rule(r) for r in rows]
 
@@ -361,13 +513,15 @@ class TypologyRuleStore:
         self, rule_id: str, investigation_id: str, principal: Principal
     ) -> TypologyRule:
         reach, extra = reach_clause(principal, 3)
+        owned, mine = owner_clause(principal, 3 + len(extra))
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"SELECT {_READ} FROM typology_rules "
-                f"WHERE id = $1 AND investigation_id = $2{reach}",
+                f"WHERE id = $1 AND investigation_id = $2{reach}{owned}",
                 rule_id,
                 investigation_id,
                 *extra,
+                *mine,
             )
         if row is None:
             raise TypologyRuleNotFoundError(rule_id)
@@ -378,34 +532,52 @@ class TypologyRuleStore:
     ) -> TypologyRule:
         """A rule as the case's rules list shows it: the case's own, or a whole-deployment one."""
         reach, extra = reach_clause(principal, 3)
+        owned, mine = owner_clause(principal, 3 + len(extra))
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"SELECT {_READ} FROM typology_rules "
-                f"WHERE id = $1 AND (investigation_id = $2 OR {_DEPLOYMENT_WIDE}){reach}",
+                f"WHERE id = $1 AND (investigation_id = $2 OR {_DEPLOYMENT_WIDE}){reach}{owned}",
                 rule_id,
                 investigation_id,
                 *extra,
+                *mine,
             )
         if row is None:
             raise TypologyRuleNotFoundError(rule_id)
         return _row_to_rule(row)
+
+    async def get_to_write(
+        self, rule_id: str, investigation_id: str, principal: Principal
+    ) -> TypologyRule:
+        """A rule as `get_listed` reads it, for a write: a private (just-me) rule to its owner alone
+        (R202 item 5), anyone else refused (`NotTheRulesOwner`) before anything is written or run.
+        Every write path here reads its rule through this."""
+        rule = await self.get_listed(rule_id, investigation_id, principal)
+        if kept_just_for_its_owner(rule) and rule.owner_id != principal.id:
+            raise NotTheRulesOwner(rule_id)
+        return rule
 
     async def retire(
         self, rule_id: str, investigation_id: str, principal: Principal
     ) -> TypologyRule:
         """Retired, never deleted: the audit names it and its alerts cite it. The retirement is
         kept as a version. A whole-deployment rule is retired through `propose_retire`."""
-        reach, extra = reach_clause(principal, 4)
+        await self.get_to_write(rule_id, investigation_id, principal)
+        reach, extra = reach_clause(principal, 5)
         now = datetime.now(UTC)
         async with self._pool.acquire() as conn, conn.transaction():
+            # R208: numbered from the highest version kept, never the rule's own + 1, which is an
+            # open draft's number when one waits (the two collided: a 500, so a live rule with a
+            # draft could not be retired).
+            version = await self._next_version(conn, rule_id)
             row = await conn.fetchrow(
-                "UPDATE typology_rules SET status = 'retired', retired_at = $3, "
-                "version = version + 1 "
+                "UPDATE typology_rules SET status = 'retired', retired_at = $3, version = $4 "
                 f"WHERE id = $1 AND investigation_id = $2 AND status IN ('active', 'draft'){reach} "
                 f"RETURNING {_COLUMNS}, version",
                 rule_id,
                 investigation_id,
                 now,
+                version,
                 *extra,
             )
             if row is None:
@@ -429,7 +601,9 @@ class TypologyRuleStore:
         it waits for a second person and the rule runs as it stood meanwhile; otherwise it is
         applied at once. Either way it is kept, and the rule then runs as `principal`, who wrote
         it."""
-        rule = await self.get_listed(rule_id, investigation_id, principal)
+        rule = await self.get_to_write(rule_id, investigation_id, principal)
+        if would_widen(rule, _scope_of(spec.params)):
+            raise PrivateRuleNotShared(rule.id)
         if rule.status == "retired":
             raise RuleChangeRefused("a retired rule cannot be changed")
         if rule.pending_action is not None:
@@ -439,13 +613,14 @@ class TypologyRuleStore:
         now = datetime.now(UTC)
         wide = _deployment_wide(_as_input(rule)) or _deployment_wide(spec)
         async with self._pool.acquire() as conn, conn.transaction():
+            self._refuse_sharing(await self._held_to_write(conn, rule.id, principal), spec.params)
             version = await self._next_version(conn, rule.id)
             await self._keep_version(
                 conn, rule.id, version, "change", spec, principal.id, now,
                 status="pending" if wide else "applied",
             )  # fmt: skip
             if not wide:
-                await self._apply(conn, rule, spec, principal, version, dataset=made_in(principal))
+                await self._apply(conn, rule, spec, version, dataset=made_in(principal))
         return await self._read(rule.id)
 
     async def propose_retire(
@@ -453,7 +628,7 @@ class TypologyRuleStore:
     ) -> TypologyRule:
         """Retires a case rule at once; a whole-deployment rule's retirement waits for a second
         person, the rule running meanwhile."""
-        rule = await self.get_listed(rule_id, investigation_id, principal)
+        rule = await self.get_to_write(rule_id, investigation_id, principal)
         if not _deployment_wide(_as_input(rule)):
             return await self.retire(rule_id, investigation_id, principal)
         if rule.status != "active":
@@ -474,8 +649,10 @@ class TypologyRuleStore:
         self, rule_id: str, investigation_id: str, principal: Principal
     ) -> TypologyRule:
         """The waiting change takes effect, decided by `principal` — never the person who proposed
-        it. Read within the approver's reach, so a rule they cannot see is not found."""
-        rule = await self.get_listed(rule_id, investigation_id, principal)
+        it. Read within the approver's reach, so a rule they cannot see is not found; a private
+        rule is its owner's alone (R208 (2): none waits in practice, since only a whole-deployment
+        rule's change does and a just-me rule never becomes one)."""
+        rule = await self.get_to_write(rule_id, investigation_id, principal)
         now = datetime.now(UTC)
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
@@ -486,8 +663,9 @@ class TypologyRuleStore:
             if row is None:
                 raise RuleChangeRefused("nothing waiting for approval on this rule")
             waiting = _row_to_version(row)
-            # ADR-146 decision 3: neither the draft's author nor whoever asked for it to go live.
-            if principal.id in (waiting.proposed_by, row["asked_by"]):
+            # Never the change's proposer. (A tested draft never waits since ADR-146 Amendment 9:
+            # its deployer is the second person; the bootstrap sends any left waiting to draft.)
+            if principal.id == waiting.proposed_by:
                 raise OwnChangeRefused(
                     "you proposed this change; a second person with the right must approve it"
                 )
@@ -501,12 +679,6 @@ class TypologyRuleStore:
                 budget_ms=waiting.budget_ms,
             )  # fmt: skip
             if waiting.action == "deploy":
-                if waiting.tested_at is not None:
-                    # A make-live (ADR-146 decision 3): the version approved is the one that runs.
-                    author = principal.model_copy(update={"id": waiting.proposed_by})
-                    await self._apply(
-                        conn, rule, spec, author, waiting.version, dataset=rule.dataset_id
-                    )
                 await conn.execute(
                     "UPDATE typology_rules SET status = 'active' WHERE id = $1", rule.id
                 )
@@ -517,52 +689,33 @@ class TypologyRuleStore:
                     rule.id, now, waiting.version,
                 )  # fmt: skip
             else:
-                proposer = principal.model_copy(update={"id": waiting.proposed_by})
                 dataset = None if _deployment_wide(spec) else rule.dataset_id
-                await self._apply(conn, rule, spec, proposer, waiting.version, dataset=dataset)
+                await self._apply(conn, rule, spec, waiting.version, dataset=dataset)
         return await self._read(rule.id)
 
     async def reject(
         self, rule_id: str, investigation_id: str, principal: Principal, reason: str
     ) -> TypologyRule:
         """The waiting change is turned down, with the reason, and the rule stays as it was. A
-        rejected deployment never ran: it is retired. Its proposer may withdraw it this way. A
-        tested draft asked to go live (ADR-146 decision 3) goes back to its draft, with the
-        reason."""
-        rule = await self.get_listed(rule_id, investigation_id, principal)
+        rejected deployment never ran: it is retired. Its proposer may withdraw it this way. (A
+        tested draft never waits since ADR-146 Amendment 9.) A private rule is its owner's alone
+        (R208 (2))."""
+        rule = await self.get_to_write(rule_id, investigation_id, principal)
         now = datetime.now(UTC)
         async with self._pool.acquire() as conn, conn.transaction():
-            asked = await conn.fetchrow(
-                "SELECT proposed_by, asked_by FROM typology_rule_versions "
-                "WHERE rule_id = $1 AND status = 'pending' AND tested_at IS NOT NULL FOR UPDATE",
-                rule.id,
-            )
-            if asked is not None and principal.id in (asked["proposed_by"], asked["asked_by"]):
-                # ADR-146 Amendment 6 point 4: decided by another, never its author or the asker.
-                raise OwnChangeRefused(
-                    "you wrote this draft or asked for it to go live; another Author decides it"
-                )
-            back = await conn.fetchrow(
-                "UPDATE typology_rule_versions SET status = 'draft', asked_by = NULL, words = $2 "
-                "WHERE rule_id = $1 AND status = 'pending' AND tested_at IS NOT NULL "
-                "RETURNING version",
-                rule.id, reason,
+            row = await conn.fetchrow(
+                "UPDATE typology_rule_versions SET status = 'rejected', decided_by = $2, "
+                "decided_at = $3, words = $4 WHERE rule_id = $1 AND status = 'pending' "
+                "RETURNING action",
+                rule.id, principal.id, now, reason,
             )  # fmt: skip
-            if back is None:
-                row = await conn.fetchrow(
-                    "UPDATE typology_rule_versions SET status = 'rejected', decided_by = $2, "
-                    "decided_at = $3, words = $4 WHERE rule_id = $1 AND status = 'pending' "
-                    "RETURNING action",
-                    rule.id, principal.id, now, reason,
+            if row is None:
+                raise RuleChangeRefused("nothing waiting for approval on this rule")
+            if row["action"] == "deploy":
+                await conn.execute(
+                    "UPDATE typology_rules SET status = 'retired', retired_at = $2 WHERE id = $1",
+                    rule.id, now,
                 )  # fmt: skip
-                if row is None:
-                    raise RuleChangeRefused("nothing waiting for approval on this rule")
-                if row["action"] == "deploy":
-                    await conn.execute(
-                        "UPDATE typology_rules SET status = 'retired', retired_at = $2 "
-                        "WHERE id = $1",
-                        rule.id, now,
-                    )  # fmt: skip
         return await self._read(rule.id)
 
     async def versions(
@@ -587,7 +740,7 @@ class TypologyRuleStore:
         spec: TypologyRuleInput,
         *,
         dataset_id: str,
-        files: RuleFiles,
+        files: RuleFiles | None,
         rule_id: str | None = None,
     ) -> TypologyRule:
         """The rule's one draft, saved with its `.bpmn` and `.dmn`, in one transaction. A new rule
@@ -613,7 +766,9 @@ class TypologyRuleStore:
                 )
                 await self._keep_files(conn, rule.id, 1, files)
             return await self._read(rule.id)
-        rule = await self.get_listed(rule_id, investigation_id, principal)
+        rule = await self.get_to_write(rule_id, investigation_id, principal)
+        if would_widen(rule, _scope_of(spec.params)):
+            raise PrivateRuleNotShared(rule.id)
         if rule.status == "retired":
             raise RuleChangeRefused("a retired rule cannot be changed")
         if rule.dataset_id != dataset_id:
@@ -627,7 +782,9 @@ class TypologyRuleStore:
                 # The rule's row locked first, and what was checked above checked again under it, so
                 # a Make live (or a second save) between the two cannot be passed over (the
                 # lane-reviewer's L2.11 item 9).
-                await conn.execute("SELECT 1 FROM typology_rules WHERE id = $1 FOR UPDATE", rule.id)
+                self._refuse_sharing(
+                    await self._held_to_write(conn, rule.id, principal), spec.params
+                )
                 if await conn.fetchval(
                     "SELECT 1 FROM typology_rule_versions "
                     "WHERE rule_id = $1 AND status = 'pending'",
@@ -642,6 +799,16 @@ class TypologyRuleStore:
                     "WHERE rule_id = $1 AND status = 'draft' FOR UPDATE",
                     rule.id,
                 )
+                if version is not None and rule.version is not None and version < rule.version:
+                    # R208's versioning: a draft written before the rule's latest change is saved
+                    # again as the newest version, so it can go live over that change.
+                    newest = await self._next_version(conn, rule.id)
+                    await conn.execute(
+                        "UPDATE typology_rule_versions SET version = $3 "
+                        "WHERE rule_id = $1 AND version = $2",
+                        rule.id, version, newest,
+                    )  # fmt: skip
+                    version = newest
                 if version is None:
                     version = await self._next_version(conn, rule.id)
                     action = "deploy" if rule.status == "draft" else "change"
@@ -661,7 +828,7 @@ class TypologyRuleStore:
                 await self._keep_files(conn, rule.id, version, files)
                 if rule.status == "draft":
                     # Never live: the rule is its draft, so the list shows what was last saved.
-                    await self._apply(conn, rule, spec, principal, version, dataset=rule.dataset_id)
+                    await self._apply(conn, rule, spec, version, dataset=rule.dataset_id)
         except asyncpg.UniqueViolationError as raced:
             # Two first saves of one live rule's draft at once: the second is told, in words.
             raise RuleChangeRefused(
@@ -671,8 +838,12 @@ class TypologyRuleStore:
 
     @staticmethod
     async def _keep_files(
-        conn: asyncpg.Connection, rule_id: str, version: int, files: RuleFiles
+        conn: asyncpg.Connection, rule_id: str, version: int, files: RuleFiles | None
     ) -> None:
+        # ADR-146 Amendment 9 decision 4: a drawn pattern has no `.bpmn` or `.dmn` (Amendment 5's
+        # codec writes a sentence); its versions keep none, and Export says so.
+        if files is None:
+            return
         await conn.execute(
             "UPDATE typology_rule_versions SET bpmn = $3, dmn = $4 "
             "WHERE rule_id = $1 AND version = $2",
@@ -700,12 +871,12 @@ class TypologyRuleStore:
         *,
         version: int,
         saved_at: datetime,
-        days: int,
+        days: int | None,
         would_raise: int,
     ) -> RuleVersion:
         """*Test*'s result kept on the draft it ran on. Refused when the draft was saved again
         meanwhile (`saved_at` no longer its own): a test never vouches for what it did not run."""
-        rule = await self.get_listed(rule_id, investigation_id, principal)
+        rule = await self.get_to_write(rule_id, investigation_id, principal)
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "UPDATE typology_rule_versions SET tested_at = $4, tested_by = $5, "
@@ -719,16 +890,21 @@ class TypologyRuleStore:
         return _row_to_version(row)
 
     async def make_live(
-        self, rule_id: str, investigation_id: str, principal: Principal, *, second_person: bool
+        self, rule_id: str, investigation_id: str, principal: Principal
     ) -> TypologyRule:
-        """The tested draft goes live: at once, or, where the dataset's policy asks for a second
-        person (ADR-145 A3), on another person's approval, the rule running as it stood meanwhile.
-        Either way the rule then runs as the draft's author."""
-        rule = await self.get_listed(rule_id, investigation_id, principal)
+        """The tested draft goes live at once, deployed by someone who did not write it (ADR-146
+        Amendment 9: the deployer is the second person), but for a private rule, which its owner
+        makes live alone while the draft keeps it private (R208 (2)). The rule's owner never
+        changes (R208 (2)), and a draft older than the rule's latest change never goes live over it
+        (R208's versioning)."""
+        rule = await self.get_to_write(rule_id, investigation_id, principal)
         if rule.status == "retired":
             raise RuleChangeRefused("a retired rule cannot be made live")
         now = datetime.now(UTC)
         async with self._pool.acquire() as conn, conn.transaction():
+            # The rule's row first, then its draft's, the order save_draft takes them in (the last
+            # round on c55b2b053: the other order could deadlock with a save).
+            rule = await self._held_to_write(conn, rule.id, principal)
             row = await conn.fetchrow(
                 f"SELECT {_VERSION_READ} FROM typology_rule_versions "
                 "WHERE rule_id = $1 AND status = 'draft' FOR UPDATE",
@@ -737,44 +913,39 @@ class TypologyRuleStore:
             if row is None:
                 raise RuleChangeRefused("this rule has no draft to make live")
             draft = _row_to_version(row)
+            # S1-2's backstop: a draft that would share the rule as it stands now, under its lock
+            # (one saved before S1, or before the rule turned private), never goes live.
+            self._refuse_sharing(rule, draft.params)
+            if rule.version is not None and draft.version < rule.version:
+                raise RuleChangeRefused(
+                    "a newer change to this rule went live after this draft was written; save the "
+                    "draft again and test it to make it live"
+                )
+            stays_private = kept_just_for_its_owner(rule) and kept_just_for_its_owner(
+                rule.model_copy(update={"params": draft.params})
+            )
+            owner_alone = stays_private and principal.id == rule.owner_id
+            if draft.proposed_by == principal.id and not owner_alone:
+                # R113 (ADR-146 Amendment 9): read under the draft's lock, so a save racing a Deploy
+                # cannot make the deployer the writer of what goes live.
+                raise RuleWriterCannotDeploy(
+                    "you wrote this draft, so you never deploy it: another holder of Deploy alert "
+                    "rules deploys it"
+                )
             if draft.tested_at is None:
                 raise RuleUntested("a rule goes live only once its draft is tested")
-            if second_person:
-                await conn.execute(
-                    "UPDATE typology_rule_versions SET status = 'pending', asked_by = $3 "
-                    "WHERE rule_id = $1 AND version = $2",
-                    rule.id, draft.version, principal.id,
-                )  # fmt: skip
-            else:
-                await conn.execute(
-                    "UPDATE typology_rule_versions SET status = 'applied', asked_by = $3, "
-                    "decided_by = $3, decided_at = $4 WHERE rule_id = $1 AND version = $2",
-                    rule.id, draft.version, principal.id, now,
-                )  # fmt: skip
-                spec = TypologyRuleInput(
-                    name=draft.name, params=draft.params, trigger=draft.trigger,
-                    budget_ms=draft.budget_ms,
-                )  # fmt: skip
-                author = principal.model_copy(update={"id": draft.proposed_by})
-                await self._apply(conn, rule, spec, author, draft.version, dataset=rule.dataset_id)
-                await conn.execute(
-                    "UPDATE typology_rules SET status = 'active' WHERE id = $1", rule.id
-                )
+            await conn.execute(
+                "UPDATE typology_rule_versions SET status = 'applied', asked_by = $3, "
+                "decided_by = $3, decided_at = $4 WHERE rule_id = $1 AND version = $2",
+                rule.id, draft.version, principal.id, now,
+            )  # fmt: skip
+            spec = TypologyRuleInput(
+                name=draft.name, params=draft.params, trigger=draft.trigger,
+                budget_ms=draft.budget_ms,
+            )  # fmt: skip
+            await self._apply(conn, rule, spec, draft.version, dataset=rule.dataset_id)
+            await conn.execute("UPDATE typology_rules SET status = 'active' WHERE id = $1", rule.id)
         return await self._read(rule.id)
-
-    async def waits_to_go_live(
-        self, rule_id: str, investigation_id: str, principal: Principal
-    ) -> bool:
-        """Whether the change waiting on the rule is a tested draft asked to go live (ADR-146
-        decision 3), not a whole-deployment rule's change (ADR-133 decision 7)."""
-        rule = await self.get_listed(rule_id, investigation_id, principal)
-        async with self._pool.acquire() as conn:
-            found = await conn.fetchval(
-                "SELECT 1 FROM typology_rule_versions "
-                "WHERE rule_id = $1 AND status = 'pending' AND tested_at IS NOT NULL",
-                rule.id,
-            )
-        return found is not None
 
     async def rule_files(self, rule_id: str, version: int) -> RuleFiles | None:
         """The files saved beside one version, for *Export*. The caller has read the rule within
@@ -789,6 +960,26 @@ class TypologyRuleStore:
             return None
         return RuleFiles(bpmn=bytes(row["bpmn"]), dmn=bytes(row["dmn"]))
 
+    @classmethod
+    async def retire_on_leaving(
+        cls, conn: asyncpg.Connection, rule_id: str, *, by: str, at: datetime
+    ) -> None:
+        """R208 (4): a leaver's private rule retired in the disable's own transaction, kept as a
+        version by the administrator who disabled them; never handed to anyone (it is its owner's
+        alone). The caller audits it."""
+        version = await cls._next_version(conn, rule_id)
+        row = await conn.fetchrow(
+            "UPDATE typology_rules SET status = 'retired', retired_at = $2, version = $3 "
+            "WHERE id = $1 AND status IN ('active', 'draft') "
+            f"RETURNING {_COLUMNS}, version, just_me",
+            rule_id, at, version,
+        )  # fmt: skip
+        if row is not None:
+            await cls._keep_version(
+                conn, rule_id, version, "retire", _as_input(_row_to_rule(row)), by, at,
+                status="applied",
+            )  # fmt: skip
+
     @staticmethod
     async def _next_version(conn: asyncpg.Connection, rule_id: str) -> int:
         await conn.execute("SELECT 1 FROM typology_rules WHERE id = $1 FOR UPDATE", rule_id)
@@ -802,16 +993,17 @@ class TypologyRuleStore:
         conn: asyncpg.Connection,
         rule: TypologyRule,
         spec: TypologyRuleInput,
-        writer: Principal,
         version: int,
         *,
         dataset: str | None,
     ) -> None:
+        # R208 (2): a change, an approval or a make-live never changes the rule's owner (it passed
+        # to whoever wrote the change, so a third person's draft took a rule over).
         await conn.execute(
             "UPDATE typology_rules SET name = $2, params = $3, trigger = $4, budget_ms = $5, "
-            "owner_id = $6, version = $7, dataset_id = $8 WHERE id = $1",
+            "version = $6, dataset_id = $7 WHERE id = $1",
             rule.id, spec.name, spec.params.model_dump_json(), spec.trigger, spec.budget_ms,
-            writer.id, version, dataset,
+            version, dataset,
         )  # fmt: skip
 
     # --- the evaluator's reads --------------------------------------------------------------------
@@ -827,6 +1019,41 @@ class TypologyRuleStore:
                 investigation_id,
             )
         return [_row_to_rule(r) for r in rows]
+
+    async def list_active_for_dataset(
+        self, dataset_id: str, datasets: CasesReading
+    ) -> list[TypologyRule]:
+        """The rules that judge a load into `dataset_id` (ADR-140 Amendment 26, draft): every
+        active rule of every case that reads it, directly or through a composite holding it, as
+        `DatasetStore.cases_reading` answers (what a case reads is its `investigation_datasets`
+        row, chosen by `DatasetStore.set_for_case`), and every whole-deployment rule. A load has
+        no case since Amendment 25, so `list_active_for_case` of its dataset found no case rule
+        at all. The evaluator's population read, as that one is: not principal-scoped (each rule
+        then runs as its own deployer, ADR-036), never a route."""
+        cases = await datasets.cases_reading(dataset_id)
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {_READ} FROM typology_rules "
+                f"WHERE (investigation_id = ANY($1::text[]) OR {_DEPLOYMENT_WIDE}) "
+                "AND status = 'active' ORDER BY created_at, id",
+                list(cases),
+            )
+        return [_row_to_rule(r) for r in rows]
+
+    async def rule_cases(self, rule_ids: Sequence[str]) -> dict[str, str | None]:
+        """Each rule's case, by id, for withholding a held row's rule from a reviewer who may not
+        open it (ADR-140 Amendment 26, draft, ruling (c)): `None` for a whole-deployment rule. An id
+        it cannot read is left out, and its caller then withholds (fail closed). Not
+        principal-scoped; it answers no route on its own."""
+        if not rule_ids:
+            return {}
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT id, investigation_id, ({_DEPLOYMENT_WIDE}) AS whole "
+                "FROM typology_rules WHERE id = ANY($1::text[])",
+                sorted(set(rule_ids)),
+            )
+        return {r["id"]: None if r["whole"] else r["investigation_id"] for r in rows}
 
     async def list_active_of_typology(self, typology: str) -> list[TypologyRule]:
         """Every active rule of one typology, in every case — a screening list's re-screening

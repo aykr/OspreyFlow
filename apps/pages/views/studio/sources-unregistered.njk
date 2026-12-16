@@ -1,0 +1,6 @@
+{#- The list's note on the files loaded but not registered (batch 1, slice 7b; scenario SN47, SN52, SN53; hand-off 058: each such file is now a row of the
+    table, with its own Register): a link to register them all in one step, or why none is offered (a read that failed). Drawn nothing when every
+    file is registered. Written against the pack's named components (the seam check). -#}
+{% if sv.unregistered %}{% if sv.unregistered.problem %}<p role="note">{{ sv.unregistered.problem }}</p>
+{% else %}<p><a href="{{ sv.unregistered.href }}">{{ fw.link }}</a></p>
+{% endif %}{% endif %}

@@ -1,0 +1,18 @@
+# 0.7.5 documentation, D1 (the owner's word of 13 December 2026): the demo guide's Prison Intelligence walkthrough in the product,
+# made from DEMO_GUIDE.md part 1 by `tools.walkthrough_html`. Not the demo walkthrough panel (`walkthrough.ts`).
+
+functions:
+  - id: help-walkthrough
+    name: "Walkthrough: the Prison Intelligence demo, from Help and How this works"
+    where: "GOV.UK page apps/pages/server/guideWalkthrough.ts, apps/pages/views/guides/walkthrough.html"
+    slice: "D1"
+    scenario: "WK1, WK2, WK3, WK4, WK5"
+    route: "/help/walkthrough"
+    status: "planned"
+  - id: help-walkthrough-pictures
+    name: "Walkthrough: its annotated pictures"
+    where: "GOV.UK page apps/pages/server/guideWalkthrough.ts, docs/images/walkthrough/"
+    slice: "D1"
+    scenario: "WK1, WK5"
+    route: "/help/walkthrough/picture"
+    status: "planned"

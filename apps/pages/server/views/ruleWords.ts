@@ -23,6 +23,8 @@ export const RULE_WORDS = {
   looksFor: "What it looks for",
   whenItRuns: "When it runs",
   state: "Draft or live",
+  /** RULE-ED (R113): the way to a waiting draft. */
+  openDraft: "Open the draft: preview, test and deploy",
   dataset: "Dataset",
   made: "Made",
   whose: "Whose alerts",
@@ -44,8 +46,7 @@ export const RULE_WORDS = {
   backToAlert: "← Back to the alert",
   showAlerts: "Show its alerts",
   changesLink: "Changes to this case's rules",
-  heldLink: "Held rows",
-  backToRules: "Back to what raises alerts",
+  backToRules: "Back to all alert rules",
   none: "—",
   someone: "someone",
   changesTitle: "Changes to this case's rules",
@@ -178,7 +179,8 @@ export function paramsWords(params: Fields): string {
     case "sentence":
       return sentenceWords(params["sentence"] as Fields);
     case "pattern":
-      return `matches of the drawn pattern (a pattern saved in the Query builder), up to ${n("max_matches")} nodes, after each load`;
+      // Its severity, as a sentence rule's (the S4 review's S2): medium where unsaid, as its alerts were raised.
+      return `matches of the drawn pattern (a pattern saved in the Query builder), up to ${n("max_matches")} items: a ${isText(params["severity"]) ? params["severity"] : "medium"}-severity alert`;
     default:
       return `value back where it started in ${n("max_hops")} movements or fewer, within ${n("window_days")} day(s)`;
   }
@@ -196,6 +198,8 @@ function runsWords(rule: Fields): string {
     const budget = isNumber(rule["budget_ms"]) ? rule["budget_ms"] : 5000;
     return `Judges each load before it commits (budget ${budget.toLocaleString("en-GB")} ms; held if it cannot judge)`;
   }
+  // R117 (ADR-146 Amendment 9): a pattern rule runs after each load is saved, in the draft's own words, and has no schedule.
+  if ((rule["params"] as Fields | undefined)?.["typology"] === "pattern") return "After each load is saved";
   return "Runs after each load commits";
 }
 

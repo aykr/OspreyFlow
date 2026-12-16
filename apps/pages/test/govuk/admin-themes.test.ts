@@ -10,6 +10,7 @@
  *  - the section served before the session                                                                  -> TH28
  *  - a write by a person without the right sent, or a file read before the refusal                         -> TH29
  *  - a write the Conduit refused said as saved                                                              -> TH30
+ *  - a renamed service left unsaid where the sign-in page and the emails still carry the old name until repair-sign-in -> TH64
  *  - the identity drawn as a control                                                                        -> TH31
  *  - `brand`, `govuk_identity` or `_csrf` sent, or the form passed on                                       -> TH32
  *  - a refusal drawn as a generic failure, or the entry lost                                                -> TH33
@@ -33,8 +34,10 @@ import { FRAME_READS } from "../support/frameRead.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { rightRefusalProblems } from "../batch5/support/refusal.js";
 import { ADMINISTER_SYSTEM, ANSWERS, IDENTITY_WORDS, logoFile, themesConduit, WIDER_TABLE, wideRefusal } from "./adminThemesConduit.js";
 import type { ThemesConduit, ThemesConduitOptions } from "./adminThemesConduit.js";
+import { choicesOf, errorSummaryOf, fieldError, fieldOf } from "../batch5/support/read.js";
 import { readFileSync } from "node:fs";
 
 const SECTION = "/admin?section=themes";
@@ -125,13 +128,15 @@ describe("Admin › Themes (the govuk tree)", () => {
     expect(calls(w.conduit).every((c) => c === "GET /v1/me/rights")).toBe(true);
   });
 
+  // 0.7.5 batch 5 (slice A11; REQ-044): a refusal for want of a right now names the right (rightRefusalProblems); "the 404 page" in this
+  // title stays true only for an item the person may not see, a write the section has not, or a refusal that is not the right's.
   it("TH30: the Conduit decides even so: a holder whose write the Conduit refuses 403 gets the 404 page, and no banner", async () => {
     const refusedAll = { status: 403, body: { detail: { error: "right_required", right: ADMINISTER_SYSTEM } } };
     const w = await world({ answers: { "PUT /v1/appearance": refusedAll, "PUT /v1/appearance/logo": refusedAll, "DELETE /v1/appearance/logo": refusedAll } });
     const nowhere = await getAs(w, NOWHERE);
-    expect(notFoundProblems(await post(w, FULL), nowhere)).toEqual([]);
-    expect(notFoundProblems(await upload(w, "deliveries-unit.png", logoFile("deliveries-unit.png")), nowhere)).toEqual([]);
-    expect(notFoundProblems(await post(w, { action: "remove-logo", confirm: "yes" }), nowhere)).toEqual([]);
+    expect(rightRefusalProblems(await post(w, FULL), ADMINISTER_SYSTEM)).toEqual([]);
+    expect(rightRefusalProblems(await upload(w, "deliveries-unit.png", logoFile("deliveries-unit.png")), ADMINISTER_SYSTEM)).toEqual([]);
+    expect(rightRefusalProblems(await post(w, { action: "remove-logo", confirm: "yes" }), ADMINISTER_SYSTEM)).toEqual([]);
     const after = await getAs(w, SECTION);
     expect(textOf(mainOf(after.text))).not.toContain(ADMIN_THEMES_WORDS.saved);
   });
@@ -148,10 +153,11 @@ describe("Admin › Themes (the govuk tree)", () => {
     expect(text).toContain("No logo is set.");
     expect(text).toContain("A PNG or an SVG, at most 256 KB and 2,000 by 2,000 pixels.");
     expect(text).toContain("You can enter up to 200 characters.");
-    expect(main).toMatch(/id="organisation" name="organisation" value="A UK government department"/);
-    expect(main).toMatch(/id="service_name" name="service_name" value="Supplier deliveries"/);
-    expect(main).toMatch(/value="beta" checked/);
-    expect(main).toMatch(/id="banner_text" name="banner_text" value="Orders are synthetic\."/);
+    // 0.7.5 batch 5: the fields are read as facts from the pack's markup (`test/batch5/support/read.ts`).
+    expect(fieldOf(main, "organisation")).toMatchObject({ name: "organisation", value: "A UK government department" });
+    expect(fieldOf(main, "service_name")).toMatchObject({ name: "service_name", value: "Supplier deliveries" });
+    expect(choicesOf(main, "phase").filter((c) => c.checked).map((c) => c.value)).toEqual(["beta"]);
+    expect(fieldOf(main, "banner_text")).toMatchObject({ name: "banner_text", value: "Orders are synthetic." });
     // The identity and the brand are words, never a control.
     expect(main).not.toMatch(/name="(brand|govuk_identity)"/);
     expect(calls(w.conduit)).toEqual(["GET /v1/me/rights", "GET /v1/appearance", "GET /v1/me/rights", ...FRAME_READS]);
@@ -178,12 +184,26 @@ describe("Admin › Themes (the govuk tree)", () => {
     });
     const after = await getAs(w, SECTION);
     expect(textOf(mainOf(after.text))).toContain(ADMIN_THEMES_WORDS.saved);
-    expect(mainOf(after.text)).toMatch(/value="live" checked/);
+    expect(choicesOf(mainOf(after.text), "phase").filter((c) => c.checked).map((c) => c.value)).toEqual(["live"]);
     expect(textOf(mainOf((await getAs(w, SECTION)).text))).not.toContain(ADMIN_THEMES_WORDS.saved);
     // An empty field is sent as none, so the Conduit's default holds.
     const blank = await world();
     await post(blank, { ...FULL, banner_text: "", organisation: "" });
     expect(JSON.parse(writes(blank.conduit)[0]?.body.toString("utf8") ?? "{}")).toEqual({ service_name: "Order tracking", organisation: null, phase: "live", banner_text: null, header_links: null, footer_links: null, footer_statement: null, sign_in_sentence: null, accessibility_statement: null, privacy_notice: null, cookies: null });
+  });
+
+  it("TH64: a save that changes the service's name says the sign-in page and the emails take it when an operator runs ospreyflow repair-sign-in; one that keeps the name does not (the adviser's answer (b), FC17 part 3)", async () => {
+    const LATER = "The sign-in page and the emails take the new name when an operator runs ospreyflow repair-sign-in.";
+    const renamed = await world();
+    await post(renamed, { ...FULL, service_name: "Order tracking" });
+    const said = textOf(mainOf((await getAs(renamed, SECTION)).text));
+    expect(said).toContain(ADMIN_THEMES_WORDS.saved);
+    expect(said).toContain(LATER);
+    const kept = await world();
+    await post(kept, { ...FULL, service_name: "Supplier deliveries" });
+    const quiet = textOf(mainOf((await getAs(kept, SECTION)).text));
+    expect(quiet).toContain(ADMIN_THEMES_WORDS.saved);
+    expect(quiet).not.toContain(LATER);
   });
 
   it("TH33: a refusal is the error summary with the field's own words on its field, the entry kept", async () => {
@@ -196,8 +216,7 @@ describe("Admin › Themes (the govuk tree)", () => {
       const res = await post(w, fields);
       expect(res.status).toBe(422);
       const main = mainOf(res.text);
-      expect(main).toContain('class="error-summary"');
-      expect(main).toContain(`<a href="#${field}">${words}</a>`);
+      expect(errorSummaryOf(main)?.items).toEqual([{ words, href: `#${field}` }]);
       expect(main).toContain(`id="${field}-error"`);
       expect(main).toContain('value="Order tracking"');
       expect(writes(w.conduit).length).toBe(1);
@@ -303,14 +322,17 @@ describe("Admin › Themes (the govuk tree)", () => {
     expect((main.match(/<img\b[^>]*>/g) ?? []).every((img) => img === '<img src="/v1/appearance/logo" alt="">')).toBe(true);
   });
 
-  it("TH40: Themes in the side navigation under Running after Maps, for a holder of administer_system alone", async () => {
+  // 0.7.5 lane B2 (FC13; R101): Places and views is retired; Menu (the People group) replaces it.
+  it("TH40: Themes is a card of What people see on the Admin index, for a holder of administer_system alone (the 6 December prototype)", async () => {
     const all = ["administer_system", "manage_geospatial", "manage_models", "operate_schedules"];
     const w = await world({ rights: all });
     const res = await getAs(w, "/admin");
-    const nav = /<nav class="admin-nav"[\s\S]*?<\/nav>/.exec(res.text)?.[0] ?? "";
-    const running = /<h2 class="admin-nav__group">Running<\/h2>\s*<ul class="admin-nav__list">([\s\S]*?)<\/ul>/.exec(nav)?.[1] ?? "";
-    expect([...running.matchAll(/<li>(?:<a [^>]*>)?([^<]+)/g)].map((m) => m[1])).toEqual(["Operations", "System", "Models", "Maps", "Themes"]);
-    expect(nav).toContain('href="/admin?section=themes"');
+    // The index's cards (the 6 December prototype): Themes is What people see's, after the sections this person's rights offer there.
+    const at = res.text.indexOf("<h2>What people see</h2>");
+    const next = res.text.indexOf("<h2>", at + 1);
+    const seen = at === -1 ? "" : res.text.slice(at, next === -1 ? undefined : next);
+    expect([...seen.matchAll(/<h3 class="app-card__title"><a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1]).at(-1)).toBe("Themes");
+    expect(seen).toContain('href="/admin?section=themes"');
     const other = await getAs(await world({ rights: ["manage_geospatial", "manage_models"] }), "/admin");
     expect(other.text).not.toContain("section=themes");
   });
@@ -322,16 +344,16 @@ describe("Admin › Themes (the govuk tree)", () => {
     const page = mainOf((await getAs(w, SECTION)).text);
     for (const list of ["header_links", "footer_links"]) {
       for (let n = 1; n <= 8; n += 1) {
-        expect(page, `${list} ${n}`).toMatch(new RegExp(`<input type="text" id="${list}-${n}-text" name="${list}-${n}-text"`));
-        expect(page, `${list} ${n}`).toMatch(new RegExp(`<input type="text" id="${list}-${n}-href" name="${list}-${n}-href"`));
+        expect(fieldOf(page, `${list}-${n}-text`), `${list} ${n}`).toMatchObject({ name: `${list}-${n}-text`, type: "text" });
+        expect(fieldOf(page, `${list}-${n}-href`), `${list} ${n}`).toMatchObject({ name: `${list}-${n}-href`, type: "text" });
       }
       expect(page).not.toContain(`id="${list}-9-text"`);
     }
     // Filled from what is in force, each pair in its place.
-    expect(page).toMatch(/id="header_links-1-text" name="header_links-1-text" value="Help"/);
-    expect(page).toMatch(/id="header_links-1-href" name="header_links-1-href" value="\/help"/);
-    expect(page).toMatch(/id="privacy_notice" name="privacy_notice" value="https:\/\/www.example.gov.uk\/privacy"/);
-    for (const area of ["footer_statement", "sign_in_sentence"]) expect(page).toMatch(new RegExp(`<textarea id="${area}" name="${area}"`));
+    expect(fieldOf(page, "header_links-1-text")?.value).toBe("Help");
+    expect(fieldOf(page, "header_links-1-href")?.value).toBe("/help");
+    expect(fieldOf(page, "privacy_notice")?.value).toBe("https://www.example.gov.uk/privacy");
+    for (const area of ["footer_statement", "sign_in_sentence"]) expect(fieldOf(page, area)).toMatchObject({ name: area, type: "textarea" });
     expect(textOf(page)).toContain(ADMIN_THEMES_WORDS.statementHint);
     expect(textOf(page)).toContain(ADMIN_THEMES_WORDS.privacyHint);
     expect(page).not.toMatch(/<script|\son[a-z]+=/);
@@ -357,8 +379,9 @@ describe("Admin › Themes (the govuk tree)", () => {
     const bad = await post(w, { ...FULL, "footer_links-1-text": "Help", "footer_links-1-href": "/help", "footer_links-3-text": "Elsewhere", "footer_links-3-href": "javascript:alert(1)" });
     expect(bad.status).toBe(422);
     const said = mainOf(bad.text);
-    expect(said).toContain('<a href="#footer_links-3-href">Footer link 3: the address must start with / or https://.</a>');
-    expect(said).toMatch(/id="footer_links-3-href" name="footer_links-3-href" value="javascript:alert\(1\)"/);
+    expect(errorSummaryOf(said)?.items).toEqual([{ words: "Footer link 3: the address must start with / or https://.", href: "#footer_links-3-href" }]);
+    expect(fieldOf(said, "footer_links-3-href")?.value).toBe("javascript:alert(1)");
+    expect(fieldError(said, "footer_links-3-href")).toBe("Footer link 3: the address must start with / or https://.");
   });
 
   it("TH60: the fixture Conduit refuses the wider list as the real check does, row by row of the shared table", () => {

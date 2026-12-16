@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="en-GB" data-theme="light"><head><meta charset="utf-8"><title>OspreyFlow — Walkthrough: the Prison Intelligence demo</title><style>/* OspreyFlow design tokens.
+   Extracted verbatim from OspreyFlow_Brand_Foundations v0.1.
+   Authoritative. Do not introduce a colour that is not defined here.
+
+   Rules that the tokens alone do not express:
+   - Hue encodes entity type. Every channel is paired with a shape, so hue never
+     carries a distinction on its own.
+   - Provenance is carried by stroke, not colour, so it composes with all nine channels:
+     asserted = 1px solid border-strong; inferred = 1.5px dashed 4 3, channel colour;
+     unresolved = 1.5px dotted 1 3, channel colour (DESIGN.md v0.3 §3.8).
+   - State is an oklab mix toward the panel surface: dimmed 32%, filtered out 12%.
+   - Hairline or shadow, never both. Docked panels get a hairline; overlays get a shadow.
+   - Brass is struck out of the data palette permanently. It is the accent, not a channel.
+   - Tritanopia separation is a known limit at nine hues. Shape and label pairing is the
+     recorded mitigation; it is not optional.
+*/
+
+:root {
+  /* Neutral ramp — dark theme, the working default */
+  --n0:#090d0e;  --n1:#101314;  --n2:#161a1b;  --n3:#202425;
+  --n4:#2b2f30;  --n5:#3a3e3f;  --n6:#4d5051;  --n7:#66696a;
+  --n8:#848788;  --n9:#a2a5a6;  --n10:#c1c5c6; --n11:#e8eced;
+
+  --surface-sunken:var(--n0);
+  --surface-app:var(--n1);
+  --surface-panel:var(--n2);
+  --surface-raised:var(--n3);
+  --surface-hover:var(--n4);
+  /* A menu item's hover/focus: one step further up the ramp than --surface-hover, because a menu
+     item already sits on --surface-raised (n3) and n3→n4 was imperceptible (the owner, 9 October
+     2026: "the options I am hovering over do not highlight"). */
+  --surface-menu-hover:var(--n5);
+
+  --border-subtle:var(--n5);
+  --border:var(--n6);
+  --border-strong:var(--n7);
+
+  --text-disabled:var(--n8);
+  --text-tertiary:var(--n9);
+  --text-secondary:var(--n10);
+  --text-primary:var(--n11);
+
+  /* Accent — one only */
+  --brass:#c08a34;
+  --brass-hover:#d49c44;
+  --brass-press:#a97427;
+  --brass-ink:#141517;
+
+  /* The main action on a page (N9, R242 and R246): the brass under the OspreyFlow brand; the GOV.UK brand's block gives it GOV.UK's
+     green. The sign-in page's Continue is its first user. --action-shadow is the button's lower edge, which only GOV.UK draws. */
+  --action:var(--brass);
+  --action-hover:var(--brass-hover);
+  --action-press:var(--brass-press);
+  --action-ink:var(--brass-ink);
+  --action-shadow:transparent;
+  /* The grey band a service names itself in, under the organisation's bar (the sign-in page; ADR-132 Amendment 5, reversed by N9). */
+  --surface-band:var(--surface-panel);
+
+  /* Semantic */
+  --error:#e2695f;
+  --warning:#d9a63f;
+  --success:#6bab7e;
+
+  /* Data palette — nine categorical channels.
+     Channel-to-entity assignment is per deployment, set in the ontology. */
+  --ch-ochre:#b34917;   /* default: Location   · shape pin      */
+  --ch-rose:#b74b5e;    /* default: Asset      · shape diamond  */
+  --ch-plum:#916384;    /* default: Device     · shape square   */
+  --ch-violet:#8364a6;  /* default: Document   · shape page     */
+  --ch-indigo:#677bd6;  /* default: Person     · shape circle   */
+  --ch-azure:#61b1e6;   /* default: Organisation · shape square */
+  --ch-cyan:#35b9c0;    /* default: Endpoint   · shape hexagon  */
+  --ch-jade:#72b99a;    /* default: Vehicle    · shape triangle */
+  --ch-moss:#90b667;    /* default: Event      · shape diamond  */
+
+  /* Chart palette — one set for both themes (the owner's ruling of 12 October 2026, ADR-111
+     Amendment 4). A dashboard's chart keeps its series colours whichever mode it is shown in, so
+     these are the nine channels moved into the lightness band that reads on both panels: each holds
+     at least 3.1:1 against the dark panel (n2) and the light panel, keeps its channel's hue within
+     a few degrees and its chroma near the brand's, and the set separates further than either
+     per-theme set under normal vision and simulated deutan, protan and tritan vision. Not redefined
+     in the light theme's block: it is the same in both. Brass is not among them. */
+  --chart-ochre:#ac4a06;  --chart-rose:#ba3457;   --chart-plum:#b16ca6;
+  --chart-violet:#804dc3; --chart-indigo:#6574eb; --chart-azure:#2290c8;
+  --chart-cyan:#0a7376;   --chart-jade:#369974;   --chart-moss:#629136;
+
+  /* Sequential ramp — magnitude. Monotonic in lightness, survives greyscale print. */
+  --seq-1:#0a3537; --seq-2:#1d575a; --seq-3:#2d787c;
+  --seq-4:#3b999e; --seq-5:#4abbc1; --seq-6:#5de1e8;
+
+  /* Diverging ramp — signed change, on the warm-cool axis dichromats keep. */
+  --div-1:#b54e21; --div-2:#bf775b; --div-3:#c49e8f; --div-4:#828788;
+  --div-5:#8cadc4; --div-6:#4e94c3; --div-7:#0079b8;
+
+  --overlay-shadow:0 8px 24px -8px rgba(0,0,0,.7);
+
+  /* Map palette (0.7.5 batch 7, piece 1; R31: "colours become map tokens in the design-system pack"). The case map's basemap and its
+     own shapes draw only these, read from the page's stylesheet by name (`apps/pages/modules/map/caseMapLogic.ts`). Land, parks,
+     water and buildings apart from each other; main roads apart from lanes; labels on a halo at 4.5:1. Each theme block defines all. */
+  --map-land:#161a1b; --map-park:#1c2a21; --map-wood:#1a271e; --map-water:#0a3537; --map-water-line:#1d575a;
+  --map-building:#2b2f30; --map-building-edge:#3a3e3f; --map-building-side:#202425;
+  --map-road-major:#5a4a2a; --map-road-major-casing:#090d0e; --map-road:#3a3e3f; --map-road-casing:#101314; --map-road-minor:#2b2f30;
+  --map-rail:#66696a; --map-boundary:#66696a;
+  --map-label:#e8eced; --map-label-halo:#101314; --map-label-water:#5de1e8;
+  --map-place-edge:#101314; --map-shape:#202425; --map-shape-edge:#a2a5a6;
+
+  /* Focus (ADR-132): the ring every interactive element draws, read from tokens so a deployment
+     brand can replace it. Under the OspreyFlow brand it is the brass at 2px, 2px out (DESIGN.md §8). */
+  --focus:var(--brass);
+  --focus-width:2px;
+  --focus-offset:2px;
+
+  /* Type */
+  --ui:'Atkinson Hyperlegible Next','Atkinson Hyperlegible',system-ui,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,monospace;
+
+  --fs-40:40px; --lh-40:46px;  /* brand surfaces only, 700 */
+  --fs-30:30px; --lh-30:36px;  /* document headings, 700 */
+  --fs-23:23px; --lh-23:30px;  /* screen title, 700 */
+  --fs-19:19px; --lh-19:26px;  /* section heading, 600 */
+  --fs-16:16px; --lh-16:22px;  /* panel title, 600 */
+  --fs-14:14px; --lh-14:20px;  /* panel body, 400 */
+  --fs-13:13px; --lh-13:18px;  /* UI base — controls, rows, 400 */
+  --fs-12:12px; --lh-12:16px;  /* table header, secondary label, 600 */
+  --fs-11:11px; --lh-11:14px;  /* dense meta, axis ticks, 400 */
+
+  /* Spacing — 4 to 6 inside a control, 8 to 12 between related controls,
+     20 to 24 between groups, 32 to 40 between regions. Floor is 3px. */
+  --sp-2:2px;  --sp-4:4px;  --sp-6:6px;  --sp-8:8px;   --sp-12:12px; --sp-16:16px;
+  --sp-20:20px; --sp-24:24px; --sp-32:32px; --sp-40:40px; --sp-56:56px;
+
+  /* Radii */
+  --r-canvas:0;      /* canvas, cells   */
+  --r-control:2px;   /* controls        */
+  --r-panel:4px;     /* panels          */
+  --r-overlay:6px;   /* overlays        */
+  --r-chip:999px;    /* status chips    */
+  /* The same radii under DESIGN.md §5's names (ADR-115 E1). */
+  --r-0:var(--r-canvas); --r-1:var(--r-control); --r-2:var(--r-panel); --r-3:var(--r-overlay); --r-pill:var(--r-chip);
+
+  /* Layout dimensions (DESIGN.md v0.3 §5a). A size not listed there is drift. */
+  --h-marking:20px;
+  --h-top-bar:44px;            /* the workspace            */
+  --h-top-bar-page:48px;       /* the welcome page and Home */
+  --w-rail:48px; --h-rail-button:36px;
+  --h-canvas-toolbar:36px;
+  --w-right-panel:340px; --w-right-panel-min:300px; --w-right-panel-max:480px; --h-panel-tabs:36px;
+  --h-timeline:34px; --h-timeline-plot:96px; --w-inspector-key:96px;
+  --h-status-bar:26px;
+  --w-welcome-panel:320px; --w-welcome-panel-narrow:280px;
+  --w-sign-in-card:360px; --w-sign-in-card-min:300px;
+  /* Control heights: 24 a toolbar toggle, 26 a toolbar control, 28 the selection bar and zoom, 30 the
+     top bar, 32 a text input, 34 a secondary full-width button, 36 a primary full-width button. */
+  --h-control-24:24px; --h-control-26:26px; --h-control-28:28px; --h-control-30:30px;
+  --h-control-32:32px; --h-control-34:34px; --h-control-36:36px;
+  /* The canvas grid's line (DESIGN.md §9 exception 4): border-subtle mixed to 40% toward transparent. */
+  --grid-line:color-mix(in oklab, var(--border-subtle) 40%, transparent);
+
+  /* Motion — spent on one thing: keeping track of where a node went. */
+  --dur-fast:90ms;    /* control state change                    */
+  --dur-base:140ms;   /* menu, tooltip, toast                    */
+  --dur-panel:180ms;  /* drawer and panel open                   */
+  --dur-graph:420ms;  /* graph re-layout, position interpolation */
+  --ease:cubic-bezier(.2,0,.3,1);        /* everything except the canvas */
+  --ease-graph:cubic-bezier(.25,.1,.25,1); /* node position only        */
+}
+
+/* Light theme — a separately tuned ramp, not an inversion.
+   Exists for screenshots pasted into reports and for print.
+   Exports destined for an intelligence product should default to this. */
+[data-theme="light"] {
+  --n0:#ffffff;  --n1:#f7fbfc;  --n2:#f1f4f5;  --n3:#e8eced;
+  --n4:#dde0e1;  --n5:#ced2d2;  --n6:#bbbebf;  --n7:#a2a5a6;
+  --n8:#a2a5a6;  --n9:#66696a;  --n10:#4b4e4e; --n11:#191b1c;
+
+  --brass:#8a6318; --brass-hover:#6f4e10; --brass-press:#573c08; --brass-ink:#ffffff;
+  --error:#a82f22; --warning:#8f6410; --success:#2f6c4a;
+
+  --ch-ochre:#83330d; --ch-rose:#7e032c; --ch-plum:#632a55;
+  --ch-violet:#562182; --ch-indigo:#5367cb; --ch-azure:#3682b2;
+  --ch-cyan:#2b9095; --ch-jade:#2f8364; --ch-moss:#6c8c4a;
+
+  --seq-1:#cfebec; --seq-2:#a0ced0; --seq-3:#6eaeb2;
+  --seq-4:#358f94; --seq-5:#007177; --seq-6:#00535b;
+
+  --div-1:#a24112; --div-2:#b97155; --div-3:#caa090; --div-4:#d5d8d9;
+  --div-5:#8cb0ca; --div-6:#478ebc; --div-7:#006aaa;
+
+  --overlay-shadow:0 6px 20px -6px rgba(25,27,28,.18);
+
+  /* Map palette, light (0.7.5 batch 7, piece 1): the approved sketch's (case_map_sketch_v0.4.html), the owner's "exactly as I had
+     envisioned". */
+  --map-land:#f4f1ea; --map-park:#cfe3c4; --map-wood:#bcd7b0; --map-water:#b5d0e8; --map-water-line:#8db4d9;
+  --map-building:#ddd5c8; --map-building-edge:#b9ae9d; --map-building-side:#cfc5b4;
+  --map-road-major:#fff6d6; --map-road-major-casing:#b1b4b6; --map-road:#ffffff; --map-road-casing:#cecece; --map-road-minor:#ffffff;
+  --map-rail:#6f777b; --map-boundary:#8a8f91;
+  --map-label:#0b0c0c; --map-label-halo:#ffffff; --map-label-water:#1d4e7a;
+  --map-place-edge:#ffffff; --map-shape:#e9e6df; --map-shape-edge:#3d4447;
+}
+
+/* Deployment brand: GOV.UK (ADR-132, DESIGN.md §11). Chosen per deployment in osprey.yaml
+   (appearance.brand), never per viewer, and always shown light. GOV.UK Frontend 6.6.0's own
+   palette. Chrome only: every --ch-*, --chart-*, --seq-* and --div-* token is deliberately NOT
+   redefined here. The Design System does not govern data visualisation, and the nine channels
+   with their shape pairing are the product (DESIGN.md §3). After the light block, so it wins. */
+[data-brand="govuk"] {
+  --n0:#ffffff;  --n1:#ffffff;  --n2:#f4f8fb;  --n3:#f4f8fb;
+  --n4:#cecece;  --n5:#cecece;  --n6:#cecece;  --n7:#484949;
+  --n8:#484949;  --n9:#484949;  --n10:#0b0c0c; --n11:#0b0c0c;
+
+  /* The single accent becomes GOV.UK blue; the brass never appears on a GOV.UK page. */
+  --brass:#1d70b8; --brass-hover:#0f385c; --brass-press:#0f385c; --brass-ink:#ffffff;
+  --error:#ca3535; --success:#0f7a52;
+
+  /* GOV.UK's green button and its lower edge (the Design System's own button colours), and its light grey service band (N9). */
+  --action:#00703c; --action-hover:#005a30; --action-press:#002d18; --action-ink:#ffffff; --action-shadow:#002d18;
+  --surface-band:#f3f2f1;
+
+  /* A 3px yellow outline with a 2px dark inner shadow, the Design System's focus state. */
+  --focus:#ffdd00; --focus-ink:#0b0c0c; --focus-width:3px; --focus-offset:0;
+
+  /* The fallback stack: GOV.UK Frontend's own when the typeface is not included (ADR-152 decision 14). The typeface
+     is the next block's, and only with the identity switch on. */
+  --ui:arial,sans-serif;
+  --r-control:0; --r-panel:0; --r-overlay:0;
+  /* GOV.UK tags are square too (ADR-132). */
+  --r-chip:0;
+
+  /* Map palette, GOV.UK (always light) (0.7.5 batch 7, piece 1): the approved sketch's (case_map_sketch_v0.4.html), the owner's "exactly as I had
+     envisioned". */
+  --map-land:#f4f1ea; --map-park:#cfe3c4; --map-wood:#bcd7b0; --map-water:#b5d0e8; --map-water-line:#8db4d9;
+  --map-building:#ddd5c8; --map-building-edge:#b9ae9d; --map-building-side:#cfc5b4;
+  --map-road-major:#fff6d6; --map-road-major-casing:#b1b4b6; --map-road:#ffffff; --map-road-casing:#cecece; --map-road-minor:#ffffff;
+  --map-rail:#6f777b; --map-boundary:#8a8f91;
+  --map-label:#0b0c0c; --map-label-halo:#ffffff; --map-label-water:#1d4e7a;
+  --map-place-edge:#ffffff; --map-shape:#e9e6df; --map-shape-edge:#3d4447;
+}
+
+/* The GOV.UK typeface, only with the GOV.UK identity switch on **and** on a gov.uk address (`appearance.govuk_identity`,
+   ADR-152 decision 14, invariant I9; GDS Transport is licensed for services on GOV.UK domains only: Amendment 2
+   item 3, `fonts.json` `only_when` and `only_on`). `data-govuk-typeface="on"` is set on <html> only under this brand,
+   only with the switch on and only on such an address (`applyBrand`; the sign-in theme's script says the same). A build
+   with the switch off holds no GDS Transport file at all. `--govuk-typeface` is the same face for GOV.UK Frontend's own
+   stylesheet, whose font stacks a build with the switch on writes as `var(--govuk-typeface,)arial,sans-serif`
+   (`apps/workspace/scripts/sync_govuk_assets.mjs`): defined only here, so off gov.uk those stacks fall back to arial too. */
+/* The maps a person may choose under a case's places (0.7.5 group 4, B2 FE8; the final prototype's Choose a map). Each is set on the
+   map region itself (`data-basemap`, `views/case-map.njk`) and on its card's picture, and the module reads its tokens from there, so
+   these win over every theme's own map block inside the map and nowhere else. Streets is the theme's own palette, unchanged; A site plan
+   draws over Streets. Plain: outlines only, easiest to read over. High contrast: a dark ground and strong lines. */
+[data-basemap="plain"] {
+  --map-land:#ffffff; --map-park:#e3ebdd; --map-wood:#dbe5d3; --map-water:#d9e6f2; --map-water-line:#a9c3dc;
+  --map-building:#ebebeb; --map-building-edge:#b1b4b6; --map-building-side:#dcdcdc;
+  --map-road-major:#ffffff; --map-road-major-casing:#b1b4b6; --map-road:#ffffff; --map-road-casing:#c8c8c8; --map-road-minor:#ffffff;
+  --map-rail:#b1b4b6; --map-boundary:#b1b4b6;
+  --map-label:#0b0c0c; --map-label-halo:#ffffff; --map-label-water:#1d4e7a;
+  --map-place-edge:#ffffff; --map-shape:#f3f2f1; --map-shape-edge:#505a5f;
+}
+[data-basemap="contrast"] {
+  --map-land:#0b0c0c; --map-park:#1e3a22; --map-wood:#183020; --map-water:#0b3a5c; --map-water-line:#5694ca;
+  --map-building:#2e3133; --map-building-edge:#ffffff; --map-building-side:#1d1f20;
+  --map-road-major:#ffdd00; --map-road-major-casing:#6f777b; --map-road:#ffdd00; --map-road-casing:#505a5f; --map-road-minor:#ffdd00;
+  --map-rail:#ffffff; --map-boundary:#ffffff;
+  --map-label:#ffffff; --map-label-halo:#0b0c0c; --map-label-water:#9fd6ff;
+  --map-place-edge:#0b0c0c; --map-shape:#2e3133; --map-shape-edge:#ffdd00;
+}
+
+[data-brand="govuk"][data-govuk-typeface="on"] { --ui:"GDS Transport",arial,sans-serif; --govuk-typeface:"GDS Transport",; }
+
+/* GOV.UK type on the GOV.UK brand's pages (ADR-132, the owner's ruling 3; DESIGN.md §11): the
+   welcome, start and Admin pages take GOV.UK's scale, 19px body. The workspace keeps the 13px base
+   (DESIGN.md §9 exception 1): density across monitors is the analyst's job there. The tokens are
+   redefined for these pages' subtrees, so every component inside them follows. */
+[data-brand="govuk"] :is(.welcome, .home, .admin-place) {
+  --fs-11:14px; --lh-11:20px; --fs-12:16px; --lh-12:20px;
+  --fs-13:19px; --lh-13:25px; --fs-14:19px; --lh-14:25px;
+  --fs-16:19px; --lh-16:25px; --fs-19:24px; --lh-19:30px;
+  --fs-23:36px; --lh-23:40px; --fs-30:48px; --lh-30:50px;
+  font-size: var(--fs-13); line-height: var(--lh-13);
+}
+
+/* GOV.UK page width (ADR-132 Amendment 4; DESIGN.md §11): the sign-in and start pages' rows hold
+   their content in GOV.UK's width container, 960px with 30px gutters (15px on a phone), so it starts
+   on the logo's edge as on every GOV.UK page. A row's rule still runs the full width. */
+[data-brand="govuk"] { --govuk-gutter: 30px; }
+@media (max-width: 640px) { [data-brand="govuk"] { --govuk-gutter: 15px; } }
+[data-brand="govuk"] :is(.welcome-header, .welcome-hero, .welcome-section, .welcome-footer, .home-header, .home-main) {
+  max-width: none;
+  padding-left: max(var(--govuk-gutter), calc((100% - 960px) / 2));
+  padding-right: max(var(--govuk-gutter), calc((100% - 960px) / 2));
+}
+/* GOV.UK's own header, phase banner and footer keep GOV.UK's link styling: no Glass border. */
+[data-brand="govuk"] :is(.govuk-header, .govuk-footer, .govuk-phase-banner) a { border-bottom: 0; }
+
+html, body { margin:0; padding:0; }
+
+body {
+  background: var(--surface-app);
+  color: var(--text-primary);
+  font-family: var(--ui);
+  font-size: var(--fs-13);
+  line-height: var(--lh-13);
+  -webkit-font-smoothing: antialiased;
+}
+
+*:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
+[data-brand="govuk"] *:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ink); }
+
+a { color: var(--brass); text-decoration: none; border-bottom: 1px solid var(--border); }
+a:hover { color: var(--brass-hover); border-bottom-color: var(--brass-hover); }
+
+p { margin: 0; text-wrap: pretty; }
+
+/* Every identifier, hash, timestamp and account number is set in mono.
+   Mono means: this is a value you can copy. */
+.value, .identifier, td.numeric { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+/* ADR-097 Amendment 3 (the owner, 13 November 2026): a heading is never a value to copy. A heading
+   classed `.value` (a card's title, a section's) is in the page's own face, in both looks; its figures
+   stay tabular. */
+:is(h1, h2, h3, h4, h5, h6).value { font-family: var(--ui); }
+
+/* Graph node states — implement once, in the Sigma node program.
+   These declarations document the contract; the renderer is the implementation. */
+.node--default      { /* channel fill, 1px var(--border-subtle) */ }
+.node--hovered      { /* 1.5px var(--text-primary) */ }
+.node--selected     { /* 2px var(--brass), 1px surface gap via outline-offset */ }
+.node--on-path      { /* 2px var(--text-primary), incident edges thickened */ }
+.node--dimmed       { /* color-mix(in oklab, <channel> 32%, var(--surface-panel)) */ }
+.node--filtered-out { /* color-mix(in oklab, <channel> 12%, var(--surface-panel)); label dropped */ }
+.node--asserted     { /* 1px solid var(--border-strong) */ }
+.node--inferred     { /* 1.5px dashed 4 3, channel colour */ }
+.node--unresolved   { /* 1.5px dotted 1 3, channel colour */ }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition-duration: 0s !important; animation-duration: 0s !important; }
+  /* Graph re-layout becomes an instant move with a persistent control showing
+     previous positions. Removing the animation removes the only cue for what moved,
+     so something must replace it. */
+}
+
+
+@page { size: A4; margin: 18mm 16mm 20mm; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { background: var(--surface-app); color: var(--text-primary); font-family: var(--ui);
+       font-size: 10.5pt; line-height: 1.45; margin: 0; }
+main { max-width: 100%; }
+h1 { font-size: 22pt; line-height: 1.2; margin: 0 0 var(--sp-16);
+     padding-bottom: var(--sp-8); border-bottom: 2px solid var(--brass); }
+h2 { font-size: 15pt; margin: var(--sp-32) 0 var(--sp-8); break-after: avoid; }
+h3 { font-size: 12pt; margin: var(--sp-20) 0 var(--sp-6); break-after: avoid; }
+h2 + *, h3 + * { break-before: avoid; }
+p { margin: 0 0 var(--sp-8); }
+p, li { color: var(--text-primary); }
+ul, ol { margin: 0 0 var(--sp-8); padding-left: var(--sp-24); }
+a { color: var(--brass-press); text-decoration: none; }
+code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-raised);
+       padding: 0 var(--sp-2); border-radius: var(--r-control); }
+pre { background: var(--surface-raised); border: 1px solid var(--border-subtle);
+      border-radius: var(--r-panel); padding: var(--sp-8) var(--sp-12); white-space: pre-wrap;
+      break-inside: avoid; }
+pre code { background: none; padding: 0; }
+table { border-collapse: collapse; width: 100%; margin: var(--sp-8) 0 var(--sp-12);
+        font-size: 9pt; break-inside: auto; }
+th { text-align: left; color: var(--text-secondary); border-bottom: 1px solid var(--border); }
+th, td { padding: var(--sp-4) var(--sp-6); vertical-align: top; }
+td { border-bottom: 1px solid var(--border-subtle); }
+tr { break-inside: avoid; }
+blockquote { margin: var(--sp-8) 0; padding-left: var(--sp-12);
+             border-left: 3px solid var(--brass); color: var(--text-secondary); }
+hr { border: none; border-top: 1px solid var(--border-subtle); margin: var(--sp-24) 0; }
+figure { margin: var(--sp-12) 0 var(--sp-16); break-inside: avoid; }
+figure img { max-width: 100%; max-height: 120mm; border: 1px solid var(--border-subtle);
+             border-radius: var(--r-panel); }
+/* A diagram (SVG) may take the page's height: held to a screenshot's 120mm, a tall one prints too small to read. */
+figure img[src$=".svg"] { max-height: 235mm; }
+figcaption { font-size: 9pt; color: var(--text-secondary); margin-top: var(--sp-4); }
+.cover { height: 240mm; display: flex; flex-direction: column; justify-content: center;
+         break-after: page; }
+.cover-product { font-size: 13pt; letter-spacing: 0.08em; text-transform: uppercase;
+                 color: var(--text-secondary); margin: 0 0 var(--sp-8); }
+.cover-title { font-size: 30pt; line-height: 1.15; margin: 0 0 var(--sp-24);
+               padding-bottom: var(--sp-16); border-bottom: 3px solid var(--brass); }
+.cover-audience { font-size: 11.5pt; color: var(--text-secondary); max-width: 140mm;
+                  margin: 0 0 var(--sp-32); }
+.cover-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-4) var(--sp-16);
+               font-size: 10.5pt; margin: 0; }
+.cover-facts dt { color: var(--text-secondary); }
+.cover-facts dd { margin: 0; }
+.front { break-after: page; }
+.front > h2 { margin-top: 0; }
+.leaders { list-style: none; padding: 0; margin: 0; }
+.leaders li { display: flex; align-items: baseline; gap: var(--sp-4); margin: 0 0 var(--sp-4); }
+.leaders .dots { flex: 1; border-bottom: 1px dotted var(--border); min-width: var(--sp-16); }
+.leaders .at { min-width: 2.2em; text-align: right; }
+.leaders .level-3 { padding-left: var(--sp-16); font-size: 9.5pt; }
+.leaders a { color: var(--text-primary); border-bottom: none; text-decoration: none; }
+</style></head><body><main><h1>Walkthrough: the Prison Intelligence demo</h1><p>This walkthrough steps through OspreyFlow 0.7.5 with the Prison Intelligence demo. The data is synthetic.</p>
+<p>Each step says:</p>
+<ul><li><strong>who</strong> does it;</li><li><strong>where</strong>;</li><li>what to <strong>do</strong>;</li><li>what you <strong>see</strong>;</li><li>what to do <strong>if it isn&#x27;t there</strong>.</li></ul>
+<p>The numbers in a step match the numbered boxes on its picture. Where the product lets you make something, the step makes one.</p>
+<p>The demo accounts are the administrator (<code>osprey-demo-admin</code>), the analyst (<code>osprey-demo-analyst</code>) and the data engineer (<code>osprey-demo-engineer</code>). The install makes them, with their passwords in the deployment&#x27;s settings (the administration guide&#x27;s §11 and its table of first sign-ins).</p>
+<p>Ask AI is not part of 0.7.5. Where a page shows <em>Ask about these</em>, it arrives in the next release.</p>
+<h2 id="walkthrough-part-1">1. Setting up (administrator)</h2>
+<h3 id="walkthrough-1-1">1.1 Install and add the demo pack</h3>
+<ul><li><strong>Where:</strong> command line</li><li><strong>Do:</strong> <code>ospreyflow install …</code>, then <code>ospreyflow demo --name &lt;d&gt; add prison-intelligence --complete</code></li><li><strong>See:</strong> The seed&#x27;s lines, and <code>examples made:</code> or <code>examples kept:</code> lines</li><li><strong>If it isn&#x27;t there:</strong> A <code>STOPPED:</code> line names the step: fix it, then play the rest with <code>--examples-only</code></li></ul>
+<h3 id="walkthrough-1-2">1.2 Sign in</h3>
+<ul><li><strong>Who:</strong> the administrator (<code>osprey-demo-admin</code>)</li><li><strong>Where:</strong> Sign-in page</li><li><strong>Do:</strong> Sign in as <code>osprey-demo-admin</code></li><li><strong>See:</strong> Home, with the marking strip</li><li><strong>If it isn&#x27;t there:</strong> No demo account: <code>--complete</code> was not run</li></ul>
+<figure><img src="../images/walkthrough/p1-signin.png" alt="Home after signing in as the administrator. 1: the marking strip. 2: Your account."><figcaption>Home after signing in as the administrator. 1: the marking strip. 2: Your account.</figcaption></figure>
+<ol><li>The marking strip</li><li>Your account and Sign out</li></ol>
+<h3 id="walkthrough-1-3">1.3 Choose the basemap</h3>
+<ul><li><strong>Who:</strong> the administrator (<code>osprey-demo-admin</code>)</li><li><strong>Where:</strong> Admin › Maps</li><li><strong>Do:</strong> Open Great Britain (or Berkshire); if it is not the default yet, <strong>Make this the default map</strong> (the demo makes Great Britain the default for you)</li><li><strong>See:</strong> &quot;This is the default map. People see it first; they can choose another in Maps and sites.&quot;</li><li><strong>If it isn&#x27;t there:</strong> &quot;Not built&quot;: <code>ospreyflow map build great-britain</code></li></ul>
+<figure><img src="../images/walkthrough/p1-maps-default.png" alt="Admin › Maps, the Great Britain basemap. 1: its health, with Check now. 2: This is the default map."><figcaption>Admin › Maps, the Great Britain basemap. 1: its health, with Check now. 2: This is the default map.</figcaption></figure>
+<ol><li>Its health: ready</li><li>The default map (or Make this the default map)</li></ol>
+<h3 id="walkthrough-1-4">1.4 The place names for the map&#x27;s place search</h3>
+<ul><li><strong>Who:</strong> the administrator (<code>osprey-demo-admin</code>)</li><li><strong>Where:</strong> Admin › Maps, <strong>The local basemap</strong></li><li><strong>Do:</strong> Read how it is built: &quot;The local basemap is built on the server, by its own command&quot;, <code>ospreyflow map build &lt;region&gt; --unit &lt;unit&gt;</code>, which the install has already run for Berkshire and Great Britain</li><li><strong>See:</strong> each region&#x27;s file and its state; the build&#x27;s line says how many places it made (56,541 for Great Britain)</li><li><strong>If it isn&#x27;t there:</strong> run the page&#x27;s command on the server; until the places&#x27; points are written, a place is found by its name</li></ul>
+<figure><img src="../images/walkthrough/p1-maps-places.png" alt="Admin › Maps. 1: the local basemap is built on the server by its own command, which the page names."><figcaption>Admin › Maps. 1: the local basemap is built on the server by its own command, which the page names.</figcaption></figure>
+<ol><li>Built on the server, by its own command</li></ol>
+<h2 id="walkthrough-part-2">2. Loading the data (data engineer), the seven sections in order</h2>
+<h3>2.0 An empty dataset: Do this step for me</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Load data, with a new empty dataset chosen (Admin › Datasets makes one; the demo datasets are not empty)</li><li><strong>Do:</strong> Read the step strip (&quot;Load data, in order&quot;: seven numbered sections), then press <strong>Do this step for me</strong> on step 1 (Domain model)</li><li><strong>See:</strong> the strip says step 1 is not started and offers the button; the button opens the step&#x27;s one action (the Domain model page, or <strong>Make live</strong> when a draft is open), filled in with the page&#x27;s own defaults, for you to confirm. It writes nothing by itself. Step 2 (Data sources) offers a link only: nothing chooses a marking or a legal basis for you. On the <strong>Dataset map</strong>, <strong>Build the next pipeline for me</strong> takes one registered source with no pipeline, applies only suggestions at or above 0.6, runs Test and never Load, and lists each as &quot;suggested, applied by you&quot; (ADR-140 Amendment 23a)</li><li><strong>If it isn&#x27;t there:</strong> the person holds no right to edit pipelines (the page names the right), or the dataset already has a live model</li></ul>
+<h3 id="walkthrough-2-1">2.1 The live model and its diagram</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Load data › Domain model</li><li><strong>Do:</strong> Read the Live and Draft tags</li><li><strong>See:</strong> &quot;Live: version 4&quot;, &quot;Draft open: version 5&quot;</li><li><strong>If it isn&#x27;t there:</strong> <code>--examples-only</code></li></ul>
+<figure><img src="../images/walkthrough/p2-model.png" alt="Load data › Domain model. 1: the heading. 2: the live version. 3: the draft. 4: the diagram."><figcaption>Load data › Domain model. 1: the heading. 2: the live version. 3: the draft. 4: the diagram.</figcaption></figure>
+<ol><li>Domain model for the dataset</li><li>The live version</li><li>The open draft</li><li>The diagram</li></ol>
+<h3 id="walkthrough-2-2">2.2 Add an entity type and a link type</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Domain model › Entity and link types</li><li><strong>Do:</strong> Add an entity type, then a link type</li><li><strong>See:</strong> Both in the draft</li><li><strong>If it isn&#x27;t there:</strong> You are not an engineer of the dataset</li></ul>
+<figure><img src="../images/walkthrough/p2-model-add.png" alt="The Domain model&#x27;s Add buttons. 1: Add an entity type. 2: Add a link type."><figcaption>The Domain model&#x27;s Add buttons. 1: Add an entity type. 2: Add a link type.</figcaption></figure>
+<ol><li>Add an entity type</li><li>Add a link type</li></ol>
+<h3 id="walkthrough-2-3">2.3 Inspect, Organise, See the impact</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Domain model diagram</li><li><strong>Do:</strong> Inspect, Organise, See the impact</li><li><strong>See:</strong> The changes marked; the impact page</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p2-model-impact.png" alt="The diagram&#x27;s tools. 1: Inspect. 2: Organise. 3: See the impact."><figcaption>The diagram&#x27;s tools. 1: Inspect. 2: Organise. 3: See the impact.</figcaption></figure>
+<ol><li>Inspect the changes</li><li>Organise the diagram</li><li>See the impact</li></ol>
+<h3 id="walkthrough-2-4">2.4 Make live; Versions</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Impact page, Versions</li><li><strong>Do:</strong> Make live</li><li><strong>See:</strong> Version 6 live; Versions lists it</li><li><strong>If it isn&#x27;t there:</strong> A pipeline flagged: reopen and publish it</li></ul>
+<figure><img src="../images/walkthrough/p2-model-live.png" alt="The impact page. 1: Make live. 2: the version history."><figcaption>The impact page. 1: Make live. 2: the version history.</figcaption></figure>
+<ol><li>Make the draft live</li><li>Versions</li></ol>
+<h3 id="walkthrough-2-5">2.5 The sources, and the files not registered yet</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Load data › Data sources › Sources</li><li><strong>Do:</strong> Read the table</li><li><strong>See:</strong> One table: each registered source with its file, columns, marking and refresh, and each file no source reads yet marked &quot;Not registered yet&quot; with a <strong>Register</strong> button. The Register form says before you send it which fields are required: each of those labels reads &quot;(required)&quot;</li><li><strong>If it isn&#x27;t there:</strong> <code>--examples-only</code></li></ul>
+<figure><img src="../images/walkthrough/p2-sources.png" alt="Load data › Data sources › Sources. 1: the dataset&#x27;s sources and the files not registered yet, in one table. 2: Register, on a file not registered yet."><figcaption>Load data › Data sources › Sources. 1: the dataset&#x27;s sources and the files not registered yet, in one table. 2: Register, on a file not registered yet.</figcaption></figure>
+<p><em>Prototype screen: the released screen replaces it.</em></p>
+<ol><li>The registered sources, and the files not registered yet</li><li>Register a file that no source reads yet</li></ol>
+<h3 id="walkthrough-2-5a">2.5a Connect a source: its name, then its kind</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Load data › Data sources › Connect a source</li><li><strong>Do:</strong> Read the page; nothing is saved until <strong>Create draft</strong></li><li><strong>See:</strong> The heading &quot;Connect a source&quot;; <strong>Name</strong> first; then <strong>What kind of source is it?</strong>, with <strong>A file from your computer</strong> one of the kinds</li><li><strong>If it isn&#x27;t there:</strong> the person holds no right to edit pipelines (the page names the right)</li></ul>
+<figure><img src="../images/walkthrough/p2-connect.png" alt="Load data › Data sources › Connect a source. 1: the heading. 2: the name. 3: what kind of source it is."><figcaption>Load data › Data sources › Connect a source. 1: the heading. 2: the name. 3: what kind of source it is.</figcaption></figure>
+<p><em>Prototype screen: the released screen replaces it.</em></p>
+<ol><li>Connect a source</li><li>Its name first</li><li>Then its kind; a file from your computer is one of them</li></ol>
+<h3 id="walkthrough-2-5b">2.5b Cloud storage and other services: read-only</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Load data › Data sources › Cloud storage and other services</li><li><strong>Do:</strong> Read the page</li><li><strong>See:</strong> The services the administrator has declared, by name and kind, and no key: keys are set in Admin › Connections and never shown back. The page has no form</li><li><strong>If it isn&#x27;t there:</strong> the services could not be read just now; the page says so</li></ul>
+<figure><img src="../images/walkthrough/p2-cloud-storage.png" alt="Load data › Data sources › Cloud storage and other services. 1: the heading. 2: the line that says only declared services can be reached."><figcaption>Load data › Data sources › Cloud storage and other services. 1: the heading. 2: the line that says only declared services can be reached.</figcaption></figure>
+<p><em>Prototype screen: the released screen replaces it.</em></p>
+<ol><li>Cloud storage and other services</li><li>Only declared services can be reached; keys are set in Admin › Connections and never shown back</li></ol>
+<h3 id="walkthrough-2-6">2.6 A source and its settings; its profile (the leaf opens on the first source)</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Load data › Data sources › A source and its settings</li><li><strong>Do:</strong> Read the first source&#x27;s record, then <strong>See its profile</strong>. <strong>Change source</strong> lists the dataset&#x27;s sources to choose another</li><li><strong>See:</strong> Marking OFFICIAL, legal basis, the pipelines that read it, then the profile&#x27;s columns. <strong>Profile of a source</strong> and <strong>Markings and handling codes</strong> open the same way, on the first source; the marking form saves only when you press <strong>Save</strong></li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p2-source-settings.png" alt="Load data › Data sources › A source and its settings, open on the first source. 1: Change source. 2: its settings. 3: See its profile."><figcaption>Load data › Data sources › A source and its settings, open on the first source. 1: Change source. 2: its settings. 3: See its profile.</figcaption></figure>
+<p><em>Prototype screen: the released screen replaces it.</em></p>
+<ol><li>Change source lists the dataset&#x27;s sources</li><li>Its settings: kind, marking, legal basis, refresh, the pipelines that read it</li><li>Its profile</li></ol>
+<h3 id="walkthrough-2-7">2.7 The dataset map; a pipeline in the editor (Guided, Expert)</h3>
+<p><em>This step&#x27;s picture is the prototype&#x27;s: the released screen is still changing, and its picture is taken after the canvas fixes.</em></p>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Data mappings</li><li><strong>Do:</strong> Open &quot;Intelligence reports&quot;</li><li><strong>See:</strong> The pipeline&#x27;s steps</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p2-pipeline.png" alt="The pipeline editor on Intelligence reports. 1: Guided. 2: Expert."><figcaption>The pipeline editor on Intelligence reports. 1: Guided. 2: Expert.</figcaption></figure>
+<p><em>Prototype screen: the released screen replaces it.</em></p>
+<ol><li>Guided</li><li>Expert</li></ol>
+<h3 id="walkthrough-2-8">2.8 Test before loading; Deploy</h3>
+<p><em>This step&#x27;s picture is the prototype&#x27;s: the released screen is still changing, and its picture is taken after the canvas fixes.</em></p>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Pipeline editor</li><li><strong>Do:</strong> Test, then Deploy</li><li><strong>See:</strong> Rows and the preview graph</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p2-pipeline-test.png" alt="The pipeline editor after Test. 1: Test. 2: Deploy."><figcaption>The pipeline editor after Test. 1: Test. 2: Deploy.</figcaption></figure>
+<p><em>Prototype screen: the released screen replaces it.</em></p>
+<ol><li>Test before loading</li><li>Deploy</li></ol>
+<h3 id="walkthrough-2-9">2.9 The Wings and Watched numbers lists; add a value</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Load data › Lists</li><li><strong>Do:</strong> Add a value to Wings</li><li><strong>See:</strong> Version 2 kept</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p2-lists.png" alt="Load data › Lists. 1: Wings. 2: Watched numbers. 3: Add a value."><figcaption>Load data › Lists. 1: Wings. 2: Watched numbers. 3: Add a value.</figcaption></figure>
+<p><em>Prototype screen: the released screen replaces it.</em></p>
+<ol><li>The Wings reference list</li><li>The Watched numbers screening list</li><li>Add a value</li></ol>
+<h3 id="walkthrough-2-10">2.10 Runs and their results</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Load data › Runs and schedules › Runs</li><li><strong>Do:</strong> Read the runs, then open <strong>One run, and undoing it</strong></li><li><strong>See:</strong> 23 or more runs, succeeded; no rows held. One run opens on the latest run&#x27;s record, with <strong>Choose another run</strong> at the top; undoing a run is the operator&#x27;s command, shown to a holder of the right</li><li><strong>If it isn&#x27;t there:</strong> Undo of a run is the operator&#x27;s command in 0.7.5</li></ul>
+<figure><img src="../images/walkthrough/p2-runs.png" alt="Load data › Runs and schedules › Runs. 1: the runs. 2: One run, and undoing it. 3: Run now and schedules."><figcaption>Load data › Runs and schedules › Runs. 1: the runs. 2: One run, and undoing it. 3: Run now and schedules.</figcaption></figure>
+<p><em>Prototype screen: the released screen replaces it.</em></p>
+<ol><li>The runs and their results</li><li>One run, and undoing it</li><li>Run now and schedules</li></ol>
+<h3 id="walkthrough-2-10a">2.10a Run now and schedules: test, then load; a schedule</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Load data › Runs and schedules › Run now and schedules</li><li><strong>Do:</strong> Choose &quot;Seized handsets&#x27; calls&quot; in <strong>Pipeline</strong>, then <strong>Test, then load</strong>; read its schedule</li><li><strong>See:</strong> The pipeline tested and then loaded, one banner naming both; a refused test stops the load. Its schedule is below. Publish and export writes a release as files; a list of past releases and Promote to live come in a later release</li><li><strong>If it isn&#x27;t there:</strong> the person lacks the right to test or to run pipelines (the button says which)</li></ul>
+<figure><img src="../images/walkthrough/p2-run-now.png" alt="Load data › Runs and schedules › Run now and schedules. 1: the heading. 2: Test, then load. 3: the schedule."><figcaption>Load data › Runs and schedules › Run now and schedules. 1: the heading. 2: Test, then load. 3: the schedule.</figcaption></figure>
+<p><em>Prototype screen: the released screen replaces it.</em></p>
+<ol><li>Run now and schedules</li><li>Test, then load</li><li>A schedule</li></ol>
+<h3 id="walkthrough-2-11">2.11 Data submissions and provenance reports</h3>
+<ul><li><strong>Where:</strong> (parts 7 and 10)</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<h2 id="walkthrough-part-3">3. Opening the case (analyst)</h2>
+<h3 id="walkthrough-3-1">3.1 Home and Your cases</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Your cases</li><li><strong>Do:</strong> All, then You&#x27;re the Author</li><li><strong>See:</strong> Fenwick Moor; Operation Ledger (yours)</li><li><strong>If it isn&#x27;t there:</strong> Hand over not played: <code>--examples-only</code></li></ul>
+<figure><img src="../images/walkthrough/p3-cases.png" alt="Your cases. 1: the second tab. 2: Fenwick Moor throw-overs."><figcaption>Your cases. 1: the second tab. 2: Fenwick Moor throw-overs.</figcaption></figure>
+<ol><li>The cases you are the Author of</li><li>Open the case</li></ol>
+<h3 id="walkthrough-3-2">3.2 Open Fenwick Moor throw-overs</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Case › Settings, <strong>What this case is for</strong></li><li><strong>Do:</strong> Open it</li><li><strong>See:</strong> Purpose and the four questions, one answered</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p3-case-about.png" alt="About this case. 1: the purpose. 2: the four questions."><figcaption>About this case. 1: the purpose. 2: the four questions.</figcaption></figure>
+<ol><li>The case&#x27;s purpose</li><li>Its questions</li></ol>
+<h3 id="walkthrough-3-3">3.3 Create a case with a purpose and two questions</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> New case</li><li><strong>Do:</strong> Fill it in, Add another question, Create</li><li><strong>See:</strong> The new case open</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p3-new-case.png" alt="New case. 1: the purpose. 2: Add another question. 3: Create case."><figcaption>New case. 1: the purpose. 2: Add another question. 3: Create case.</figcaption></figure>
+<ol><li>A purpose</li><li>Questions</li><li>Create</li></ol>
+<h2 id="walkthrough-part-4">4. The graph (analyst, Fenwick Moor)</h2>
+<h3 id="walkthrough-4-1">4.1 The graph opens linked</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Graph</li><li><strong>Do:</strong> Open the Graph tab</li><li><strong>See:</strong> 28 items, 38 links: people, phones, calls, visits</li><li><strong>If it isn&#x27;t there:</strong> The calls not played: <code>--examples-only</code></li></ul>
+<figure><img src="../images/walkthrough/p4-graph.png" alt="Fenwick Moor&#x27;s graph. 1: people, phones, calls and visits, linked. 2: the legend."><figcaption>Fenwick Moor&#x27;s graph. 1: people, phones, calls and visits, linked. 2: the legend.</figcaption></figure>
+<ol><li>The case&#x27;s graph, linked</li><li>The legend: items and links by type</li></ol>
+<h3 id="walkthrough-4-2">4.2 Where to start; expand</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> the graph of a new, empty case (the one made in 3.3): <strong>Where to start</strong></li><li><strong>Do:</strong> Most connected; <strong>Add…</strong> › With its 25 busiest links</li><li><strong>See:</strong> Items added with their links</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p4-start.png" alt="A new case&#x27;s empty graph. 1: Where to start. 2: Most connected."><figcaption>A new case&#x27;s empty graph. 1: Where to start. 2: Most connected.</figcaption></figure>
+<ol><li>Where to start</li><li>The most connected items, each with Add…</li></ol>
+<h3 id="walkthrough-4-3">4.3 The selection bar</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Graph</li><li><strong>Do:</strong> Choose two items</li><li><strong>See:</strong> The bar; &quot;Ask about these&quot; arrives in 0.7.6</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p4-selection.png" alt="Two items chosen. 1: the selection bar. 2: Ask about these, which arrives in 0.7.6."><figcaption>Two items chosen. 1: the selection bar. 2: Ask about these, which arrives in 0.7.6.</figcaption></figure>
+<ol><li>The selection bar</li><li>Arrives in 0.7.6</li></ol>
+<h3 id="walkthrough-4-4">4.4 Inspector and Provenance</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Side column › Inspector</li><li><strong>Do:</strong> Choose Vance, Ryan</li><li><strong>See:</strong> His facts; how each reached the dataset</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p4-inspector.png" alt="The Inspector on Ryan Vance. 1: his facts. 2: how each reached the dataset."><figcaption>The Inspector on Ryan Vance. 1: his facts. 2: how each reached the dataset.</figcaption></figure>
+<ol><li>The Inspector</li><li>Provenance</li></ol>
+<h3 id="walkthrough-4-5">4.5 Communities; fold one</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Toolbar › Communities</li><li><strong>Do:</strong> Press it; fold a group</li><li><strong>See:</strong> Colours, the key with counts</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p4-communities.png" alt="Communities on. 1: the button. 2: the group key."><figcaption>Communities on. 1: the button. 2: the group key.</figcaption></figure>
+<ol><li>Communities</li><li>Each group&#x27;s colour and size</li></ol>
+<h3 id="walkthrough-4-6">4.6 Bubbles by type and by community; Ranking</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Layout; Ranking</li><li><strong>Do:</strong> Choose each</li><li><strong>See:</strong> Bubbles; sized by rank</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p4-layout.png" alt="Bubbles by type, sized by rank. 1: Layout. 2: Ranking."><figcaption>Bubbles by type, sized by rank. 1: Layout. 2: Ranking.</figcaption></figure>
+<ol><li>Layout</li><li>Ranking sizes the items</li></ol>
+<h3 id="walkthrough-4-7">4.7 The legend&#x27;s link tick boxes; zoom; full screen; the matrix view</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Legend; Zoom; View</li><li><strong>Do:</strong> Hide a link type; Full screen</li><li><strong>See:</strong> The marking stays in full screen</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p4-legend.png" alt="The legend and the zoom. 1: the link types. 2: Zoom in. 3: Fit to view."><figcaption>The legend and the zoom. 1: the link types. 2: Zoom in. 3: Fit to view.</figcaption></figure>
+<ol><li>Hide or show a link type</li><li>Zoom</li><li>Fit to view</li></ol>
+<h2 id="walkthrough-part-5">5. Timeline, map, site plan, trail and search (analyst)</h2>
+<p>The grey van and the throw-overs tied to vehicles and people are chapter 12 of the Prison Intelligence demo: §8d of this guide walks it at the close.</p>
+<h3 id="walkthrough-5-1">5.1 The dock and the Timeline page; filter; swimlanes; choose an event</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Timeline</li><li><strong>Do:</strong> Swimlanes; filter Throw-overs; choose 15 March</li><li><strong>See:</strong> The two throw-overs</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p5-timeline.png" alt="The Timeline as swimlanes. 1: the view. 2: the filter rail."><figcaption>The Timeline as swimlanes. 1: the view. 2: the filter rail.</figcaption></figure>
+<ol><li>Swimlanes: events by kind</li><li>Filter: window, kinds, item</li></ol>
+<h3 id="walkthrough-5-2">5.2 The case map&#x27;s tabs; Throw-overs at Yards 03 and 04; Places</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Map</li><li><strong>Do:</strong> Throw-overs; Places, filtered</li><li><strong>See:</strong> Counts by yard</li><li><strong>If it isn&#x27;t there:</strong> Throw-overs missing: maps step not played</li></ul>
+<figure><img src="../images/walkthrough/p5-map.png" alt="The case map&#x27;s Throw-overs. 1: the tab. 2: the yards and their counts."><figcaption>The case map&#x27;s Throw-overs. 1: the tab. 2: the yards and their counts.</figcaption></figure>
+<ol><li>The Throw-overs tab</li><li>Counts by yard</li></ol>
+<h3 id="walkthrough-5-3">5.3 Add a site by three points; the Site plan layer</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Maps and sites › Sites; Map</li><li><strong>Do:</strong> Add a site, three points</li><li><strong>Then:</strong> Open a site plan and choose <strong>Draw the grid</strong> (the grid&#x27;s cells are drawn over the plan)</li><li><strong>See:</strong> The plan pinned; the layer on by default</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p5-site.png" alt="The case map with Fenwick Moor&#x27;s site plan. 1: the Site plan layer."><figcaption>The case map with Fenwick Moor&#x27;s site plan. 1: the Site plan layer.</figcaption></figure>
+<ol><li>The Site plan layer, on by default</li></ol>
+<h3 id="walkthrough-5-4">5.4 The grey van&#x27;s trail</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Map › Trail</li><li><strong>Do:</strong> Choose the van, Play</li><li><strong>See:</strong> Its sightings; &quot;between two sightings the position is not known&quot;</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p5-trail.png" alt="The grey van&#x27;s trail. 1: Trail. 2: Play."><figcaption>The grey van&#x27;s trail. 1: Trail. 2: Play.</figcaption></figure>
+<ol><li>Trail</li><li>Play the van&#x27;s sightings</li></ol>
+<h3 id="walkthrough-5-5">5.5 Search &quot;Vance&quot; in this case and across your cases; Show; Where from; Add to the graph</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Search</li><li><strong>Do:</strong> Search, Add to the graph</li><li><strong>See:</strong> Results grouped by type; two tabs</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p5-search.png" alt="Search for Vance. 1: the two tabs. 2: the people."><figcaption>Search for Vance. 1: the two tabs. 2: the people.</figcaption></figure>
+<ol><li>This case, or across your cases</li><li>Results grouped by type</li></ol>
+<p>Chapters 9 to 12 of the story are walked in §8c (Prison Intelligence: monitoring in chapters 9 to 11) and §8d (chapter 12, throw-overs tied to vehicles and people), further down this guide.</p>
+<h2 id="walkthrough-part-6">6. The drawing board (analyst, then administrator)</h2>
+<h3 id="walkthrough-6-1">6.1 The case&#x27;s documents; the Wing F search note&#x27;s findings</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Documents › Wing F search note.txt</li><li><strong>Do:</strong> Place one, dismiss one</li><li><strong>See:</strong> 14 findings: 5 placed, 5 dismissed</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p6-note.png" alt="The Wing F search note&#x27;s findings. 1: Place on the board. 2: Dismiss."><figcaption>The Wing F search note&#x27;s findings. 1: Place on the board. 2: Dismiss.</figcaption></figure>
+<ol><li>Place a finding</li><li>Dismiss one</li></ol>
+<h3 id="walkthrough-6-2">6.2 The Wing F phones board</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Board</li><li><strong>Do:</strong> Open it</li><li><strong>See:</strong> 7 items, 2 links; boxes by state</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p6-board.png" alt="The Wing F phones board. 1: suggestions. 2: the board."><figcaption>The Wing F phones board. 1: suggestions. 2: the board.</figcaption></figure>
+<ol><li>Suggested from documents</li><li>Your board, boxes by state</li></ol>
+<h3 id="walkthrough-6-3">6.3 Add an item and a link; drop a file</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Board</li><li><strong>Do:</strong> Add an item; draw a link</li><li><strong>See:</strong> Added, in Your board</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p6-board-add.png" alt="Adding to the board. 1: Add an item. 2: the board&#x27;s hint: double-click to add, drag from an item to link it."><figcaption>Adding to the board. 1: Add an item. 2: the board&#x27;s hint: double-click to add, drag from an item to link it.</figcaption></figure>
+<ol><li>Add an item</li><li>Double-click to add; drop a file to attach a picture</li></ol>
+<h3 id="walkthrough-6-4">6.4 Submitted data&#x27;s tabs; a second person verifies</h3>
+<ul><li><strong>Who:</strong> the administrator (<code>osprey-demo-admin</code>)</li><li><strong>Where:</strong> Submitted data (as <code>osprey-demo-admin</code>)</li><li><strong>Do:</strong> Verify the new item</li><li><strong>See:</strong> Verified</li><li><strong>If it isn&#x27;t there:</strong> You added it: another person verifies</li></ul>
+<figure><img src="../images/walkthrough/p6-submitted.png" alt="Submitted data. 1: the tabs. 2: Verify."><figcaption>Submitted data. 1: the tabs. 2: Verify.</figcaption></figure>
+<ol><li>The tabs by state</li><li>A second person verifies</li></ol>
+<h2 id="walkthrough-part-7">7. Data submissions (data engineer)</h2>
+<h3 id="walkthrough-7-1">7.1 Review submitted data: dry run, merge one, reject one</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Load data › Data submissions › Review submitted data</li><li><strong>Do:</strong> Dry run; Merge; Reject with a reason</li><li><strong>See:</strong> 3 merged</li><li><strong>If it isn&#x27;t there:</strong> Not an Author of the dataset</li></ul>
+<figure><img src="../images/walkthrough/p7-review.png" alt="Review submitted data. 1: Dry run. 2: Merge. 3: Reject."><figcaption>Review submitted data. 1: Dry run. 2: Merge. 3: Reject.</figcaption></figure>
+<ol><li>A dry run first</li><li>Merge</li><li>Reject, with a reason</li></ol>
+<h2 id="walkthrough-part-8">8. Rules and alerts</h2>
+<p>The monitoring chapters 9 to 11 (P1 to P4) are §8c of this guide: what each rule watches for and how its alerts were seeded.</p>
+<h3 id="walkthrough-8-1">8.1 Each kind of rule, read</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Rules and alerts › Rules</li><li><strong>Do:</strong> Open each seeded one</li><li><strong>See:</strong> Sentence, watched pattern, hotlist, screening list, scheduled</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p8-rules.png" alt="The Rules page&#x27;s kinds. 1: one kind of item. 2: several items. 3: hotlists. 4: screening lists."><figcaption>The Rules page&#x27;s kinds. 1: one kind of item. 2: several items. 3: hotlists. 4: screening lists.</figcaption></figure>
+<ol><li>A sentence</li><li>A watched pattern</li><li>Hotlists</li><li>Screening lists</li></ol>
+<h3 id="walkthrough-8-2">8.2 Create a rule as a sentence; preview, Test, Deploy</h3>
+<ul><li><strong>Who:</strong> the administrator (<code>osprey-demo-admin</code>)</li><li><strong>Where:</strong> Rules and alerts › Alert rules › One kind of item (<strong>Write a new rule</strong>)</li><li><strong>Do:</strong> Write it as a sentence; <strong>Test over the last 30 days</strong>; <strong>Deploy the rule</strong> (as <code>osprey-demo-analyst</code>)</li><li><strong>See:</strong> &quot;Test said N&quot;; deployed</li><li><strong>If it isn&#x27;t there:</strong> Deploy needs another person than the writer</li></ul>
+<figure><img src="../images/walkthrough/p8-rule-new.png" alt="Write a new rule. 1: the page. 2: the rule as a sentence."><figcaption>Write a new rule. 1: the page. 2: the rule as a sentence.</figcaption></figure>
+<ol><li>Write the rule</li><li>The rule, as a sentence</li></ol>
+<h3 id="walkthrough-8-3">8.2b The alerts already on the demo</h3>
+<p>Playing the monitoring chapters (<code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code>) leaves three alerts in the queue, in this order: <strong>H1</strong>, a hotlist match on the coordinator&#x27;s number when the second seized-phone batch loads; <strong>H2</strong> (high), the same number on a social-visit booking; and <strong>S1</strong> (high), a rule&#x27;s match on a number nobody owns that the third group member&#x27;s PIN account called twice. The high ones close only by a proposal and a second person&#x27;s approval (section 8.5). All are synthetic. The fuller account is §8c.</p>
+<h3>8.3 The queue; claim; open an alert</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Alerts</li><li><strong>Do:</strong> Claim; open</li><li><strong>See:</strong> Why, the rule, what matched; severity</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p8-queue.png" alt="The alert queue. 1: the alerts. 2: Claim."><figcaption>The alert queue. 1: the alerts. 2: Claim.</figcaption></figure>
+<ol><li>The queue, with severity</li><li>Claim an alert</li></ol>
+<h3 id="walkthrough-8-4">8.4 Show on the graph; the map and timeline; Add to a dossier</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> An alert</li><li><strong>Do:</strong> Show on the graph</li><li><strong>See:</strong> Its items lit; the context line</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p8-alert-graph.png" alt="An alert. 1: Show on the graph. 2: Add to a dossier."><figcaption>An alert. 1: Show on the graph. 2: Add to a dossier.</figcaption></figure>
+<ol><li>Show on the graph</li><li>Add to a dossier</li></ol>
+<h3 id="walkthrough-8-5">8.5 Close an alert; a high alert waiting for a second person; a withheld item</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Alerts</li><li><strong>Do:</strong> Close; read the closing one</li><li><strong>See:</strong> the alert <strong>Closing</strong>, &quot;waiting for a second person to approve it&quot;</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p8-close.png" alt="The queue with every state. 1: the alert waiting for a second person."><figcaption>The queue with every state. 1: the alert waiting for a second person.</figcaption></figure>
+<ol><li>A high alert waits for a second person</li></ol>
+<h2 id="walkthrough-part-9">9. Reports and dossiers</h2>
+<h3 id="walkthrough-9-1">9.1 &quot;Throw-over weeks&quot;, read; Figures and Trends</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Reports</li><li><strong>Do:</strong> Open it</li><li><strong>See:</strong> Four blocks; the withheld-source note</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p9-report.png" alt="The Throw-over weeks report. 1: its title. 2: Edit."><figcaption>The Throw-over weeks report. 1: its title. 2: Edit.</figcaption></figure>
+<ol><li>A published report</li><li>Edit it</li></ol>
+<h3 id="walkthrough-9-2">9.2 Create a report; add, move and resize blocks; cite a block; publish</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Reports › Create a new report</li><li><strong>Do:</strong> Add a block; drag; Cite in a dossier; Publish</li><li><strong>See:</strong> Published</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p9-report-new.png" alt="A new report. 1: Add a block. 2: Place and size. 3: Cite in a dossier."><figcaption>A new report. 1: Add a block. 2: Place and size. 3: Cite in a dossier.</figcaption></figure>
+<ol><li>Add a block</li><li>Move and resize</li><li>Cite a block</li></ol>
+<h3 id="walkthrough-9-3">9.3 The three dossiers; one citing a block, one citing an alert</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Dossiers</li><li><strong>Do:</strong> Open each</li><li><strong>See:</strong> Items for and against</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p9-dossiers.png" alt="The case&#x27;s three dossiers. 1: the handset dossier."><figcaption>The case&#x27;s three dossiers. 1: the handset dossier.</figcaption></figure>
+<ol><li>The handset dossier: it cites the journey alert</li></ol>
+<h3 id="walkthrough-9-4">9.4 Create a dossier; add items for and against; comment; a version; Compare; mark answered</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Dossiers › New</li><li><strong>Do:</strong> As listed</li><li><strong>See:</strong> The question answered</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p9-dossier-new.png" alt="A new dossier. 1: the hypothesis. 2: its field&#x27;s label."><figcaption>A new dossier. 1: the hypothesis. 2: its field&#x27;s label.</figcaption></figure>
+<ol><li>A dossier for a question</li><li>Every change is a version; Compare shows two</li></ol>
+<h2 id="walkthrough-part-10">10. Provenance and accountability</h2>
+<h3 id="walkthrough-10-1">10.1 The dataset&#x27;s provenance report</h3>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Load data › Provenance reports › Provenance report</li><li><strong>Do:</strong> Open it</li><li><strong>See:</strong> Sources, runs, markings</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p10-provenance.png" alt="Load data › Provenance reports › Provenance report. 1: the report."><figcaption>Load data › Provenance reports › Provenance report. 1: the report.</figcaption></figure>
+<ol><li>The dataset&#x27;s provenance report</li></ol>
+<h3 id="walkthrough-10-2">10.2 An item&#x27;s provenance</h3>
+<ul><li><strong>Who:</strong> the analyst (<code>osprey-demo-analyst</code>)</li><li><strong>Where:</strong> Graph › Inspector › Provenance</li><li><strong>Do:</strong> Open it</li><li><strong>See:</strong> How it reached the dataset</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p10-item.png" alt="An item&#x27;s provenance. 1: how it reached the dataset."><figcaption>An item&#x27;s provenance. 1: how it reached the dataset.</figcaption></figure>
+<ol><li>How the item reached the dataset</li></ol>
+<h3 id="walkthrough-10-3">10.3 Case settings&#x27; history, with names</h3>
+<ul><li><strong>Who:</strong> the administrator (<code>osprey-demo-admin</code>)</li><li><strong>Where:</strong> Case › Settings › History</li><li><strong>Do:</strong> Read</li><li><strong>See:</strong> Who did what, by name</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p10-history.png" alt="Case settings › History. 1: the case&#x27;s history with names."><figcaption>Case settings › History. 1: the case&#x27;s history with names.</figcaption></figure>
+<ol><li>Who did what, by name</li></ol>
+<h3 id="walkthrough-10-4">10.4 Your account; Admin › Audit</h3>
+<ul><li><strong>Who:</strong> the administrator (<code>osprey-demo-admin</code>)</li><li><strong>Where:</strong> Admin › Audit</li><li><strong>Do:</strong> Filter by the analyst</li><li><strong>See:</strong> Every action</li><li><strong>If it isn&#x27;t there:</strong> the steps before this one were not played: <code>ospreyflow demo --name &lt;deployment&gt; add prison-intelligence --examples-only</code> plays them again</li></ul>
+<figure><img src="../images/walkthrough/p10-audit.png" alt="Admin › Audit. 1: the audit log."><figcaption>Admin › Audit. 1: the audit log.</figcaption></figure>
+<ol><li>Every action, by person</li></ol>
+<blockquote><p><strong>Coming in 0.7.6:</strong> Ask AI, and <em>Ask about these</em> in the graph&#x27;s selection bar.</p></blockquote></main></body></html>

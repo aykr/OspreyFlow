@@ -36,7 +36,7 @@
  * see (another's private view, another case's, none at all) is the store's one `404 {"error": "view_not_found"}`. A view's
  * conversation is `sent_in_view`'s, never mixed with the case's (`sent`); a question asked in a view is kept there, its proposals kept
  * with the view; and a proposal kept with a view is found only with that view named (`view_clause`), so without it, or through another
- * view, it is the same 404 as one that does not exist. `GET .../views` (the Viewer's level alone, no right) is `views_sent`. Every one of
+ * view, it is the same 404 as one that does not exist. `GET .../views` (`investigate`, R103, then the Viewer's level) is `views_sent`. Every one of
  * these answers and refusals is the world's, and `test_govuk_ask_scenario.py` holds each to the real routes run over the same world.
  *
  * **An answer's two writes** (slice GA1e; `services/api/app.py`'s `add_by_ids_route` and `save_case_view`). `POST .../working-set/add-by-ids`
@@ -110,7 +110,7 @@ export interface World {
   saved_views: SavedView[];
   /** What `GET .../views` sends each reader, and its refusals. */
   views_sent: Record<string, Record<string, unknown>[]>;
-  views_refusals: Record<"unshared" | "elsewhere" | "no_case", Canned>;
+  views_refusals: Record<"no_right" | "unshared" | "elsewhere" | "no_case", Canned>;
   /** Each reader's view conversations, by view (`GET .../questions?view_id=`), and the refusals of one. */
   sent_in_view: Record<string, Record<string, Answer[]>>;
   view_refusals: Record<"no_right" | "unshared" | "no_case" | "hidden" | "gone" | "too_long", Canned>;
@@ -162,11 +162,33 @@ export type ReviewRefusal = "no_right" | "no_right_no_case" | "engineer" | "unsh
 /** A fresh copy of the world each time, so a test that changes a body changes no other test's. */
 export const askWorld = (): World => JSON.parse(readFileSync(new URL("./askWorld.json", import.meta.url), "utf8")) as World;
 
+/** FC3 (C-2108): the world with one more answer, the latest in each reader's conversation, citing these items on the graph
+ * (`graph_citations`, as the route sends them, already filtered for the reader). */
+export function askWorldCiting(question: string, citations: string[][]): World {
+  const world = askWorld();
+  const latest = {
+    ...(world.sent.senior[0] as Answer),
+    id: "q-cites",
+    question,
+    answer: "These items are named in the case [G-1].",
+    graph_citations: citations.map((node_ids, i) => ({ number: i + 1, label: `[G-${i + 1}]`, node_ids, link_ids: [], about: "named in the case" })),
+    created_at: "2026-11-05T09:00:00Z",
+  } as Answer;
+  world.sent.senior.push(latest);
+  world.sent.junior.push(latest);
+  return world;
+}
+
 /** The rights each role of the world holds, of those the page and the routes ask about (`rights_for` in `packages/schemas/rights.py`,
  * which `test_govuk_ask_scenario.py` holds this to): `GET /v1/me/rights` answers these, sorted, for the page reads no other. */
 export const ROLE_RIGHTS: Record<string, string[]> = {
   analyst: ["ask_model", "extract_files", "investigate"],
   data_engineer: ["investigate"],
+  // R90's Viewer (the junior): read_cases by their role, none of the asked rights; the asked ones as single-right roles.
+  reports_viewer: [],
+  "right:ask_model": ["ask_model"],
+  "right:extract_files": ["extract_files"],
+  "right:investigate": ["investigate"],
 };
 
 /** The values `read_from` may take (`ReadFrom` in `packages/schemas/questions.py`). */
@@ -181,6 +203,9 @@ export interface Call {
   body: string;
 }
 
+/** PV-ASK: the deployment's own model, offered for Ask the case (`OfferedEngine`, `packages/schemas/model.py`). */
+export const LOCAL_ENGINE = { name: "local", label: "The deployment’s own model", roles: ["extraction"], default_for: ["extraction"], privacy_contract: false, available: true, reason: null };
+
 export interface AskConduitOptions {
   /** The bearer token of each signed-in reader, by the world's name for them. */
   readers: { token: string; key: string }[];
@@ -191,6 +216,8 @@ export interface AskConduitOptions {
   rights_no_answer?: boolean;
   list_answer?: Canned;
   list_no_answer?: boolean;
+  /** PV-ASK: the case's engines (`GET /v1/investigations/{id}/models/engines`) in place of the one local engine for Ask. */
+  engines_answer?: Canned;
   /** What a question that passes every gate is answered in place of `asking.answer` (a model's refusal, say). */
   ask_answer?: Canned;
   ask_no_answer?: boolean;
@@ -279,6 +306,11 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
     if (query.getAll("view_id").length > 1) return send(500, { detail: "the fixture Conduit does not model a view's id given twice" });
     const viewId = query.get("view_id") ?? undefined;
     if (review) return answerReview(req, res, method, review[1] as string, review[2] as string, review[3] as "accept" | "reject", viewId, send);
+    // PV-ASK: the case's engines, as the route answers any Viewer of the case: one local engine for Ask (`extraction`) unless told.
+    if (/^\/v1\/investigations\/[^/]+\/models\/engines$/.test(path)) {
+      if (method !== "GET") return send(405, { detail: "Method Not Allowed" });
+      return canned(options.engines_answer, undefined, () => send(200, { engines: [LOCAL_ENGINE] }));
+    }
     const viewsList = /^\/v1\/investigations\/([^/]+)\/views$/.exec(path);
     if (viewsList && method === "GET") return answerViews(req, res, viewsList[1] as string, send);
     // An answer's two writes (slice GA1e): the add, and a save of a view (the views' list answers GET and POST alone).
@@ -306,7 +338,7 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
         send(
           200,
           reader.unit === world.unit && reader.level !== null
-            ? [{ id: world.case_id, name: "Harbour watch", level: reader.level, created_at: "2026-08-01T09:00:00Z", created_by: "acct-senior", domains: [], tab_hidden: false, datasets: [], dataset_ids: [] }]
+            ? [{ id: world.case_id, name: "Harbour watch", level: reader.level, created_at: "2026-08-01T09:00:00Z", created_by: "acct-senior", created_by_name: null, domains: [], tab_hidden: false, datasets: [], dataset_ids: [] }]
             : [],
         ),
       );
@@ -485,8 +517,8 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
     saved += 1;
     send(held.status, { ...(held.body as Record<string, unknown>), id: savedViewId(saved), created_at: SAVED_AT, name });
   };
-  /** `GET .../views` (slice GA1d), in the real route's order: the bearer, then the case's gate at the Viewer's level (no right), then the
-   * reader's views as the route lists them (`views_sent`). */
+  /** `GET .../views` (slice GA1d), in the real route's order: the bearer, then `investigate` (the owner's R103), then the case's gate at
+   * the Viewer's level, then the reader's views as the route lists them (`views_sent`). */
   const answerViews = (req: IncomingMessage, res: ServerResponse, caseId: string, send: (status: number, body: unknown) => void): void => {
     const header = req.headers["authorization"];
     const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
@@ -494,6 +526,7 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
     const key = options.readers.find((r) => r.token === token)?.key;
     const reader = key === undefined ? undefined : world.readers[key];
     if (key === undefined || !reader) return send(401, { detail: UNKNOWN_BEARER });
+    if (!rightsOf(reader).includes("investigate")) return send(world.views_refusals.no_right.status, world.views_refusals.no_right.body);
     if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return send(world.views_refusals.no_case.status, world.views_refusals.no_case.body);
     if (options.views_no_answer === true) return void req.socket.destroy();
     if (options.views_answer) return send(options.views_answer.status, options.views_answer.body);

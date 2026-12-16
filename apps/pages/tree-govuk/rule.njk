@@ -5,7 +5,11 @@
     and Show more as a link to the next page. No id is drawn but in a link's address. The words are `server/views/ruleWords.ts`'s. No
     script, no handler, no inline style. -#}
 {% extends "layout.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/sideNav.njk" import sideNav %}
 {% block content %}
+{#- Batch 9: Rules and alerts' tree (the pack's side navigation, `server/rulesAndAlerts.ts`) with the page beside it, wherever the page set one. -#}
+{% call sideNav(placeTree) %}
 {% if view.kind == "rule" %}
 {% if view.from %}<div class="govuk-inset-text">
 <p>{{ words.openedFrom(view.from.title) }}</p>
@@ -43,16 +47,16 @@
 {% else %}<p>{{ words.noFiles }}</p>
 {% endif %}
 <ul>
-<li><a href="{{ view.alertsHref }}">{{ words.showAlerts }}</a></li>
+{% if view.draftHref %}<li><a href="{{ view.draftHref }}">{{ words.openDraft }}</a></li>
+{% endif %}<li><a href="{{ view.alertsHref }}">{{ words.showAlerts }}</a></li>
 {% if view.changesHref %}<li><a href="{{ view.changesHref }}">{{ words.changesLink }}</a></li>
-{% endif %}{% if view.heldHref %}<li><a href="{{ view.heldHref }}">{{ words.heldLink }}</a></li>
 {% endif %}<li><a href="{{ view.rulesHref }}">{{ words.backToRules }}</a></li>
 </ul>
 {% elif view.kind == "changes" %}
 <h1>{{ words.changesTitle }}</h1>
 <p>{{ words.changesLede }}</p>
 <p>{{ view.showing }}</p>
-{% if view.rows.length > 0 %}<table class="table rule__audit">
+{% if view.rows.length > 0 %}{% call listTableFrame() %}<table class="table rule__audit">
 <caption class="caption">{{ words.auditCaption }}</caption>
 <thead>
 <tr>{% for column in words.auditColumns %}<th scope="col">{{ column }}</th>{% endfor %}</tr>
@@ -60,7 +64,7 @@
 <tbody>
 {% for row in view.rows %}<tr><th scope="row">{{ row[0] }}</th><td>{{ row[1] }}</td><td>{{ row[2] }}</td><td>{{ row[3] }}</td></tr>
 {% endfor %}</tbody>
-</table>
+</table>{% endcall %}
 {% endif %}
 {% if view.more %}<p><a href="{{ view.more }}">{{ words.showMore }}</a></p>
 {% endif %}
@@ -70,4 +74,5 @@
 {% else %}
 <p role="alert">{{ view.message }}</p>
 {% endif %}
+{% endcall %}
 {% endblock %}

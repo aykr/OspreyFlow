@@ -1,3 +1,4 @@
 # Rule 9: the screening-list connector's own synthetic files, by SHA-256 (ADR-140 Amendment 13).
 # Each is invented; add one only with its own synthetic provenance.
 1e5e6861edd29e3e9ad78d5b0a0f94c2434ccdb087c514c7346350cffe76533a  blank_client_list.csv (tests/connectors/golden/: an invented client's list)
+44b1df3383dc877c49259b19bc863031c7e148e5499760c3e5ae7ac7491a53f1  pid_watched_numbers.csv (packages/demo_fixtures/: the Prison Intelligence demo's invented Watched numbers list; names from the demo's own cast, numbers in Ofcom's drama range)

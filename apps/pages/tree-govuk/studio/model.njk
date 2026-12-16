@@ -6,8 +6,10 @@
     an empty model. Complete without a script. Under the draft, a link to make it live (slice IS2b: `model-make-live.njk`, for anyone
     who can read the draft, since the Conduit decides who may), and a Make live just carried out is a notification banner. -#}
 {% extends "studio/frame.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/emptyState.njk" import emptyState %}
 {% macro problemSummary(text) %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ text }}</p></div></div>{% endmacro %}
-{% macro types(caption, rows, empty, columns) %}{% if rows | length %}<table class="govuk-table">
+{% macro types(caption, rows, empty, columns) %}{% if rows | length %}{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--s">{{ caption }}</caption>
 <thead class="govuk-table__head">
 <tr class="govuk-table__row">{% for column in columns %}<th scope="col" class="govuk-table__header">{{ column }}</th>{% endfor %}
@@ -17,11 +19,11 @@
 {% for row in rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ row.name }}</th><td class="govuk-table__cell">{{ row.klass }}</td><td class="govuk-table__cell">{{ row.identifiers }}</td><td class="govuk-table__cell">{{ row.rule }}</td><td class="govuk-table__cell">{{ row.properties }}</td>
 </tr>
 {% endfor %}</tbody>
-</table>
-{% else %}<p class="govuk-body">{{ empty }}</p>
+</table>{% endcall %}
+{% else %}{{ emptyState({ text: empty }) }}
 {% endif %}{% endmacro %}
 {% macro kept(lines, words) %}{% if lines | length %}<section aria-labelledby="kept-heading">
-<h4 class="govuk-heading-s" id="kept-heading">{{ words.keptHeading }}</h4>
+<h3 class="govuk-heading-s" id="kept-heading">{{ words.keptHeading }}</h3>
 <p class="govuk-body">{{ words.keptIntro }}</p>
 <ul class="govuk-list govuk-list--bullet">
 {% for line in lines %}<li>{{ line.text }}</li>
@@ -29,82 +31,93 @@
 </section>
 {% endif %}{% endmacro %}
 {% block place %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% set fieldErrors = (addType.errorList if addType else []).concat(addLink.errorList if addLink else []) %}
+{% if fieldErrors.length %}{{ errorSummary({ errors: fieldErrors }) }}
+{% endif %}
 {% if problem %}{{ problemSummary(problem) }}
 {% endif %}
 {% if mv.kind == "model" %}
-<section class="studio-model" aria-labelledby="model-heading">
-<h2 class="govuk-heading-m" id="model-heading">{{ modelWords.heading }}</h2>
-<p class="govuk-body">{{ modelWords.intro }}</p>
+{% set pg = pageWords %}
+<section class="studio-model" aria-label="{{ pg.heading(f.datasetName) }}">
+<p class="studio-model-tags">{% if mv.liveNumber %}<strong class="govuk-tag">{{ pg.liveTag(mv.liveNumber) }}</strong>{% else %}<strong class="govuk-tag govuk-tag--grey">{{ pg.noLiveTag }}</strong>{% endif %}
+{% if mv.draft %}<strong class="govuk-tag govuk-tag--yellow">{{ pg.draftTag(mv.draft.version) }}</strong>{% else %}<strong class="govuk-tag govuk-tag--grey">{{ pg.noDraftTag }}</strong>{% endif %}</p>
+<p class="govuk-body">{{ pg.intro }}</p>
+{#- The packs the model is built on, as a row on the page's face (hand-off 029, the prototype's "Built on:"): the draft's, or the live version's when there is no draft. -#}
+{% if mv.draft %}<p class="govuk-body studio-model-built-on">{{ mv.draft.builtOn }}</p>{% elif mv.live %}<p class="govuk-body studio-model-built-on">{{ mv.live.builtOn }}</p>{% endif %}
 {% if madeLive %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="made-live-title">
 <div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="made-live-title">{{ liveWords.bannerTitle }}</h2></div>
 <div class="govuk-notification-banner__content"><p class="govuk-notification-banner__heading">{{ madeLive }}</p></div>
 </div>
 {% endif %}{% if notice %}<div class="govuk-inset-text" role="status">{{ notice }}</div>{% endif %}
-{% if f.proposed > 0 and f.datasetId %}{% set proposalsPage = pageHref("studio-model-proposals") %}<p class="govuk-body">{{ modelWords.proposals(f.proposed) }} {% if proposalsPage %}<a class="govuk-link" href="{{ proposalsPage }}">{{ modelWords.proposalsLink }}</a>{% else %}<a class="govuk-link" href="{{ modelWords.proposalsHref(f.caseId) }}" data-opens-model="{{ f.datasetId }}">{{ modelWords.proposalsLink }}</a>{% endif %}</p>
+{% if f.proposed > 0 and f.datasetId %}{% set proposalsPage = pageHref("studio-model-proposals") %}<p class="govuk-body">{{ modelWords.proposals(f.proposed) }} {% if proposalsPage %}<a class="govuk-link" href="{{ proposalsPage }}">{{ modelWords.proposalsLink }}</a>{% endif %}</p>
 {% endif %}
-{% if offerMakeLive and listsHref %}<p class="govuk-body"><a class="govuk-link" href="{{ listsHref }}">{{ liveWords.listsLink }}</a></p>
+{#- The actions, as buttons at the top (the prototype): See the impact and Make live open the impact page, which reads before anything changes and holds the Make live form; Discard draft is the draft's holder's form; Show YAML opens the model as YAML. -#}
+<div class="govuk-button-group studio-model-actions">
+{% if mv.draft and offerMakeLive and makeLiveHref %}<a href="{{ makeLiveHref }}" role="button" draggable="false" class="govuk-button govuk-button--secondary">{{ pg.seeImpact }}</a>
+<a href="{{ makeLiveHref }}" role="button" draggable="false" class="govuk-button">{{ pg.makeLive }}</a>
 {% endif %}
+{% if mv.draft and mv.draft.mine %}<form method="post" action="/studio/model">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
+<input type="hidden" name="action" value="discard">
+<input type="hidden" name="expected_version" value="{{ mv.draft.version }}">
+<input type="hidden" name="expected_revision" value="{{ mv.draft.revision }}">
+<button type="submit" class="govuk-button govuk-button--secondary studio-model-discard">{{ modelWords.discard }}</button>
+</form>
+{% elif not mv.draft %}<form method="post" action="/studio/model">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
+<input type="hidden" name="action" value="open">
+<button type="submit" class="govuk-button govuk-button--secondary">{{ modelWords.open }}</button>
+</form>
+{% endif %}
+{% set yamlHtml = "" %}{% if mv.draft %}{% set yamlHtml = yamlHtml + '<h2 class="govuk-heading-s">' + modelWords.draftHeading + '</h2><pre data-raw data-yaml="draft" class="model-yaml">' + (mv.draft.yaml | escape) + '</pre>' %}{% endif %}
+{% if mv.live %}{% set yamlHtml = yamlHtml + '<h2 class="govuk-heading-s">' + modelWords.liveHeading + '</h2><pre data-raw data-yaml="live" class="model-yaml">' + (mv.live.yaml | escape) + '</pre>' %}{% endif %}
+{% if yamlHtml %}{% from "ui/details.njk" import details as yamlDetails %}{{ yamlDetails({ summary: pg.showYaml, html: yamlHtml }) }}{% endif %}
+</div>
+{#- While the draft changes the model: a line under the actions naming the changes, and the button that takes the reader to them in the diagram (0.7.5, the owner's addition of 13 December 2026). A GET form, so Enter and Space both work and it works with no script. -#}
+{% if mv.panels.changes | length or diagram %}<div class="studio-model-changes" role="group" aria-label="{{ panelWords.changesLabel }}">
+<p class="govuk-body">{{ panelWords.changesLine(mv.panels.changes) if mv.panels.changes | length else panelWords.noChanges }}</p>
+{% if diagram %}<form method="get" action="/studio/model#model-diagram"><input type="hidden" name="dataset" value="{{ f.datasetId }}"><input type="hidden" name="inspect" value="1">{% if diagramState.organised %}<input type="hidden" name="organise" value="1">{% endif %}<button type="submit" class="govuk-button govuk-button--secondary" data-inspect-changes>{{ panelWords.inspect }}</button></form>{% endif %}
+</div>
+{% endif %}
+{% if mv.draft and not mv.draft.mine %}<p class="govuk-body">{{ mv.draft.notYours }}</p>
+{{ kept(mv.kept, modelWords) }}
+{% elif not mv.draft %}{{ kept(mv.kept, modelWords) }}{% endif %}
+{% include "studio/model-panels.njk" %}
+{% include "studio/model-diagram.njk" %}
+<details class="studio-model-detail">
+<summary>{{ pg.typesDetail }}</summary>
 <section aria-labelledby="draft-heading">
-<h3 class="govuk-heading-s" id="draft-heading">{{ modelWords.draftHeading }}</h3>
+<h2 class="govuk-heading-s" id="draft-heading">{{ modelWords.draftHeading }}</h2>
 {% if mv.draft %}
 <p class="govuk-body">{{ mv.draft.held }}</p>
 <p class="govuk-body">{{ mv.draft.builtOn }}</p>
 {{ types(mv.draft.caption, mv.draft.rows, modelWords.noTypes, modelWords.columns) }}
-{% if offerMakeLive and makeLiveHref %}<p class="govuk-body"><a class="govuk-link" href="{{ makeLiveHref }}">{{ liveWords.link }}</a></p>
-{% endif %}
-{% if mv.draft.mine %}
-<form method="post" action="/studio/model">
-<input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
-<input type="hidden" name="action" value="save">
-<input type="hidden" name="expected_version" value="{{ mv.draft.version }}">
-<input type="hidden" name="expected_revision" value="{{ mv.draft.revision }}">
-<div class="govuk-form-group">
-<fieldset class="govuk-fieldset">
-<legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ modelWords.packsLegend }}</legend>
-{% for pack in mv.draft.packs %}<div class="govuk-form-group">
-<label class="govuk-label" for="{{ pack.id }}">{{ pack.text }}</label>
-<input class="govuk-input govuk-input--width-4" type="text" inputmode="numeric" id="{{ pack.id }}" name="{{ pack.field }}" value="{{ pack.value }}">
-</div>
-{% endfor %}</fieldset>
-</div>
-<button type="submit" class="govuk-button">{{ modelWords.save }}</button>
-</form>
-<form method="post" action="/studio/model">
-<input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
-<input type="hidden" name="action" value="discard">
-<input type="hidden" name="expected_version" value="{{ mv.draft.version }}">
-<input type="hidden" name="expected_revision" value="{{ mv.draft.revision }}">
-<button type="submit" class="govuk-button govuk-button--warning">{{ modelWords.discard }}</button>
-</form>
-{% else %}
-<p class="govuk-body">{{ mv.draft.notYours }}</p>
-{{ kept(mv.kept, modelWords) }}
-{% endif %}
 {% else %}
 <p class="govuk-body">{{ modelWords.noDraft }}</p>
-{{ kept(mv.kept, modelWords) }}
-<form method="post" action="/studio/model">
-<input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
-<input type="hidden" name="action" value="open">
-<button type="submit" class="govuk-button">{{ modelWords.open }}</button>
-</form>
 {% endif %}
 </section>
 <section aria-labelledby="live-heading">
-<h3 class="govuk-heading-s" id="live-heading">{{ modelWords.liveHeading }}</h3>
+<h2 class="govuk-heading-s" id="live-heading">{{ modelWords.liveHeading }}</h2>
 {% if mv.live %}
 <p class="govuk-body">{{ mv.live.version }}</p>
 <p class="govuk-body">{{ mv.live.builtOn }}</p>
 {{ types(mv.live.caption, mv.live.rows, modelWords.noTypes, modelWords.columns) }}
-{% if offerMakeLive and versionsHref %}<p class="govuk-body"><a class="govuk-link" href="{{ versionsHref }}">{{ liveWords.historyLink }}</a></p>
-{% endif %}
 {% else %}
 <p class="govuk-body">{{ modelWords.noLive }}</p>
 {% endif %}
 </section>
+</details>
+<section class="studio-model-box" aria-labelledby="versions-heading">
+<h2 id="versions-heading">{{ pg.versionsHeading }}</h2>
+{% if mv.history === null %}<p role="alert">{{ pg.versionsUnread }}</p>
+{% elif mv.history | length %}<ul>{% for line in mv.history %}<li>{{ line }}</li>{% endfor %}</ul>
+{% else %}<p>{{ pg.noVersions }}</p>{% endif %}
+{% if offerMakeLive and versionsHref and mv.history and mv.history | length %}<p><a class="govuk-link" href="{{ versionsHref }}">{{ liveWords.historyLink }}</a></p>{% endif %}
+</section>
+<p class="govuk-inset-text studio-model-note">{{ pg.note }}</p>
 </section>
 {% elif mv.kind == "refused" %}
 <p class="govuk-body" role="note">{{ modelWords.refused }}</p>
@@ -112,3 +125,4 @@
 {{ problemSummary(modelWords.unreadable) }}
 {% endif %}
 {% endblock %}
+{% block scripts %}{{ super() }}{% set diagramModule = assetIfBuilt('modules/model-diagram.ts') %}{% if diagramModule %}<script type="module" src="{{ diagramModule }}"></script>{% endif %}{% set zoomModule = assetIfBuilt('modules/svg-zoom.ts') %}{% if zoomModule and diagram and diagram.nodes | length %}<script type="module" src="{{ zoomModule }}"></script>{% endif %}{% endblock %}

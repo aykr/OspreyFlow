@@ -34,6 +34,8 @@ import type { GoldenConduit } from "../support/goldenConduit.js";
 import { request, signIn } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { checkPage } from "../kit/pageRules.js";
+import { withoutCaseBar } from "../support/caseBar.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (...parts: string[]): string => readFileSync(join(...parts), "utf8");
@@ -87,14 +89,15 @@ async function visit(reader = "strength-author"): Promise<Visit> {
   };
 }
 
-const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
+// The case bar is the frame's, as the sign-out is (0.7.5 batch 8): this page's own checks are of its own content.
+const strip = (html: string): string => withoutCaseBar(html).replace(/<!--[\s\S]*?-->/g, "");
 const unescaped = (text: string): string => text.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const mainOf = (html: string): string => (/<main\b[^>]*>([\s\S]*?)<\/main>/.exec(strip(html))?.[1] as string | undefined) ?? "";
 const words = (html: string): string => unescaped(textOf(mainOf(html))).replace(/\s+/g, " ").trim();
 const plain = (fragment: string): string => unescaped(textOf(fragment)).replace(/\s+/g, " ").trim();
 const sameFor = (csrf: string, html: string): string => html.split(csrf).join("CSRF").replace(/nonce="[^"]*"/g, 'nonce="N"');
 const rowsOf = (html: string): string[][] =>
-  [...((/<table class="table strength__table">[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/.exec(mainOf(html))?.[1] as string | undefined) ?? "").matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((r) =>
+  [...((/<table class="govuk-table strength__table">[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/.exec(mainOf(html))?.[1] as string | undefined) ?? "").matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((r) =>
     [...(r[1] as string).matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => plain(c[1] as string)),
   );
 const writesOf = (v: Visit): { method: string; url: string; json: unknown }[] =>
@@ -103,6 +106,22 @@ type Body = Record<string, unknown>;
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 describe("connection strength on the GOV.UK tree", () => {
+  it("B2E7: the page keeps every every-page rule (batch 2, the kit's checkPage)", async () => {
+    const v = await visit();
+    const res = await v.get(PAGE);
+    await checkPage({ html: res.text, url: PAGE });
+  });
+
+  it("CT1 (izi 063): the crumb ends with the page's own name, and the Case tab is marked (no tab was)", async () => {
+    const v = await visit();
+    const res = await v.get(PAGE);
+    expect(res.status).toBe(200);
+    const crumb = plain(/Where you are:([\s\S]*?)<\/p>/.exec(res.text)?.[1] ?? "");
+    expect(crumb.endsWith("Connection strength"), crumb).toBe(true);
+    // The Case tab is marked as every page of the Case menu marks it (`app-case-nav__case--here`, caseHeaderTabs.njk).
+    expect(res.text).toMatch(/app-case-nav__case app-case-nav__case--here/);
+  });
+
   it("CN1: each influencer in force, in the order sent, by its label, its layer, the link types it changes, the change in words and when", async () => {
     const v = await visit();
     const res = await v.get(PAGE);
@@ -147,8 +166,19 @@ describe("connection strength on the GOV.UK tree", () => {
     expect(res.text).not.toContain("influencer_refused");
   });
 
-  it("CN5: access control, the read: without investigate, with no level, or a case not there: the unknown path's page, byte for byte", async () => {
-    for (const [reader, path] of [["strength-no-right", PAGE], ["strength-outsider", PAGE], ["strength-outsider", "/connection-strength?case=no-such-case"]] as [string, string][]) {
+  it("CN5: access control, the read: without investigate, the right named in words, a 403, and nothing of the case; with no level, or a case not there: the unknown path's page, byte for byte", async () => {
+    // O2 of the sweep's review (REQ-044): the address typed by hand by a reader without the right, answered as the real Conduit answers
+    // it (the golden's 403 `right_required` naming `investigate`), names the right; never Page not found, never the route's words.
+    const nr = await visit("strength-no-right");
+    const refused = await nr.get(PAGE);
+    expect(refused.status).toBe(403);
+    expect(words(refused.text)).toContain("Connection strength needs the right to investigate, which your account does not hold. Ask an administrator to give it to you.");
+    expect(refused.text).not.toContain("right_required");
+    expect(refused.text).not.toMatch(/<title>\s*Page not found/);
+    // Nothing of the case: no influencer, no form; the way on is the case's graph.
+    expect(mainOf(refused.text)).not.toMatch(/<table|<form/i);
+    expect(mainOf(refused.text)).toContain(`href="/cases/graph?case=${CASE}"`);
+    for (const [reader, path] of [["strength-outsider", PAGE], ["strength-outsider", "/connection-strength?case=no-such-case"]] as [string, string][]) {
       const v = await visit(reader);
       const res = await v.get(path);
       expect(res.status, reader).toBe(404);

@@ -16,7 +16,7 @@
  *  - a skipped heading, a table with no caption, an inline style; each check above shown red with one thing changed          -> EX32
  *  - B21's journey not run on this tree                                                                                       -> EX36
  */
-import { FRAME_READS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
 import { GLASS_PLACE_STOPS } from "../support/frameRead.js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -76,11 +76,11 @@ describe("the pathfinder page on the GOV.UK tree (scenario EX)", () => {
     const w = await world();
     const blank = await getAs(w, q(ROUTE_CASE));
     expect(blank.status).toBe(200);
-    expect(calls(w.conduit)).toEqual([`GET /v1/investigations/${ROUTE_CASE}`, ...FRAME_READS]);
+    expect(calls(w.conduit)).toEqual([`GET /v1/investigations/${ROUTE_CASE}`, ...CASE_FRAME_READS]);
     w.conduit.calls.splice(0);
     const matched = await getAs(w, q(ROUTE_CASE, { from_name: "halloran", to_name: "clearwater", links: "6", routes: "3", step: "match" }));
     expect(matched.status).toBe(200);
-    expect(calls(w.conduit)).toEqual([SUGGEST(ROUTE_CASE, "halloran"), SUGGEST(ROUTE_CASE, "clearwater"), ...FRAME_READS]);
+    expect(calls(w.conduit)).toEqual([SUGGEST(ROUTE_CASE, "halloran"), SUGGEST(ROUTE_CASE, "clearwater"), ...CASE_FRAME_READS]);
     // The figures typed are kept in the form, and the matches are radios.
     expect(mainOf(matched.text)).toMatch(/name="links"[^>]*value="6"/);
     expect(mainOf(matched.text)).toMatch(/name="routes"[^>]*value="3"/);
@@ -234,7 +234,7 @@ describe("the pathfinder page on the GOV.UK tree (scenario EX)", () => {
       expect(scriptsOffProblems(res.text), JSON.stringify(step)).toEqual([]);
     }
     const blank = await getAs(w, q(ROUTE_CASE));
-    expect(focusable(blank.text).map((s) => `${s.tag}: ${s.text}`).slice(3)).toEqual(["input: ", "input: ", "input: ", "input: ", "button: Find matches", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(focusable(blank.text).map((s) => `${s.tag}: ${s.text}`).slice(4 + GLASS_PLACE_STOPS.length)).toEqual(["input: ", "input: ", "input: ", "input: ", "button: Find matches", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS]);
     // The planted faults, each at the real page or the real calls.
     const found = (await getAs(w, q(ROUTE_CASE, FIND("r-halloran", "r-clearwater", { routes: "3" })))).text;
     expect(routesOf(found)).toEqual({ rows: ROUTES_TWO, steps: STEPS_TWO });
@@ -255,10 +255,7 @@ describe("the pathfinder page on the GOV.UK tree (scenario EX)", () => {
     expect(failedProblems(fail.replace('<p role="alert">', '<h2 id="routes">Routes</h2><p>No route of at most 6 links between them.</p><p role="alert">'))).not.toEqual([]);
   });
 
-  it("EX36: B21 on the GOV.UK tree: the service started for it serves the page, the Default tree does not, and the page finds the routes end to end", async () => {
-    const d = await world({ tree: "default" });
-    expect((await getAs(d, q(ROUTE_CASE))).status).toBe(404);
-    expect(calls(d.conduit)).toEqual([]);
+  it("EX36: B21 on the GOV.UK tree: the service started for it serves the page and the page finds the routes end to end", async () => {
     const page = PAGES.find((p) => p.path === PATH);
     expect(page?.id).toBe("pathfinder");
     expect(page?.trees).toEqual(["govuk"]);
@@ -285,3 +282,12 @@ function failedProblems(html: string): string[] {
   if (/<(table|ol|fieldset)\b|id="routes"/.test(main)) found.push("a failed read draws routes or matches");
   return found;
 }
+
+describe("the Case tab on Find paths (izi 039)", () => {
+  it("CHP2: Find paths sits under Case, so the Case tab is marked current", async () => {
+    const w = await world();
+    const res = await getAs(w, q(ROUTE_CASE));
+    expect(res.status).toBe(200);
+    expect(/app-case-nav__case--here/.test(res.text), "Find paths: the Case tab is marked current (uxf 024, izi 039)").toBe(true);
+  });
+});

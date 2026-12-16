@@ -1,0 +1,74 @@
+{#- The timeline docked under the map (the last UX round of 0.7.5, item 2; the binding prototype `…_2026-12-12_timeline.html`, "Case map";
+    0.7.5 item 8's date strip before it): under the map and its side column, never over the trail's player or the camera's buttons, which
+    lie inside the map. The same dock as under the graph (`ui/timelineDock.njk`), and the same dates: `from` and `to` are the graph's
+    own, carried both ways by the case's tabs.
+
+     - the fold's line: Timeline, the count of the case's dated events and their range, the case in small (folded only), what is shown;
+     - open, one row: the two views (Over time, By day and hour; the module makes them tabs, and with scripts off the By day and hour link
+       shows its view), Clear when dates are chosen, then More: Choose dates, Save as a trend (the Timeline page's own), the same figures
+       as tables, on the Timeline page;
+     - Choose dates: a plain GET back to the map, keeping the page's other fields (whole with scripts off);
+     - Over time: the chart, its count scale and dated axis, the dates chosen darker and outlined, and the zoom strip of the whole case;
+     - By day and hour: the case's weekly grid, and the way to choose days and hours, which is the graph's (the map shows dates alone);
+     - the status line, seen folded or open: the places on the map and how many the dates dim, and that the graph uses the same dates.
+
+    Play, Speed and Select what is shown (the owner's ruling of 12 December 2026, in 0.7.5 with no new read): drawn hidden, since they need
+    a script; `modules/map/caseMapPlay.ts` shows them. Play steps the dates a day at a time and asks the map's own read for each step
+    (`answer=dates`), waiting for its answer before the next; Select what is shown selects the places lit now. Speed is radios (REQ-006). The words are `server/views/caseMapStripWords.ts`'s and
+    `timelineDockWords.ts`'s; the reads `server/caseMapStrip.ts`'s; `modules/timelineDock.ts` adds the tabs, the zoom and the drag. -#}
+{% from "ui/button.njk" import button %}
+{% from "ui/textField.njk" import textField %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/timelineDock.njk" import timelineDock, dockChart, dockZoom, dockMore, dockPanel %}
+{% set st = view.strip %}
+{% set sw = stripWords %}
+{% set D = st.dockWords %}
+{% set headHtml %}<h2 class="timeline-dock__title" id="case-map-strip-heading">{{ sw.heading }}</h2>{% if st.says %} <span class="timeline-dock__meta" data-strip-says>{{ st.says }}</span>{% endif %}{% if st.dock %}<svg class="timeline-dock__mini" aria-hidden="true" focusable="false" viewBox="{{ st.dock.zoom.viewBox }}">{% for b in st.dock.zoom.bars %}<rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.width }}" height="{{ b.height }}"></rect>{% endfor %}</svg>{% endif %} <span class="timeline-dock__shown" data-strip-shown>{{ sw.shown }} {{ st.shown }}</span>{% endset %}
+{% set statusHtml %}<p class="timeline-dock__status" id="case-map-strip-status"><span>{{ st.places }}</span> <span data-strip-dimmed{% if st.dimmed > 0 %} class="timeline-dock__dimmed"{% endif %}>{% if st.dimmed > 0 %}{{ D.dimmed(st.dimmed) }}{% else %}{{ D.noneDimmed }}{% endif %}</span> <span class="timeline-dock__tip">{{ D.sameDates }}</span></p>{% endset %}
+{% call timelineDock({ id: "case-map-strip", kind: "map", classes: "case-map-strip", labelledby: "case-map-strip-heading", open: true, head: headHtml, status: statusHtml }) %}
+<div class="timeline-dock__bar">
+{% if st.dock %}<nav class="timeline-dock__tabs" aria-label="{{ D.views }}" data-dock-tabs><ul>
+<li><strong aria-current="page" data-dock-view="time">{{ D.overTime }}</strong></li>
+<li><a href="#case-map-strip-week" data-dock-view="week">{{ D.byWeek }}</a></li>
+</ul></nav>{% endif %}
+<div class="timeline-dock__controls">
+{% if st.from %}<p class="timeline-dock__clear"><a href="{{ st.clearHref }}" data-strip-clear>{{ sw.clear }}</a></p>{% endif %}
+{% if st.dock %}<div class="timeline-dock__play" id="case-map-play" role="group" aria-label="{{ sw.playback }}" hidden>
+{{ button({ text: D.play, type: "button", kind: "secondary", attributes: { "data-action": "map-play", "aria-pressed": "false" } }) }}
+{% set speeds = [] %}{% for speed in [0.5, 1, 2, 4, 8] %}{% set speeds = (speeds.push({ value: speed, text: speed ~ "×", checked: speed == 1 }), speeds) %}{% endfor %}
+<div class="timeline-dock__speed">{{ radios({ id: "case-map-speed", name: "map-speed", legend: D.speed, items: speeds, inline: true }) }}</div>
+</div>
+{{ button({ text: D.selectShown, type: "button", kind: "secondary", attributes: { "data-action": "map-select", hidden: "" } }) }}{% endif %}
+{{ dockMore("case-map-strip-more", D, [{ text: D.chooseDates, href: "#case-map-strip-dates", panel: "case-map-strip-dates" }, { text: D.trend, href: st.trendHref }, { text: D.asTables, href: st.tablesHref }]) }}
+</div>
+</div>
+{% set datesHtml %}<form method="get" action="/cases/map" class="case-map-strip__form timeline-dock__form" id="case-map-strip-form" novalidate>
+<input type="hidden" name="case" value="{{ view.caseId }}">
+{% for k in view.keep %}{% if k.name != "from" and k.name != "to" %}<input type="hidden" name="{{ k.name }}" value="{{ k.value }}">{% endif %}{% endfor %}
+{{ textField({ id: "case-map-strip-from", name: "from", label: sw.from, hint: sw.hint, value: st.from, width: "short" }) }}
+{{ textField({ id: "case-map-strip-to", name: "to", label: sw.to, hint: sw.hint, value: st.to, width: "short" }) }}
+{{ button({ text: sw.button, kind: "secondary" }) }}
+</form>{% endset %}
+{#- Drawn open where there are no bars to drag across (a read that failed or was refused, a span past a year): the boxes are the way. -#}
+{{ dockPanel("case-map-strip-dates", not st.dock, D.chooseDates, D.done, "#case-map-strip-fold", datesHtml) }}
+{% if st.problem %}<p class="timeline-dock__hint" data-strip-problem>{{ st.problem }}</p>{% endif %}
+{% if st.dock %}
+<div class="timeline-dock__view" id="case-map-strip-time" data-dock-panel-view="time">
+{{ dockChart(st.dock.chart, "case-map-strip-bars", st.dock.title, st.dock.desc) }}
+{{ dockZoom(st.dock.zoom, "case-map-strip-zoom", D) }}
+<p class="timeline-dock__hint graph-timeline__scripted" data-strip-note hidden>{{ st.dock.scaleSays }}</p>
+<p class="timeline-dock__hint graph-timeline__unscripted">{{ sw.chosen if st.from else sw.noDates }}</p>
+</div>
+<div class="timeline-dock__view timeline-dock__view--target" id="case-map-strip-week" data-dock-panel-view="week" hidden>
+{% if st.week and st.week.problem %}<p role="alert">{{ st.week.problem }}</p>
+{% elif st.week %}{% set K = st.week %}<svg class="graph-timeline__grid" id="case-map-strip-grid" role="img" aria-labelledby="case-map-strip-grid-title case-map-strip-grid-desc" viewBox="{{ K.viewBox }}">
+<title id="case-map-strip-grid-title">{{ K.title }}</title>
+<desc id="case-map-strip-grid-desc">{{ K.desc }}</desc>
+{% for hour in K.hours %}<text class="graph-timeline__hour" x="{{ hour.x }}" y="14">{{ hour.text }}</text>
+{% endfor %}{% for day in K.days %}<text class="graph-timeline__day" x="0" y="{{ day.y }}">{{ day.text }}</text>
+{% endfor %}{% for c in K.cells %}<rect class="graph-timeline__cell graph-timeline__cell--{{ c.step }}" x="{{ c.x }}" y="{{ c.y }}" width="15" height="15"><title>{{ c.title }}</title></rect>
+{% endfor %}</svg>
+{% endif %}<p class="timeline-dock__hint">{{ sw.weekOnGraph }} <a href="{{ st.graphWeekHref }}">{{ sw.weekOnGraphLink }}</a></p>
+</div>
+{% endif %}
+{% endcall %}

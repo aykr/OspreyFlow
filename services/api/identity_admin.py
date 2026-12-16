@@ -20,10 +20,10 @@ from __future__ import annotations
 import re
 import secrets
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, TypedDict
 
 import httpx
 
@@ -34,6 +34,7 @@ from schemas.admin import (
     InviteInput,
     OrganisationArrival,
     PersonAccount,
+    PersonValueSource,
     RegisteredDashboard,
     SignInDelivery,
 )
@@ -45,6 +46,7 @@ from schemas.rights import (
     Right,
     rights_for,
 )
+from schemas.units import held_to_one
 
 DASHBOARD_PREFIX = "osprey-dashboard-"
 _RIGHT_VALUES = {r.value for r in Right}
@@ -177,6 +179,25 @@ def _system(user: dict[str, Any]) -> bool:
     )
 
 
+class _Sources(TypedDict):
+    clearance_source: PersonValueSource | None
+    org_unit_source: PersonValueSource | None
+    handling_codes_source: PersonValueSource | None
+
+
+def _sources(held: dict[str, bool] | None, own: PersonValueSource = "administrator") -> _Sources:
+    """dfl 025: each value's `*_source` on People: `own` where the person holds one, "none" where
+    not (the route that lists people turns that into "default" where the default gives it), null
+    for a system account, which has no values to place."""
+    if held is None:
+        return _Sources(clearance_source=None, org_unit_source=None, handling_codes_source=None)
+    return _Sources(
+        clearance_source=own if held["clearance"] else "none",
+        org_unit_source=own if held["org_unit"] else "none",
+        handling_codes_source=own if held["handling_codes"] else "none",
+    )
+
+
 def _person(user: dict[str, Any]) -> PersonAccount:
     attributes = user.get("attributes") or {}
     name = " ".join(str(user.get(k) or "").strip() for k in ("firstName", "lastName")).strip()
@@ -194,6 +215,19 @@ def _person(user: dict[str, Any]) -> PersonAccount:
         ],
         must_set_password="UPDATE_PASSWORD" in (user.get("requiredActions") or []),
         system_account=_system(user),
+        # ADR-148 Amendment 24: no value of their own, so they sign in only on the default.
+        access_unset=[f for f in ("clearance", "org_unit") if not _first(attributes, f)],
+        # dfl 025: on OspreyFlow's own sign-in every value is set on the person here; none, they
+        # sign in on the default or not at all (the route that lists people says which).
+        **_sources(
+            None
+            if _system(user)
+            else {
+                "clearance": bool(_first(attributes, "clearance")),
+                "org_unit": bool(_first(attributes, "org_unit")),
+                "handling_codes": True,
+            }
+        ),
     )
 
 
@@ -206,6 +240,71 @@ def dashboard_slug(name: str) -> str:
     return slug[:48]
 
 
+def codes_kept(asked: Iterable[str], held: Iterable[str], givable: Iterable[str]) -> list[str]:
+    """The handling codes an access save writes (AD3e1 point 1, the owner's ruling (a) of 5 December
+    2026): those `asked`, which the giver may give (checked before, 403
+    `handling_code_you_do_not_hold`), and every code the person already `held` that is not
+    `givable` by the giver, kept as they hold it. Admin › a person's access draws only the giver's
+    own codes, so a save that wrote only the codes sent would drop the others without saying so."""
+    mine = set(givable)
+    return list(dict.fromkeys([*asked, *(c for c in held if c not in mine)]))
+
+
+PersonStatus = Literal["active", "invited", "disabled"]
+PeopleOrder = Literal["username", "name"]
+
+
+@dataclass(frozen=True)
+class PeopleQuery:
+    """Admin › People's Filter and order (the conductor's ruling of 6 December 2026, 11:07; ADR-152
+    decision 5: the page filters and sorts nothing): a part of the name or sign-in name, a unit, a
+    role or grant the person holds, a status, and the order. Empty is no filter."""
+
+    name: str = ""
+    unit: str = ""
+    role: str = ""
+    status: PersonStatus | None = None
+    order: PeopleOrder = "username"
+
+
+def status_of(person: PersonAccount) -> PersonStatus:
+    """One word for an account: disabled whatever else; invited while a password is to be set or
+    they have not yet signed in; otherwise active."""
+    if not person.enabled:
+        return "disabled"
+    return "invited" if person.must_set_password or not person.signed_in else "active"
+
+
+def people_matching(people: Sequence[PersonAccount], query: PeopleQuery) -> list[PersonAccount]:
+    """The adapters' one rule for `PeopleQuery`, applied to what the adapter itself read, so it can
+    never name a person its read leaves out: the name in any case over the name or sign-in name,
+    the unit and the role exactly, the status by `status_of`; then the order asked."""
+    wanted = query.name.strip().casefold()
+    found = [
+        p
+        for p in people
+        if (not wanted or wanted in p.name.casefold() or wanted in p.username.casefold())
+        and (not query.unit or p.org_unit == query.unit)
+        and (not query.role or query.role in p.roles)
+        and (query.status is None or status_of(p) == query.status)
+    ]
+    if query.order == "name":
+        found.sort(key=lambda p: (p.name.casefold(), p.username))
+    return found
+
+
+class FindsPeople:
+    """`find_people`, for an adapter whose directory has no query of its own (Keycloak's users are
+    read whole, as the lock-out needs them; the Entra ID store's rows the same; a query by unit is
+    0.7.6, ADR-145 Amendment 24 point 5): the adapter narrows its own read."""
+
+    async def list_people(self) -> list[PersonAccount]:
+        raise NotImplementedError
+
+    async def find_people(self, query: PeopleQuery) -> list[PersonAccount]:
+        return people_matching(await self.list_people(), query)
+
+
 class PeopleDirectory(Protocol):
     """What Admin › People's routes call: `IdentityAdmin` on Keycloak, and
     `entra_people.EntraPeopleAdmin` on Entra ID sign-in (ADR-148 Amendment 8), which refuses in
@@ -215,9 +314,12 @@ class PeopleDirectory(Protocol):
     async def reachable(self) -> None: ...
     async def credential_check(self) -> CredentialCheck: ...
     async def list_people(self) -> list[PersonAccount]: ...
+    async def find_people(self, query: PeopleQuery) -> list[PersonAccount]: ...
     async def set_roles(self, user_id: str, roles: list[str]) -> PersonAccount: ...
     async def invite(self, invite: InviteInput) -> SignInDelivery: ...
-    async def set_access(self, user_id: str, access: AccessInput) -> PersonAccount: ...
+    async def set_access(
+        self, user_id: str, access: AccessInput, *, givable: Iterable[str] | None = None
+    ) -> PersonAccount: ...
     async def set_enabled(self, user_id: str, enabled: bool) -> PersonAccount: ...
     async def reset_sign_in(self, user_id: str) -> SignInDelivery: ...
     async def remove_person(
@@ -234,7 +336,7 @@ class PeopleDirectory(Protocol):
     async def delete_dashboard(self, client_id: str) -> None: ...
 
 
-class IdentityAdmin:
+class IdentityAdmin(FindsPeople):
     """One per process, beside the `PrincipalResolver`; closed with it."""
 
     def __init__(
@@ -427,7 +529,7 @@ class IdentityAdmin:
             )
         attributes = {
             "clearance": [invite.clearance],
-            "org_unit": [invite.org_unit],
+            "org_unit": held_to_one([invite.org_unit]),
             "receivable_handling_codes": list(dict.fromkeys(invite.receivable_handling_codes)),
             "roles": list(dict.fromkeys(invite.roles)),
         }
@@ -469,13 +571,24 @@ class IdentityAdmin:
             person=person, delivery="email" if emailed else "one_time_code", one_time_code=code
         )
 
-    async def set_access(self, user_id: str, access: AccessInput) -> PersonAccount:
+    async def set_access(
+        self, user_id: str, access: AccessInput, *, givable: Iterable[str] | None = None
+    ) -> PersonAccount:
+        """The person's clearance, unit and codes. With `givable` (the giver's own codes), each code
+        the person holds beyond them is kept (`codes_kept`), read with the rest of the person."""
         user = await self._user(user_id)
+        attributes = user.get("attributes") or {}
+        held = [str(c) for c in attributes.get("receivable_handling_codes") or []]
+        codes = (
+            list(dict.fromkeys(access.receivable_handling_codes))
+            if givable is None
+            else codes_kept(access.receivable_handling_codes, held, givable)
+        )
         attributes = {
-            **(user.get("attributes") or {}),
+            **attributes,
             "clearance": [access.clearance],
-            "org_unit": [access.org_unit],
-            "receivable_handling_codes": list(dict.fromkeys(access.receivable_handling_codes)),
+            "org_unit": held_to_one([access.org_unit]),
+            "receivable_handling_codes": codes,
         }
         user = {**user, "attributes": attributes}
         await self._put_user(user, "access")
@@ -531,7 +644,7 @@ class IdentityAdmin:
         if _system(user):
             raise PersonActionRefused(
                 "not_a_person",
-                f"{person.username} is an account OspreyFlow itself uses, not a person's; it "
+                f"{person.username} is an account the service itself uses, not a person's; it "
                 "cannot be removed.",
             )
         if person.enabled and Right.MANAGE_PEOPLE in rights_for(person.roles, custom):
@@ -625,15 +738,15 @@ class IdentityAdmin:
         if _system(user):
             raise PersonActionRefused(
                 "not_a_person",
-                f"{person.username} is an account OspreyFlow itself uses, not a person's; it "
+                f"{person.username} is an account the service itself uses, not a person's; it "
                 "cannot be joined to an organisation account.",
             )
         links = await self._call("GET", f"/users/{user_id}/federated-identity")
         if any(link.get("identityProvider") == alias for link in links.json() or []):
             raise PersonActionRefused(
                 "already_linked",
-                f"{person.username} is already joined to an organisation account. One OspreyFlow "
-                "account is joined to one organisation account.",
+                f"{person.username} is already joined to an organisation account. One account "
+                "on this service is joined to one organisation account.",
             )
         arrival = next((a for a in await self.list_arrivals() if a.subject == subject), None)
         if arrival is None:
@@ -735,7 +848,7 @@ class IdentityAdmin:
         if application_id is not None:
             raise UnknownRoleError(
                 "an application id names an Entra ID app registration; on this deployment "
-                "OspreyFlow creates the dashboard's own client: leave it out"
+                "the service creates the dashboard's own client: leave it out"
             )
         client_id = f"{DASHBOARD_PREFIX}{dashboard_slug(name)}"
         made = await self._call(

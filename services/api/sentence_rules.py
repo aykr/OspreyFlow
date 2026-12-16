@@ -29,11 +29,20 @@ from ontology.influencers import (
     resolve_settings,
 )
 from schemas.analytics import EventRecord
-from schemas.domain import EdgeWrite, Interval, NodeWrite, PatternQuery, Principal, TypologyRule
+from schemas.domain import (
+    EdgeWrite,
+    Interval,
+    NodeWrite,
+    PatternQuery,
+    PatternRuleParams,
+    Principal,
+    TypologyRule,
+)
 from schemas.sentences import SentenceRuleParams
 from schemas.strength import ActiveInfluencer
 
 from .dataset_scope import made_in
+from .hotlist_values import sentence_hotlists
 from .kyc_rules import customer_rows
 from .pattern_store import PatternNotFoundError
 from .rule_sentences import (
@@ -100,6 +109,10 @@ def sentence_alert_fields(finding: Finding) -> dict[str, Any]:
         # ADR-146 Amendment 6 decision 12: a template rule just for its author, as a sentence's.
         return {"rule_id": f"monitor:sentence:{rule.id}", "typology": None, "team": None,
                 "dataset_id": rule.dataset_id}  # fmt: skip
+    if params is None and isinstance(rule.params, PatternRuleParams):
+        # The pages review's S4: a pattern rule's alert is raised at the rule's own severity.
+        return {"rule_id": f"typology:{rule.id}", "typology": finding.typology,
+                "severity": rule.params.severity, "dataset_id": rule.dataset_id}  # fmt: skip
     if params is None:
         return {"rule_id": f"typology:{rule.id}", "typology": finding.typology,
                 "dataset_id": rule.dataset_id}  # fmt: skip
@@ -107,7 +120,10 @@ def sentence_alert_fields(finding: Finding) -> dict[str, Any]:
     # A deployment-wide rule's alert belongs to the dataset of the case whose load raised it.
     dataset = made_in(finding.deployer) if sentence.scope == "deployment" else rule.dataset_id
     team = finding.deployer.org_unit if sentence.team == "my_team" else None
-    if sentence.scope == "just_me":
+    if sentence.scope == "just_me" or rule.just_me:
+        # The last round on c55b2b053 (rule 3, existing data): the just_me column keeps a sentence's
+        # alerts its owner's too, whatever its scope says (a rule live before S1 may hold a case
+        # sentence), as the store reads it (`kept_just_for_its_owner`): failing safe, to the owner.
         return {"rule_id": f"monitor:sentence:{rule.id}", "typology": None,
                 "severity": sentence.severity, "team": None, "dataset_id": dataset}  # fmt: skip
     return {"rule_id": f"typology:{rule.id}", "typology": "sentence",
@@ -174,20 +190,22 @@ async def _context(
     if gate.patterns is None:
         raise RuntimeError("this run has no pattern store to read the rule's drawn pattern from")
     try:
-        saved = await gate.patterns.get_authorized(params.pattern_id, deployer)
+        # M-R1 (a): the version its draft pinned, never a later one saved over it.
+        saved = await gate.patterns.get_authorized(
+            params.pattern_id, deployer, version=params.pattern_version
+        )
     except PatternNotFoundError:
         raise RuntimeError(
             "the rule's drawn pattern is no longer its author's to read; the rule cannot run"
         ) from None
     hotlisted: frozenset[str] | None = None
+    hotlist_tests: tuple[Any, ...] = ()
     relationship = params.sentence.relationship
     if relationship is not None and relationship.kind == "on_hotlist":
         if gate.hotlists is None:
             raise RuntimeError("this run has no hotlist store to read the author's hotlists from")
-        hotlisted = frozenset(
-            h.identifier
-            for h in await gate.hotlists.list_authorized(deployer)
-            if h.status == "active"
+        hotlisted, hotlist_tests = sentence_hotlists(
+            await gate.hotlists.list_authorized(deployer), gate.ontology
         )
     entries: dict[str, list[Any]] = {}
     if relationship is not None and relationship.kind == "on_screening_list":
@@ -205,13 +223,16 @@ async def _context(
             entries[subject] = await gate.screening.entries(
                 subject, cleared=ListClearance.of(deployer, gate.scheme)
             )
-    influencers, exclude, settings = await strength_context(gate.influencers, gate.investigation_id)
+    # ADR-140 Amendment 26 (draft): at a dataset's load, the rule's own case's influencers and
+    # events (`RuleGate.case_of`, `scope_of`); elsewhere the gate's one case, as before.
+    influencers, exclude, settings = await strength_context(gate.influencers, gate.case_of(rule))
     ctx = SentenceContext(
         graph=gate.graph,
         analytics=gate.analytics,
-        investigation_scope=gate.investigation_id,
+        investigation_scope=gate.scope_of(rule),
         ontology=gate.ontology,
         hotlisted=hotlisted,
+        hotlist_tests=hotlist_tests,
         screening_entries=entries,
         influencers=influencers,
         rarity_exclude_types=exclude,

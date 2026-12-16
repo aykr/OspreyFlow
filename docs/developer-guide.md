@@ -1,21 +1,21 @@
 # OspreyFlow — Developer Guide
 
-OspreyFlow is an open-source intelligence mapping platform for crime analysis, anti-money-laundering,
+The service is an open-source intelligence mapping platform for crime analysis, anti-money-laundering,
 fraud detection, and event monitoring and alerting.
 
-For data engineers: the people who bring data into OspreyFlow. It covers the Ingest Studio from a
+For data engineers: the people who bring data into the service. It covers the Ingest Studio from a
 first pipeline to a scheduled one, the domain model data is mapped into, the rules a load must
 pass, and the interfaces a data engineer uses beyond the screens. It describes what is built, and
 says plainly where something is not yet.
 
 The other guides in this folder are the [administration guide](administration-guide.md), for
-whoever installs and runs OspreyFlow, and the [user guide](user-guide.md), for analysts.
+whoever installs and runs the service, and the [user guide](user-guide.md), for analysts.
 
-## Why OspreyFlow is built this way
+## Why the service is built this way
 
-You bring data into a platform that people will rely on for judgements, so here is what OspreyFlow is built
+You bring data into a platform that people will rely on for judgements, so here is what the service is built
 to and what each part means for a pipeline. The [architecture guide](architecture-guide.md) (its section
-"Why OspreyFlow is built this way") gives the fullest account, with what holds each constraint today and
+"Why the service is built this way") gives the fullest account, with what holds each constraint today and
 what is "coming".
 
 - **Software sovereignty.** You can inspect, modify, host and replace what you work with. The software
@@ -37,10 +37,27 @@ what is "coming".
 <!-- document-control:begin -->
 ## Document control
 
-**Version 1.45** · 2026-12-01 · For OspreyFlow v0.7.0 · Issued
+**Version 1.62** · 2026-12-16 · For OspreyFlow v0.7.5 · Issued
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 1.62 | 2026-12-16 | The 0.7.5 release cut: the guide is for OspreyFlow v0.7.5 (it named v0.7.0). |
+| 1.61 | 2026-12-15 | The 0.7.5 documentation refresh (hand-off 082): §11's hand-run stack starts the page service on port 8090; the live browser specs of the React era and `make glass-live` are gone from §11.7; Rules and alerts is named as the service names it. |
+| 1.60 | 2026-12-15 | §3 follows the new Load data screens (hand-off 072): the seven numbered sections and their pages; Connect a source (Name, then the kind, the upload one of the kinds); Cloud storage and other services (read-only; keys in Admin › Connections); the source pages that open on the first source with Change source; Register's "(required)" labels; Run now and schedules, One run and Publish and export; section names in §1.1, §6, §7.8 and §8. Not walked against the pages: the Pipeline editor's sections (3.1, 3.2, 3.5 to 3.8), which are still changing. Version set at merge. |
+| 1.59 | 2026-12-13 | New §11, bringing up a demo environment by hand: the demo guide's §2 (minting a token and a JWKS fixture) and §3 (the stores, the Conduit and the pages from a checkout), moved here when the demo guide's part 1 became the Prison Intelligence walkthrough (the owner's documentation order, D1). Each subsection keeps its number after the 11 (the demo guide points here). |
+| 1.58 | 2026-12-13 | §10: working on the product: the seed player's `--complete` and `--examples-only`, the two trees' checks, and the Mac runner and `sweep`. Version set at merge. |
+| 1.57 | 2026-12-09 | §1.1 names the roles as the role list does ("Reports Viewer", "Data Engineer"). Version set at merge. |
+| 1.56 | 2026-12-09 | §6.1: a rule that holds rows is shown as having fired to those who work in Load data, and in the rule audit (R192); a rule an analyst keeps just for themselves is never named in held rows or given to anyone but its owner in the audit (the owner's R208). Version set at merge. |
+| 1.55 | 2026-12-09 | §3: Load data's five steps, as the strip "Load data, in order:" draws them (they replaced the four tabs, FE9), each of steps 1 to 3 with its status: **Done**, **Not started**, **Not known** or **Loaded by the demo seed** (the owner's R208 item 4; the visual sweep's F09); the demo seed's load said beside the state line, the last load's own counts and never a sum, the counts said only to a reader who may see every marking the seed wrote (R208 B5 (a)). §3.7: a seed's load report. §9.1: the dataset's loads routes, with `seed`. §9.3: HMP and Ledger record their load. Version set at merge. |
+| 1.54 | 2026-12-09 | §1.1, **How data reaches a dataset**, the data engineers' explainer of the service's page *How this works* (the owner's R91; FE13): who sees what you load; markings; your datasets; what analysts submit to you, verified by another analyst and merged by you from Load data's step 4, Review submitted data (C3); provenance. Version set at merge. |
+| 1.53 | 2026-12-08 | §7.8 and the rights by route: a board's writes and a new drawing ask `submit_data` and `investigate`; the board's *Promote…* sheet and its post are gone, with `promote_to_dataset` (FC8; the owner's R94 and R127 Q3). Numbered at C3's merge. |
+| 1.52 | 2026-12-08 | § on demonstration seeds: a plain wording change, so that no sentence reads as if report packs were live (R124; ADR-113 Amendment 6). Version set at merge. |
+| 1.51 | 2026-12-07 | The local models are IBM's Granite (the owner's R129; ADR-095 Amendments 3 and 4): the extraction model is the model catalogue's default, `granite4:tiny-h`, with a GPU and without, and Ask has its own, `granite4:micro` (ADR-135 Amendment 16); an `osprey.yaml` naming a retired Qwen model reads as not naming it, and says so, rather than keeping it. |
+| 1.50 | 2026-12-06 | Held rows are the Data Engineer's alone (ADR-112 Amendment 13; the owner's ruling R128): §2's table says an Analyst holds neither right; §6 and §9.1's route table give each held-rows route its right and the dataset's own gate in place of Editor and Author on a case. |
+| 1.49 | 2026-12-06 | §9.1: Load data's routes (the ingest folder, pipelines, their runs and schedules, a dataset's loads) are under `/v1/datasets/{dataset_id}`, behind the dataset's own gate in place of a case level (ADR-140 Amendment 25, the owner's ruling of 5 December 2026). Version set at merge. |
+| 1.48 | 2026-12-06 | The guide says *the service* where it named the product, outside its title page and code (FC17 part 3; the owner's ruling R102: the service name is used for every name a person sees, guides included; the adviser's answer of 6 December 2026, option (ii)): a deployment names the service, and the guide is built before it is named. Internal names (the `ospreyflow` command, folders, packages, `OspreyFlow.Run`) stay. The sign-in page's words are quoted as they now are. Held by `tests/test_guides_name_no_product.py`. |
+| 1.47 | 2026-12-05 | The rights a developer holds: `work_cases` in place of `share_case` (the owner's ruling R90). |
+| 1.46 | 2026-12-02 | §9: an `osprey.yaml` saved whole is one the guided page of a release before 0.7.5 wrote; 0.7.5 has no guided page (R12, the owner's ruling of 2 December 2026). Version set at merge. |
 | 1.45 | 2026-12-01 | The release: the guide is for OspreyFlow v0.7.0. |
 | 1.44 | 2026-11-21 | §1: the lead-in to the tiers and ports no longer says everything between the tiers crosses one of four ports. It says what crosses the four ports, that three narrower ports sit beside them, and that the relational store, the working-set store and the search index are not behind a port (DC1c round 7). PDF made again. |
 | 1.43 | 2026-11-21 | *Why OspreyFlow is built this way*: the licence line says the gate checks the build's package list against an allowlist on every change and does not yet reach every package inside the images, in place of saying every software dependency is under an open-source licence; the line names which stores and engines sit behind ports and says an adapter is the unit of replacement for those (DC1c, round 5). PDF made again. |
@@ -92,9 +109,9 @@ what is "coming".
 
 ---
 
-## 1. How OspreyFlow is built, for a data engineer
+## 1. How the service is built, for a data engineer
 
-![Level 0: the people who use OspreyFlow, its three tiers joined by four ports, and the identity provider, reporting, data in and the optional outside services beside it](images/architecture/level-0.svg)
+![Level 0: the people who use the service, its three tiers joined by four ports, and the identity provider, reporting, data in and the optional outside services beside it](images/architecture/level-0.svg)
 
 The [architecture guide](architecture-guide.md) has the level 1 diagram, with the technology in each
 component, and every interface with what crosses it.
@@ -103,7 +120,7 @@ Three tiers. What passes between the Conduit and the graph store, the analytics 
 
 | Tier | What it is |
 | --- | --- |
-| **The Glass** | The browser workspace, with four places: the Glass, the Ingest Studio (shown to anyone holding `edit_pipelines`), Rules and Monitoring, and Admin |
+| **The Glass** | The browser pages, with four places: the Glass, the Ingest Studio (shown to anyone holding `edit_pipelines`), Rules and alerts, and Admin |
 | **The Conduit** | The API. It holds the rights, the case levels and the audit, runs the loads, and judges each load with the case's rules |
 | **The Vault** | The stores: the graph store (ArcadeDB), the analytics database (DuckDB, or ClickHouse), graph compute, the models, Valkey, the object store, OpenSearch, and PostgreSQL for the Conduit's own records |
 
@@ -127,6 +144,53 @@ Glass never sees a store's own query language or a source system's identifiers.
 codes** (what they may see), their **level on a case** — Viewer, Editor or Author (where they may
 act), and their **rights** (what they may do). A right never widens what a person may see.
 
+### 1.1 How data reaches a dataset
+
+A dataset changes only through Load data: your own pipelines, and what you merge of what analysts submit
+from their cases.
+
+#### Who sees what you load
+
+- Your units. Every dataset belongs to one unit and a person belongs to one or more. You see only your
+  units' datasets and the cases on them. Anything else is not there for you.
+- Your role. It decides what you can do with them: an Analyst works cases, a Reports Viewer reads
+  reports, a Data Engineer loads the data.
+- Your clearance and codes. They decide, item by item, what you see. An item marked above your clearance,
+  or carrying a handling code you do not hold, is left out and never hinted at.
+
+#### What the markings do
+
+The marking and handling codes you give each source decide, item by item, who sees it. Check them before
+a source's first load.
+
+#### Your datasets
+
+- A dataset belongs to one unit. Only someone who holds Manage the organisation can give it to another
+  unit.
+- Every Analyst in the unit can start cases on it, and every Reports Viewer can read the reports made
+  from them.
+- New datasets are made only here, in Load data. Analysts cannot make one.
+
+#### What analysts submit to you
+
+Analysts draw new items and links on a case's board. Each is submitted data: another analyst verifies it,
+with a comment, and then it waits for you.
+
+- Review it in Load data, section 6, Data submissions, on Review submitted data. You need the right Merge submitted data.
+- Choose verified items of one case, do a dry run, then merge them into the dataset. Or reject one with a
+  reason, which goes back to the analyst who added it.
+- Nobody merges an item they added or verified. Records are never merged with each other.
+- A promotion sent before submitted data began is still reviewed from Runs, under Analyst promotions.
+  Each one approved is one load; an operator reverts one with a command, with the Conduit stopped.
+- A whole drawing is merged in Load data under Drawn merges: map its types, tick the matches you are sure
+  of, do a dry run, then merge.
+
+#### Where an item came from
+
+The provenance report in Load data shows each dataset's sources, changes and runs. Each item also has its
+own Provenance page.
+The same words are the service's own page **How this works** (*How data reaches a dataset*), linked from **About**.
+
 ## 2. The Data Engineer role
 
 | The role holds | What it lets you do |
@@ -134,48 +198,68 @@ act), and their **rights** (what they may do). A right never widens what a perso
 | `edit_pipelines` | Open the Ingest Studio; make and edit pipelines |
 | `verify_pipelines`, `publish_pipelines`, `run_pipelines`, `schedule_pipelines` | Verify, publish, run and schedule them |
 | `add_ingest_files` | List and upload source files |
-| `read_held_rows`, `decide_held_rows` | See, release and reject rows a rule held |
+| `read_held_rows`, `decide_held_rows` | See, release and reject rows a rule held (the Data Engineer's alone: an Analyst holds neither) |
 | `read_data_feeds`, `operate_schedules` | See what feeds a case; Admin → Operations |
 | `load_screening_lists`, `deploy_rules`, `read_rule_audit`, `read_alert_queue` | Screening lists and the rules that judge loads |
-| `create_case`, `share_case`, `investigate`, `run_analysis`, `read_reports` | Work in cases alongside analysts |
+| `create_case`, `work_cases`, `investigate`, `run_analysis`, `read_reports` | Work in cases alongside analysts |
 
 It also carries `revert_loads`, for reverting a load (section 6.4). It attaches rules to a pipeline (section 3.8a) but does not write them: a rule written as a
 sentence needs the analyst's `keep_watches` as well as `deploy_rules`, so an analyst writes it in
-Rules and Monitoring. It does **not** hold `edit_graph`, `confirm_inferred`, `extract_files`, `resolve_entities`,
+Rules and alerts. It does **not** hold `edit_graph`, `confirm_inferred`, `extract_files`, `resolve_entities`,
 `export` or `read_report_feed`: those are the Analyst's and Reports Viewer's. An administrator can
 grant any single right on its own.
 
 ## 3. The Ingest Studio
 
-The Studio is one of the four places (key `I`). It works for one **dataset** at a time, chosen in its
-**Dataset** switch, and is reached for a case: the context banner says "You are in the Ingest Studio",
-and **← Back to case ‹name› in the Glass** returns to it. Under the switch, a **readiness strip** says
-where the dataset stands: its domain model, its sources (and how many files are not registered), its
-pipelines (and how many are untested) and its last run. Its four steps are tabs:
+The Studio is one of the four places (key `I`), named **Load data** on the screen. It works for one **dataset** at a time, shown on
+the dataset line ("Dataset ‹name›", with **Change dataset** and **Who can work on it** beside it), and is reached for a case: the
+context banner says "You are in the Ingest Studio", and **← Back to case ‹name› in the Glass** returns to it. A menu down the left is
+headed **Load data** and has seven numbered sections, each a link to its first page on the same dataset; only the open section lists
+its pages. A strip, "Load data, in order:", repeats the seven as links, and a short guide under it says what the open step is for and
+links to the next.
 
-| Step | What it holds |
+| Section | Its pages |
 | --- | --- |
-| **1 Model** | The dataset's **domain model**: the POLE core and the packs over it (section 3.3), and the link types analysts proposed, to accept into the draft or decline (section 7.8) |
-| **2 Sources** | **Source tables**, each registered with **Register a source** and given a page of its own; the **screening lists** (section 8); and **Files added to the dataset**, with **Add files** |
-| **3 Pipelines** | Each pipeline, built in a drawer beside it: **guided** mode (a numbered list of steps, the default) or **expert** mode (the canvas). The choice is kept for you in this browser |
-| **4 Runs** | One row per deployed pipeline and one cell per day; **Run now**, its schedule and its folder watch; held rows; the command that reverts a load; and, under the grid, **Analyst promotions** and **Removed cases' layers** (section 7.8) |
+| **1 Domain model** (*What a dataset holds*) | **The model**: the POLE core and the packs over it (section 3.3); **Proposals and versions**: the link types analysts proposed, to accept into the draft or decline (section 7.8), and the model's versions |
+| **2 Data sources** (*Where data comes from*) | **Sources**; **Connect a source**; **Cloud storage and other services**; **A source and its settings**; **Profile of a source**; **Markings and handling codes** (section 3.4) |
+| **3 Data mappings** (*Map, test and set rules*) | **Dataset map**; **Pipeline editor** (guided or expert); **Test before loading**; **Load rules** (one pipeline's rules, chosen first). Dataset-wide load rules come in a later release |
+| **4 Lists** (*Reference and screening*) | **Reference lists** and **Screening lists** (section 8) |
+| **5 Runs and schedules** (*Load, undo, release*) | **Runs**; **One run, and undoing it**; **Run now and schedules**; **Releases**; **Publish and export** (section 3.9) |
+| **6 Data submissions** (*From analysts' cases*) | **Review submitted data** (section 1.1); **Promotions from cases** sent before submitted data began; **Drawn merges** (section 7.8) |
+| **7 Provenance reports** (*Where it all came from*) | The dataset's **Provenance report**: its sources, changes and runs |
+
+**Where each step stands.** A status under some section names says where it stands, from what the page read and nothing else:
+**Done** for a live domain model, a deployed pipeline or a run; what was read and found none is **Not started**, or, where the demo
+seed's load is on record, **Loaded by the demo seed** (below); what could not be read, or was not read because you do not hold its
+right, is **Not known**, never *Not started*.
+
+**The demo seed's load.** A dataset the demo seed loaded (`ospreyflow demo add`, the HMP and Ledger packs)
+has a load on record, so Load data says so beside its state line to a holder of Edit pipelines: "Loaded by
+the demo seed on 9 December 2026: 1,203 items and 2,210 links.", or with more than one "Loaded by the demo
+seed 2 times, last on ‹day›: …", the last load's own counts, never a sum. The counts are said only to a
+reader who may see every marking the seed wrote; to anyone else the sentence ends at the date. A seed run
+that added nothing records no load (spec 09, §1.2).
 
 **A recipe** is what a pipeline is stored as: a declarative YAML description of how one source
 becomes part of the dataset's graph. What it loads goes into the dataset. **Releases** move a
 dataset's definitions (its domain model, pipelines and reference lists, never data, credentials,
 membership or owners) between environments as YAML, with `ospreyflow release export` and
-`import --dry-run` (the administration guide, section 8), or Studio › Releases' *Export*.
+`import --dry-run` (the administration guide, section 8), or Load data › Runs and schedules › *Publish and export*.
 
 ### 3.1 Pipelines
 
-![The Ingest Studio's Pipelines list: name a pipeline, or open one (captured before the four steps)](images/developer/01-studio-pipelines.png)
+![The dataset map in Data mappings: the sources, the pipelines and the domain model on one page, with the Detail panel](images/developer/01-studio-pipelines.png)
+
+*Prototype screen: the released screen replaces it.*
 
 **Name the pipeline** and choose **New pipeline**. Each existing pipeline is listed with its version
 and status (draft, published or flagged), and **Open** takes you to it, with its drawer beside it.
 
 ### 3.2 The steps of a pipeline
 
-![A pipeline in expert mode: domain model, source, profile, map and load (captured before the four steps)](images/developer/02-pipeline-canvas.png)
+![The Pipeline editor: sources, transformations and targets on one canvas, with the steps beside it](images/developer/02-pipeline-canvas.png)
+
+*Prototype screen: the released screen replaces it.*
 
 A pipeline is a chain of steps, each with one job:
 
@@ -203,10 +287,12 @@ A pipeline is a chain of steps, each with one job:
 
 ### 3.3 Domain model
 
-![Choosing the domain pack: the core model, or a pack over it](images/developer/03-domain-model.png)
+![Load data › Domain model: the live version, the draft and the diagram](images/developer/03-domain-model.png)
+
+*Prototype screen: the released screen replaces it.*
 
 Every dataset has one **domain model**: the **POLE core** (people, objects, locations, events,
-organisations) and the packs over it. The Studio's 1 Model shows it ("Domain model for ‹dataset›").
+organisations) and the packs over it. Load data › Domain model › The model shows it ("Domain model for ‹dataset›").
 Its packs:
 
 | Pack | Adds |
@@ -228,7 +314,9 @@ Authors. *Coming:* a *Make live* screen in the Studio; until then the route is t
 
 ### 3.4 Sources and connectors
 
-![A source's settings: where the data comes from (captured before the four steps)](images/developer/04-source.png)
+![A source and its settings: where the data comes from, its marking and how often it refreshes](images/developer/04-source.png)
+
+*Prototype screen: the released screen replaces it.*
 
 A source answers three things before anything else can happen:
 
@@ -238,7 +326,23 @@ A source answers three things before anything else can happen:
    classification left blank is recorded as the scheme's lowest level, and the screen says so.
 3. **Its legal basis**: the power or consent the data is held under.
 
-**Register a source** (2 Sources) offers three kinds of read beside files: a **SQL** table (its
+**Connect a source** (Load data › Data sources) opens on **Name**, then asks **What kind of source is it?** The kinds are the
+connectors the service offers, in groups, some marked "(not yet available)"; **A file from your computer** is one of them, uploaded
+into the ingest folder and then chosen as where the data is. The page then asks where the data is, its handling marking, its legal
+basis and the units its rows may name, and **Create draft** keeps them as a pipeline's source.
+
+**Cloud storage and other services** lists, read-only, the services your administrator has declared (name and kind) that your
+datasets can reach; it shows no address and no key. A service's access key is never shown, here or anywhere: it is set, replaced or
+removed in Admin › Connections by a holder of `administer_system` (administration guide), and every use of it is audited without it.
+This page has no form. Where no service is declared it says so.
+
+**Sources** lists the dataset's sources and the files in its folder that no source reads yet, in one table: each registered source
+with its file, columns (a link to its profile), marking and refresh; each unregistered file marked "Not registered yet" with a
+**Register** button. **A source and its settings**, **Profile of a source** and **Markings and handling codes** each open
+straight on the dataset's first source, with its record, its profile table or its governance form at once; **Change source**, the
+first link on each, lists the dataset's sources to choose another. Nothing is saved until you press **Save**.
+
+**Register a source** (Load data › Data sources › Sources) offers three kinds of read beside files: a **SQL** table (its
 columns), an **API** path (where its records are in the answer) and **JSON** (a file pattern and where
 its records are). Each read lands as its source's own file under the ingest folder's `uploaded/`
 folder, so a pipeline reads it like any file. A connection is
@@ -246,10 +350,11 @@ named by an administrator (`/v1/admin/connections`, with a test), and its secret
 Conduit alone (`OSPREY_CONNECTION_SECRET_<NAME>`), never written into a recipe. A connector reaches no
 private host, this machine or the cloud's metadata service unless the operator admits that host or
 network in `osprey.yaml`'s `connectors.private_hosts` (administration guide, appendix A). A source's
-refresh can be paused and resumed. Admin → Connections names a connection of each kind: *Files*,
+refresh can be paused and resumed. Registering asks for a marking, a handling code, an originator, an owning unit and a legal basis,
+and the form says so before you send it: each of those labels reads "(required)". Admin → Connections names a connection of each kind: *Files*,
 *SQL database*, *HTTP API* or *JSON files*, with its read-only login and the name of its secret.
 
-**File connectors.** The catalogue lists every kind of source OspreyFlow is designed for —
+**File connectors.** The catalogue lists every kind of source the service is designed for —
 communications records, mobile-device extractions, financial records, vehicle and movement data,
 generic files, documents and media — and marks each as available or not. Available among them: generic
 CSV, call records (day-first dates), cell sites (WGS 84 co-ordinates) and seizure records. A connector
@@ -291,7 +396,9 @@ and its plain words.
 
 ### 3.5 Profile
 
-![The profile: each column's type, gaps, distinct values, samples and pattern matches](images/developer/05-profile.png)
+![The profile of a source: each column's type, gaps, distinct values and what it looks like](images/developer/05-profile.png)
+
+*Prototype screen: the released screen replaces it.*
 
 The profile reads up to 10,000 rows (or the whole source, if smaller) and shows, for each column, its
 inferred type and how sure that is, how often it is empty, how many distinct values it has, five
@@ -307,13 +414,13 @@ as `#`. Map cannot be opened until the profile has run.
 
 ### 3.6 Map
 
-![The map: source fields on the left, one row's entities and links on the canvas](images/developer/06-mapping.png)
+![The Pipeline editor, mapping a source to entities and links on the canvas](images/developer/06-mapping.png)
+
+*Prototype screen: the released screen replaces it.*
 
 One row of the source becomes a small graph. **+ entity** adds an entity — first its POLE class,
 then its type; **+ link** joins two. The source's fields are listed on the left with a sample of
 each; every field not yet used is shown until it is mapped or marked **ignore**.
-
-![An entity's settings: its type, what it is matched on, and where each property comes from](images/developer/06b-mapping-entity.png)
 
 For each entity:
 
@@ -329,7 +436,7 @@ mark text a model may later read. A link type is named by its label ("Held at") 
 the form that makes one, the link's settings and on the canvas; the ontology's key (`HELD_AT`) is what
 the recipe stores, never what the Map shows.
 
-**Transforms are Knowledge Adapters, never expressions.** OspreyFlow has no expression or scripting
+**Transforms are Knowledge Adapters, never expressions.** The service has no expression or scripting
 language. A transform is one of a fixed set of tested adapters: `msisdn`, `imei`, `imsi`, `email`,
 `datetime`, `person_name`, `address`, `iban`, `card`, `coordinate_lon`, `coordinate_lat`,
 `geometry_ref`, `polygon_ref`, `grid_ref` and `postcode`. Some take more than one column
@@ -348,15 +455,22 @@ does not have, and a link's model-readable text with no time.
 
 ### 3.7 Load
 
-![The Load stage](images/developer/07-load.png)
+![Runs and schedules: each load into the dataset, newest first, with its result](images/developer/07-load.png)
+
+*Prototype screen: the released screen replaces it.*
 
 The load writes into the case's dataset. It is **idempotent** — running the same data again adds
 nothing new — and every element it writes carries its load's id, so a load can be reverted as a
 whole.
 
+A load the demo seed recorded has no steps: its report says "Loaded by the demo seed, not by a pipeline.",
+and it is shown only to the people of the unit that seeded it (section 3, *The demo seed's load*).
+
 ### 3.8 Verify
 
-![Verify: what the recipe would create and reference, and the graph it would make](images/developer/08-verify.png)
+![Test before loading: a test reads the source and runs the pipeline without changing the dataset](images/developer/08-verify.png)
+
+*Prototype screen: the released screen replaces it.*
 
 **Verify** is a dry run: nothing is written. It shows, for every type, how many entities and links
 the recipe **would create**, how many it **would reference** (existing ones, looked up within the
@@ -371,8 +485,6 @@ settings); Verify reads that file, each source's in turn, as the run does, not o
 Connect. It records each file it read with a hash of its contents, which **Run now** is held to
 (section 3.9). Verify on a published recipe records the file as it is now.
 
-![Verify: the alerts the sample would raise under the pipeline's checks, beside the rejections](images/developer/12-verify-would-raise.png)
-
 **Alerts this sample would raise.** Beside the rejections, Verify judges the sample with the
 pipeline's checks on load (section 3.8a), each rule as its author, as the load would — and lists, for
 each alert, the rule, its severity, the entity it names and what a hit would do here: load with an
@@ -384,7 +496,9 @@ when the load runs.
 
 ### 3.8a Checks on load
 
-![Checks on load: the rules that judge this pipeline's loads, and what a hit does here](images/developer/13-checks-on-load.png)
+![Load rules: what happens to rows that do not fit, and when two records are the same thing](images/developer/13-checks-on-load.png)
+
+*Prototype screen: the released screen replaces it.*
 
 **Checks on load**, a button at the top of a pipeline, chooses which rules judge this source's loads
 and what a hit does here. The list holds the case's rules and the whole deployment's that judge data
@@ -402,7 +516,7 @@ as it loads, each with its sentence or typology in words, its severity and when 
 
 **Save the checks** records your choice, with your name; it is read at every run, scheduled or not,
 and when held rows are released. You attach rules here; you do not write them. Rules are written by
-analysts in Rules and Monitoring, as sentences or from templates.
+analysts in Rules and alerts, as sentences or from templates.
 
 ### 3.9 Publish, versions and running
 
@@ -414,7 +528,16 @@ recipe is **flagged**, and its scheduled runs stop until it is looked at again.
 A publish is refused if a stage cannot run here: an extract library this deployment does not have,
 an unknown geocoder, or a handling override with no reason.
 
-**Run now** loads the source. Every row is staged in the object store first, then the graph is
+**Run now and schedules** (Load data › Runs and schedules) opens on a pipeline, chosen in its **Pipeline** select. For a deployed
+pipeline, **Test, then load** tests it (the page of Test before loading) and then loads it, in that order; a refused test stops the
+load and says so. Under it are the pipeline's **schedule** (section 6.3) and a link to *External orchestration and quota*. A draft
+shows **Deploy** and **Deploy and run now** instead, and a deployed pipeline's **Reopen for editing** makes a new draft version.
+**Runs** lists every run, each named by its pipeline and when it started; **One run, and undoing it** opens on the latest run's
+record (its counts, who started it, the load it wrote and how to undo it), with **Choose another run** at the top.
+**Publish and export** writes a release of the dataset's definitions as files and reads one back in (section 3, *Releases*). A list of
+past releases and **Promote to live** come in a later release; **Releases** says so.
+
+**Running a pipeline** loads the source. Every row is staged in the object store first, then the graph is
 written, then events go to the analytics database and places to the map. The run's report gives rows
 read, rows deduplicated, entities created and referenced, links created, rejections, rows held, and
 what the case's rules said. A run is refused if the source is marked above your clearance.
@@ -425,15 +548,13 @@ since ("reports.csv has changed since Verify checked it"), or the run would read
 checked reports.csv; this run would read reports_corrected.csv"), it loads nothing and asks you to run
 Verify again. The Run panel therefore takes no file of its own: to load another file, choose it as the
 source and verify it. A recipe that no Verify has recorded a file for — one published before this
-check, or by a demonstration pack's seed — runs on its recorded file as before. Scheduled and watched
+check, or by the seed of a demonstration pack — runs on its recorded file as before. Scheduled and watched
 runs read each new export by design and are not held to it.
 
 **Known limits:** a re-run adds its events to the analytics database a second time (the graph is
 unaffected); and loads write one element at a time, so a large source takes a while.
 
 ## 4. Files
-
-![The Studio's Files tab: images, videos and text files added to the case](images/developer/09-files.png)
 
 The Studio's **Files** tab adds images, videos and text files to the case, each becoming a Document
 that can be read and extracted from (PNG, JPEG, GIF, WebP, TIFF, HEIC, MP4, MOV, WebM and plain
@@ -444,26 +565,31 @@ analyst adds them, or an administrator grants the right.
 ## 5. The ingest folder
 
 The source files a pipeline reads live in the deployment's **ingest folder**
-(`components.storage.ingest`). OspreyFlow only ever **reads** it, except for its `uploaded/` folder,
+(`components.storage.ingest`). The service only ever **reads** it, except for its `uploaded/` folder,
 where files uploaded through the Studio land, under the case's dataset. The Studio lists files
 directly in the folder, in `uploaded/`, and in each of the case's dataset folders — never anything
 outside the folder, in deeper folders, or hidden.
 
 An upload is refused, in words, if its name has a folder in it, starts with a dot or is over 200
 characters; if it is empty, or over the size limit (512 MiB by default); if its kind is not one
-OspreyFlow takes; or if a file of that name is already there — **nothing is ever overwritten**.
+the service takes; or if a file of that name is already there — **nothing is ever overwritten**.
 
 ## 6. After the load
 
 ### 6.1 Held rows
 
-![Held rows (captured before Rules and Monitoring)](images/developer/11-held-rows.png)
+![Held rows (captured before Rules and alerts)](images/developer/11-held-rows.png)
 
 A case's rules judge every load before it commits. A row a rule could not judge is **held**: it
-reaches no store until someone decides it, in Rules and Monitoring's **Held rows** (shared with the
-Studio's 4 Runs), which shows why each row was held. **Release and load** writes it under a new load (it is judged again, and never
-held a second time); **Reject** needs a written reason. Listing held rows needs Editor on the case;
-**deciding them needs Author**.
+reaches no store until someone decides it, in Rules and alerts's **Held rows** (shared with the
+Studio's Runs and schedules, which links to it from a run that held rows), which shows why each row was held. **Release and load** writes it under a new load (it is judged again, and never
+held a second time); **Reject** needs a written reason. Listing held rows needs `read_held_rows` and
+**deciding them `decide_held_rows`**, the Data Engineer's alone (an Analyst holds neither), each asked
+with the dataset's own gate, not a level on a case.
+
+A rule that holds rows is shown as having fired to those who work in Load data, and in the rule audit
+(R192). A rule an analyst keeps just for themselves is never named: no held row names it, and the audit
+gives no entry of it to anyone but its owner (the owner's R208).
 
 **Row numbers.** The Glass counts rows from 1: the row under the header is row 1, in held rows,
 Verify's rejected rows and a source's `row N`. The API and what is stored count from 0: a `row N`
@@ -493,17 +619,17 @@ It can also run when a **file arrives** in its dataset's own folder, matching a 
 Either way it runs **as the person who last set it**, with every check their own run would get. A
 run that is refused — they can no longer sign in, have lost the right, are no longer an Editor, or
 are cleared below the source — tells them on their alerts; **three refusals in a row pause it**.
-Admin → Operations lists every one, and 4 Runs every one of the dataset's.
+Admin → Operations lists every one, and Load data › Runs and schedules › Runs every one of the dataset's.
 
 **Where people sign in with Entra ID** (a deployment on a shared platform), a schedule or watched
-folder runs as the person who set it only while they have used OspreyFlow within the last 24 hours.
+folder runs as the person who set it only while they have used the service within the last 24 hours.
 Otherwise each slot is refused, in those words, and runs at its next slot after they sign in; such a
 refusal never counts toward the three that pause a schedule (administration guide, §6a.7).
 
 ### 6.4 Reverting a load
 
 Every element a load writes carries its load's id, and reverting a load hides all of them from every
-read without deleting anything. The Studio's **4 Runs** shows a holder of `revert_loads` the command
+read without deleting anything. Load data › Runs and schedules › **One run, and undoing it** shows a holder of `revert_loads` the command
 that reverts a run's load, to run on the deployment's host:
 `python -m scripts.seed_internal <pack> --revert-load <load id> --reverted-by <your username> --stop-api`.
 *Coming:* a revert button on the screen.
@@ -732,13 +858,13 @@ default rule's heavy count, 10, to 20) moves its pre-logistic score, α·(ln 21 
 `test_influencers.py` holds the shipped sizes to it, and the loader refuses a malformed influencer by
 its position and id.
 
-### 7.7 The client's code and OspreyFlow's equivalent
+### 7.7 The client's code and the service's equivalent
 
 The client supplied the R function their pipeline uses (ADR-139 Amendment 2). It is called once per
-dataset's link table; `the_col` holds the shared value itself. Line by line, with what OspreyFlow does
+dataset's link table; `the_col` holds the shared value itself. Line by line, with what the service does
 in its place:
 
-| The client's R | What it does | OspreyFlow's equivalent |
+| The client's R | What it does | The service's equivalent |
 | --- | --- | --- |
 | `shared_values_table_1 <- edges_dt[, .(shared_values=get(the_col))][, .N, by = shared_values]` | `N`: how many rows of the table carry each value | A value is an attribute node; the `dup_*` rows through it are its pairs of visible holders, `C(k, 2)` (`pair_links`), `k` counted by the adapter under access |
 | `shared_values_table_1[, edge_strength_1 := (1 - (N / sum(N)))]` | `1 − N/ΣN`, `ΣN` being every row of the table | `share_rarity(C(k,2), Σ_b C(k_b,2))`, the sum over the visible values of the same kind in the dataset (`ShareTotals`) |
@@ -754,7 +880,7 @@ shows `raw_sum` to four places.
 **A worked example** (synthetic; the developer repository's `tests/ontology/client_r_function.py`). Three tables, each called with
 its own `abs_add` and a `non_dup_add` of 0.2:
 
-| Dataset | Rows | `abs_add` | The client's figures | OspreyFlow's figures |
+| Dataset | Rows | `abs_add` | The client's figures | The service's figures |
 | --- | --- | --- | --- | --- |
 | phones | `dup_phone`: P1–P2 (ph1); P3–P4, P3–P5, P4–P5 (ph2); P1–P6 (ph3); P2–P6 (ph4) | 0.05 | ΣN = 6; ph1, ph3, ph4: 1 − 1/6 + 0.05 = **0.8833**; ph2: 1 − 3/6 + 0.05 = **0.5500** | holders 2, 3, 2, 2: Σ C(k,2) = 1 + 3 + 1 + 1 = 6; the same two figures, as `parity_raw` |
 | calls | `call`: X1–X2, X2–X3, X3–X4, X4–X5, each its own value | 0.1 | ΣN = 4; 1 − 1/4 + 0.1 + 0.2 = **1.0500** | four visible `COMMUNICATED_WITH` links: 1 − 1/4, plus the dataset and direct adds: **1.0500** as `raw_sum` |
@@ -768,13 +894,13 @@ add off the shared values) turns it red.
 
 **How a direct row's term arises in their code, and where the mapping stops.** The R function adds
 `edge_strength_1` to every row, a direct row included: its `the_col` holds that row's own value, so its
-term is `1 − N(v)/ΣN`, with `ΣN` every row of the table of every type. OspreyFlow reads a stored link as
+term is `1 − N(v)/ΣN`, with `ΣN` every row of the table of every type. The service reads a stored link as
 a value of its own among the links of its type in the dataset. The two agree exactly when one call of
 the function holds **one kind**: `dup_*` rows through values of one kind, or direct rows of one type,
 each carrying its own value. They do **not** agree when one call mixes kinds (`dup_*` and direct rows
 together, two shared-value kinds, or two direct types: the client's `ΣN` then counts every row,
-OspreyFlow's one kind; `test_a_table_mixing_kinds_is_the_shape_that_does_not_map_exactly` shows it as
-a figure), nor when several direct rows carry one value (OspreyFlow stores one link per pair and type).
+the service's one kind; `test_a_table_mixing_kinds_is_the_shape_that_does_not_map_exactly` shows it as
+a figure), nor when several direct rows carry one value (the service stores one link per pair and type).
 Both are open questions for the client (ADR-139 Amendment 3).
 
 ### 7.8 A case's analyst layer, drawn datasets and promotion
@@ -791,20 +917,19 @@ No pipeline loads into it and no rule runs on it.
 
 **Link types proposed by analysts.** An analyst who finds no link type that fits proposes one in the
 case; it is usable there at once, marked proposed. A holder of `accept_types` who may work on the
-dataset decides it in 1 Model: **accept** writes it into the draft domain model (never by its proposer),
-and it goes live with the next *Make live*; **decline** ends it, with a reason. The tab reads **1 Model ·
-‹n› proposed** while proposals wait for you, and the top bar's **Needs you** lists them (user guide,
+dataset decides it in Domain model › Proposals and versions: **accept** writes it into the draft domain model (never by its proposer),
+and it goes live with the next *Make live*; **decline** ends it, with a reason. The top bar's **Needs you** lists them, and Load data's own page says how many wait (user guide,
 section 3).
 
-**Promotion.** An Author of a case who holds `promote_to_dataset` sends items from their own board into
-the case's dataset with **Promote…** (user guide, section 5.14). A promotion is **one load**, all or
-nothing, into the dataset the case reads; each item is checked against the dataset's highest marking
-and its live model, its grading and, for a link, both its ends going too, on the sheet and again when
-it is sent. Each promoted item stays marked as drawn. Under the dataset's promotion policy (Admin →
+**Promotion.** A board's **Promote…** sheet is gone (FC8; the owner's R94 and R127 Q3): each item drawn
+on a board is submitted data, checked by another person and merged from Load data. A promotion already
+in flight when submitted data began is still one load, all or nothing, into the dataset the case reads,
+each item checked against the dataset's highest marking and its live model, its grading and, for a
+link, both its ends going too. Each promoted item stays marked as drawn. Under the dataset's promotion policy (Admin →
 Datasets) the load is committed at once (*Author promotes*) or waits (*Second person reviews*), and
 nothing of it is in the dataset until it is approved.
 
-**Analyst promotions**, under the grid in **4 Runs**, lists every promotion into the dataset: its load,
+**Analyst promotions**, in Data submissions › **Promotions from cases**, lists every promotion into the dataset: its load,
 what it adds, who sent it, the case and its status. It needs `review_promotions` ("You need Review
 promotions to see the analyst promotions into this dataset…"). **Review** opens one: one of the
 dataset's Authors holding `review_promotions`, never its sender, chooses **Approve and commit** or
@@ -814,7 +939,7 @@ promotion is reverted by the operator command it shows, with the Conduit stopped
 `python -m scripts.revert_promotion <load id> --reverted-by <your username>` (`--dry-run` first). There
 is no revert on screen.
 
-**A removed case's layer.** **Removed cases' layers**, also in 4 Runs and shown to the dataset's
+**A removed case's layer.** **Removed cases' layers**, also in Data submissions and shown to the dataset's
 Authors, lists each removed case that read the dataset. **Merge into the dataset** opens a sheet that
 lets you read that one layer for that one merge (recorded in the audit, and ended when the merge is
 sent or cancelled); the merge is a promotion like any other, under the same policy. **Delete…** shows
@@ -823,7 +948,7 @@ Reports Viewer does neither. A composite case's layer is never merged, only dele
 layer on its own. Admin → Datasets' screen offers both as a dry run, and after the delete's dry run
 an administrator may delete the layer there too (section 9.1); the merge is done only here.
 
-**Merging a drawn dataset into another.** In **4 Runs**, *Merge into a dataset…* is offered for a drawn dataset
+**Merging a drawn dataset into another.** In Data submissions › **Drawn merges**, *Merge into a dataset…* is offered for a drawn dataset
 to someone who may merge it: an Author of the target dataset holding `merge_datasets`, who reads the drawing
 through its home case (its Author shares the case with them). It is merged only into a dataset of the
 drawing's unit. It takes four steps.
@@ -843,7 +968,7 @@ set in Admin → Operations (administration guide, section 9.11).
 ## 8. Screening lists
 
 Sanctions, PEP and adverse-media lists are kept beside the graph, not in it, deployment-wide. In the
-Studio, **2 Sources → screening lists** imports a list once for the deployment through a template for
+Studio, **Lists › Screening lists** imports a list once for the deployment through a template for
 its publisher's format, each import that changes its rows a new version, refreshed by hand or on a
 schedule (`load_screening_lists`); each dataset then **subscribes** to the lists its rules read
 (`add_ingest_files`). A list of real people is refused unless this device's real-data exceptions name
@@ -864,9 +989,12 @@ local real-data exceptions name its dataset. A match reaches the graph only as a
 
 ### 9.1 The API
 
-Every route is under `/v1`; a case's routes are under `/v1/investigations/{investigation_id}`. A
-missing right is refused with `403` and the right's name; a case you have no level on answers as if
-it did not exist.
+Every route is under `/v1`; a case's routes are under `/v1/investigations/{investigation_id}`. Load
+data's routes (the ingest folder, pipelines, their runs and schedules, and a dataset's loads) are a
+dataset's, under `/v1/datasets/{dataset_id}`, never a case's: they ask no level on a case but the
+dataset's own gate, which lets in a dataset of your unit, or the one a case of yours loads into. A
+missing right is refused with `403` and the right's name; a case you have no level on, or a dataset
+the gate does not let you into, answers as if it did not exist.
 
 **The OpenAPI document** describes every route: `GET /v1/openapi.json` at the deployment's own address,
 signed in like every other route. Its `info.version` is the release the deployment runs (for example
@@ -875,18 +1003,20 @@ signed in like every other route. Its `info.version` is the release the deployme
 | Method and path | Needs |
 | --- | --- |
 | `GET /v1/ingest/connectors`, `/v1/ingest/packs`, `/v1/ingest/transforms` | Signed in |
-| `GET`, `POST …/ingest/source-files` | `add_ingest_files` (upload: Editor) |
-| `POST …/ingest/recipes`; `PATCH`, `GET …/ingest/recipes/{recipe_id}`; `GET …/ingest/recipes` | `edit_pipelines` |
-| `PUT …/ingest/recipes/{recipe_id}/pipeline` | `edit_pipelines`, Editor |
-| `GET …/ingest/recipes/{recipe_id}/profile` | `edit_pipelines` |
-| `PUT …/row-template`; `GET …/map/sample-rows/{row_index}`; `POST …/map/handling-preview` | `edit_pipelines` |
-| `POST …/ingest/recipes/{recipe_id}/verify` | `verify_pipelines`, Editor |
-| `POST …/ingest/recipes/{recipe_id}/publish`; `POST …/versions` | `publish_pipelines` / `edit_pipelines`, Editor |
-| `POST …/ingest/recipes/{recipe_id}/run` | `run_pipelines`, Editor |
-| `PATCH …/schedule`; `POST …/schedule/pause`, `…/resume`; `POST /v1/ingest/schedule-preview` | `schedule_pipelines` |
-| `GET …/ingest/recipes/{recipe_id}/runs`; `GET …/data-feeds` | `read_data_feeds`, Viewer |
-| `GET …/held-rows` | `read_held_rows`, Editor |
-| `POST …/ingest/recipes/{recipe_id}/held-rows/release`; `POST …/held-rows/reject` | `decide_held_rows`, Author |
+| `GET`, `POST /v1/datasets/{dataset_id}/ingest/source-files` | `add_ingest_files`, the dataset's own gate |
+| `POST /v1/datasets/{dataset_id}/ingest/recipes`; `PATCH`, `GET …/ingest/recipes/{recipe_id}`; `GET …/ingest/recipes` | `edit_pipelines`, the dataset's own gate |
+| `PUT /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/pipeline` | `edit_pipelines`, the dataset's own gate |
+| `GET /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/profile` | `edit_pipelines`, the dataset's own gate |
+| `PUT …/row-template`; `GET …/map/sample-rows/{row_index}`; `POST …/map/handling-preview` | `edit_pipelines`, the dataset's own gate |
+| `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/verify` | `verify_pipelines`, the dataset's own gate |
+| `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/publish`; `POST …/versions` | `publish_pipelines` / `edit_pipelines`, the dataset's own gate |
+| `POST /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/run`; `POST /v1/datasets/{dataset_id}/loads` | `run_pipelines`, the dataset's own gate |
+| `PATCH …/schedule`; `POST …/schedule/pause`, `…/resume`; `POST /v1/ingest/schedule-preview` | `schedule_pipelines` (a pipeline's, the dataset's own gate) |
+| `GET /v1/datasets/{dataset_id}/ingest/recipes/{recipe_id}/runs` | `run_pipelines`, the dataset's own gate |
+| `GET …/data-feeds` | `read_data_feeds`, Viewer |
+| `GET /v1/datasets/{dataset_id}/loads`, `GET …/loads/{load_id}` | `edit_pipelines`, the dataset's own gate: the dataset's loads, each with its steps, or, for a load the demo seed recorded, its `seed` (`name`, `items`, `links`, `withheld`): the counts are null and `withheld` true unless the reader may see every marking the seed wrote |
+| `GET /v1/datasets/{dataset_id}/held-rows` | `read_held_rows`, the dataset's own gate |
+| `POST …/ingest/recipes/{recipe_id}/held-rows/release`; `POST /v1/datasets/{dataset_id}/held-rows/reject` | `decide_held_rows`, the dataset's own gate (the release also the loader's role) |
 | `GET /v1/admin/schedules` and its actions | `operate_schedules` |
 | `POST …/connection-strength`; `POST …/rarity` | `investigate`, Viewer: strengths and rarity over the working set, as the reader |
 | `GET …/strength-influencers` | `investigate`, Viewer: the legend and the case's override |
@@ -894,9 +1024,8 @@ signed in like every other route. Its `info.version` is the release the deployme
 | `GET`, `POST /v1/strength-influencers`; `POST /v1/strength-influencers/{version}/approve`, `…/send-back` | `manage_strength_influencers`; never the proposer's approval |
 | `GET`, `POST …/views`; `GET …/views/{view_id}`; `POST …/views/{view_id}/share`; `DELETE …/views/{view_id}` | A level on the case to list and open; `investigate` to save, share or delete, and only the view's creator shares or deletes it |
 | `GET …/boards` and a board's reads, its matches, pictures and `…/drawn-watches` | `investigate` |
-| `POST …/boards`, a board's share and delete, `…/items`, `…/links`, `…/layout`, its matches and pictures | `draw_on_boards` and `investigate`; only the board's creator draws |
-| `POST /v1/drawings`; `POST /v1/datasets/drawn` | `create_case` (a drawing also `draw_on_boards` and `investigate`) |
-| `GET …/boards/{board_id}/promotion-sheet`; `POST …/boards/{board_id}/promotions` | `promote_to_dataset` and `investigate`, the case's Author level, and the board your own |
+| `POST …/boards`, a board's share and delete, `…/items`, `…/links`, `…/layout`, its matches and pictures | `submit_data` and `investigate`; only the board's creator draws |
+| `POST /v1/drawings`; `POST /v1/datasets/drawn` | `create_case` (a drawing also `submit_data` and `investigate`) |
 | `GET …/boards/{board_id}/promotions` | as a board's reads |
 | `GET /v1/datasets/{dataset_id}/promotions`, `…/promotions/{promotion_id}`; `POST …/promotions/{promotion_id}/decision` | `review_promotions`; deciding, one of the dataset's Authors, never the promotion's sender |
 | `GET /v1/datasets/{dataset_id}/removed-cases`; `GET …/layer-merges/{grant_id}` | one of the dataset's Authors (owning needs no right) |
@@ -907,7 +1036,7 @@ signed in like every other route. Its `info.version` is the release the deployme
 | `POST …/link-types`; `POST …/link-types/{proposal_id}/withdraw` | `propose_types`, Editor |
 | `GET /v1/datasets/{dataset_id}/model/proposals`; `POST …/proposals/{proposal_id}/accept`, `…/decline` | `accept_types`, behind the dataset's own gate |
 | `GET /v1/datasets/{dataset_id}/model`; `POST`, `PUT`, `DELETE …/model/draft`; `…/impact`; `…/make-live`; `…/revert` | `edit_target_model`, behind the dataset's own gate |
-| `GET /v1/alerts/{alert_id}` | `read_alert_queue` and Rules and Monitoring's own gate (403 `place_required` without it): an alert's own address, answered as a missing alert to anyone who may not open its case |
+| `GET /v1/alerts/{alert_id}` | `read_alert_queue` and Rules and alerts's own gate (403 `place_required` without it): an alert's own address, answered as a missing alert to anyone who may not open its case |
 | `GET …/ownership/{node_id}`; `POST …/ownership/{node_id}/canvas` | `trace_ownership` |
 | `GET /v1/admin/people/{user_id}/ownership` | `manage_people` |
 | `GET`, `POST /v1/admin/connections`; `POST …/connections/{id}/test`; `GET /v1/ingest/connections` | `administer_system`; the last `add_ingest_files` |
@@ -924,7 +1053,7 @@ signed in like every other route. Its `info.version` is the release the deployme
 
 | Where | What |
 | --- | --- |
-| The ingest folder (`components.storage.ingest`) | Source files, read-only to OspreyFlow; `uploaded/` beneath it is where uploads land |
+| The ingest folder (`components.storage.ingest`) | Source files, read-only to the service; `uploaded/` beneath it is where uploads land |
 | `recipes/<id>.yaml` | Each published recipe |
 | `connectors/<id>.yaml` | Each available connector's profile |
 | `packages/ontology/default.yaml`, `packs/` | The ontology and its domain packs |
@@ -933,7 +1062,7 @@ signed in like every other route. Its `info.version` is the release the deployme
 
 | Command | What it does |
 | --- | --- |
-| `ospreyflow demo list`, `ospreyflow demo add <id>` | The synthetic demo packs, each loaded into its own case |
+| `ospreyflow demo list`, `ospreyflow demo add <id>` | The synthetic demo packs, each loaded into its own case. HMP and Ledger record their load for Load data ("Recorded the load for Load data: N items and M links."); one run again that adds nothing records none ("Nothing was added, so no load is recorded for Load data.") |
 | `python -m scripts.seed_ingest_folder` | Writes the demo packs' synthetic source files into the ingest folder |
 | `python -m scripts.load_screening_list <file.yaml>` | Loads or replaces a screening list (section 8) |
 | `python -m scripts.make_home_cases` | Gives every existing dataset its home case, dry run first |
@@ -942,7 +1071,7 @@ signed in like every other route. Its `info.version` is the release the deployme
 
 ### 9.4 The local engine on an NVIDIA GPU
 
-For whoever works on OspreyFlow itself. The decision is ADR-135 Amendment 1; the administration
+For whoever works on the service itself. The decision is ADR-135 Amendment 1; the administration
 guide's §5a.4 says how an administrator turns it on.
 
 **The setting.** `resources.gpu` in `osprey.yaml` is `none` (the default) or `nvidia`. The answers
@@ -974,8 +1103,10 @@ With `none`, the render is byte for byte what it was with no setting.
 
 **The extraction model.** `OspreyConfig.extraction_model` decides it. If `models.extraction` is in
 `osprey.yaml`, that model, always (the key being there counts, not its value: `model_fields_set`).
-Otherwise `qwen2.5:14b-instruct` with `resources.gpu: nvidia`, and `qwen2.5:7b-instruct` without.
-The extraction model also answers Ask & Chat and Ask to search on the local engine. The render's
+Otherwise the model catalogue's GPU default with `resources.gpu: nvidia`, and its default without
+(`packages/schemas/model_catalogue.yaml`; R129 makes both `granite4:tiny-h`). Ask & Chat and Ask to
+search have their own, `OspreyConfig.ask_model` (ADR-135 Amendment 16): `models.ask` where named; else a
+named extraction model; else the catalogue's Ask default, `granite4:micro`. The render's
 model pull, the gateway's routing table, the Conduit's `OSPREY_EXTRACTION_MODEL`, and the update
 `start --build` makes to them (`scripts/refresh.py`) all read this one property, so they cannot
 disagree.
@@ -991,7 +1122,7 @@ before the harness runs:
 | `gpu-docker` | `docker info`: `Runtimes` and `DiscoveredDevices` | Neither the `nvidia` runtime nor a CDI device whose id begins `nvidia.com/gpu` is listed |
 | `gpu-memory` | The total memory of every GPU listed | Under 14 GiB with the 14b (the measured need at 32k with q8_0): a warning naming the 7b, which does not stop an install |
 
-OspreyFlow installs neither the NVIDIA driver nor the Container Toolkit.
+The service installs neither the NVIDIA driver nor the Container Toolkit.
 
 **Its tests** are in the developer repository: `tests/harness/test_gpu_render.py` (the refusals,
 the reservation on `ollama` alone, the two KV-cache settings on `ollama` with a GPU and on nothing
@@ -1001,14 +1132,16 @@ agreeing, `start --build`, and `gpu: none` rendering as no setting);
 do, an install and an `apply` refused with nothing changed, and the real probe against stand-in
 programs on `PATH`); and `tests/cli/test_answers.py`'s `test_server_gpu_*`.
 
-**A saved `osprey.yaml` keeps the 7b.** An `osprey.yaml` saved by the setup harness or by the
-guided page (`ospreyflow install --gui`) is the whole schema written out with its defaults, so it
-names `models.extraction: qwen2.5:7b-instruct`. On a GPU it then keeps the 7b until that line is
-removed. Changing what the page writes is not part of the amendment.
+**A saved `osprey.yaml` names a retired model.** An `osprey.yaml` saved by the setup harness or by
+the guided page of a release before 0.7.5 is the whole schema written out with its defaults, so it
+names `models.extraction: qwen2.5:7b-instruct`. The catalogue's `retired:` map names each Qwen model's
+successor, and `ModelsConfig` reads a retired name as not named (ADR-095 Amendment 4): the job takes
+the catalogue's default, the file is never rewritten, and `ModelsConfig.retired_notices` gives the one
+line `apply`, `update`, `start --build` and `doctor` print until the line is removed.
 
 ### 9.5 Where the stores keep their data
 
-For whoever works on OspreyFlow itself. The decision is ADR-114 Amendment 35; the administration
+For whoever works on the service itself. The decision is ADR-114 Amendment 35; the administration
 guide's §13 and §14 say what an administrator sees.
 
 **The volumes.** `harness.render` gives each store of a Lite or Small `compose.yaml` a named volume,
@@ -1057,3 +1190,373 @@ real `start --build`, then `start`), and the stand-in's own
 `test_the_stand_in_valkey_keeps_its_data_in_its_container` and
 `test_the_stand_in_compose_gives_a_named_volume_that_is_not_there_empty`. A restore starts Keycloak
 again after PostgreSQL: `tests/harness/test_restore_identity_provider.py`.
+
+## 10. Working on the product
+
+**The seed player.** `ospreyflow demo add prison-intelligence` adds the Prison Intelligence demo pack to its own case. Two flags
+play its worked examples, made through the product's routes as the demo accounts (never straight into a store):
+
+- `--complete` adds the demo pack **with** its worked examples: the domain model's versions, sources, reference lists, a board, a search
+  note, rules, alerts and reports.
+- `--examples-only` plays the examples again on a demo pack already added, through the running service. Each example is found first, so
+  nothing is made twice.
+
+Both are built for the prison-intelligence pack alone; any other pack refuses them before anything starts. They run
+`scripts.seed_internal`, and the examples are synthetic.
+
+**The two trees' checks.** The pages service's tests are in `apps/pages/test`: Vitest for the rendered pages and Playwright for
+the built ones (`npx playwright test --config test/govuk/playwright.config.ts <name>`), each canvas action with a keyboard case and a
+scripts-off case (`CLAUDE.md` rule 13). The gates run from the build tools' folder (`make ci`): the design check, the words check, the
+test-file coverage check and the product-tree link check.
+
+**The Mac runner and `sweep`.** `sweep` is the owner's Lite deployment on the Mac, used to look at the built pages and to rehearse a
+demonstration. One session holds it at a time: the Mac runner takes a lease for a rebuild or a capture and releases it afterwards, and
+nothing else rebuilds it. A builder never starts, stops or rebuilds `sweep`, and never runs a browser, a Vitest run or an image build
+while a demo pack or pipeline loads on it. A builder works in its own worktree and runs the pages server against a fixture Conduit
+or the checked-in test servers.
+
+*Setup steps for a developer machine (minting a token, starting the stores by hand) are §11.*
+
+## 11. Bringing up a demo environment by hand
+
+For a developer who runs the stores, the Conduit and the pages from a checkout, without `ospreyflow install`. An install with a demo pack needs none of this: the demo guide's part 1 starts there. This section was the demo guide's §2 and §3 until 13 December 2026; each subsection keeps its number after the 11.
+
+### 11.0 Before you start: minting a token and a JWKS fixture
+
+The Conduit validates JWTs against a JWKS URL (`OIDC_JWKS_URL`, read with no default in
+`services/api/config.py` — the service will not start without it, and only accepts an `http`/
+`https` URL, never a bare file path). The page service sends the person's bearer token on each call.
+`scripts/mint_dev_token.py` wraps `tests/conftest.py`'s own signing logic (`sign_token`,
+`default_claims`) the same way `scripts/seed_hmp_fixture.py` already wraps a test fixture — the
+correction already made three times for `revert_load`, the local-basemap build and the HMP seed.
+
+**Use the project venv's own interpreter, not a bare `python`** — the 23 September 2026 demo
+rehearsal (an internal record) found a bare `python -m tools.mint_dev_token` picks
+up whatever interpreter is first on `PATH`, which on a machine with more than one Python install is
+not necessarily the one with this project's own dependencies (`pyjwt`, `cryptography`) installed:
+
+```
+PYTHONPATH=.:packages .venv/bin/python3 -m tools.mint_dev_token --jwks-path /tmp/dev-jwks/jwks.json
+```
+
+Prints a signed token to stdout and writes the public JWKS to the given path. Re-running it at the
+same `--jwks-path` reuses the same keypair, so minting a second token — a different `--clearance`,
+say — never invalidates one already in use by a running session. `--ttl-hours` defaults to 8: the
+test helper's own 5-minute `default_claims` default is right for an assertion that runs in
+milliseconds and useless for a person working a session.
+
+**DEV-ONLY — read the script's own module docstring before using it against anything but a local,
+throwaway setup.** It mints a token for any clearance and org-unit asked for; the docstring states
+why this is safe in practice (never present in any deployment image; meaningless against a real
+IdP unless someone deliberately repoints `OIDC_JWKS_URL` at it) and prints the same warning as a
+banner on every run.
+
+Serve the JWKS directory it wrote — the script prints the exact command:
+
+```
+python3 -m http.server 8888 --directory /tmp/dev-jwks
+```
+
+---
+
+### 11.0a The hand-run stack
+
+Run from the repository root. Roughly fifteen minutes on a cold machine, most of it image pulls.
+**This sequence is scripted — an internal `demo_up.sh --reset` script runs every step below in
+the order that actually works, and is the recommended path.** The manual sequence below is the
+reference the script encodes, kept for anyone who wants to run a step by hand or understand what
+the script is doing; both were proven against a real stack on 23–24 September 2026
+(an internal rehearsal log).
+
+**The order below differs from an earlier version of this guide in two ways, both found by that
+rehearsal.** Creating the investigation needs the Conduit briefly running (it is an HTTP call);
+seeding needs the Conduit stopped (DuckDB takes an exclusive lock the Conduit's own `AnalyticsPort`
+also holds a handle to) — so the Conduit starts twice, not once, with seeding in between. And the
+Conduit is bound to `127.0.0.1` explicitly, with the Glass opened at `localhost:8090`, never
+`127.0.0.1:8090` — the rehearsal found a development server on this machine resolved `localhost` to
+`::1` (IPv6) only, so the `127.0.0.1` address did not connect at all.
+
+### 11.1 Start the backing stores
+
+```
+make dev-up
+docker stop compose-ollama-1 compose-litellm-1 compose-speaches-1
+```
+
+`make dev-up` brings up ArcadeDB, MinIO, Valkey, Postgres, Ollama, LiteLLM and speaches, and blocks
+until every health check passes. Published ports: ArcadeDB `2480`, MinIO `9000` and `9001`, Valkey
+`6379`, Postgres `5433` (mapped from the container's `5432`), Ollama `11434`, LiteLLM `4000`,
+speaches `8001`. The second command stops the three model containers this demo does not need —
+The demo guide's §0 has the full reasoning; skip it if you also want the extraction/resolution API demo.
+
+> **Postgres is on 5433 deliberately.** A native macOS Postgres on the host's `5432` once
+> intercepted connections meant for the container and cost a session to diagnose. Do not remap it
+> back.
+
+**Resetting to a clean database.** Between demos, or the first time on a machine, drop and
+recreate the ArcadeDB database rather than trust whatever an earlier run left in it:
+
+```
+curl -u root:playwithdata123 -X POST http://localhost:2480/api/v1/server -d '{"command":"drop database ospreyflow"}'
+curl -u root:playwithdata123 -X POST http://localhost:2480/api/v1/server -d '{"command":"create database ospreyflow"}'
+```
+
+### 11.2 Start the Conduit, briefly, to create an investigation
+
+`services/api` is **not** in the dev compose file, so it runs by hand — bound to `127.0.0.1`
+explicitly, not a bare `--port` (see this section's own opening note):
+
+```
+PYTHONPATH=.:packages OIDC_JWKS_URL=http://localhost:8888/jwks.json \
+  CORS_ALLOWED_ORIGINS=http://localhost:8090 \
+  .venv/bin/uvicorn services.api.app:app --host 127.0.0.1 --port 8000
+```
+
+(the JWKS URL is whatever §11.0's `mint_dev_token`/`http.server` pair actually served — this is the
+common local case, not a fixed value)
+
+**`CORS_ALLOWED_ORIGINS` is required now.** The Conduit used to default to `http://localhost:5173`,
+which meant a *rendered deployment* that set nothing inherited a development origin — found
+running a rendered deployment for real, and fixed by making the default empty and the render
+explicit. A Conduit that a browser page calls directly must therefore be told the
+page's origin; without it every request fails at the browser's preflight with nothing in the
+Conduit's log naming CORS. The page service forwards `/v1` itself, so a Glass it serves needs none.
+
+`PYTHONPATH` must include both the repository root and `packages/` — neither a bare `python -m`
+nor `uvicorn` puts them on `sys.path`, which is why `services/api/Dockerfile` sets it explicitly.
+
+Other settings default sensibly for local use and are all read from the environment
+(`services/api/config.py`): `VALKEY_HOST`/`VALKEY_PORT`, `POSTGRES_HOST`/`POSTGRES_PORT`/
+`POSTGRES_USER`/`POSTGRES_DB`, `ANALYTICS_DB_PATH` (default `../OspreyFlow_Data/_local-runtime/analytics.duckdb`, the Data folder beside the product folder),
+`OSPREY_CONFIG_PATH` (default `osprey.yaml`).
+
+### 11.3 Create an investigation and note its id, then stop the Conduit
+
+```
+curl -X POST http://127.0.0.1:8000/v1/investigations -H "Authorization: Bearer <token>"
+```
+
+with your bearer token from §11.0. **Keep the id it returns** — the seeding step needs it, and the
+Glass reads it from a `?investigation=<id>` URL parameter (§11.6 below). Then stop this Conduit
+process (`Ctrl-C`, or `kill` its job) — §11.4's seed step needs the DuckDB file free.
+
+### 11.4 Seed the fixtures, with the Conduit stopped
+
+```
+PYTHONPATH=.:packages .venv/bin/python3 -m scripts.seed_hmp_fixture \
+  --investigation-scope <the id from 3.3>
+PYTHONPATH=.:packages .venv/bin/python3 -m scripts.seed_fixture_corp \
+  --investigation-scope <the id from 3.3>
+```
+
+`--investigation-scope` is required and deliberately not defaulted on both scripts. Every automated
+HMP/Fixture Corp test seeds under its own constant scope, which is fine inside a test process; a
+live demo needs the events and graph tagged with the investigation id the running Glass session is
+actually using, because `EventFilter.investigation_scope` is what every `/v1/analytics/*` route
+filters on. **Pass the wrong scope and you will seed data that no query in your session can see**
+— the graph will look populated and the timeline will be empty.
+
+Optional arguments to `seed_hmp_fixture`, all with environment fallbacks: `--analytics-db-path`
+(default `../OspreyFlow_Data/_local-runtime/analytics.duckdb`, the Data folder beside the product folder), `--principal-id` (default `hmp-seed-worker`), `--clearance`
+(default `OFFICIAL`), `--org-unit` (default `unit-1`). The demo guide's §6 has `seed_fixture_corp`'s own shape.
+
+Both scripts write to the same stores a real Conduit reads from — `build_hmp_graph`/the Fixture
+Corp graph builder against the same ArcadeDB, and `AnalyticsPort.load_events` against the same
+DuckDB file. Neither is a bypass of either store.
+
+### 11.5 Restart the Conduit
+
+Same command as §11.2 — the Conduit has no persistent state of its own beyond the stores it reads,
+so restarting it after seeding needs nothing special:
+
+```
+PYTHONPATH=.:packages OIDC_JWKS_URL=http://localhost:8888/jwks.json \
+  CORS_ALLOWED_ORIGINS=http://localhost:8090 \
+  .venv/bin/uvicorn services.api.app:app --host 127.0.0.1 --port 8000
+```
+
+### 11.6 Start the Glass
+
+```
+npm run build --workspace apps/pages
+OSPREY_PAGES_CONDUIT_URL=http://127.0.0.1:8000 npm run start --workspace apps/pages
+```
+
+The Glass is the page service, `apps/pages`. A deployment started with `ospreyflow start` runs it for you; the
+two lines above are a developer's own start, and need the page service's other settings (`apps/pages/README.md`).
+
+Then open `http://localhost:8090/` — **`localhost`, never `127.0.0.1`** (this section's own opening note) — and sign in.
+
+**The Map view will show "Basemap not built" rather than a blank canvas** unless a local PMTiles
+build already exists at `osprey.yaml`'s configured path. Every other view (Timeline, Graph, the
+hotspot panel) works without it — `02_GLASS_FRONTEND.md` §3.5's own proposal has the full
+reasoning for why this now fails loudly instead of silently.
+
+**Building one, proven end to end on 26 September 2026** (an internal rehearsal log has
+the timings and the full transcript). It needs a JDK and a planetiler jar, neither of which this
+repository ships:
+
+```
+brew install openjdk            # openjdk 27 on the machine this was proven on
+export PATH=/opt/homebrew/opt/openjdk/bin:$PATH
+curl -L -o planetiler.jar \
+  https://github.com/onthegomap/planetiler/releases/latest/download/planetiler.jar
+
+PYTHONPATH=.:packages .venv/bin/python3 -m scripts.build_local_basemap \
+  --region berkshire --output-dir <a directory outside this checkout> \
+  --planetiler-jar ./planetiler.jar --osprey-config <your osprey.yaml> \
+  --unit unit-1   # the unit that holds the demo case (required; refused if it holds nothing)
+PYTHONPATH=.:packages .venv/bin/python3 -m scripts.verify_map <your osprey.yaml>
+```
+
+**Use `--region berkshire`, not a smaller one, and not `great-britain`.** The extract has to
+cover the fixture you are going to look at: the HMP fixture's ten yards sit at roughly 51.5°N,
+-0.6°E, which is Berkshire. A Rutland build (England's smallest county, and the quickest way to
+prove the pipeline itself works) is a perfectly valid PMTiles file that the Glass opens, reads
+and draws nothing from, because the viewport is over an area it does not contain — and it fails
+*silently*, with no "Basemap not built" message, because the file is there and readable. This is
+the single easiest way to conclude the basemap is broken when it is not; `scripts/
+build_local_basemap.py`'s own `GEOFABRIK_REGIONS` note has the reasoning in full.
+`great-britain` works too and is ~1.9GB of download and a much longer planetiler run.
+
+Timings measured on an Apple Silicon laptop: Rutland (1.9MB extract) 6m13s end to end including
+planetiler's own first-run download of its three auxiliary sources; Berkshire (22MB extract)
+longer in proportion. The auxiliary sources are fetched once into `<output-dir>/sources` and
+reused.
+
+**Do not point `--osprey-config` at this repository's own committed `osprey.yaml` unless you mean
+to rewrite it.** `register_local_provider` round-trips the file through `yaml.safe_dump`, which
+preserves neither comments nor key order — the committed file's explanatory comments would be
+lost. Copy it somewhere first and point `OSPREY_CONFIG_PATH` at the copy when starting the
+Conduit (§11.2/§11.5), which is what the 26 September run did.
+
+Once built and registered, the Map view renders tiles from it and shows the provider's own
+credit, "© OpenMapTiles © OpenStreetMap contributors", in the bottom right. That is the
+map page's own check on a seeded stack.
+
+### 11.7 Checking the bring-up actually worked, without clicking through it
+
+Everything above is a sequence of commands whose success is judged by eye. For a deployment that
+`ospreyflow start` brought up, `ospreyflow status` says each service's state and `ospreyflow open`
+opens the Glass. For the hand-run stack, the page service's own checks (`apps/pages/test`, the
+Playwright specs in `test/govuk/keyboard` and `test/govuk/scripts-off`) run against a fake Conduit and
+need no stack; the dev stack itself is held by one lane at a time (`process/CLAUDE.md`, rule 14).
+
+### 11.7a The ingest folder, and showing the Studio with a real file
+
+**Owner ruling R6, 27 September 2026.** The Ingest Studio's Connect stage lists whatever is in the
+deployment's ingest folder, so a demonstration that includes ingest needs a file in it *before*
+the Studio is opened — an empty folder is a correct and very dull screen.
+
+For a **rendered deployment** the folder is `components.storage.ingest` (default
+`/var/lib/osprey/ingest`), mounted read-only into the Conduit:
+
+```
+sudo mkdir -p /var/lib/osprey/ingest
+PYTHONPATH=.:packages .venv/bin/python -m scripts.seed_ingest_folder \
+  --ingest-root /var/lib/osprey/ingest
+```
+
+**Corrected.** This block used to say
+`sudo cp tests/scenarios/fixtures/files/*.csv …`. **That directory has never existed** — the CDR
+fixture is generated (`packages/demo_fixtures/cdr.py`), not stored — so the documented step
+copied nothing and left Connect listing an empty folder. Found installing from a fresh clone and
+following this guide as written rather than from memory; `tests/test_seed_ingest_folder.py` is
+what fails if the procedure stops working, and one of its cases asserts that directory stays
+absent so the guide cannot quietly become correct by accident.
+
+For a deployment whose ingest root is somewhere else, point the script at the rendered config and
+it will read the root itself:
+
+```
+PYTHONPATH=.:packages .venv/bin/python -m scripts.seed_ingest_folder \
+  --osprey-config deploy/generated/local-lite/osprey.yaml
+```
+
+For the **hand-run stack** in §11.2, the Conduit reads its own host filesystem, so point it
+somewhere writable and tell it where:
+
+```
+mkdir -p /tmp/osprey-ingest && cp <your source files> /tmp/osprey-ingest/
+# then add to the uvicorn command in §11.2:
+OSPREY_INGEST_ROOT=/tmp/osprey-ingest
+```
+
+**Your dev token needs the Studio roles, and by default it has none of them.** Listing the folder
+needs `source_author`, publishing needs `source_approver`, and running a recipe needs `loader`
+(`09_INGEST_STUDIO.md` §8). `mint_dev_token` defaults to a plain analyst, which is right for every
+other part of this guide and wrong for this one — the folder simply 403s, with
+`principal lacks required studio role: source_author`. Mint one that can:
+
+```
+PYTHONPATH=.:packages .venv/bin/python3 -m tools.mint_dev_token \
+  --jwks-path /tmp/dev-jwks/jwks.json \
+  --roles analyst,source_author,source_approver,loader
+```
+
+A rendered deployment's demo analyst, `osprey-demo-analyst`, holds the Analyst role alone
+(`harness/realm.py`; ADR-113 decision 8 took its Data Engineer role away), so it is not offered the
+Studio (ADR-145): on a rendered deployment sign in as `osprey-demo-engineer` for this, and on the
+hand-run stack mint the token above.
+
+Then, from the Glass: **Ingest Studio** in the place switcher (in the top bar, after the mark; inside
+the GOV.UK header under that brand — since 7 November 2026 it is no longer on the rail, ADR-145)
+**→ Connect → "Choose file…"** and pick a file from your own
+computer (it is uploaded to the deployment's `uploaded` folder and selected), or choose one already
+on the server from the list beneath it. Answer the gate questions (handling — the classification may
+be left blank and is then recorded as PUBLIC — legal basis, connector), and continue to Profile →
+Map. The analyst never types a path (ADR-067); it is still available behind "Or type a path or
+address" for an `s3://` address.
+
+**Which connector to pick, and why it matters on screen.** The connector list is derived from the
+`connectors/` directory — one validated YAML file per carrier layout, the same pattern map
+providers follow (`09_INGEST_STUDIO.md` §2, ADR-016). For a CDR export pick **`cdr-generic-csv`**,
+not `generic-csv`: it declares `date_order: dmy`, so `12/01/2026` is read as the twelfth of
+January rather than the first of December. Both profiles will happily read the file; only one
+reads the dates the way a UK carrier wrote them, and the difference does not announce itself —
+the graph looks perfectly reasonable either way. That is the demonstrable point: **adding a new
+carrier layout is a file, not a release.**
+
+**Then the alert, which is the moment the demo turns from "we loaded data" into "the system told
+me something".** Put the SIM's IMSI on a hotlist (`234150123456782` — the SIM still in the handset
+at seizure), then ingest `seizure-record.csv` from the same ingest folder with the
+`seizure-record-csv` connector. The load fires an alert naming the rule and the entity, and
+**Open into investigation** branches a new working set pre-populated with the alert's entities and
+linked back to where it fired.
+
+Order matters and is worth saying out loud: create the hotlist *before* the ingest. A hotlist
+watches incoming data; it does not retro-fire against what is already in the graph. Doing it the
+other way round produces no alert and looks like a defect.
+
+**After the run, search the number — this is the step that makes it a demonstration rather than a
+report.** Put `+441621926368` into the search box and the `Endpoint` the load just created comes
+back; add it to the working set and expand, and the calls are there. Saying out loud that the
+analyst typed the *canonical* form, while the file contained four different renderings of it
+(`01621926368`, `+44(0)1621926368`, `441621926368`, `#31#01621926368`), is the point of
+`01_DOMAIN_MODEL.md` §7 made visible in one action.
+
+Worth knowing if you are asked: that search once returned nothing. Search matched each entity
+type's declared `identifiers` as property names — right for `Person.nino`, wrong for `Endpoint`,
+whose identifier value lives in `value_normalised`. An analyst could ingest a number and then not
+find it; `01_DOMAIN_MODEL.md` §7 now states which reading is authoritative.
+
+**The whole chain runs, Connect → Profile → Map → Verify → Publish → Run.** Verify is the one to
+linger on: it is a dry run that shows the graph it *would* make, plus a rejection report grouped
+by cause. The fixture deliberately contains a row whose timestamp cannot be parsed, and it is
+listed there by name — a demonstration that the system refuses what it cannot read rather than
+guessing is worth more than one where everything is clean.
+
+**What it does not do**: upload from the presenter's laptop through the browser. That is
+deliberately post-milestone (R6). If you need a file on the deployment host, put it there the way
+the block above does.
+
+### 11.8 Shut down
+
+```
+make dev-down
+```
+
+Removes the containers **and their volumes** (`down -v`), so the next `make dev-up` starts from
+empty and the fixtures need reseeding. That is usually what you want between demos.
+
+---

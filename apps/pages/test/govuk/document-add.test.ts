@@ -43,12 +43,13 @@ import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { readUploadForm } from "../../server/upload.js";
 import { ADD_WORDS } from "../../server/views/documentWords.js";
+import { RIGHT_NEEDED_WORDS } from "../../server/views/rightNeededWords.js";
 import { FRAME_READS } from "../support/frameRead.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor } from "../support/studioWorld.js";
-import { casesConduit } from "./casesConduit.js";
+import { byRole, casesConduit } from "./casesConduit.js";
 import {
   BAD_NAME_WORDS,
   CEILING,
@@ -62,6 +63,8 @@ import {
   documentConduit,
 } from "./documentConduit.js";
 import type { Case, Doc, DocumentConduit, DocumentConduitOptions, Reader, Upload } from "./documentConduit.js";
+import { closedAddress } from "./pageChecks.js";
+import { withoutCaseBar } from "../support/caseBar.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (...parts: string[]): string => readFileSync(join(...parts), "utf8");
@@ -175,7 +178,8 @@ const post = (w: World, parts: readonly Part[], caseId = CASE) =>
 
 // ------------------------------------------------------------------------------------------------ reading a page
 
-const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
+// The case bar is the frame's, as the sign-out is (0.7.5 batch 8): this page's own checks are of its own content.
+const strip = (html: string): string => withoutCaseBar(html).replace(/<!--[\s\S]*?-->/g, "");
 const attr = (tag: string, name: string): string | undefined => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 const withoutNonce = (html: string): string => html.replace(/nonce="[^"]*"/g, 'nonce="N"');
 const unescape = (s: string): string => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
@@ -404,7 +408,7 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
     const res = await post(w, filled(w, undefined, { classification: "", legal: "   " }));
     expect(res.status).toBe(422);
     expect(summaryOf(res.text)).toEqual([
-      { text: ADD_WORDS.needMarking, href: "#marking-1" },
+      { text: ADD_WORDS.needMarking, href: "#marking" },
       { text: ADD_WORDS.needLegal, href: "#legal-basis" },
       { text: ADD_WORDS.needFile, href: "#file-to-add" },
     ]);
@@ -423,7 +427,7 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
     expect(mainText(mixed.text)).not.toContain(COMPOSITE_WORDS);
     const drawn = await post(w, filled(w, file), "c-drawn");
     expect(mainText(drawn.text)).toContain(ADD_WORDS.drawn);
-    w.fixture.upload_answer = { status: 409, body: { error: "limit_exceeded", cap_kind: "nodes", cap: 5000, would_be: 5001, options: ["save_as_view", "filter", "promote_to_batch"] } };
+    w.fixture.upload_answer = { status: 409, body: { error: "limit_exceeded", cap_kind: "nodes", cap: 5000, would_be: 5001, options: ["filter", "promote_to_batch"] } };
     const full = await post(w, filled(w, file));
     expect(mainText(full.text)).toContain(ADD_WORDS.limit);
     w.fixture.upload_answer = { status: 409, body: { detail: "A file with that name is already here." } };
@@ -433,7 +437,7 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
     expect(new Set(said).size).toBe(4);
   });
 
-  it("DR31: a Viewer, a reader without extract_files and another unit's case: no link and no form; a hand post is the 404 page", async () => {
+  it("DR31: a Viewer and another unit's case: no link and no form, a hand post the 404 page; without extract_files, the right in words", async () => {
     const w = await world();
     const unknown = await getAs(w, NOWHERE);
     const file = { filename: "gate.png", data: pngOf(1024) };
@@ -441,10 +445,14 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
       expect(refusalProblems(await getAs(w, formOf(caseId)), unknown), caseId).toEqual([]);
       expect(refusalProblems(await post(w, filled(w, file), caseId), unknown), caseId).toEqual([]);
     }
+    // Without extract_files: since 0.7.5 (REQ-044, slice D1) the form and the route's 403 right_required name the right (a 403), never
+    // "Page not found"; it is true of the person whatever the case. document-ux.test.ts DX3 holds the words.
     const unrighted = await world({ rights: ["investigate"] });
-    const unknown2 = await getAs(unrighted, NOWHERE);
-    expect(refusalProblems(await getAs(unrighted, formOf(CASE)), unknown2)).toEqual([]);
-    expect(refusalProblems(await post(unrighted, filled(unrighted, file)), unknown2)).toEqual([]);
+    for (const res of [await getAs(unrighted, formOf(CASE)), await post(unrighted, filled(unrighted, file))]) {
+      expect(res.status).toBe(403);
+      expect(mainText(res.text)).toContain(RIGHT_NEEDED_WORDS.happened("extract_files", ADD_WORDS.rightDoing));
+      expect(mainText(res.text)).not.toContain("Page not found");
+    }
     expect(unrighted.fixture.documents).toEqual([]);
     // The query of the form's address: a document beside add, add other than 1, add twice: the 404 page, nothing asked.
     for (const query of [`?case=${CASE}&add=2`, `?case=${CASE}&add=1&add=1`, `?case=${CASE}&add=1&document=d-1`, "?add=1"]) {
@@ -540,11 +548,12 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
     const stops = [...mainOf(res.text).matchAll(/<(a|input|button)\b([^>]*)>([^<]*)/g)]
       .filter((m) => !(m[1] === "input" && attr(m[2] as string, "type") === "hidden"))
       .map((m) => (m[1] === "a" ? `a: ${textOf(m[3] as string)}` : m[1] === "button" ? `button: ${textOf(m[3] as string)}` : `input: ${attr(m[2] as string, "id") ?? ""}`));
-    expect(stops).toEqual(["input: marking-1", "input: marking-2", "input: legal-basis", "input: file-to-add", "button: Add the file", "a: Back to the case", "a: Back to Home"]);
+    // The radios component names the first choice by the group's id, the next "-2" (0.7.5 batch 3, slice D1).
+    expect(stops).toEqual(["input: marking", "input: marking-2", "input: legal-basis", "input: file-to-add", "button: Add the file", "a: Back to the case", "a: Back to Home"]);
     expect(/<[^>]*\sstyle\s*=/.test(res.text)).toBe(false);
     expect([...strip(res.text).matchAll(/<script\b([^>]*)>/g)].every((s) => attr(s[1] as string, "type") === "application/json")).toBe(true);
     // Each field has its label.
-    for (const id of ["marking-1", "marking-2", "legal-basis", "file-to-add"]) expect(mainOf(res.text), id).toMatch(new RegExp(`<label[^>]*for="${id}"`));
+    for (const id of ["marking", "marking-2", "legal-basis", "file-to-add"]) expect(mainOf(res.text), id).toMatch(new RegExp(`<label[^>]*for="${id}"`));
   });
 
   it("DR36: one reader and one allow-list: the page and the forwarder both call translateFormUpload, whose table is the only one", () => {
@@ -574,14 +583,6 @@ function oneTranslationProblems(sources: readonly { name: string; text: string }
     if (/const UPLOAD_ROUTES\b/.test(s.text)) found.push(`${s.name} declares its own upload routes`);
   }
   return found;
-}
-
-async function closedAddress(): Promise<string> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return `http://127.0.0.1:${port}`;
 }
 
 /** Listens on a free port and gives the address, stopped after the case. */
@@ -697,10 +698,10 @@ async function memoryGrowthOf(app: Express, path: string, cookie: string, csrf: 
 /** Whether GR1a's case page offers "Add a file" to a reader with these rights and this level (its own fixture, `casesConduit.ts`). */
 async function addLinkOffered(rights: string[], level: "viewer" | "editor" | "author"): Promise<boolean> {
   const token = bearer();
-  const cases = await casesConduit({
+  const cases = await casesConduit(byRole({
     readers: [{ token, unit: UNIT, rights, levels: { [CASE]: level } }],
     cases: [{ id: CASE, name: "Harbour watch", created_at: "2026-10-02T09:05:00Z", created_by: "acct-reader", owning_unit: UNIT, domains: [], datasets: [], brief: { priority: "", requirements: [] } }],
-  });
+  }));
   stops.push(() => cases.stop());
   const app = createApp({
     store: new MemorySessionStore({ clock: testClock() }),

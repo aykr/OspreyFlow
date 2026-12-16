@@ -18,6 +18,7 @@ import type { Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
 import { ACCOUNT_PATH, ACCOUNT_WORDS, accountView, readMe } from "./views/accountWords.js";
+import { listingsOf } from "./views/casesWords.js";
 import { refusalWords } from "./views/studioWords.js";
 
 interface Settings {
@@ -57,7 +58,22 @@ async function accountGet(req: Request, res: Response): Promise<void> {
     words(res, 502, ACCOUNT_WORDS.unreadable);
     return;
   }
-  res.render("account", { title: ACCOUNT_WORDS.title, page: "account", words: ACCOUNT_WORDS, view: accountView(auth.displayName, me) });
+  // Your work (0.7.5 group 7): the cases open to the person, the list the cases page reads (`GET /v1/investigations`, the person's own, each
+  // case gated by the route). A list that cannot be read is said, never shown as none (rule 2).
+  let cases: number | "unreadable" = "unreadable";
+  try {
+    const conduit = await conduitFor(settings.forward, auth, settings.log);
+    const list = await conduit({ path: v1("investigations") });
+    if (list.status === 401) {
+      words(res, 401, { title: ACCOUNT_WORDS.title, message: refusalWords(401, list.json, "") });
+      return;
+    }
+    const rows = list.status === 200 ? listingsOf(list.json) : undefined;
+    if (rows !== undefined) cases = rows.length;
+  } catch (error) {
+    if (error instanceof SessionEnded) throw error;
+  }
+  res.render("account", { title: ACCOUNT_WORDS.title, page: "account", words: ACCOUNT_WORDS, view: { ...accountView(auth.displayName, me), cases, signInAccount: req.app.locals["signInAccount"] as string | undefined } });
 }
 
 export const accountPage: PageModule = {

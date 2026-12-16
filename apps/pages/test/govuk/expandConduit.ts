@@ -26,7 +26,7 @@ const RANK: Record<Level, number> = { viewer: 1, editor: 2, author: 3 };
 
 export const NOT_FOUND_CASE = { error: "investigation_not_found" };
 export const RIGHT_REQUIRED = { detail: { error: "right_required", right: "investigate" } };
-export const OPTIONS = ["save_as_view", "filter", "promote_to_batch"];
+export const OPTIONS = ["filter", "promote_to_batch"];
 export const limitOf = (capKind: "nodes" | "edges", cap: number, wouldBe: number) => ({ error: "limit_exceeded", cap_kind: capKind, cap, would_be: wouldBe, options: OPTIONS });
 
 export interface ExpandReader {
@@ -184,8 +184,21 @@ export function expandFixture(options: {
         if (filter["investigation_scope"] !== options.caseId) return send(404, NOT_FOUND_CASE);
         const from = win ? Date.parse(win.valid_from as string) : Number.NEGATIVE_INFINITY;
         const to = win && typeof win.valid_to === "string" ? Date.parse(win.valid_to) : Number.POSITIVE_INFINITY;
+        // Batch 8 (R50 D): the weekly grid's cells, as the route takes them (`EventFilter.weekday_hours`): at most 168, each a weekday 0 to
+        // 6 and an hour 0 to 23, or the route's 422; a link counts only when its time falls in a chosen cell (UTC, Monday 0).
+        const cells = filter["weekday_hours"] as { weekday?: unknown; hour?: unknown }[] | null | undefined;
+        const whole = (v: unknown, hi: number): boolean => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= hi;
+        if (cells !== undefined && cells !== null && (!Array.isArray(cells) || cells.length > 168 || !cells.every((c) => whole(c?.weekday, 6) && whole(c?.hour, 23)))) {
+          return send(422, { detail: [{ msg: "weekday_hours holds at most 168 cells (7 days x 24 hours), each a weekday 0-6 and an hour 0-23", loc: ["body", "filter", "weekday_hours"] }] });
+        }
+        const inCells = (at: string): boolean => {
+          if (!cells) return true;
+          const t = new Date(at);
+          const weekday = (t.getUTCDay() + 6) % 7;
+          return cells.some((c) => c.weekday === weekday && c.hour === t.getUTCHours());
+        };
         const mine = world.firstSeen?.[options.readers.indexOf(reader)] ?? world.firstSeen?.[0] ?? {};
-        const edges = Object.fromEntries(Object.entries(mine).filter(([, at]) => Date.parse(at) >= from && Date.parse(at) <= to));
+        const edges = Object.fromEntries(Object.entries(mine).filter(([, at]) => Date.parse(at) >= from && Date.parse(at) <= to && inCells(at)));
         const answer = (): true => send(200, { nodes: {}, edges });
         if (world.firstSeenDelay) {
           setTimeout(answer, world.firstSeenDelay);

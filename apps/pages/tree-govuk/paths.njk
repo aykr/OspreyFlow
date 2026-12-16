@@ -5,6 +5,7 @@
     of one row a route (shortest first, as the route sent them), and under it each route's steps in order. A node id is only a radio's
     value or a link's query, never text. The words are `server/views/pathsWords.ts`'s. -#}
 {% extends "layout.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block content %}
 <h1>{{ title }}</h1>
 {% if view.kind == "form" or view.kind == "found" %}
@@ -31,15 +32,15 @@
 {% if view.kind == "found" %}
 <h2 id="routes">{{ words.routesHeading }}</h2>
 <p>{{ view.said }}</p>
-{% if view.routes.length %}<table class="table">
-<caption class="caption">{{ view.caption }}</caption>
+{% if view.routes.length %}{% call listTableFrame() %}<table class="govuk-table">
+<caption class="govuk-table__caption govuk-table__caption--m">{{ view.caption }}</caption>
 <thead>
 <tr>{% for column in words.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr>
 </thead>
 <tbody>
 {% for r in view.routes %}<tr><th scope="row">{{ r.name }}</th><td>{{ r.links }}</td><td>{{ r.from }}</td><td>{{ r.to }}</td></tr>
 {% endfor %}</tbody>
-</table>
+</table>{% endcall %}
 {% for r in view.routes %}<h3>{{ r.heading }}</h3>
 <ol>{% for step in r.steps %}<li>{{ step }}</li>{% endfor %}</ol>
 {% endfor %}{% endif %}{% endif %}

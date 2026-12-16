@@ -16,19 +16,7 @@ import { DISABLED_ACCOUNT_WORDS, actionableAnswerWords, isDisabledAnswer } from 
 
 export type StudioPlace = "model" | "sources" | "pipelines" | "runs" | "releases";
 
-export type AccessLevel = "viewer" | "editor" | "author";
-
-export interface CaseListing {
-  id: string;
-  name: string;
-  level: AccessLevel;
-  created_at: string;
-  created_by: string;
-  domains?: string[];
-  datasets?: string[];
-  dataset_ids?: string[];
-}
-
+/** A dataset of the person's unit, as `GET /v1/datasets` answers it: what Load data opens on (owner's ruling R102; FC14). */
 export interface StudioDataset {
   id: string;
   name: string;
@@ -37,30 +25,38 @@ export interface StudioDataset {
 // ------------------------------------------------------------------------------------------------ the frame's words
 
 export const STUDIO_WORDS = {
-  noCase: "Open a case to use the Ingest Studio: it works on the dataset the case loads into.",
-  choosePlace: "Choose a place to work in: Model, Sources, Pipelines, Runs or Releases.",
-  noDataset: "This case loads into no dataset",
+  choosePlace: "Choose a step above, or a page from the list.",
+  /** A read the person's rights do not open, said with the right it needs and what to do (REQ-044; the F1 look's finding 3). */
+  readNeeds: (what: string, right: string) => `${what} needs ${right}. Ask an administrator to give it to you.`,
+  /** The place's name on screen: the glossary's task name (REQ-050, REQ-051; `glossary/0.7.5-foundation.json`). */
+  place: "Load data",
+  noDataset: "Your unit has no dataset to load data into yet.",
   datasetLabel: "Dataset",
   switchButton: "Switch dataset",
-  switchRefused: "None of your cases loads into that dataset, so the Studio cannot open on it.",
-  casesUnreadable:
-    "Your cases could not be read just now, so the Studio cannot say which dataset it is open on. Try again in a few minutes.",
+  /** The dataset line, once one is open (the owner's look of 12 December 2026): its name, and the switch folded under Change. */
+  changeDataset: "Change dataset",
+  /** The same words for another unit's dataset and one that does not exist (rule 3): nobody learns what exists by how it is refused. */
+  switchRefused: "You can't open that dataset, or it does not exist.",
+  datasetsUnreadable:
+    "Your unit's datasets could not be read just now, so Load data cannot say which dataset it is open on. Try again in a few minutes.",
   pipelinesUnreadable: "The pipelines could not be read just now. Try again in a few minutes.",
   rightsUnreadable: "Your rights could not be read just now, so every action is offered and the service decides.",
-  working: (caseName: string, datasetName: string) =>
-    `Working through the case “${caseName}”: what loads here goes into ${datasetName}.`,
   stripLabel: "Where this dataset stands",
+  /** The label over the frame's state list (hand-off 030, p57). */
+  stateLabel: "This dataset:",
   /** The title of a GOV.UK error summary on the Studio's pages (slice GS0). */
   problemTitle: "There is a problem",
-  placesLabel: "Ingest Studio places",
+  stepDoneTitle: "Done",
+  stepGuideBack: "Back to the Domain model",
+  placesLabel: "Load data places",
   needsYouCame: (proposed: number, datasetName: string) =>
     proposed > 0
-      ? `Needs you sent you here: ${plural(proposed, "proposed link type", "proposed link types")} to decide in ${datasetName}. They are on 1 Model.`
-      : `Needs you sent you here: the proposed link types of ${datasetName} are on 1 Model.`,
+      ? `Needs you sent you here: ${plural(proposed, "proposed link type", "proposed link types")} to decide in ${datasetName}. They are in Proposals and versions.`
+      : `Needs you sent you here: the proposed link types of ${datasetName} are in Proposals and versions.`,
   help: {
     title: "Roles, teams and Authors",
     intro:
-      "What you can do in the Ingest Studio depends on the rights your roles give you. An administrator gives roles and teams; the Studio says which right an action needs when you do not hold it.",
+      "What you can do in Load data depends on the rights your roles give you. An administrator gives roles and teams; the Studio says which right an action needs when you do not hold it.",
     roles: "Your roles",
     rights: "Your rights",
     nothing: "none",
@@ -84,54 +80,52 @@ export const PLACES: readonly { id: StudioPlace; label: string }[] = [
 
 /** The Needs-you words the Studio uses (`packages/glass-shared/src/admin/needsYou/needsYouApi.ts`, `NEEDS_YOU_WORDS`). */
 export const NEEDS_YOU_WORDS = {
-  reminder: (n: number) => `${plural(n, "proposed link type waits", "proposed link types wait")} for you on the Model tab.`,
+  reminder: (n: number) => `${plural(n, "proposed link type waits", "proposed link types wait")} for you in Proposals and versions.`,
   reminderTip:
-    "Analysts proposed new link types for this dataset. Decide them on 1 Model: added to the draft model, a type is made live with the next model version.",
-  unreadProposals: "The proposed link types waiting for you could not be counted; the Model tab lists them.",
+    "Analysts proposed new link types for this dataset. Decide them in Proposals and versions: added to the draft model, a type is made live with the next model version.",
+  unreadProposals: "The proposed link types waiting for you could not be counted; Proposals and versions lists them.",
 } as const;
 
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** Where a place not yet on the pages opens: the Studio in the workspace, on the same case. */
-export function workspaceStudioHref(caseId: string): string {
-  return `/?investigation=${encodeURIComponent(caseId)}&from=case&view=ingest`;
+/**
+ * Load data's own page with no dataset named: it opens on the first of the person's unit's datasets. What a page that is not Load
+ * data's links to (a case's page knows its case, not which of the unit's datasets Load data should open on): never a case.
+ */
+export const STUDIO_HOME = "/studio";
+
+/** Load data's own page for a dataset (0.7.5, slice D5; keyed by the dataset, never a case: owner's ruling R102, FC14). */
+export function studioHomeHref(datasetId: string): string {
+  return `/studio?dataset=${encodeURIComponent(datasetId)}`;
 }
 
-/** The address of a place, for a case: the path of the page that is the place in this tree, or the workspace's Studio when none is (`undefined`). */
-export function placeHref(path: string | undefined, caseId: string): string {
-  return path === undefined ? workspaceStudioHref(caseId) : `${path}?case=${encodeURIComponent(caseId)}`;
+/** The address of a place, for a dataset: the path of the page that is the place, or Load data's own page when none is (`undefined`). */
+export function placeHref(path: string | undefined, datasetId: string): string {
+  return path === undefined ? studioHomeHref(datasetId) : `${path}?dataset=${encodeURIComponent(datasetId)}`;
 }
 
-// -------------------------------------------------------------------------------------------- datasets and the case
+// ------------------------------------------------------------------------------------------------------- the datasets
 
-/** Every dataset one of the person's cases loads into (its first), once each, the current case's first. */
-export function studioDatasets(cases: readonly CaseListing[], currentId: string | null): StudioDataset[] {
-  const ordered = [...cases.filter((c) => c.id === currentId), ...cases.filter((c) => c.id !== currentId)];
+/**
+ * The datasets Load data offers, from `GET /v1/datasets` as the Conduit answered it (the person's unit's: never an analyst layer
+ * or a drawn dataset), each once, in the Conduit's order; `undefined` when the answer is not a list of datasets (rule 2: never
+ * drawn as none).
+ */
+export function unitDatasets(body: unknown): StudioDataset[] | undefined {
+  if (!Array.isArray(body)) return undefined;
   const seen = new Map<string, StudioDataset>();
-  for (const listing of ordered) {
-    const id = listing.dataset_ids?.[0];
-    if (id && !seen.has(id)) seen.set(id, { id, name: listing.datasets?.[0] ?? id });
+  for (const item of body as unknown[]) {
+    const row = item as { id?: unknown; name?: unknown } | null;
+    if (typeof row !== "object" || row === null || typeof row.id !== "string" || row.id === "") return undefined;
+    if (!seen.has(row.id)) seen.set(row.id, { id: row.id, name: typeof row.name === "string" && row.name.trim() !== "" ? row.name : row.id });
   }
   return [...seen.values()];
 }
 
-/** The dataset the Studio is open on: its case's first. `null` when the case reads none or is not the person's. */
-export function currentDataset(cases: readonly CaseListing[], caseId: string | null): string | null {
-  return cases.find((c) => c.id === caseId)?.dataset_ids?.[0] ?? null;
-}
-
-const LEVEL_ORDER: Record<AccessLevel, number> = { author: 0, editor: 1, viewer: 2 };
-
-/** The case the Studio works through for a dataset: the current case when it loads into it, else a case of the person's whose first dataset it is (the higher level first). */
-export function caseForDataset(cases: readonly CaseListing[], datasetId: string, currentId: string | null): string | null {
-  if (currentDataset(cases, currentId) === datasetId) return currentId;
-  const byRank = (a: CaseListing, b: CaseListing): number =>
-    LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level] || a.name.localeCompare(b.name);
-  const loadsInto = cases.filter((c) => c.dataset_ids?.[0] === datasetId).sort(byRank);
-  return loadsInto[0]?.id ?? null;
-}
+/** The strip's model item when the dataset's packs were not read. */
+export const MODEL_NOT_READ = "see the domain model";
 
 export const PACKS: readonly { name: string; label: string }[] = [
   { name: "fibo", label: "Financial fraud and AML (FIBO)" },
@@ -139,7 +133,7 @@ export const PACKS: readonly { name: string; label: string }[] = [
   { name: "stix", label: "Cyber threat analytics (STIX 2.1)" },
 ];
 
-/** The domain model in words: the POLE core, then each pack the case carries, in the catalogue's order. */
+/** The domain model in words: the POLE core, then each pack the dataset's live model carries, in the catalogue's order. */
 export function modelInWords(packs: readonly string[] | undefined): string {
   const named = PACKS.filter((p) => (packs ?? []).includes(p.name)).map((p) => p.label);
   return ["POLE core", ...named].join(" + ");
@@ -195,6 +189,23 @@ export function lastRunInWords(runs: Record<string, readonly Run[]>): string {
   return `last run ${at} UTC, ${last.outcome}`;
 }
 
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/**
+ * R208 (B5 (a)): the demo seed's loads on record, in words, for Load data: "Loaded by the demo seed on 9 December 2026: 1,203 items
+ * and 2,210 links."; more than one, the times, the last one's date and the last one's own counts, never summed (the review's S5: a seed
+ * run into a second case writes the same items again). Counts the Conduit withheld (the review's S1) are not said: the sentence ends at
+ * the date. The date is the record's own, in UTC; the counts are the distinct items and links that seed run wrote.
+ */
+export function seededInWords(seeded: { times: number; lastAt: string; last: { items: number; links: number } | null }): string {
+  const at = new Date(seeded.lastAt);
+  const day = `${at.getUTCDate()} ${MONTHS_LONG[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
+  const n = (x: number): string => x.toLocaleString("en-GB");
+  const c = seeded.last;
+  const what = c === null ? "" : `: ${n(c.items)} ${c.items === 1 ? "item" : "items"} and ${n(c.links)} ${c.links === 1 ? "link" : "links"}`;
+  return seeded.times === 1 ? `Loaded by the demo seed on ${day}${what}.` : `Loaded by the demo seed ${seeded.times} times, last on ${day}${what}.`;
+}
+
 /** The strip's items, in words. */
 export function stripItems(input: {
   packs: readonly string[] | undefined;
@@ -207,13 +218,44 @@ export function stripItems(input: {
   const list = input.pipelines === "unreadable" ? [] : input.pipelines;
   const untested = list.filter(isUntested).length;
   return [
-    `Model: ${modelInWords(input.packs)}`,
+    // Packs not read (the person does not hold Edit domain model, or the read failed) are said as on 1 Model, never guessed.
+    `Model: ${input.packs === undefined ? MODEL_NOT_READ : modelInWords(input.packs)}`,
     sourcesInWords(input.sources, list),
     input.pipelines === "unreadable"
       ? "pipelines could not be read"
       : `${list.length} ${list.length === 1 ? "pipeline" : "pipelines"}${untested ? ` · ${untested} untested` : ""}`,
     input.runsUnread ? "last run could not be read" : lastRunInWords(input.runs),
   ];
+}
+
+/** The frame's heading: the place, and the dataset it is open on when there is one (batch 1, slice 14; the design's row 2). */
+export function studioHeading(frame: { datasetId: string | null; datasetName: string; datasetsProblem: string | null }): string {
+  return frame.datasetsProblem === null && frame.datasetId !== null ? `${STUDIO_WORDS.place} · ${frame.datasetName}` : STUDIO_WORDS.place;
+}
+
+/** A Load data page's heading (FE9; the prototype's `loaddata`): its own name, the part of its title after "Load data · " (Runs, Sources,
+ * …); the frame alone is Load data itself. The dataset is said by the bar ("Load data › {dataset}"), not the heading. */
+export function pageHeading(title: unknown): string {
+  const own = typeof title === "string" && title !== "" ? title : STUDIO_WORDS.place;
+  const prefix = `${STUDIO_WORDS.place} · `;
+  return own.startsWith(prefix) ? own.slice(prefix.length) : own;
+}
+
+/** The strip's items as the one line of state under the heading: "Domain model: …", then the rest, joined (the design's row 2). */
+export function stateLine(items: readonly string[], mapped?: { mapped: number; of: number }): string {
+  const line = items.map((item, i) => (i === 0 ? item.replace(/^Model: /, "Domain model: ") : item));
+  if (mapped !== undefined) line.push(`${mapped.mapped} of ${mapped.of} types mapped`);
+  return line.join(" · ");
+}
+
+/**
+ * Where the dataset stands as the summary list's rows (hand-off 023, p64: the line run together read as plain text): the
+ * strip's four items, each under its subject, then how many of the model's types are mapped when that was counted.
+ */
+export function stateRows(items: readonly string[], mapped?: { mapped: number; of: number }): { key: string; value: string }[] {
+  const rows = stripRows(items).map((row, i) => (i === 0 ? { ...row, key: "Domain model" } : row));
+  if (mapped !== undefined) rows.push({ key: "Types mapped", value: mapped.mapped + " of " + mapped.of });
+  return rows;
 }
 
 /** What each of the strip's four items is about, for a tree that draws the strip as a summary list (the GOV.UK tree: slice GS0). */
@@ -233,7 +275,11 @@ export function stripRows(items: readonly string[]): { key: string; value: strin
 // -------------------------------------------------------------------------------------------------- the rights gate
 
 /** The screens' name for a right: `edit_target_model` is "Edit domain model"; any other is its words capitalised. */
-const RIGHT_NAMES: Record<string, string> = { edit_target_model: "Edit domain model" };
+const RIGHT_NAMES: Record<string, string> = {
+  edit_target_model: "Edit domain model",
+  verify_submitted: "Verify submitted data",
+  merge_submitted: "Merge submitted data",
+};
 
 export function rightName(right: string): string {
   const named = RIGHT_NAMES[right];
@@ -258,16 +304,16 @@ export function whyNot(held: ReadonlySet<string> | null, needs: readonly string[
 // ------------------------------------------------------------------------------------------------------- Releases
 
 export const RELEASE_WORDS = {
-  noDataset: "This case loads into no dataset, so there is nothing to release.",
+  noDataset: "No dataset is open, so there is nothing to release.",
   intro:
     "A release carries this dataset's domain model, its published pipelines and its reference lists' definitions to another environment, as YAML. It never carries a credential, loaded data, case membership, an owner, or a licensed screening list's rows.",
   noExport: "Exporting needs Edit domain model and Publish pipelines.",
   noImport: "Importing needs Edit domain model and Edit pipelines.",
-  drafts: "Everything imported is a draft. Make the model live in 1 Model when it is ready.",
+  drafts: "Everything imported is a draft. Make the model live on its own page when it is ready.",
   checkFirst: "Check the folder first: the import is offered once the check finds nothing wrong.",
   replaceOwn: "Replace my draft of the domain model",
   replaceOwnHint:
-    "You have a draft of this dataset's domain model open. Importing replaces it, and what you have not made live in 1 Model is lost.",
+    "You have a draft of this dataset's domain model open. Importing replaces it, and what is not yet live is lost.",
   chooseFolder: "Choose the release's folder first.",
   gone: "That folder is no longer held. Choose the folder again.",
   badName: "A file in the folder has a name a release cannot use.",
@@ -277,7 +323,9 @@ export const RELEASE_WORDS = {
   sessionEnding: "Your sign-in is about to end, so the folder could not be held. Sign in again and choose the folder again.",
   folderRead: (n: number) => `Read ${n} ${n === 1 ? "file" : "files"} from the folder.`,
   exported: (n: number) => `The release has ${n} ${n === 1 ? "file" : "files"}.`,
-  leftOut: (n: number) => ` ${n} published pipeline(s) are marked above what you may view, so they are not in it.`,
+  // The same words whether or not a pipeline was left out, with no count (rules 3 and 7; batch 1, the Releases known issue: the
+  // count told a less-cleared releaser that pipelines above them exist); rule 2: a bundle is never shown as whole when it may not be.
+  leftOut: " Any published pipeline marked above what you may view is not in it.",
   cliHint: (datasetId: string, name: string, version: string) =>
     `To keep the files as a folder, run: ospreyflow release export ${datasetId} --name ${name} --release-version ${version} --out <folder>`,
   missingConnection: (name: string) =>

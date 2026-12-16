@@ -36,6 +36,11 @@ def _env_float(name: str, default: float) -> float:
 DEFAULT_ANALYTICS_DB_PATH = "../OspreyFlow_Data/_local-runtime/analytics.duckdb"
 
 
+#: How often the subscription client pings Valkey on an otherwise quiet connection, in seconds, so a
+#: dead connection is found though no read times out (R46).
+SUBSCRIPTION_HEALTH_CHECK_SECONDS = 30
+
+
 @dataclass(frozen=True)
 class ValkeyConfig:
     """The deployment's own Valkey, or a cloud's managed one (`05_DEPLOYMENT.md` §3b), reached with
@@ -65,6 +70,19 @@ class ValkeyConfig:
         if self.tls:
             kwargs["ssl"] = True
         return kwargs
+
+    def subscription_kwargs(self) -> dict[str, Any]:
+        """What the Conduit's client for subscriptions opens Valkey with: the same, with no read
+        timeout and a health check (R46, the owner, 3 December 2026). The library reads with a
+        5-second timeout by default (`valkey` 6.2.0), and a subscription waits on a quiet channel
+        for as long as a live graph stands open: under that timeout every stream ended 5 seconds
+        after its snapshot. The health check (a ping every 30 seconds) still finds a dead
+        connection."""
+        return {
+            **self.client_kwargs(),
+            "socket_timeout": None,
+            "health_check_interval": SUBSCRIPTION_HEALTH_CHECK_SECONDS,
+        }
 
     @property
     def url(self) -> str:
@@ -312,6 +330,21 @@ class DeploymentModels:
     vision: str
     transcription: str
     embedding: str
+    #: R129: Ask the case's and Ask to search's own model (landing M step 2).
+    ask: str = ""
+    #: ADR-135 Amendment 17: the installed local models (`OSPREY_LOCAL_MODELS`), among which
+    #: *Admin › Models* chooses Ask's. Empty: the extraction and Ask models (`installed_models`).
+    installed: tuple[str, ...] = ()
+
+    @property
+    def installed_models(self) -> tuple[str, ...]:
+        """The installed local models, the extraction and Ask models always among them, once
+        each."""
+        names: list[str] = []
+        for name in (self.extraction, self.ask, *self.installed):
+            if name and name not in names:
+                names.append(name)
+        return tuple(names)
 
     @classmethod
     def from_env(cls) -> DeploymentModels:
@@ -321,4 +354,17 @@ class DeploymentModels:
             vision=os.environ.get("OSPREY_VISION_MODEL", shipped.vision),
             transcription=os.environ.get("OSPREY_TRANSCRIPTION_MODEL", shipped.transcription),
             embedding=os.environ.get("OSPREY_EMBEDDING_MODEL", shipped.embedding),
-        )
+            ask=os.environ.get("OSPREY_ASK_MODEL", shipped.ask),
+            installed=tuple(
+                name.strip()
+                for name in os.environ.get("OSPREY_LOCAL_MODELS", "").split(",")
+                if name.strip()
+            ),
+        ).with_installed()
+
+    def with_installed(self) -> DeploymentModels:
+        """The same models with `installed` filled: what `OSPREY_LOCAL_MODELS` said, the extraction
+        and Ask models always among them (a render before Amendment 17 has no such line)."""
+        from dataclasses import replace
+
+        return replace(self, installed=self.installed_models)

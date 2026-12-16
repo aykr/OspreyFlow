@@ -1,15 +1,18 @@
-/* The GOV.UK header, phase banner, skip link and footer on the identity provider's sign-in page,
+/* The GOV.UK header, the phase's tag, skip link and footer on the identity provider's sign-in page,
    under the GOV.UK brand (ADR-132 Amendment 2). Keycloak's own templates are not replaced: this
    script adds the chrome around its page, so the form, password reset and error pages stay
    Keycloak's. Without JavaScript the page still takes the GOV.UK colours, font and corners from its
    stylesheet; only the header and footer are missing.
 
-   No service-name band under the header (ADR-132 Amendment 5, the owner's ruling of 4 November
-   2026): the service is named in the page title, "<service> – GOV.UK", as on the Glass
-   (`brandTitle` in `packages/glass-shared/src/brand/brand.ts`, whose fallbacks this follows).
+   The service-name band is back (N9, the owner's rulings R242 and R246, "as recommended"; it reverses ADR-132 Amendment 5, the
+   ruling of 4 November 2026, for this page): a grey band under the black organisation bar, as the pages' own frame has it, in
+   a class of its own so that GOV.UK Frontend's service-navigation component brings no background of its own. The service is also
+   named in the page title, "<service> – GOV.UK", as on the Glass (`brandTitle` in `packages/glass-shared/src/brand/brand.ts`,
+   whose fallbacks this follows). Above the black bar is the protective-marking strip, the deployment's own marking (`marking`
+   in the settings, which the harness writes from the Glass's own floor): its words are never written here.
 
-   HEADER and FOOTER are the Glass's own components (`apps/workspace/src/brand/govuk/GovukHeader.tsx`
-   and `GovukFooter.tsx`) rendered to static markup; `govukChrome.test.tsx` fails if they drift. The
+   HEADER and FOOTER are the GOV.UK header and footer as the React workspace's components rendered them to static markup
+   (kept as they were when 0.7.5 slice D3 deleted the workspace and the test that held them to it). The
    service name, organisation and the Glass's address arrive in `window.OSPREY_GOVUK`, written by
    the harness, and go into the page as text, never as markup. Plain ES5, put in the page as it is. */
 (function () {
@@ -50,32 +53,54 @@
     skip.textContent = "Skip to main content";
     top.appendChild(skip);
 
+    // N9: the protective marking strip, the first layer of the frame after the skip link; text, never markup. None told, none drawn.
+    if (typeof settings.marking === "string" && settings.marking.trim()) {
+      var strip = document.createElement("div");
+      strip.className = "osprey-marking";
+      strip.setAttribute("role", "region");
+      strip.setAttribute("aria-label", "Protective marking");
+      strip.textContent = settings.marking;
+      top.appendChild(strip);
+    }
+
     var header = fragment(HEADER);
     while (header.firstChild) top.appendChild(header.firstChild);
 
-    // ADR-132 Amendment 7: the deployment's own words replace the default ones, and with no phase
-    // they are shown alone. Set as text, never as markup.
+    // N9: the grey service band, under the black bar: the service's name as text, in the window's width container. The header round
+    // of 12 December 2026 (the pages' frame's own): no separate phase banner line; at alpha or beta the phase's tag sits next to the
+    // service's name in the band, and the deployment's own words (`bannerText`) at the black bar's right. Set as text, never as markup.
+    // Without a service name or a phase there is no band (the black bar already says the organisation's).
     var phased = settings.phase === "alpha" || settings.phase === "beta";
-    var own = typeof settings.bannerText === "string" && settings.bannerText.trim() ? settings.bannerText : null;
-    if (phased || own) {
-      var banner = document.createElement("div");
-      banner.className = "govuk-phase-banner govuk-width-container";
-      banner.setAttribute("role", "region");
-      banner.setAttribute("aria-label", "Service phase");
-      var content = document.createElement("p");
-      content.className = "govuk-phase-banner__content";
+    var named = typeof settings.serviceName === "string" && settings.serviceName.trim();
+    if (named || phased) {
+      var band = document.createElement("div");
+      band.className = "osprey-service-band";
+      var bandWidth = document.createElement("div");
+      bandWidth.className = "govuk-width-container";
+      if (named) {
+        var bandName = document.createElement("span");
+        bandName.className = "osprey-service-band__name";
+        bandName.textContent = settings.serviceName;
+        bandWidth.appendChild(bandName);
+      }
       if (phased) {
         var tag = document.createElement("strong");
-        tag.className = "govuk-tag govuk-phase-banner__content__tag";
+        tag.className = "govuk-tag osprey-phase-tag";
         tag.textContent = settings.phase === "alpha" ? "Alpha" : "Beta";
-        content.appendChild(tag);
+        bandWidth.appendChild(tag);
       }
-      var words = document.createElement("span");
-      words.className = "govuk-phase-banner__text";
-      words.textContent = own || "This is a new service.";
-      content.appendChild(words);
-      banner.appendChild(content);
-      top.appendChild(banner);
+      band.appendChild(bandWidth);
+      top.appendChild(band);
+    }
+    var own = typeof settings.bannerText === "string" && settings.bannerText.trim() ? settings.bannerText : null;
+    if (own) {
+      var bar = top.querySelector(".govuk-header__container");
+      if (bar) {
+        var words = document.createElement("p");
+        words.className = "osprey-header-words";
+        words.textContent = own;
+        bar.appendChild(words);
+      }
     }
     var host = window.location.hostname.toLowerCase();
     // ADR-152 decision 14, invariant I9: the crown and the GOV.UK logotype need the identity switch
@@ -92,7 +117,26 @@
       if (logoLink) {
         var nameplate = document.createElement("span");
         nameplate.className = "govuk-header__homepage-link govuk-header__organisation-name";
-        nameplate.textContent = settings.organisation || settings.serviceName || "OspreyFlow";
+        var organisationName = settings.organisation || settings.serviceName || "OspreyFlow";
+        nameplate.textContent = organisationName;
+        // N9: the organisation's initials in a box beside its name, as the pages' frame draws them, hidden from a screen reader (the name is the
+        // text beside them). The first letters of the first two words that are not small joining words, as `initialsOf` in the pages' frame.
+        if (settings.organisation) {
+          var minor = { of: 1, the: 1, and: 1, for: 1, "&": 1 };
+          var letters = organisationName
+            .split(/\s+/)
+            .filter(function (word) { return word !== "" && !minor[word.toLowerCase()]; })
+            .slice(0, 2)
+            .map(function (word) { return word.charAt(0).toLocaleUpperCase("en-GB"); })
+            .join("");
+          if (letters) {
+            var initials = document.createElement("span");
+            initials.className = "osprey-header-initials";
+            initials.setAttribute("aria-hidden", "true");
+            initials.textContent = letters;
+            nameplate.insertBefore(initials, nameplate.firstChild);
+          }
+        }
         logoLink.parentNode.replaceChild(nameplate, logoLink);
         // ADR-152 decision 14: the department's name "with the service name"; one name is drawn once.
         if (settings.organisation && settings.serviceName && settings.serviceName !== settings.organisation) {

@@ -51,7 +51,41 @@ export const ALERT_WORDS = {
   moreFile: "more file",
   moreFiles: "more files",
   withheldSources: "read from data this case does not read",
-  concernsHeading: "What it concerns",
+  // Batch 9 (R52; the walkthrough v0.5's step 9): every item the alert matched, by name and type, and a way to see them on the graph.
+  matchedHeading: "What matched",
+  /** Prototype step 8: rule 5 in words. A match is inferred until a person closes the alert as a true match. */
+  matchLabel: "Match",
+  matchUnconfirmed: "Not yet confirmed: no one has confirmed this match.",
+  matchConfirmed: "Confirmed as a true match.",
+  matchedCount: (n: number): string => `${COUNT.format(n)} ${n === 1 ? "item" : "items"}:`,
+  show: "Show on the graph",
+  showWill: (n: number, links = 0): string =>
+    `Show on the graph adds ${n === 1 ? "this item" : `these ${COUNT.format(n)} items`}${links > 0 ? ` and ${COUNT.format(links)} ${links === 1 ? "link" : "links"}` : ""} to the case's graph, which everyone working on this case shares. Anything already on it stays as it is, and nothing is taken off.`,
+  /** The journey from an alert to the graph (group 5): what it brings, then the graph's own line and its Inspector block. */
+  brings: (n: number, links: number): string =>
+    `It brings ${COUNT.format(n)} ${n === 1 ? "item" : "items"} and ${COUNT.format(links)} ${links === 1 ? "link" : "links"}: what matched, the steps of the rule between them, and the record it came from.`,
+  fromAlert: (name: string, n: number, links: number): string =>
+    `From alert ${name} · ${COUNT.format(n)} ${n === 1 ? "item" : "items"}, ${COUNT.format(links)} ${links === 1 ? "link" : "links"}`,
+  clear: "Clear",
+  aboutHeading: "About this alert",
+  whyLabel: "Why it was raised",
+  ruleLabel: "The rule",
+  whenLabel: "When",
+  openAlert: "Open the alert",
+  /** The journey's hand-offs from the graph: the alert's window on the map (the Trail plays it there) and on the timeline, lit in its lanes. */
+  /** Analyse is ready on the alert's items (the prototype's own question). */
+  connected: "How are these connected?",
+  onMap: "Show the alert on the map",
+  onTimeline: "Show the alert on the timeline",
+  cancel: "Cancel",
+  /** The live graph's message after the items are put on it, said once there (Ask's `answerShown`, `liveGraph.ts`). */
+  put: (n: number): string => `What the alert matched: ${COUNT.format(n)} ${n === 1 ? "item" : "items"} put on the case's graph.`,
+  notShown: (n: number): string => `${COUNT.format(n)} could not be shown.`,
+  showNotKnown: {
+    title: "The items may not have been put on the graph",
+    message: "No answer came back from the server, so the alert's items may or may not have been put on the case's graph. Look at the live graph before you try again.",
+  },
+  tooMany: { title: "Too many for the graph", nothingAdded: "Nothing has been added." },
   linksHeading: "The links it cites",
   linkTo: "to",
   transactionsCaption: "The transactions this alert cites",
@@ -76,6 +110,7 @@ export const CLOSING_REASON_WORDS: Readonly<Record<string, string>> = {
   referred: "Referred",
 };
 
+const COUNT = new Intl.NumberFormat("en-GB");
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const SEVERITIES = ["high", "medium", "low"] as const;
 const AUDIENCES = ["case", "team", "owner"] as const;
@@ -102,6 +137,8 @@ export interface AlertView {
   summary: string;
   state: string;
   mark: string | undefined;
+  /** The match's state in words: inferred (not yet confirmed) until the alert is closed as a true match. */
+  match: string;
   raised: { words: string; iso: string };
   team: string | undefined;
   hotlist: string | undefined;
@@ -234,6 +271,7 @@ export function alertView(body: unknown, caseId: string, alertId: string, meId?:
     line: `${heading} · ${severityWords} ${ALERT_WORDS.severity} · ${audienceWords(audience as (typeof AUDIENCES)[number], teamName, routed)}`,
     summary,
     state,
+    match: `${ALERT_WORDS.matchLabel}: ${alert["status"] === "closed" && alert["disposition"] === "true_positive" ? ALERT_WORDS.matchConfirmed : ALERT_WORDS.matchUnconfirmed}`,
     mark: body["suppressed"] && until ? `${ALERT_WORDS.suppressedUntil} ${until}: ${isText(alert["suppress_reason"]) ? alert["suppress_reason"] : ""}` : undefined,
     raised,
     team: teamName ?? undefined,
@@ -259,6 +297,78 @@ export function alertView(body: unknown, caseId: string, alertId: string, meId?:
       assigneeName: holder,
     },
   };
+}
+
+/**
+ * Batch 9 (R52): the ids of the items an alert matched (its `nodes`, not the Alert node itself), in the order sent, each once: what
+ * *Show on the graph* puts on the case's graph. Read on the server from the person's own read of the explanation, never from a form,
+ * and never drawn (rule 7). `undefined` when the body is not the route's.
+ */
+export function matchedIdsOf(body: unknown): string[] | undefined {
+  if (!isObject(body) || !Array.isArray(body["nodes"])) return undefined;
+  const ids: string[] = [];
+  for (const node of body["nodes"]) {
+    if (!isObject(node) || !isText(node["id"])) return undefined;
+    if (node["type"] !== "Alert" && !ids.includes(node["id"])) ids.push(node["id"]);
+  }
+  return ids;
+}
+
+/**
+ * The journey from an alert to the graph (group 5): the links *on the rule's path between the matched items*, from the same explanation
+ * (ADR-130), no read added. A drawn pattern's alert records every item and link of its match (`pattern_rules.py`), so the explanation's
+ * `edges` hold the path; the links that run to the Alert node itself (`ALERTED_ON`) are not the path and are left out. `undefined` when
+ * the body is not the route's.
+ */
+export function matchedLinkIdsOf(body: unknown): string[] | undefined {
+  const ids = matchedIdsOf(body);
+  if (ids === undefined || !isObject(body) || !Array.isArray(body["edges"])) return undefined;
+  const items = new Set(ids);
+  const links: string[] = [];
+  for (const edge of body["edges"]) {
+    if (!isObject(edge) || !isText(edge["id"])) return undefined;
+    if (isText(edge["source"]) && isText(edge["target"]) && items.has(edge["source"]) && items.has(edge["target"]) && !links.includes(edge["id"])) links.push(edge["id"]);
+  }
+  return links;
+}
+
+/** What the graph keeps of an alert it was opened from: said once as a line over the canvas and as a block in the Inspector. */
+export interface FromAlert {
+  caseId: string;
+  alertId: string;
+  /** The alert by its own name: its heading ("Rapid movement"). */
+  name: string;
+  items: number;
+  /** The matched items' ids, for Analyse's chosen-items panel: the product's own ids, kept in the person's session, never drawn. */
+  itemIds: string[];
+  /** The ids of the events the alert cites (its transactions): sent in the hand-off's form to the timeline, never in an address. */
+  eventIds: string[];
+  links: number;
+  why: string;
+  rule: string;
+  when: string;
+  /** The alert's window for the timeline dock, as two plain dates: its cited transactions, else the day it was raised. */
+  from: string;
+  to: string;
+}
+
+/** The facts of the journey, read from the person's own read of the explanation; `undefined` when the body is not the route's. */
+export function journeyOf(body: unknown, caseId: string, alertId: string, meId: string | undefined): FromAlert | undefined {
+  const items = matchedIdsOf(body);
+  const links = matchedLinkIdsOf(body);
+  const view = alertView(body, caseId, alertId, meId);
+  if (items === undefined || links === undefined || view === undefined || !isObject(body) || !isObject(body["alert"])) return undefined;
+  const days: string[] = [];
+  const eventIds: string[] = [];
+  for (const t of Array.isArray(body["transactions"]) ? body["transactions"] : []) {
+    if (isObject(t) && isText(t["occurred_at"]) && /^\d{4}-\d{2}-\d{2}/.test(t["occurred_at"])) days.push(t["occurred_at"].slice(0, 10));
+    if (isObject(t) && isText(t["event_id"]) && !eventIds.includes(t["event_id"])) eventIds.push(t["event_id"]);
+  }
+  const raised = body["alert"]["created_at"];
+  if (days.length === 0 && isText(raised) && /^\d{4}-\d{2}-\d{2}/.test(raised)) days.push(raised.slice(0, 10));
+  if (days.length === 0) return undefined;
+  days.sort();
+  return { caseId, alertId, name: view.heading, items: items.length, itemIds: items, eventIds, links: links.length, why: view.summary, rule: view.heading, when: view.raised.words, from: days[0] as string, to: days[days.length - 1] as string };
 }
 
 export { ALERT_PATH, QUEUE_PATH };

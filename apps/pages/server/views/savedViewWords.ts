@@ -56,14 +56,15 @@ export const SAVED_VIEW_WORDS = {
   whatYouCanDo: "The ways on from here",
   // The canvas prompt's choices (`apps/workspace/src/canvas/CapRefusalPrompt.tsx`), in words.
   optionWords: {
-    save_as_view: "Save a smaller view: a view of this case that holds fewer items.",
     filter: "Narrow what is shown: some types of item, or a window of dates.",
-    promote_to_batch: "Run it on the server as a batch job: its result opens as a saved view when it finishes.",
+    promote_to_batch: "Run it on the server as a batch job: when it finishes, it says what it holds.",
   },
   unreadable: "This view could not be read just now. Nothing is shown. Try again in a few minutes.",
   unnamed: (type: string): string => `${/^[AEIOU]/i.test(type) ? "An" : "A"} ${type} with no name`,
   toCase: "Back to this case",
   back: "Back to Home",
+  /** R103: what a reader without the right to investigate was doing, in the right page's sentence (REQ-044). */
+  rightDoing: "open the case's saved view",
 } as const;
 
 /** The words the graph module reads from the page's data block (decision 1: a module's words come from the page). */
@@ -101,7 +102,7 @@ export const REQUIRED = Object.fromEntries(
 ) as Record<Model, string[]>;
 
 // The values each closed field may take: the models' own, which the scenario test holds these lists to.
-export const OPTIONS = ["save_as_view", "filter", "promote_to_batch"] as const;
+export const OPTIONS = ["filter", "promote_to_batch"] as const;
 export const CAP_KINDS = ["nodes", "edges", "pairs"] as const;
 export const BASES: readonly string[] = ["direct", "probabilistic"];
 /** `ProvenanceState`'s values (`packages/schemas/domain.py`): the Matrix says each in words (rule 5). */
@@ -238,6 +239,23 @@ export function readOpened(caseId: string, viewId: string, body: unknown): Opene
     places.set(id, { x: place["x"], y: place["y"] });
   }
   return { name, nodes: nodesRead, edges: edgesRead, layout: places, missing };
+}
+
+/**
+ * The case's working set as the reader may see it (`GET /v1/investigations/{id}/working-set/members`, the owner's ruling R68: a
+ * `Subgraph`, `{nodes, edges}` and nothing else), read as strictly as a view's items and links, or `undefined` when it is not one: a
+ * field beside the two (a count of anything withheld would be one, rule 3), an item or link not of the models, an id twice, or a link
+ * whose end is not among the items.
+ */
+export function readMembers(body: unknown): { nodes: ItemRead[]; edges: LinkRead[] } | undefined {
+  if (!isObject(body) || Object.keys(body).length !== 2) return undefined;
+  const nodes = each(body["nodes"], nodeOf);
+  const edges = each(body["edges"], edgeOf);
+  if (nodes === undefined || edges === undefined) return undefined;
+  const ids = new Set(nodes.map((node) => node.id));
+  if (ids.size !== nodes.length || new Set(edges.map((edge) => edge.id)).size !== edges.length) return undefined;
+  for (const edge of edges) if (!ids.has(edge.source) || !ids.has(edge.target)) return undefined;
+  return { nodes, edges };
 }
 
 export interface LimitView {

@@ -65,6 +65,11 @@ export interface Hit {
   date: string | null;
   datasets: string[];
   clearance: number;
+  /** What the route sends of its handling (the classification alone); "OFFICIAL" when not given. */
+  marking?: string;
+  /** Whether the case's graph holds it, and whether it is this case's own addition awaiting the dataset (the route's `held` and `on_graph`). */
+  held?: boolean;
+  added?: boolean;
   /** The words that find it. */
   terms: string[];
 }
@@ -130,6 +135,10 @@ const groupLabel = (type: string): string => (type === "Person" ? "People" : `${
 interface Asked {
   query: string;
   group: string | null;
+  /** The ticked types (`groups`), none meaning every type. */
+  groups: string[];
+  /** "Where from": `everything`, `dataset` or `added`. */
+  where: string;
   datasets: string[];
   from: string | null;
   to: string | null;
@@ -148,8 +157,12 @@ export function answerFor(found: SearchCase, reader: Reader, asked: Asked, optio
       (options.fallback === true || ((asked.from === null || (hit.date !== null && hit.date >= asked.from)) && (asked.to === null || (hit.date !== null && hit.date <= asked.to)))),
   );
   const counts = new Map<string, number>();
-  for (const hit of readable) counts.set(hit.type, (counts.get(hit.type) ?? 0) + 1);
-  const grouped = asked.group === null ? readable : readable.filter((hit) => hit.type === asked.group);
+  for (const hit of readable.filter((h) => asked.where === "everything" || (asked.where === "added") === (h.added === true))) counts.set(hit.type, (counts.get(hit.type) ?? 0) + 1);
+  // The route sorts by type, then relevance: the hits are in relevance order, so a stable sort by type keeps each type's order.
+  const byType = [...readable].sort((a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : 0));
+  const narrowed = byType.filter((hit) => asked.where === "everything" || (asked.where === "added") === (hit.added === true));
+  const ticked = asked.groups.length === 0 ? narrowed : narrowed.filter((hit) => asked.groups.includes(hit.type));
+  const grouped = asked.group === null ? ticked : ticked.filter((hit) => hit.type === asked.group);
   const start = (asked.page - 1) * asked.size;
   const page = grouped.slice(start, start + asked.size);
   const days = readable.flatMap((hit) => (hit.date === null ? [] : [hit.date])).sort();
@@ -184,6 +197,9 @@ export function answerFor(found: SearchCase, reader: Reader, asked: Asked, optio
       date: hit.date,
       datasets: hit.datasets,
       is_document: hit.type === "Document",
+      marking: hit.marking ?? "OFFICIAL",
+      on_graph: hit.added === true ? "added" : hit.held === true ? "yes" : "no",
+      held: hit.held === true,
     })),
     nodes: page.flatMap((hit) => hit.records.map((record) => nodeBody(record, hit.datasets))),
   };
@@ -208,7 +224,10 @@ export function readRequest(body: unknown): Asked | Canned {
   const group = b["group"] ?? null;
   if (group !== null && typeof group !== "string") return invalid("string_type", ["group"], "Input should be a valid string", group);
   if (group !== null && [...group].length > 100) return invalid("string_too_long", ["group"], "String should have at most 100 characters", group, { max_length: 100 });
+  const groups = (b["groups"] ?? []) as string[];
   const filters = (b["filters"] ?? {}) as Record<string, unknown>;
+  const where = (filters["where"] ?? "everything") as string;
+  if (!["everything", "dataset", "added"].includes(where)) return invalid("literal_error", ["filters", "where"], "Input should be 'everything', 'dataset' or 'added'", where);
   const datasets = (filters["datasets"] ?? []) as string[];
   if (datasets.length > MAX_DATASETS) return invalid("too_long", ["filters", "datasets"], `List should have at most ${MAX_DATASETS} items after validation, not ${datasets.length}`, datasets);
   for (const key of ["date_from", "date_to"]) {
@@ -224,7 +243,7 @@ export function readRequest(body: unknown): Asked | Canned {
   const size = (b["page_size"] ?? b["limit"] ?? 20) as number;
   if (size < 1) return invalid("greater_than_equal", ["page_size"], "Input should be greater than or equal to 1", size, { ge: 1 });
   if (size > 50) return invalid("less_than_equal", ["page_size"], "Input should be less than or equal to 50", size, { le: 50 });
-  return { query, group, datasets, from: (filters["date_from"] ?? null) as string | null, to: (filters["date_to"] ?? null) as string | null, page: number, size };
+  return { query, group, groups, where, datasets, from: (filters["date_from"] ?? null) as string | null, to: (filters["date_to"] ?? null) as string | null, page: number, size };
 }
 
 /** `search_service._check`: a caller's mistake, said in one string. */
@@ -273,7 +292,7 @@ export async function searchConduit(options: SearchConduitOptions): Promise<Sear
       const reader = bearerOf();
       if (typeof reader === "number") return send(401, { detail: "Not authenticated" });
       const listed = options.cases.filter((c) => c.owning_unit === reader.unit && reader.levels[c.id] !== undefined);
-      return send(200, listed.map((c) => ({ id: c.id, name: c.id, level: reader.levels[c.id], created_at: WHEN, created_by: "acct-fixture", domains: [], tab_hidden: false, datasets: [], dataset_ids: [] })));
+      return send(200, listed.map((c) => ({ id: c.id, name: `Case ${c.id.replace(/^c-/, "")}`, level: reader.levels[c.id], created_at: WHEN, created_by: "acct-fixture", created_by_name: null, domains: [], tab_hidden: false, datasets: [], dataset_ids: [] })));
     }
     const adding = /^\/v1\/investigations\/([^/]+)\/working-set\/add-by-ids$/.exec(path);
     if (adding) {

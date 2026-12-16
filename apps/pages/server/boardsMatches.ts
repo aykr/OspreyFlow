@@ -16,10 +16,11 @@
  * anti-forgery token never reaches the Conduit (`MatchDecision` is `extra="forbid"`). A refusal of its marking is the page's own sentence,
  * naming no marking; any other refusal is the board's 404 page.
  */
+import { keepUndo } from "./boardsArrange.js";
 import { v1 } from "./conduit.js";
 import type { Request } from "express";
 import type { DrawContext } from "./boardsDraw.js";
-import { BOARDS_WORDS, boardHref, boardsHref, matchesView } from "./views/boardsWords.js";
+import { BOARDS_WORDS, boardHref, boardsHref, cannotView, matchesView } from "./views/boardsWords.js";
 import type { BoardView, SuggestionView } from "./views/boardsWords.js";
 
 declare module "express-session" {
@@ -101,7 +102,7 @@ export async function decidePost(ctx: DrawContext): Promise<void> {
   const code = isObject(reply.json) ? reply.json["error"] : undefined;
   if (reply.status === 403) {
     if (code === "not_the_boards_creator") return ctx.notFound();
-    return ctx.render(BOARDS_WORDS.cannotDraw, { kind: "cannot", says: BOARDS_WORDS.cannotDraw, toBoards: boardsHref(ctx.caseId) }, 403);
+    return ctx.render(BOARDS_WORDS.cannotDraw, cannotView(BOARDS_WORDS.cannotDraw, reply.json, boardsHref(ctx.caseId)), 403);
   }
   if (reply.status === 404) return ctx.notFound();
   if (reply.status === 409 || reply.status === 422) {
@@ -120,6 +121,8 @@ export async function decidePost(ctx: DrawContext): Promise<void> {
   const asked = ctx.req.session.deciding;
   const names = asked !== undefined && asked.board === key && asked.drawn === drawn && asked.loaded === loaded ? asked : { drawnLabel: "The drawn item", loadedLabel: "the loaded item" };
   ctx.req.session.boardSaid = { board: key, words: same ? BOARDS_WORDS.keptSame(names.drawnLabel, names.loadedLabel) : BOARDS_WORDS.keptApart(names.drawnLabel, names.loadedLabel) };
+  // The last thing done on the board: Undo's step is forgotten (the Undo review's S1).
+  keepUndo(ctx, undefined);
   delete ctx.req.session.deciding;
   ctx.res.redirect(303, boardHref(ctx.caseId, ctx.boardId));
 }

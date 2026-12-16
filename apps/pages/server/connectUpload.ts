@@ -2,8 +2,8 @@
  * Connect's "From your computer" on the GOV.UK tree (slice IS5f1, round 2; ADR-067; scenario CN11 and CN12). Part of
  * `studioConnect.ts`'s page:
  *
- *   POST /studio/connect?case=<case>[&pipeline=<id>]   `multipart/form-data`: one file, sent on to
- *                                                      `POST /v1/investigations/{case}/ingest/source-files?name=`
+ *   POST /studio/connect?dataset=<dataset>[&pipeline=<id>]   `multipart/form-data`: one file, sent on to
+ *                                                            `POST /v1/datasets/{dataset}/ingest/source-files?name=`
  *
  * The form is read by the one shared form translation the `/v1` forwarder and the document page also call (`formUpload.ts`,
  * `translateFormUpload`; the owner's answer to GG3e's question 3, (a)), whose allow-list already holds this route. So the page holds no
@@ -11,7 +11,7 @@
  * page's path, `upload: true`), the file's bytes are streamed to the route as they arrive and never held, and a declared length over the
  * cap is refused before a byte is read. The page reads the route's answer itself: a file kept is a `303` back to Connect with that file
  * chosen as the source (held once in the session, never in the address); a refusal is the route's `detail` sentence, said on the form;
- * the right, the role or the case's gate refused is the one sentence.
+ * the right, the role or the dataset's gate refused is the one sentence.
  */
 import { request as httpRequest } from "node:http";
 import type { ClientRequest } from "node:http";
@@ -30,7 +30,7 @@ import { MultipartRefusal } from "./multipart.js";
 declare module "express-session" {
   interface SessionData {
     /** A file just uploaded on Connect: chosen as the source at the page's next view, once (slice IS5f1). */
-    connectChosen?: { caseId: string; location: string; name: string };
+    connectChosen?: { datasetId: string; location: string; name: string };
   }
 }
 
@@ -66,7 +66,7 @@ class UpstreamTimeout extends Error {}
 type Answer = { status: number; json: unknown } | "unreachable" | "timeout";
 
 /** Streams the form's one file to the route as the person, and says what came of it; a success has redirected already. */
-export async function uploadPost(req: Request, res: Response, caseId: string, back: string): Promise<UploadOutcome> {
+export async function uploadPost(req: Request, res: Response, datasetId: string, back: string): Promise<UploadOutcome> {
   const settings = req.app.locals["studio"] as Settings;
   const auth = req.session.auth;
   if (!auth || !settings.forward) {
@@ -74,22 +74,17 @@ export async function uploadPost(req: Request, res: Response, caseId: string, ba
     return { kind: "problem", status: 503, words: UPLOAD_WORDS.failed };
   }
   const forward = settings.forward;
-  let token: string;
-  try {
-    token = await accessTokenFor(auth);
-  } catch (error) {
-    if (error instanceof SessionEnded) throw error;
-    drain(req);
-    return { kind: "problem", status: 502, words: UPLOAD_WORDS.failed };
-  }
-  const path = v1("investigations", caseId, "ingest", "source-files");
+  // The person's token is asked for in `open`, once the form's token has been checked (review M2): never before, so that a forgery
+  // makes no exchange with the identity provider.
+  const path = v1("datasets", datasetId, "ingest", "source-files");
   const base = new URL(forward.conduitUrl);
   const transport = base.protocol === "https:" ? httpsRequest : httpRequest;
   let upstream: ClientRequest | undefined;
   let answered = false;
   let settle: (answer: Answer) => void = () => undefined;
   const answer = new Promise<Answer>((resolve) => (settle = resolve));
-  const open = (method: "POST" | "PUT", query: string): ClientRequest => {
+  const open = async (method: "POST" | "PUT", query: string): Promise<ClientRequest> => {
+    const token = await accessTokenFor(auth);
     const created = transport({
       hostname: base.hostname.replace(/^\[|\]$/g, ""),
       port: base.port || undefined,
@@ -128,21 +123,30 @@ export async function uploadPost(req: Request, res: Response, caseId: string, ba
     return created;
   };
   const declaredRaw = req.headers["content-length"];
-  const outcome = await translateFormUpload({
-    path,
-    method: req.method,
-    contentType: req.headers["content-type"],
-    declared: declaredRaw !== undefined && /^\d+$/.test(declaredRaw) ? Number(declaredRaw) : undefined,
-    pending: csrfDeferred(req),
-    csrfToken: auth.csrfToken,
-    maxBytes: forward.uploadMaxBytes,
-    tooLarge: UPLOAD_WORDS.tooLarge,
-    body: () => untilStalled(req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>, settings.bodyStallMs),
-    // The form has no field of its own beyond the token: any other is a form this page did not draw.
-    beforeFile: (fields) => ([...fields.keys()].length > 0 ? new MultipartRefusal(422, FORM_UPLOAD_WORDS.unreadable) : undefined),
-    open,
-    settled: () => answered,
-  });
+  let outcome: Awaited<ReturnType<typeof translateFormUpload>>;
+  try {
+    outcome = await translateFormUpload({
+      path,
+      method: req.method,
+      contentType: req.headers["content-type"],
+      declared: declaredRaw !== undefined && /^\d+$/.test(declaredRaw) ? Number(declaredRaw) : undefined,
+      pending: csrfDeferred(req),
+      session: auth,
+      maxBytes: forward.uploadMaxBytes,
+      tooLarge: UPLOAD_WORDS.tooLarge,
+      body: () => untilStalled(req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>, settings.bodyStallMs),
+      // The form has no field of its own beyond the token: any other is a form this page did not draw.
+      beforeFile: (fields) => ([...fields.keys()].length > 0 ? new MultipartRefusal(422, FORM_UPLOAD_WORDS.unreadable) : undefined),
+      open,
+      settled: () => answered,
+    });
+  } catch (error) {
+    // The person's token, asked for once the form's was checked, could not be had.
+    upstream?.destroy();
+    if (error instanceof SessionEnded) throw error;
+    drain(req);
+    return { kind: "problem", status: 502, words: UPLOAD_WORDS.failed };
+  }
   if (outcome.kind !== "sent") {
     upstream?.destroy();
     if (outcome.kind === "gone") return { kind: "done" };
@@ -171,7 +175,7 @@ export async function uploadPost(req: Request, res: Response, caseId: string, ba
   if (got.status === 401 || got.status === 403 || got.status === 404) return { kind: "refused", status: got.status };
   const said = got.json as { source_location?: unknown; name?: unknown; detail?: unknown; error?: unknown } | undefined;
   if (got.status === 201 && typeof said?.source_location === "string") {
-    req.session.connectChosen = { caseId, location: said.source_location, name: typeof said.name === "string" ? said.name : said.source_location };
+    req.session.connectChosen = { datasetId, location: said.source_location, name: typeof said.name === "string" ? said.name : said.source_location };
     res.redirect(303, back);
     return { kind: "done" };
   }

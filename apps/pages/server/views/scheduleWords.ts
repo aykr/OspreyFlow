@@ -103,6 +103,8 @@ export const asKind = (value: string | undefined): ScheduleKind | null => (value
 export const kindLabel = (kind: ScheduleKind): string => SCHEDULE_KINDS.find((k) => k.id === kind)?.label ?? kind;
 
 export const SCHEDULE_WORDS = {
+  /** sol2 004: the way to the pipeline's External orchestration and quota page, which no menu leaf names. */
+  externalLink: "Let an outside orchestrator start runs (External orchestration and quota)",
   heading: "Schedule",
   legend: "Run on a schedule",
   minute: "Minutes past the hour",

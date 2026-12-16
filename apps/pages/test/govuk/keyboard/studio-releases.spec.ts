@@ -1,5 +1,5 @@
 // Studio › Releases on the GOV.UK tree by keyboard, with scripts on (slice GS3; `CLAUDE.md` rule 13; ADR-152 decision 12; scenario
-// SK1 to SK4): the Default tree's walk (`apps/pages/keyboard/studio-releases.spec.ts`) on the GOV.UK service, OSPREY_PAGES_TREE: "govuk",
+// SK1 to SK3): the Default tree's walk (`apps/pages/keyboard/studio-releases.spec.ts`) on the GOV.UK service, OSPREY_PAGES_TREE: "govuk",
 // started by `../studioServer.ts`. No `.click()`: a control is reached by Tab or focused and pressed. A folder is chosen in the
 // system's picker, which the page cannot drive, so its files are set on the input as the picker sets them; every step after is the
 // keyboard's. `../scripts-off/studio-releases.spec.ts` is the same with scripts off, where Enter on Read the folder and Switch dataset
@@ -79,32 +79,16 @@ test.describe("Releases on the GOV.UK tree by keyboard", () => {
     );
   });
 
-  test("SK4: the help opens by keyboard and what was typed in the export form is still there", async ({ page }) => {
-    await withStudio(assets, async (base) => {
-      await openReleases(page, base);
-      const name = page.getByLabel("Release name");
-      await name.focus();
-      await page.keyboard.press("ControlOrMeta+a");
-      await page.keyboard.type("typed-before-help");
-      const help = page.locator("#studio-help > summary");
-      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-      await tabTo(page, help);
-      await page.keyboard.press("Enter");
-      await expect(page.locator("#studio-help")).toHaveAttribute("open", "");
-      await expect(page.locator("#studio-help").getByText("data_engineer")).toBeVisible();
-      await expect(name).toHaveValue("typed-before-help");
-      expect(page.url()).toContain("/studio/releases");
-    });
-  });
+  // SK4 (izi 060): removed, as GM4 is: the help has no form beside it now.
 
-  test("the Releases tab is the GOV.UK page, marked, and the reminder goes to the proposed link types' page (slice IS2d)", async ({ page }) => {
+  test("the Publish and export leaf is the GOV.UK page, marked, and the reminder goes to the proposed link types' page (slice IS2d)", async ({ page }) => {
     await withStudio(assets, async (base) => {
       await openReleases(page, base);
-      await expect(page.getByRole("link", { name: "5 Releases" })).toHaveAttribute("aria-current", "page");
-      const reminder = page.getByRole("link", { name: "2 proposed link types wait for you on the Model tab." });
+      await expect(page.getByRole("navigation", { name: "Load data's pages" }).locator('[aria-current="page"]')).toHaveText("Publish and export");
+      const reminder = page.getByRole("link", { name: "2 proposed link types wait for you in Proposals and versions." });
       await tabTo(page, reminder);
       await page.keyboard.press("Enter");
-      await page.waitForURL(`${base}/studio/model/proposals?case=case-harbour`);
+      await page.waitForURL(`${base}/studio/model/proposals?dataset=harbour-extract`);
       // A page of this tree: the workspace is asked nothing.
       expect(await page.evaluate(() => sessionStorage.getItem("osprey.needsYou.opening"))).toBeNull();
       expect(DATASET).toBe("harbour-extract");

@@ -6,6 +6,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { buildScratchAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
+import { expectGraphIsTheCasesNotFound } from "./graphNotFound.js";
 import { DEPOT, DEPOT_WORLD } from "./inspectorWorld.js";
 import { CASE, LIVE_PATH, READY, edgeOf, nodeOf, openLive, withLive } from "./liveGraphServer.js";
 
@@ -28,7 +29,7 @@ async function live(page: Page, base: string, path = LIVE_PATH): Promise<void> {
 }
 
 test.describe("the inspector on the live graph", () => {
-  test("IN1 (module): the focused item's name, type, marking, properties and links by type; no internal reference", async ({ page }) => {
+  test("IN1 (module): the focused item's name, type, marking, properties and each link by its type and the item at its other end; no internal reference", async ({ page }) => {
     await withLive(
       assets,
       async ({ base, inspectorCalls }) => {
@@ -36,15 +37,18 @@ test.describe("the inspector on the live graph", () => {
         await expect(box(page)).toHaveAttribute("data-inspector-shown", "node");
         await page.keyboard.press("Control+Shift+ArrowRight");
         await page.keyboard.press("Control+Shift+ArrowRight");
-        await expect(page.locator("#inspector-heading")).toHaveText("Harbour Freight Ltd, Organisation");
+        await expect(page.locator("#inspector-heading")).toHaveText("Organisation: Harbour Freight Ltd");
         await expect(part(page, "details")).toContainText("Marking");
         await expect(part(page, "details")).toContainText("OFFICIAL");
         await expect(part(page, "details")).toContainText("Registered number");
         await expect(part(page, "details")).not.toContainText("Site ref");
         await expect(part(page, "details")).not.toContainText("depot:north:7");
-        await expect(part(page, "links")).toContainText("Owns: 1");
-        await expect(part(page, "links")).toContainText("Seen at: 1");
-        // Who shares its contacts is asked per type, only when asked: no read at selection.
+        // PV-GRAPH item 5: each link named by its type and the item at its other end, under "Links in this case (n)".
+        await expect(part(page, "links").getByRole("heading", { level: 3 })).toHaveText("Links in this case (2)");
+        await expect(part(page, "links").locator("li")).toHaveText(["Owns: White van", "Seen at: orders@harbour-freight.example"]);
+        // Who shares its contacts is asked per type, only when asked: no read at selection. N3 (0.7.5): its part is a fold, closed at first.
+        await expect(part(page, "contacts")).toHaveJSProperty("open", false);
+        await part(page, "contacts").locator("summary").click();
         await expect(part(page, "contacts").getByRole("button", { name: "Ask who shares contacts by Owns" })).toBeVisible();
         expect(inspectorCalls).toEqual([]);
         await part(page, "contacts").getByRole("button", { name: "Ask who shares contacts by Owns" }).click();
@@ -65,7 +69,8 @@ test.describe("the inspector on the live graph", () => {
         await live(page, base);
         await page.keyboard.press("Control+Shift+ArrowRight");
         await page.keyboard.press("Control+Shift+ArrowRight");
-        await expect(page.locator("#inspector-heading")).toHaveText("Harbour Freight Ltd, Organisation");
+        await expect(page.locator("#inspector-heading")).toHaveText("Organisation: Harbour Freight Ltd");
+        await part(page, "contacts").locator("summary").click();
         await part(page, "contacts").getByRole("button", { name: "Ask who shares contacts by Owns" }).focus();
         // An item elsewhere arrives: the panel's words are the same, so nothing in it is drawn again.
         push({ op: "add", nodes: [nodeOf("far", "Location", { name: "North yard" })], edges: [] });
@@ -73,7 +78,8 @@ test.describe("the inspector on the live graph", () => {
         await expect(part(page, "contacts").getByRole("button", { name: "Ask who shares contacts by Owns" })).toBeFocused();
         // A link to the supplier arrives: its links are counted again, and focus is found again on the same control.
         push({ op: "add", nodes: [], edges: [{ ...edgeOf("link-n", "far", "sup"), type: "SEEN_AT" }] });
-        await expect(part(page, "links")).toContainText("Seen at: 2");
+        await expect(part(page, "links").getByRole("heading", { level: 3 })).toHaveText("Links in this case (3)");
+        await expect(part(page, "links")).toContainText("Seen at: North yard");
         await expect(part(page, "contacts").getByRole("button", { name: "Ask who shares contacts by Owns" })).toBeFocused();
       },
       { snapshots: [DEPOT], inspector: DEPOT_WORLD },
@@ -106,6 +112,9 @@ test.describe("the inspector on the live graph", () => {
       async ({ base }) => {
         await openLive(page, base, `${LIVE_PATH}&link=link-h`);
         await expect(page.locator(READY)).toHaveCount(1);
+        // N3 (0.7.5): the folds are closed at first; each is opened, so the words compared are the parts' own.
+        const openAll = (): Promise<void> => page.locator("#inspector details.inspector__part").evaluateAll((els) => els.forEach((e) => ((e as HTMLDetailsElement).open = true)));
+        await openAll();
         const server: Record<string, string> = {};
         for (const id of ["history", "events", "notes", "left-out"]) server[id] = await part(page, id).innerText();
         expect(server["events"]).toContain("Emails 1 to 50 of 312");
@@ -113,6 +122,7 @@ test.describe("the inspector on the live graph", () => {
         await page.keyboard.press("l");
         await expect(part(page, "details")).toContainText("Communicated with");
         await expect(part(page, "events")).toContainText("Emails 1 to 50 of 312");
+        await openAll();
         await expect(part(page, "notes")).toContainText("Delivery came late twice.");
         for (const id of ["history", "events", "notes", "left-out"]) expect(await part(page, id).innerText(), id).toBe(server[id]);
         await expect(part(page, "details")).toContainText("orders@harbour-freight.example");
@@ -138,18 +148,31 @@ test.describe("the inspector on the live graph", () => {
     );
   });
 
-  test("IN11 (module): with no INVESTIGATE every read could not be read, and nothing of the refusal is said", async ({ page }) => {
+  test("IN11: with no INVESTIGATE the graph is the case's 404 page (R151): no inspector is drawn and none of its reads is made", async ({ page }) => {
     await withLive(
       assets,
-      async ({ base }) => {
+      async (server) => {
+        await expectGraphIsTheCasesNotFound(page, server);
+      },
+      { snapshots: [DEPOT], inspector: DEPOT_WORLD, rights: [] },
+    );
+  });
+
+  test("IN11 (module): INVESTIGATE taken away after the page was read: every read could not be read, and nothing of the refusal is said", async ({ page }) => {
+    await withLive(
+      assets,
+      async ({ base, inspectorCalls }) => {
         await live(page, base);
         await page.keyboard.press("l");
         await expect(part(page, "history")).toContainText("History could not be read.");
         await expect(part(page, "events")).toContainText("Emails could not be read.");
         await expect(part(page, "notes")).toContainText("Notes could not be read.");
         await expect(box(page)).not.toContainText(/right|investigate/i);
+        // Each read was asked, as the person, and refused by the route (not withheld by the page).
+        expect(inspectorCalls.length).toBeGreaterThan(0);
       },
-      { snapshots: [DEPOT], inspector: DEPOT_WORLD, rights: [] },
+      // The pages' own read of the rights says investigate (read when the page was drawn); the inspector's routes no longer grant it.
+      { snapshots: [DEPOT], inspector: DEPOT_WORLD, rightsByReader: [["investigate"]], rights: [] },
     );
   });
 

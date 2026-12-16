@@ -3,12 +3,11 @@
   "analyst": {
    "rights": [
     "add_ingest_files",
+    "add_site_plans",
     "ask_model",
     "confirm_inferred",
     "create_case",
-    "decide_held_rows",
     "deploy_rules",
-    "draw_on_boards",
     "edit_graph",
     "export",
     "export_override",
@@ -16,21 +15,20 @@
     "investigate",
     "keep_watches",
     "manage_strength_influencers",
-    "promote_to_dataset",
-    "propose_link_type",
     "propose_types",
     "read_alert_queue",
     "read_data_feeds",
-    "read_held_rows",
     "read_reports",
     "read_rule_audit",
     "record_assessment",
     "remove_case",
     "resolve_entities",
     "run_analysis",
-    "share_case",
+    "submit_data",
     "trace_ownership",
-    "triage_alerts"
+    "triage_alerts",
+    "verify_submitted",
+    "work_cases"
    ],
    "places": [
     "glass",
@@ -55,6 +53,7 @@
    "rights": [
     "accept_types",
     "add_ingest_files",
+    "add_site_plans",
     "create_case",
     "decide_held_rows",
     "deploy_rules",
@@ -63,8 +62,8 @@
     "investigate",
     "load_screening_lists",
     "merge_datasets",
+    "merge_submitted",
     "operate_schedules",
-    "propose_link_type",
     "publish_pipelines",
     "read_alert_queue",
     "read_data_feeds",
@@ -76,8 +75,8 @@
     "run_analysis",
     "run_pipelines",
     "schedule_pipelines",
-    "share_case",
-    "verify_pipelines"
+    "verify_pipelines",
+    "work_cases"
    ],
    "places": [
     "glass",
@@ -121,8 +120,7 @@
     "read_rule_audit",
     "remove_case",
     "revert_loads",
-    "schedule_pipelines",
-    "share_case"
+    "schedule_pipelines"
    ],
    "places": [
     "glass",
@@ -140,6 +138,7 @@
   "reports_viewer": {
    "rights": [
     "read_alert_queue",
+    "read_cases",
     "read_data_feeds",
     "read_report_feed",
     "read_reports"
@@ -167,6 +166,15 @@
    "places": [],
    "answered_hidden": []
   },
+  "right:add_site_plans": {
+   "rights": [
+    "add_site_plans"
+   ],
+   "places": [
+    "glass"
+   ],
+   "answered_hidden": []
+  },
   "right:administer_system": {
    "rights": [
     "administer_system"
@@ -180,9 +188,7 @@
    "rights": [
     "ask_model"
    ],
-   "places": [
-    "glass"
-   ],
+   "places": [],
    "answered_hidden": []
   },
   "right:author_rules": {
@@ -196,9 +202,7 @@
    "rights": [
     "confirm_inferred"
    ],
-   "places": [
-    "glass"
-   ],
+   "places": [],
    "answered_hidden": []
   },
   "right:create_case": {
@@ -215,7 +219,9 @@
     "decide_held_rows"
    ],
    "places": [],
-   "answered_hidden": []
+   "answered_hidden": [
+    "reject_held_rows"
+   ]
   },
   "right:deploy_rules": {
    "rights": [
@@ -224,20 +230,11 @@
    "places": [],
    "answered_hidden": []
   },
-  "right:draw_on_boards": {
-   "rights": [
-    "draw_on_boards"
-   ],
-   "places": [],
-   "answered_hidden": []
-  },
   "right:edit_graph": {
    "rights": [
     "edit_graph"
    ],
-   "places": [
-    "glass"
-   ],
+   "places": [],
    "answered_hidden": []
   },
   "right:edit_pipelines": {
@@ -271,9 +268,7 @@
    "rights": [
     "export"
    ],
-   "places": [
-    "glass"
-   ],
+   "places": [],
    "answered_hidden": []
   },
   "right:export_override": {
@@ -287,9 +282,7 @@
    "rights": [
     "extract_files"
    ],
-   "places": [
-    "glass"
-   ],
+   "places": [],
    "answered_hidden": []
   },
   "right:investigate": {
@@ -342,6 +335,9 @@
    ],
    "places": [],
    "answered_hidden": [
+    "admin_remove_site_plan_route",
+    "admin_site_plans_route",
+    "maps_admin_add_approved_route",
     "maps_admin_add_provider_route",
     "maps_admin_areas_route",
     "maps_admin_default_route",
@@ -362,6 +358,7 @@
    "places": [],
    "answered_hidden": [
     "models_admin_add_checked_route",
+    "models_admin_ask_route",
     "models_admin_cancel_check_route",
     "models_admin_check_route",
     "models_admin_defaults_route",
@@ -379,6 +376,13 @@
   "right:manage_ontology": {
    "rights": [
     "manage_ontology"
+   ],
+   "places": [],
+   "answered_hidden": []
+  },
+  "right:manage_organisation": {
+   "rights": [
+    "manage_organisation"
    ],
    "places": [],
    "answered_hidden": []
@@ -413,6 +417,17 @@
     "merge_drawn_dataset"
    ]
   },
+  "right:merge_submitted": {
+   "rights": [
+    "merge_submitted"
+   ],
+   "places": [],
+   "answered_hidden": [
+    "merge_submitted_route",
+    "reject_queued_submission_route",
+    "submissions_queue_route"
+   ]
+  },
   "right:operate_schedules": {
    "rights": [
     "operate_schedules"
@@ -422,27 +437,11 @@
    ],
    "answered_hidden": []
   },
-  "right:promote_to_dataset": {
-   "rights": [
-    "promote_to_dataset"
-   ],
-   "places": [],
-   "answered_hidden": []
-  },
-  "right:propose_link_type": {
-   "rights": [
-    "propose_link_type"
-   ],
-   "places": [],
-   "answered_hidden": []
-  },
   "right:propose_types": {
    "rights": [
     "propose_types"
    ],
-   "places": [
-    "glass"
-   ],
+   "places": [],
    "answered_hidden": []
   },
   "right:publish_pipelines": {
@@ -472,6 +471,13 @@
    ],
    "answered_hidden": []
   },
+  "right:read_cases": {
+   "rights": [
+    "read_cases"
+   ],
+   "places": [],
+   "answered_hidden": []
+  },
   "right:read_data_feeds": {
    "rights": [
     "read_data_feeds"
@@ -493,7 +499,9 @@
     "read_held_rows"
    ],
    "places": [],
-   "answered_hidden": []
+   "answered_hidden": [
+    "list_held_rows"
+   ]
   },
   "right:read_report_feed": {
    "rights": [
@@ -520,13 +528,18 @@
    "places": [],
    "answered_hidden": []
   },
+  "right:read_store_commands": {
+   "rights": [
+    "read_store_commands"
+   ],
+   "places": [],
+   "answered_hidden": []
+  },
   "right:record_assessment": {
    "rights": [
     "record_assessment"
    ],
-   "places": [
-    "glass"
-   ],
+   "places": [],
    "answered_hidden": []
   },
   "right:remove_case": {
@@ -597,22 +610,18 @@
     "read_pipeline_owned_externally"
    ]
   },
-  "right:share_case": {
+  "right:submit_data": {
    "rights": [
-    "share_case"
+    "submit_data"
    ],
-   "places": [
-    "glass"
-   ],
+   "places": [],
    "answered_hidden": []
   },
   "right:trace_ownership": {
    "rights": [
     "trace_ownership"
    ],
-   "places": [
-    "glass"
-   ],
+   "places": [],
    "answered_hidden": []
   },
   "right:triage_alerts": {
@@ -631,6 +640,22 @@
     "preview_studio_recipe_graph",
     "verify_studio_recipe"
    ]
+  },
+  "right:verify_submitted": {
+   "rights": [
+    "verify_submitted"
+   ],
+   "places": [],
+   "answered_hidden": []
+  },
+  "right:work_cases": {
+   "rights": [
+    "work_cases"
+   ],
+   "places": [
+    "glass"
+   ],
+   "answered_hidden": []
   },
   "right:write_sql_transforms": {
    "rights": [
@@ -684,13 +709,13 @@
    "rights": [
     "accept_types",
     "add_ingest_files",
+    "add_site_plans",
     "ask_model",
     "author_rules",
     "confirm_inferred",
     "create_case",
     "decide_held_rows",
     "deploy_rules",
-    "draw_on_boards",
     "edit_graph",
     "edit_pipelines",
     "edit_target_model",
@@ -702,9 +727,8 @@
     "load_screening_lists",
     "manage_strength_influencers",
     "merge_datasets",
+    "merge_submitted",
     "operate_schedules",
-    "promote_to_dataset",
-    "propose_link_type",
     "propose_types",
     "publish_pipelines",
     "read_alert_queue",
@@ -720,10 +744,12 @@
     "run_analysis",
     "run_pipelines",
     "schedule_pipelines",
-    "share_case",
+    "submit_data",
     "trace_ownership",
     "triage_alerts",
-    "verify_pipelines"
+    "verify_pipelines",
+    "verify_submitted",
+    "work_cases"
    ],
    "places": [
     "glass",

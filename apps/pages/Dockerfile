@@ -22,8 +22,6 @@ WORKDIR /app
 # The npm workspace root and every workspace's manifest: `npm ci` checks the lockfile against all of
 # them, and this layer caches across source-only changes.
 COPY package.json package-lock.json ./
-COPY apps/workspace/package.json ./apps/workspace/
-COPY apps/harness/package.json ./apps/harness/
 COPY apps/pages/package.json ./apps/pages/
 COPY packages/glass-shared/package.json ./packages/glass-shared/
 RUN npm ci --workspace apps/pages
@@ -35,10 +33,12 @@ RUN npm ci --workspace apps/pages
 COPY packages/design ./packages/design
 COPY packages/glass-shared/src ./packages/glass-shared/src
 COPY packages/schemas/generated ./packages/schemas/generated
-# The GOV.UK sign-in page's assets (slice SA1): the theme's builder and the workspace's stylesheet rules it imports.
+# The GOV.UK theme (slice SA1; 0.7.5, F4): the sign-in page's assets, the stylesheet rules they use (govukCss.mjs) and the
+# design-system pack (its frame, its components and its build step).
 COPY packages/themes ./packages/themes
-COPY apps/workspace/scripts/sync_govuk_assets.mjs ./apps/workspace/scripts/sync_govuk_assets.mjs
 COPY apps/pages ./apps/pages
+# The demo guide's walkthrough pictures (scenario WK), copied beside the compiled service by the build; nothing else of `docs/`.
+COPY docs/images ./docs/images
 # The GOV.UK identity (slice GF2; ADR-152 decision 14, invariant I9; the owner's O-F2 (a), PL7c's rule for the workspace applied
 # here): the crown, the GOV.UK logotype and GDS Transport are written into `dist/govuk-identity` only when the deployment's switch
 # is on (`harness/render.py` passes `--build-arg OSPREY_GOVUK_IDENTITY=1` then, and tags the image `-govuk`). Empty by default:
@@ -51,8 +51,6 @@ FROM node:22-slim AS runtime-deps
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-COPY apps/workspace/package.json ./apps/workspace/
-COPY apps/harness/package.json ./apps/harness/
 COPY apps/pages/package.json ./apps/pages/
 COPY packages/glass-shared/package.json ./packages/glass-shared/
 # `govuk-frontend` is a build-time package of this service and not installed here; its fonts and images are removed besides, in
@@ -60,12 +58,32 @@ COPY packages/glass-shared/package.json ./packages/glass-shared/
 RUN npm ci --omit=dev --workspace apps/pages && npm cache clean --force \
     && rm -rf node_modules/govuk-frontend/dist/govuk/assets
 
+# Debian's CA bundle, read by the run-time stage's apt over HTTPS and never copied into it (lane APT).
+FROM python:3.12-slim AS debian-trust
+
 FROM node:22-slim
 
 # The day's stamp (`harness/upgrade_stamp.py`): every build passes today's date, so this upgrade's
 # layer is made again each day and a builder's cached copy cannot keep the distribution's old fixes.
 ARG OSPREY_UPGRADE_STAMP=
-RUN echo "distribution fixes as of ${OSPREY_UPGRADE_STAMP:-an unstamped build}" && apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+# Debian over HTTPS, and a failed fetch is an error (release gate B3b, 4 December 2026): `apt-get
+# update` only warns when it cannot reach an index, so on a builder that refuses outbound HTTP every
+# upgrade below ran on the image's old lists and upgraded nothing, in silence. node:22-slim carries no CA bundle,
+# so this step reads Debian's (`debian-trust`) through a bind mount, and none is left in the image.
+RUN --mount=type=bind,from=debian-trust,source=/etc/ssl/certs/ca-certificates.crt,target=/etc/ssl/certs/ca-certificates.crt \
+    echo "distribution fixes as of ${OSPREY_UPGRADE_STAMP:-an unstamped build}" \
+    && sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update --error-on=any && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+
+# No npm at run time: the service and its health check run `node` alone, and the base image's npm (with
+# npx and corepack) carried every HIGH and CRITICAL advisory the image's first scan found, in npm's own
+# packages (CI run 46920687213). `test_pages_image_ships_no_npm.py` holds this stage to it.
+RUN rm -rf \
+      /usr/local/lib/node_modules/npm \
+      /usr/local/lib/node_modules/corepack \
+      /usr/local/bin/npm \
+      /usr/local/bin/npx \
+      /usr/local/bin/corepack
 
 ENV NODE_ENV=production
 WORKDIR /app

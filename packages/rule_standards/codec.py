@@ -102,7 +102,7 @@ _ALLOWED: dict[str, frozenset[str]] = {
         "osprey:limits": ("budgetMs", "maxMatches"),
         "osprey:raise": ("severity", "team", "teamId", "scope"),
         "osprey:subject": ("type",),
-        "osprey:relationship": ("kind", "linkType", "otherType", "steps", "minScore"),
+        "osprey:relationship": ("kind", "linkType", "otherType", "steps", "minScore", "listId"),
         "osprey:frequency": ("kind", "linkType", "atLeast", "withinDays", "amountProperty", "over"),
         "osprey:strength": ("kind", "linkType", "otherType", "reaches", "scale", "scope"),
         "osprey:area": ("name",),
@@ -266,6 +266,9 @@ def _when_words(sentence: Mapping[str, Any]) -> str:
         return "As data loads, before commit"
     if runs == "post_commit":
         return "As data loads, after commit"
+    if runs == "list_refresh":
+        # No schedule: it runs when the screening list it names refreshes (ADR-146 decision 3).
+        return "When its screening list refreshes"
     schedule = sentence["schedule"]
     days = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
     when = "Every day" if schedule["every"] == "daily" else f"Every {days[schedule['weekday'] - 1]}"

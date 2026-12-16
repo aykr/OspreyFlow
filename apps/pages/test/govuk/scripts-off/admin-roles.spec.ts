@@ -11,6 +11,7 @@ import { main } from "../../../server/start.js";
 import type { Running } from "../../../server/start.js";
 import { generateSecret } from "../../support/secret.js";
 import { bearer } from "../../support/studioWorld.js";
+import { focusThenEnter } from "../focusThenEnter.js";
 
 test.use({ javaScriptEnabled: false });
 
@@ -69,69 +70,61 @@ async function withRoles(run: (base: string) => Promise<void>): Promise<void> {
 async function openRoles(page: import("@playwright/test").Page, base: string): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
   await page.goto(`${base}/admin?section=roles`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Admin: Roles");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Roles and rights");
 }
 
 test.describe("Admin › Roles with scripts switched off", () => {
   test("AR12: Copy a built-in role by keyboard: the link by Enter, the name typed, Save by Enter, said once", async ({ page }) => {
     await withRoles(async (base) => {
       await openRoles(page, base);
-      await page.getByRole("link", { name: "Copy Analyst into a new role" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Admin: New role");
+      await focusThenEnter(page, page.getByRole("link", { name: "Copy Analyst into a new role" }));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("New role");
       const name = page.getByRole("textbox", { name: "Role name" });
       await name.focus();
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("Southern desk");
-      await page.getByRole("button", { name: "Save" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("status").filter({ hasText: "Southern desk saved as v1." })).toHaveCount(1);
+      await focusThenEnter(page, page.getByRole("button", { name: "Save" }));
+      await expect(page.getByRole("alert").filter({ hasText: "Southern desk saved as v1." })).toHaveCount(1);
     });
   });
 
   test("AR12: New role by keyboard: the link by Enter, the name typed, a right ticked by Space, Save by Enter, said once", async ({ page }) => {
     await withRoles(async (base) => {
       await openRoles(page, base);
-      await page.getByRole("link", { name: "New role", exact: true }).focus();
-      await page.keyboard.press("Enter");
+      await focusThenEnter(page, page.getByRole("link", { name: "New role", exact: true }));
       await page.getByRole("textbox", { name: "Role name" }).focus();
       await page.keyboard.type("Readers");
       const box = page.getByRole("checkbox", { name: "Read reports" });
       await box.focus();
       await page.keyboard.press("Space");
       await expect(box).toBeChecked();
-      await page.getByRole("button", { name: "Save" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("status").filter({ hasText: "Readers saved as v1." })).toHaveCount(1);
+      await focusThenEnter(page, page.getByRole("button", { name: "Save" }));
+      await expect(page.getByRole("alert").filter({ hasText: "Readers saved as v1." })).toHaveCount(1);
     });
   });
 
   test("AR12: Edit a custom role by keyboard: the link by Enter, a right unticked by Space, Save by Enter, its next version said", async ({ page }) => {
     await withRoles(async (base) => {
       await openRoles(page, base);
-      await page.getByRole("link", { name: "Edit Northern desk" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Admin: Edit Northern desk");
+      await focusThenEnter(page, page.getByRole("link", { name: "Edit Northern desk" }));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Edit Northern desk");
       const box = page.getByRole("checkbox", { name: "Read reports" });
       await box.focus();
       await page.keyboard.press("Space");
       await expect(box).not.toBeChecked();
-      await page.getByRole("button", { name: "Save" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("status").filter({ hasText: "Northern desk saved as v3." })).toHaveCount(1);
+      await focusThenEnter(page, page.getByRole("button", { name: "Save" }));
+      await expect(page.getByRole("alert").filter({ hasText: "Northern desk saved as v3." })).toHaveCount(1);
     });
   });
 
   test("AR12: a role's versions by keyboard: the link by Enter, the table, and back by Enter", async ({ page }) => {
     await withRoles(async (base) => {
       await openRoles(page, base);
-      await page.getByRole("link", { name: "Versions of Northern desk" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Admin: Versions of Northern desk");
+      await focusThenEnter(page, page.getByRole("link", { name: "Versions of Northern desk" }));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Versions of Northern desk");
       await expect(page.getByRole("table", { name: "Versions of Northern desk" }).getByRole("rowheader")).toHaveText(["v1", "v2"]);
-      await page.getByRole("link", { name: "Back to Roles" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Admin: Roles");
+      await focusThenEnter(page, page.getByRole("link", { name: "Back to Roles" }));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Roles and rights");
     });
   });
 
@@ -139,15 +132,14 @@ test.describe("Admin › Roles with scripts switched off", () => {
   test("AR22: Make a team by keyboard: the role's page by Enter, the mailbox typed, Make a team by Enter, said once", async ({ page }) => {
     await withRoles(async (base) => {
       await openRoles(page, base);
-      await page.getByRole("link", { name: "Team for Northern desk" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Admin: Northern desk");
+      await focusThenEnter(page, page.getByRole("link", { name: "Team for Northern desk" }));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Northern desk");
       await page.getByRole("textbox", { name: "Team mailbox" }).focus();
       await page.keyboard.type("north@example.org");
       await page.keyboard.press("Tab");
       await expect(page.getByRole("button", { name: "Make a team" })).toBeFocused();
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("status").filter({ hasText: "Made a team." })).toHaveCount(1);
+      await expect(page.getByRole("alert").filter({ hasText: "Made a team." })).toHaveCount(1);
     });
   });
 
@@ -160,9 +152,8 @@ test.describe("Admin › Roles with scripts switched off", () => {
       await ash.focus();
       await page.keyboard.press("ArrowDown");
       await expect(lead.getByRole("radio", { name: "Bo Sample" })).toBeChecked();
-      await page.getByRole("button", { name: "Hand over" }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("status").filter({ hasText: "Lead saved." })).toHaveCount(1);
+      await focusThenEnter(page, page.getByRole("button", { name: "Hand over" }));
+      await expect(page.getByRole("alert").filter({ hasText: "Lead saved." })).toHaveCount(1);
     });
   });
 
@@ -183,7 +174,7 @@ test.describe("Admin › Roles with scripts switched off", () => {
       await page.keyboard.press("Tab");
       await expect(page.getByRole("button", { name: "Save cover" })).toBeFocused();
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("status").filter({ hasText: "Cover saved." })).toHaveCount(1);
+      await expect(page.getByRole("alert").filter({ hasText: "Cover saved." })).toHaveCount(1);
     });
   });
 });

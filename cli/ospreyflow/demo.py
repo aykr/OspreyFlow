@@ -9,9 +9,7 @@ from __future__ import annotations
 import filecmp
 import json
 import shutil
-import tarfile
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
 from pathlib import Path
 
 from .answers import RESOLUTION_OFF_PACKS
@@ -24,7 +22,6 @@ PACK_KEYS = {
     "fixture-corp": "fixture-corp",
     "operation-ledger": "ledger",
     "paysim": "paysim",
-    "enron": "enron",
     "prison-intelligence": "prison-intelligence",
     "prison-intelligence-scale": "prison-intelligence-scale",
     # ADR-138: the synthetic STIX 2.1 intrusion case, the cyber starter's demo.
@@ -41,24 +38,10 @@ RESOLUTION_SWITCH = "OSPREY_POST_INGEST_RESOLUTION"
 PAYSIM_SOURCE_PAGE = "https://www.kaggle.com/datasets/ealaxi/paysim1"
 PAYSIM_FOLDER = "PaySIM_Dataset"
 
-# --- Enron (ADR-114 Amendment 23): real data, downloaded by the person and accepted in words ---
-ENRON_SOURCE_PAGE = "https://www.cs.cmu.edu/~enron/"
-ENRON_FILE = "enron_mail_20150507.tar.gz"
-ENRON_FOLDER = "Enron_Mails"
-#: The May 7, 2015 file's SHA-256 — `scripts.demo_packs.ENRON_SHA256`; a test holds the two equal.
-ENRON_SHA256 = "b3da1b3fe0369ec3140bb4fbce94702c33b7da810ec15d718b3fadf5cd748ca7"
-#: The packs that are real people's data: never added by an install (ADR-114 Amendment 23).
-REAL_DATA_PACKS = ("enron",)
-#: The acceptance record's name and words — `scripts.real_data_acknowledgement`'s own; a test holds
-#: the two equal (the command does not import the checkout's scripts).
-ENRON_RECORD = "ACCEPTED_REAL_DATA.json"
-ENRON_STATEMENT = (
-    "This corpus is real people's email: their names, addresses and private correspondence. No "
-    "licence is stated for it; Carnegie Mellon University distributes it as a resource for "
-    "researchers and asks that you be sensitive to the privacy of the people involved. Your "
-    "organisation needs its own lawful basis to process this personal data. It stays on this "
-    "machine and is never shared by OspreyFlow."
-)
+#: The packs that are real people's data: never added by an install. None: the owner's standing
+#: rule, "Synthetic data only. Never a real dataset, never Enron, on any demo" (12 December 2026,
+#: which removed the Enron pack of ADR-114 Amendment 23).
+REAL_DATA_PACKS: tuple[str, ...] = ()
 
 
 def demo_data_root(product: Path, env: Mapping[str, str], *, home: Path | None = None) -> Path:
@@ -99,82 +82,6 @@ def _place(file: Path, root: Path) -> Path:
     return destination
 
 
-def _unpack_enron(file: Path, root: Path) -> None:
-    """The tarball's `maildir/` becomes `<root>/Enron_Mails/`, unpacked beside it first so a failed
-    unpack leaves nothing half-there. Members are extracted with the `data` filter: nothing outside
-    the folder, no links out, no device files."""
-    staging = root / f".{ENRON_FOLDER}.unpacking"
-    if staging.exists():
-        shutil.rmtree(staging)
-    staging.mkdir(parents=True)
-    with tarfile.open(file, "r:gz") as tar:
-        tar.extractall(staging, filter="data")
-    mail = staging / "maildir"
-    if not mail.is_dir():
-        shutil.rmtree(staging)
-        raise CommandRefused(f"{file.name} holds no maildir/ folder; it is not the Enron corpus.")
-    mail.rename(root / ENRON_FOLDER)
-    shutil.rmtree(staging)
-
-
-def _record_acceptance(folder: Path, source_file: str) -> None:
-    (folder / ENRON_RECORD).write_text(
-        json.dumps(
-            {
-                "dataset": "enron",
-                "accepted": True,
-                "accepted_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "source_file": source_file,
-                "sha256": ENRON_SHA256 if source_file else "",
-                "statement": ENRON_STATEMENT,
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-
-
-def _enron(
-    product: Path,
-    run: Runner,
-    root: Path,
-    file: Path | None,
-    ask: Callable[[str, str], str] | None,
-    accept_real_data: bool,
-) -> bool:
-    """Checks, explains, asks, unpacks and records; `False` when the person declined."""
-    folder = root / ENRON_FOLDER
-    if file is None and not folder.is_dir():
-        raise CommandRefused(
-            f"The Enron corpus is a download you make yourself: get {ENRON_FILE} from "
-            f"{ENRON_SOURCE_PAGE} and pass it with --file PATH. It is real people's email; "
-            "OspreyFlow never carries it."
-        )
-    if file is not None:
-        file = file.expanduser()
-        verify = [*python_for(product), "-m", "scripts.demo_packs", "verify", "enron", str(file)]
-        code = run(verify, cwd=product)
-        if code != 0:
-            raise StepFailed("check the Enron file", code)
-    print()
-    print("The Enron email corpus is REAL DATA.")
-    print(ENRON_STATEMENT)
-    print(f"Its source and terms: {ENRON_SOURCE_PAGE}")
-    if accept_real_data:
-        print("You accepted with --accept-real-data.")
-    else:
-        answer = ask("Type yes to accept this and add it", "no") if ask else "no"
-        if answer.strip().lower() != "yes":
-            print("Nothing was added.")
-            return False
-    if file is not None and not folder.is_dir():
-        print(f"Unpacking {file.name} into {folder} …")
-        _unpack_enron(file, root)
-    _record_acceptance(folder, file.name if file is not None else "")
-    return True
-
-
 def add_pack(
     product: Path,
     run: Runner,
@@ -189,16 +96,36 @@ def add_pack(
     deployment: Path | None = None,
     settings: Path | None = None,
     apply_command: str = "ospreyflow apply",
+    complete: bool = False,
+    examples_only: bool = False,
 ) -> None:
-    """Seed `pack` into its own case. `case_domains` (a starter's, ADR-138) are the domain packs the
-    case is set to while nobody has chosen; `deployment_env` points the seed at a deployment kept
-    by name (`OSPREYFLOW_DEPLOYMENT_DIR`). `deployment` is that deployment's folder, `settings` the
+    """Seed `pack` into its own case. `complete` (prison-intelligence alone) adds its worked
+    examples through the routes as the demo personas (`seed_internal --complete`).
+    `case_domains` (a starter's, ADR-138) are the domain packs the case is set to while nobody has
+    chosen; `deployment_env` points the seed at a deployment kept by name
+    (`OSPREYFLOW_DEPLOYMENT_DIR`). `deployment` is that deployment's folder, `settings` the
     `osprey.yaml` that `apply_command` applies. Raises `CommandRefused` before anything starts when
     the request cannot be honoured, and `StepFailed` when a step it ran exits non-zero."""
     if pack not in PACK_KEYS:
         raise CommandRefused(
             f"There is no demo pack called '{pack}'. The packs are: {', '.join(PACK_KEYS)}."
         )
+    if (complete or examples_only) and pack != "prison-intelligence":
+        raise CommandRefused(
+            f"{'--complete' if complete else '--examples-only'} is only built for the "
+            "prison-intelligence pack."
+        )
+    if examples_only:
+        code = run(
+            [*python_for(product), "-m", "scripts.seed_internal", PACK_KEYS[pack],
+             "--examples-only"],
+            env={"OSPREYFLOW_DEMO_DATA": str(demo_data_root(product, env)),
+                 **(deployment_env or {})},
+            cwd=product,
+        )
+        if code != 0:
+            raise StepFailed(f"play the {pack} demo pack's examples", code)
+        return
     if pack in RESOLUTION_OFF_PACKS and deployment is not None:
         _require_resolution_off(deployment, settings, apply_command)
     python = python_for(product)
@@ -215,11 +142,10 @@ def add_pack(
         if code != 0:
             raise StepFailed("check the PaySim file", code)
         _place(file, root)
-    if pack == "enron" and not _enron(product, run, root, file, ask, accept_real_data):
-        return
     domains = ["--case-domains", ",".join(case_domains)] if case_domains is not None else []
     code = run(
-        [*python, "-m", "scripts.seed_internal", PACK_KEYS[pack], "--stop-api", *domains],
+        [*python, "-m", "scripts.seed_internal", PACK_KEYS[pack], "--stop-api", *domains,
+         *(["--complete"] if complete else [])],
         env={"OSPREYFLOW_DEMO_DATA": str(root), **(deployment_env or {})},
         cwd=product,
     )
@@ -260,8 +186,8 @@ def _require_resolution_off(deployment: Path, settings: Path | None, apply_comma
 
 # --- A public dataset of the administrator's choosing (ADR-138 decision 3) --------------------
 
-#: The words a public dataset holding real personal data is accepted with: Enron's path, for any
-#: dataset whose manifest says so (rule 9; ADR-035 §C3).
+#: The words a public dataset holding real personal data is accepted with, for any dataset whose
+#: manifest says so (rule 9; ADR-035 §C3).
 PUBLIC_REAL_DATA_STATEMENT = (
     "Its manifest says this dataset holds REAL personal data: real people's names and details. "
     "Your organisation needs its own lawful basis to process it. It stays on this machine and is "

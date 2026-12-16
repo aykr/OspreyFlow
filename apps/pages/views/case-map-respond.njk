@@ -1,0 +1,40 @@
+{#- The case map that responds (0.7.5 batch 7, piece 3; R31; the owner on batch 6's map: "looks very bland" and "not responsive"), now the
+    side column's Layers and Keys panes (0.7.5 group 3; the binding prototype's seven tabs). Included by `case-map.njk` in the side panel;
+    draws `view.parts.respond` (`server/caseMapRespond.ts`). The place's detail is drawn in the Places pane, above its table, where the
+    page puts it, so it is whole with scripts off; the module no longer moves it.
+    The key (part 8): each type on the map with its shape in words (colour is never the only signal), how links, shapes and groups are
+    drawn, and whether places are sized by their events.
+    The layer switches (part 5): the pack's checkboxes, one for each layer the map has; each changes the map at once and nothing reloads
+    (`modules/map/caseMapRespond.ts`), and the line under them says what is shown. Both need the map, which needs a script: drawn
+    hidden, shown by the map module once there is a map, and with scripts off the pane says so (`noscript`). -#}
+{% from "ui/checkboxes.njk" import checkboxes %}
+{% from "ui/table.njk" import table %}
+{% set rp = view.parts.respond %}
+{% set kt = tabsWords.keysTable %}
+<div class="case-map-pane" id="case-map-pane-layers" data-pane="layers"{% if view.tabs.open != "layers" %} hidden{% endif %}>
+<h2 id="case-map-layers-heading">{{ tabsWords.headings.layers }}</h2>
+<noscript><p>{{ tabsWords.needsScript }}</p></noscript>
+<div class="case-map-siteplan" id="case-map-siteplan">
+<h3>{{ tabsWords.sitePlan.heading }}</h3>
+{% if view.sitePlan %}<p>{{ tabsWords.sitePlan.drawn(view.sitePlan.label) }} <a href="{{ view.sitePlan.page }}" id="case-map-siteplan-page">{{ tabsWords.sitePlan.page }}</a></p>
+{% if view.sitePlan.others.length %}<p>{{ tabsWords.sitePlan.others }}:</p><ul>{% for o in view.sitePlan.others %}<li><a href="{{ o.href }}">{{ o.label }}</a></li>{% endfor %}</ul>{% endif %}
+{% else %}<p>{{ tabsWords.sitePlan.says }} <a href="{{ view.maps.href | replace('&tab=map', '') }}">{{ tabsWords.sitePlan.link }}</a></p>{% endif %}
+</div>
+<div class="case-map-respond" id="case-map-side" hidden>
+<div class="case-map-respond__layers" id="case-map-layers-switches">
+{{ checkboxes({ id: "case-map-layers", name: "layer", legend: rp.words.layersLegend, hint: rp.words.layersHint, items: rp.layers, small: true }) }}
+<p id="case-map-layers-shown" aria-live="polite">{{ rp.shown }}</p>
+</div>
+</div>
+</div>
+<div class="case-map-pane" id="case-map-pane-keys" data-pane="keys"{% if view.tabs.open != "keys" %} hidden{% endif %}>
+<h2 id="case-map-keys-heading">{{ tabsWords.headings.keys }}</h2>
+{% set krows = [] %}{% for r in kt.rows %}{% set krows = (krows.push([{ text: r.to }, { text: r.mouse }, { text: r.keyboard }]), krows) %}{% endfor %}
+<div id="case-map-keys-table">{{ table({ caption: kt.caption, head: [{ text: kt.headers.to }, { text: kt.headers.mouse }, { text: kt.headers.keyboard }], rows: krows, firstCellIsHeader: true }) }}</div>
+<noscript><p>{{ tabsWords.needsScript }}</p></noscript>
+<section class="case-map-respond__key" id="case-map-key" aria-labelledby="case-map-key-heading" hidden>
+<h3 id="case-map-key-heading">{{ rp.words.legendHeading }}</h3>
+<ul>{% for line in rp.key.lines %}<li>{{ line }}</li>{% endfor %}</ul>
+<p>{{ rp.key.sizing }}</p>
+</section>
+</div>

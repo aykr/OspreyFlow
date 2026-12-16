@@ -58,17 +58,16 @@ from schemas.promotions import (
     Promotion,
     PromotionCheck,
     PromotionDetails,
-    PromotionSheet,
     SheetItem,
 )
 
 from .board_store import BoardItem
 from .boards import Boards, ItemNotFound
-from .case_views import StoredCaseView
 from .datasets import COMPOSITE, DRAWN, Dataset
 from .document_content import DOCUMENT_TYPE
 from .evidence_brief import display_name
 from .promotion_store import LayerGrant, PromotionRecord, PromotionStore, Status
+from .submissions import promotable
 
 #: The revert command shown to a reader holding `revert_loads` (ADR-127 Amendment 9).
 REVERT_COMMAND = "python -m scripts.revert_promotion {load_id} --reverted-by <your username>"
@@ -443,51 +442,11 @@ class Promotions:
             "promotions and reverted like any load."
         )
 
-    async def _warnings(self, board: StoredCaseView, reader: Principal) -> list[str]:
-        found = await self.boards.suggestions(board, reader)
-        drawn = sorted({s.drawn for s in found.suggestions})
-        if not drawn:
-            return []
-        labels = {
-            n.id: (n.provenance.drawn.label if n.provenance.drawn else n.id)
-            for n in await self.boards.graph.get_nodes(drawn, reader)
-        }
-        return [
-            f"{labels.get(d, 'An item')} looks like a loaded item and has no decision yet: decide "
-            "Same or Not the same on the board first, or promote it as a separate item."
-            for d in drawn
-        ]
-
     # --- the sheet ------------------------------------------------------------------------
 
     async def _seen(self, case_id: str, board_id: str | None, reader: Principal) -> list[_Read]:
         reads = await self._read(await self._pending_items(case_id, board_id), reader)
         return [r for r in reads if r.element is not None]
-
-    async def sheet(self, board: StoredCaseView, reader: Principal) -> PromotionSheet:
-        dataset, refused = await self._target(board.case_id)
-        top = self._top()
-        if dataset is None:
-            return PromotionSheet(
-                board_id=board.id, dataset_id=None, dataset_name=None,
-                highest_marking=self.highest_told(top, reader),
-                policy="author_promotes", items=[], checks=[], recorded_as="", refused=refused,
-            )  # fmt: skip
-        # Rule 3: an item the reader may not see now is not on their sheet, as from every read.
-        reads = await self._seen(board.case_id, board.id, reader)
-        problems = await self._problems(reads, dataset, board.case_id, reader)
-        items = [self._sheet_item(r, problems[r.item.item_id]) for r in reads]
-        return PromotionSheet(
-            board_id=board.id,
-            dataset_id=dataset.id,
-            dataset_name=dataset.name,
-            highest_marking=self.highest_told(self.highest(dataset), reader),
-            policy=dataset.promotion_policy,
-            items=items,
-            checks=self._checks(reads, problems, dataset, reader),
-            warnings=await self._warnings(board, reader),
-            recorded_as=self._recorded_as(dataset, "analyst_promotion"),
-        )
 
     # --- what goes ------------------------------------------------------------------------
 
@@ -572,7 +531,14 @@ class Promotions:
         extra_markings: Sequence[str] = (),
         matches: Sequence[Any] = (),
         copies: Sequence[Any] = (),
+        submitted: bool = False,
     ) -> PromotionRecord:
+        # Every load of the old flow is recorded here (a promotion, a removed case's layer merge,
+        # a drawn dataset's merge), so the owner's Q2 switch is asked here once for all three
+        # (the FS1 recheck, M-1), before anything is recorded. FC11's merge of verified submitted
+        # data (`submitted_merge.py`) is the way the switch sends those items, so it is not asked.
+        if not submitted:
+            await self._older_than_submitted_data(goes)
         if not goes:
             raise PromotionRefused(
                 "nothing_goes", "Nothing ticked can be promoted: see what was left out and why.",
@@ -613,27 +579,27 @@ class Promotions:
         await self.store.add(record, matches=matches, copies=copies)
         return record
 
-    async def promote(
-        self, board: StoredCaseView, ticked: Sequence[str], proposer: Principal
-    ) -> PromotionRecord:
-        """*Promote*: every check again, here (the sheet may have been bypassed); then one load,
-        committed at once or sent for review under the dataset's policy."""
-        dataset, refused = await self._target(board.case_id)
-        if dataset is None:
-            raise PromotionRefused("nothing_to_promote_into", refused or "", status=409)
-        reads = await self._seen(board.case_id, board.id, proposer)
-        problems = await self._problems(reads, dataset, board.case_id, proposer)
-        goes, left = await self._plan(
-            reads, problems, list(dict.fromkeys(ticked)), dataset, proposer
-        )
-        layer = goes[0].item.dataset_id if goes else ""
-        record = await self._record(
-            trigger="analyst_promotion", case_id=board.case_id, board_id=board.id,
-            dataset=dataset, layer_id=layer, proposer=proposer, goes=goes, left=left,
-        )  # fmt: skip
-        if self.commits_at_once(dataset):
-            return await self._commit(record, by=None)
-        return record
+    async def _older_than_submitted_data(self, goes: Sequence[_Read]) -> None:
+        """The owner's Q2, behind one switch (`submissions.promotable`; the FS1 review, M2): with
+        it closed, an item drawn after submitted data began reaches a dataset by *Verify* and
+        *Merge*, never by this flow. Refused before anything is recorded or written."""
+        if self.boards.submissions is None:
+            return
+        for read in goes:
+            # R127 Q4: a picture has no submission of its own; it is its node's to answer for.
+            held_by = read.item
+            if read.item.kind == "picture" and read.item.target is not None:
+                held_by = (
+                    await self.boards.items.by_element(read.item.case_id, read.item.target)
+                    or read.item
+                )
+            if not promotable(await self.boards.submissions.state_of(held_by.item_id)):
+                raise PromotionRefused(
+                    "submit_instead",
+                    f"{self._label(read)} was drawn after submitted data began: it reaches a "
+                    "dataset by Verify and Merge, not by a promotion.",
+                    status=409,
+                )
 
     # --- the checks, each its own call site (rule 15: each plant replaces exactly one) ------
 
@@ -836,6 +802,12 @@ class Promotions:
                 )  # fmt: skip
             raise
         await self.boards.items.mark_promoted(record.case_id, list(record.item_ids), now)
+        if self.boards.submissions is not None:
+            # R94 (the FS1 review, M2): what this load wrote is *Merged* by it, out of the merge
+            # queue, so FC11's merge cannot load it twice. A drawn dataset's merge commits here too.
+            await self.boards.submissions.promoted(
+                list(record.item_ids), by=by or record.proposed_by, promotion_id=record.id
+            )
         if record.grant_id is not None:
             await self.store.close_grant(record.grant_id, now)
         if drawn_merge:
@@ -1219,7 +1191,9 @@ class Promotions:
         # recorded: of two merges through one grant at once, only the one that closed it goes on
         # (the store's conditional close, as a decision's); it is closed to reading the layer
         # through it too, and the reviewer reads as a reviewer does, never through it (the
-        # independent review, blocker 2 and round 2's minor).
+        # independent review, blocker 2 and round 2's minor). The Q2 switch is asked first, so a
+        # merge it refuses leaves the grant open for one it allows (the FS1 recheck, M-1).
+        await self._older_than_submitted_data(goes)
         if not await self.store.close_grant(grant.id, datetime.now(UTC)):
             raise PromotionRefused(
                 "no_open_grant",

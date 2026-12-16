@@ -4,9 +4,11 @@
  * Conduit's own, drawn as sent and never rebuilt; a case is named only where the Conduit says the reader can open it, and its id is never
  * shown. A body that is not a list of packs is not a view (rule 2).
  */
+
+import { SERVICE } from "../serviceName.js";
 export const ADMIN_DEMO_PACKS_WORDS = {
   title: "Admin: Demo packs",
-  lede: "A demo pack is added on the machine OspreyFlow runs on, with the command shown — this page never runs it. Each loads into a case of its own, with whoever adds it as its Author.",
+  lede: `A demo pack is added on the machine ${SERVICE} runs on, with the command shown — this page never runs it. Each loads into a case of its own, with whoever adds it as its Author.`,
   realData: "Real personal data. Real people's email, not made up. The command shows what it is and asks you to accept it before anything is loaded.",
   licence: (licence: string, credit: string | null): string => `Licence: ${licence}${credit ? ` · Credit: ${credit}` : ""}`,
   loaded: (caseName: string): string => `Loaded, in “${caseName}”.`,
@@ -48,7 +50,7 @@ export function packsView(body: unknown): PackView[] | undefined {
       realData: p["real_data"] === true,
       licence: ADMIN_DEMO_PACKS_WORDS.licence(p["licence"], isString(p["attribution"]) ? p["attribution"] : null),
       // Named only where the Conduit says the reader can open the case: naming another would disclose that it exists.
-      loaded: isString(p["loaded_case_id"]) ? { words: ADMIN_DEMO_PACKS_WORDS.loaded(p["case_name"]), href: `/cases?case=${encodeURIComponent(p["loaded_case_id"])}` } : null,
+      loaded: isString(p["loaded_case_id"]) ? { words: ADMIN_DEMO_PACKS_WORDS.loaded(p["case_name"]), href: `/cases/graph?case=${encodeURIComponent(p["loaded_case_id"])}` } : null, // Opening a case opens its graph (R54).
       download: source === null ? null : { href: source, words: ADMIN_DEMO_PACKS_WORDS.download(p["title"].split(" ")[0] ?? p["title"], size, true) },
       command: p["command"],
     });

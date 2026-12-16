@@ -93,7 +93,7 @@ export const CANVAS_ACTIONS = defineActionRegistry("CANVAS_ACTIONS", [
   "enter-expand",
   "backslash-open-menu",
   "menu-item-expand-by-edge-type",
-  "menu-item-manual-link",
+  // `menu-item-manual-link` went to the board as *Same as…* (C-2309).
   "menu-item-manual-split",
   "menu-item-explain-cluster",
   "menu-item-view-messages",
@@ -108,8 +108,10 @@ export const CANVAS_ACTIONS = defineActionRegistry("CANVAS_ACTIONS", [
   "overlay-dismiss-cluster-explain",
   // The pathfinder — the keyboard-walkthrough's own entry drew
   // the line this follows: a further canvas radial-menu item extends this registry rather than
-  // getting its own, the same shape `menu-item-manual-link`/`explain-cluster` already are.
+  // getting its own, the same shape `menu-item-manual-split`/`explain-cluster` already are.
   "menu-item-find-paths",
+  // FC4 (the conductor's ruling C-2135): Provenance in an item's menu opens the item's Provenance page (the GOV.UK live graph's LF0).
+  "menu-item-provenance",
   "path-selector-cycles-highlighted-path",
   "overlay-dismiss-pathfinder-result",
   // A failed `/v1/paths` call is a distinguishable state from a completed zero-result search
@@ -128,10 +130,15 @@ export const CANVAS_ACTIONS = defineActionRegistry("CANVAS_ACTIONS", [
   // was run against it, which is what these entries and their test cases close.
   "delete-removes-selected-nodes",
   "clear-view-by-keyboard",
-  // ADR-144 decision 4 (L3.2b): the selected nodes saved as a private view of the case, from the
-  // selection bar (reached by Tab like Remove from view and Clear) and from a selected node's menu.
-  "save-selected-as-a-view-from-the-selection-bar",
-  "save-selected-as-a-view-from-a-selected-nodes-menu",
+  // The owner's look at the Preview, 6 December 2026, 17:08, item 4: the GOV.UK live graph's toolbar on one row, its less-used tools
+  // (Grid, Show previous positions, Show links among the view, Export the chart, Clear the graph) under More, opened by Enter and
+  // closed by Escape with the focus back on it (`keyboard/live-graph.spec.ts` LA8).
+  "open-and-close-the-toolbars-more-by-keyboard",
+  // FC1 (the owner's R96, the conductor's ruling C-0154, 7 December 2026): a case has no saved views; the
+  // selection is taken off the case by Remove from the case, from the selection bar (reached by Tab like
+  // Clear) and from a selected node's menu. ADR-144 decision 4's Save as a view went with them.
+  "remove-selected-from-the-case-from-the-selection-bar",
+  "remove-selected-from-the-case-from-a-selected-nodes-menu",
   // ADR-078 Amendment 1 (the owner's Part C, 13 November 2026): the menu is the selection's, opened by the
   // ContextMenu key and Shift+F10 as by `\`, moved through by the arrows, Home and End, offering the bar's
   // actions in its words, and folding the link types with no links into a line that opens in place.
@@ -140,11 +147,14 @@ export const CANVAS_ACTIONS = defineActionRegistry("CANVAS_ACTIONS", [
   "menu-arrows-home-and-end-move-through-it",
   "menu-offers-the-selections-actions-in-the-bars-words",
   "menu-folds-types-with-no-links-and-opens-them-in-place",
+  // FC9 (R94 (2)): the item's own entries to a board, to a holder of Submit data (the GOV.UK live graph).
+  "menu-item-add-to-a-board",
+  "menu-item-attach-evidence",
   "undo-select-what-is-lit-from-the-selections-menu",
   // 26 October 2026 (ADR-128 decision 2, B3): a window set by Set exact dates lights part of the
-  // canvas; Select what is lit replaces the selection with it, Save as a view then keeps
-  // only that slice, and one undo gives the earlier selection back.
-  "select-what-is-lit-then-save-as-a-view-by-keyboard",
+  // canvas; Select what is lit replaces the selection with it, Remove from the case then takes
+  // only that slice off (FC1), and one undo gives the earlier selection back.
+  "select-what-is-lit-then-remove-from-the-case-by-keyboard",
   "undo-select-what-is-lit-by-keyboard",
   "layout-menu-chooses-layout",
   "layout-menu-chooses-force-directed-tree",
@@ -478,7 +488,7 @@ export const VIEW_ACTIONS = defineActionRegistry("VIEW_ACTIONS", [
   "share-a-view-with-the-case-by-keyboard",
   "delete-a-view-after-asking-once-by-keyboard",
   "open-a-view-of-another-case-from-the-cases-list-by-keyboard",
-  "save-a-view-from-its-form-by-keyboard",
+  // R146 (no saved views in 0.7.5): saving a view from its form went with the form.
   "go-back-to-the-case-from-an-open-view-by-keyboard",
   // ADR-143 Amendment 2 decision 7 (L3.9).
   "open-a-merged-drawings-notes-by-keyboard",
@@ -519,9 +529,14 @@ export const BOARD_ACTIONS = defineActionRegistry("BOARD_ACTIONS", [
   "decide-not-the-same-on-a-suggested-match-by-keyboard",
   "start-a-drawing-with-no-case-by-keyboard",
   "go-back-to-the-boards-by-keyboard",
-  // ADR-143 decision 8 (L3.4).
-  "promote-drawn-items-by-keyboard",
-  "close-the-promotion-sheet-by-escape",
+  // ADR-143 decision 8's promotion by keyboard and its sheet's Escape went with the Promote… sheet (FC8; R127 Q3).
+  // FE3 (R94, "Board to be made easier to draw on"): N on an item is the keyboard's double-click to add, and Arrange is a form.
+  "add-an-item-beside-another-by-the-n-key",
+  "arrange-the-board-by-keyboard",
+  // The owner's ruling of 6 December 2026 ((a) and (b)): Ctrl+Z undoes the last Arrange or Add, one step; Delete on one's own item opens
+  // its Withdraw page.
+  "undo-the-last-arrange-or-add-by-ctrl-z",
+  "withdraw-an-own-item-by-the-delete-key",
 ] as const);
 
 /** The Ingest Studio's *Analyst promotions* (ADR-143 decision 10; Amendment 2 decision 1; L3.4):
@@ -853,6 +868,13 @@ export const INSPECTOR_ACTIONS = defineActionRegistry("INSPECTOR_ACTIONS", [
   "score-a-neighbourhoods-risk-by-keyboard",
   // ADR-115 E4: Expand from the Inspector, through the canvas's own preview.
   "expand-a-node-from-the-inspector-by-keyboard",
+  // FE4 (R97, 5 December 2026): the item's Provenance, a grey button beside Expand, opens its Provenance part.
+  "open-an-items-provenance-from-the-inspector-by-keyboard",
+  // PV-GRAPH item 5 (6 December 2026; the final prototype's graph screen): an item named in Links in this case chosen from the Inspector, and
+  // the row of links under its heading: its relationships (Find connections from it) and the graph's map.
+  "choose-a-linked-item-from-the-inspector-by-keyboard",
+  "open-an-items-relationships-from-the-inspector-by-keyboard",
+  "show-an-item-on-the-map-from-the-inspector-by-keyboard",
   // ADR-139 decision 9: a link's strength explained, and what its ends share ranked by rarity.
   "explain-a-links-strength-by-keyboard",
   // ADR-139 Amendment 2: under rarity plus adds, the composition and the raw sum on the raw-sum scale.
@@ -1211,7 +1233,7 @@ export const SEARCH_RESULTS_ACTIONS = defineActionRegistry("SEARCH_RESULTS_ACTIO
 export const VIEW_OVER_CAP_ACTIONS = defineActionRegistry("VIEW_OVER_CAP_ACTIONS", [
   "see-the-over-cap-dialog-when-the-server-says-the-view-is-too-large",
   "try-again-from-the-over-cap-dialog-by-keyboard",
-  "choose-a-type-and-save-a-view-by-keyboard",
+  // R146: choosing a type to save a smaller view went with the form.
   "put-the-over-cap-dialog-away-with-escape-by-keyboard",
 ] as const);
 
@@ -1251,24 +1273,11 @@ export const ALERT_FIGURES_ACTIONS = defineActionRegistry("ALERT_FIGURES_ACTIONS
 export const TRENDS_ACTIONS = defineActionRegistry("TRENDS_ACTIONS", [
   "build-and-preview-a-trend-by-keyboard",
   "save-a-trend-by-keyboard",
-  "add-a-trend-to-a-pack-by-keyboard",
   // ADR-134 decision 3: the builder's second source.
   "build-an-alert-trend-by-keyboard",
 ] as const);
 
-// ADR-113 stage 5: the Packs and Published tabs.
-export const PACKS_ACTIONS = defineActionRegistry("PACKS_ACTIONS", [
-  "create-a-pack-by-keyboard",
-  "add-a-note-to-a-pack-by-keyboard",
-  // ADR-134 decision 1: an alert of the case's queue as a pack item.
-  "add-an-alert-to-a-pack-by-keyboard",
-  "move-a-pack-item-by-keyboard",
-  "refresh-a-snapshot-by-keyboard",
-  "publish-a-pack-by-keyboard",
-  "withdraw-a-publication-by-keyboard",
-  "export-a-pack-by-keyboard",
-  "read-a-published-pack-by-keyboard",
-] as const);
+// The Packs tab's registry (PACKS_ACTIONS) and Trends' add-to-pack went with the report packs (R124, ADR-113 Amendment 6).
 
 export const LINK_CHANGE_ACTIONS =defineActionRegistry("LINK_CHANGE_ACTIONS", [
   "enter-on-change-this-link-opens-the-form-at-the-type",
@@ -1368,10 +1377,9 @@ export const ACCOUNT_UNREAD_ACTIONS = defineActionRegistry("ACCOUNT_UNREAD_ACTIO
 ] as const);
 
 // An expansion the working set's cap refused (rule 2; spec/00 §4's choices on the canvas): expand by one
-// relationship instead, save a smaller view of the case, and run it whole as a batch job (ADR-151, case-b's).
+// relationship instead, or run it whole as a batch job (ADR-151, case-b's). R146 took the smaller view.
 export const CANVAS_CAP_ACTIONS = defineActionRegistry("CANVAS_CAP_ACTIONS", [
   "narrow-an-over-cap-expansion-by-link-type-by-keyboard",
-  "save-a-smaller-view-from-an-over-cap-expansion-by-keyboard",
   "run-an-over-cap-expansion-as-a-batch-job-by-keyboard",
 ] as const);
 
@@ -1394,4 +1402,17 @@ export const HELP_ACTIONS = defineActionRegistry("HELP_ACTIONS", [
 export const SAVED_VIEWS_PANEL_ACTIONS = defineActionRegistry("SAVED_VIEWS_PANEL_ACTIONS", [
   "open-a-saved-view-from-the-panel-by-keyboard",
   "open-the-whole-case-from-the-panel-by-keyboard",
+] as const);
+
+/** FC2 (R96, R97): the Analyse panel in the live graph's side column, on the GOV.UK pages: How are these connected? from From and To,
+ * found by keyboard; the panel's tabs (How are these connected?, Query, Metrics) opened by keyboard; the chosen items connected from the
+ * selection bar and from the selection's menu. `keyboard/analyse.spec.ts`. */
+export const ANALYSE_ACTIONS = defineActionRegistry("ANALYSE_ACTIONS", [
+  "find-how-two-items-are-connected-by-keyboard",
+  "open-the-analyse-tabs-by-keyboard",
+  // R97: Analyse on 2 to 25 chosen items, from the graph's selection bar, and from the selection's menu (the review of FC2, M1, M4).
+  "connect-the-chosen-from-the-selection-bar-by-keyboard",
+  "connect-the-chosen-from-the-selection-menu-by-keyboard",
+  // FC1 (the owner's R96, the conductor's ruling C-0154): Add them to the case, under a found route with items off the graph.
+  "add-a-found-routes-items-to-the-case-by-keyboard",
 ] as const);

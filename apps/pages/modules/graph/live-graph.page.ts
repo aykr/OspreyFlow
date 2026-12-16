@@ -19,23 +19,34 @@
 // is drawn, and the first brought into view, as the workspace does (`liveAnswer.ts`).
 // No inline style attribute and no markup written as a string (decision 3): text is set with `textContent`, elements made with
 // `createElement`, and the one CSSOM write is `setCanvasHeight`, the named helper.
-import { PICTURE_ACCEPT, bindEntityThumbnail, checkPictureFile, chosenLabelFrom, entityPictureFor, glyphImageUri, glyphMarkup, litSet, loadEntityPictures, onEntityPicturesChange } from "@ospreyflow/glass-shared";
+import { mountCanvasZoom } from "../canvas-zoom.js";
+import { adoptEmptyState } from "./liveEmptyState.js";
+import { mountRegions } from "./liveRegions.js";
+import type { Region, Regions } from "./liveRegions.js";
+import { checkedIn, choiceControl } from "./choice.js";
+import { PICTURE_ACCEPT, bindEntityThumbnail, checkPictureFile, chosenLabelFrom, entityPictureFor, glyphImageUri, glyphMarkup, litSet, loadEntityPictures, onEntityPicturesChange, screenMarking } from "@ospreyflow/glass-shared";
 import type { WorkingSet, WorkingSetGraph } from "@ospreyflow/glass-shared";
 
 import { attachGrid } from "../matrix/grid.js";
 import { NODE_SIZE, PICTURED_NODE_SIZE, mountGraph } from "./index.js";
+import { THIN_ABOVE, chooseLabels, labelsShownSays } from "./liveLabelThinning.js";
+import { WHOLE_GRAPH_MOST, lookOf, sizeByLinks, sizeScale } from "./liveLook.js";
 import { ICON_WORDS, choiceOfValue, iconPickersOf, iconStore, nodeImageOf, ownPictureOf } from "./liveIcons.js";
 import { PICTURE_WORDS, depictableTypes, depictionsOf, legalBasisOf, pictureApiFor, pictureCalls, picturesToRead } from "./livePictures.js";
 import { drawingUri, thumbnailOf } from "./liveThumbnail.js";
 import { attachResolution, opensLinkMenu } from "./liveResolutionUi.js";
 import type { GraphHandle } from "./index.js";
+import { linkTypeName } from "@ospreyflow/glass-shared";
 import { LIVE_ACTION_WORDS, itemLabel, legendOf, linkSaid, linkStep, nodeSaid, useChosenLabels } from "./liveActions.js";
-import { LABEL_WORDS, entityTypesOf, iconSaid, labelStore, legendIconsOf, pickersOf } from "./liveLabels.js";
+import { LABEL_WORDS, entityTypesOf, iconSaid, labelStore, legendIconsOf, pickersOf, valueIconShown } from "./liveLabels.js";
 import type { EntityTypeLike, StorageLike } from "./liveLabels.js";
 import { attachExpansion } from "./liveExpandUi.js";
-import { SELECTION_WORDS, SELECT_WORDS, saveRequestOf, saveView, selectionActionsOf } from "./liveSelection.js";
-import { ARRANGE_WORDS, LAYOUT_CHOICES, isDrawn, layoutOf, removeNodes } from "./liveArrange.js";
-import { GROUP_WORDS, bubbleOf, bubblesSaid, latestAnswers } from "./liveGroups.js";
+import { BAR_WORDS, drawSelectionBar } from "./liveSelectionBar.js";
+import type { SelectionBarModel } from "./liveSelectionBar.js";
+import { MAX_CHOSEN, SELECTION_WORDS, SELECT_WORDS, chosenFromSearch, connectChosenHref, selectionActionsOf, shiftChoice } from "./liveSelection.js";
+import { ARRANGE_WORDS, LAYOUT_CHOICES, isDrawn, layoutOf, layoutValue, removeNodes } from "./liveArrange.js";
+import { organicPlace } from "./liveOrganic.js";
+import { GROUP_CHANNELS, GROUP_WORDS, bubbleOf, bubblesSaid, latestAnswers } from "./liveGroups.js";
 import { MARK_WORDS, boardHref, boardOf, markCalls, reasonOf } from "./liveMarks.js";
 import { CHART_WORDS, chartCalls, chartItemsOf, chartOffered, exportChart } from "./liveChart.js";
 import type { ChartDeps, ChartOutcome, ExportRights } from "./liveChart.js";
@@ -44,6 +55,7 @@ import type { BubblesBy } from "./liveGroups.js";
 import { collapseView, groupLabel } from "@ospreyflow/glass-shared";
 import type { Community } from "@ospreyflow/glass-shared";
 import { dragTargets, nudgeFor } from "@ospreyflow/glass-shared";
+import { INSPECTOR_WORDS, provenancePlain } from "@ospreyflow/glass-shared";
 import type { LayoutMode } from "@ospreyflow/glass-shared";
 import type { SelectionAction } from "./liveSelection.js";
 import type { Legend } from "./liveActions.js";
@@ -54,27 +66,96 @@ import { attachExplain } from "./liveExplainUi.js";
 import type { LiveWords, SocketLike } from "./liveLogic.js";
 import { DEFAULT_LIVE_QUERY, matrixOf, selectionOf, sortController } from "./liveMatrix.js";
 import { LIT_WORDS, litSelection, litWindowOf, readLitLive } from "./liveLit.js";
-import { PLAY_WORDS, clockOver, dayOf, itemTimes, rangeOf, readFirstSeen, saidEvery } from "./livePlayback.js";
+import { PLAY_WORDS, clockOver, dayOf, itemTimes, nothingToPlay, rangeOf, readFirstSeen, saidEvery } from "./livePlayback.js";
 import type { Clock, FirstSeenAnswer } from "./livePlayback.js";
 import type { LiveQuery, LiveTable } from "./liveMatrix.js";
 import { cycle } from "./savedViewLogic.js";
 import { attachInspector } from "./liveInspector.js";
+import { addressWith, startTimeline } from "./liveTimeline.js";
+import { mountDock } from "../timelineDock.js";
+import { DOCK_WORDS } from "../../server/views/timelineDockWords.js";
+import { periodTitle } from "../../server/views/graphTimelineWords.js";
 import type { Selected } from "./liveInspector.js";
 import { PATH_WORDS, findPaths, lightRoute, routeCycle, routeSaid, tableHref } from "./livePaths.js";
 import type { LiveRoute } from "./livePaths.js";
+import { PICK_MOST, pickHref } from "../../server/views/dossiersWords.js";
+import { GRAPH_MAP_WORDS, graphMapHref, playOnGraphMapHref, playable } from "../../server/views/batch7GraphMapWords.js";
+import { provenanceHref } from "../../server/views/itemProvenanceWords.js";
+import { FROM_GRAPH_WORDS, evidenceChooseHref, placeHref } from "../../server/views/boardsFromGraphWords.js";
+import { motionMs } from "../reducedMotion.js";
 
 interface PageData {
   page: string;
   case: string;
   /** GG3h: the timeline's window, as the page's address gave it. */
   window?: { from: string; to: string; fromWords: string; toWords: string };
-  words: LiveWords & { canvasLabel: string; connecting: string; noName: string };
+  /** Batch 8 (R50 D): the weekly grid's chosen cells, from the address. */
+  cells?: { weekday: number; hour: number }[];
+  /** Batch 8 (R50 D): the timeline's strip axis, and what is lit said in words when cells are chosen. */
+  timeline?: { t0: string; t1: string; litSays?: string; periods?: [number, number, number][]; other?: [number, number, number][]; interval?: number; span?: [number, number] };
+  /** F02 (the visual sweep): the case's own count of dated events, the one the timeline's summary says; absent when it was not read. */
+  datedEvents?: number;
+  words: LiveWords & { canvasLabel: string; connecting: string; noName: string; showBelow?: string; showBelowSays?: string };
+  /** The R54 fixes' review (N2): whether the reader holds the right to investigate, as the page read it; absent when it could not. */
+  investigates?: boolean;
+  /** FE5 (R97): what the case's search chose for How are these connected?, 2 to 25 ids (`server/searchConnect.ts`). */
+  choose?: string[];
+  /** FC2 (R97): the route How are these connected? found, as this reader may see it (`server/analyse.ts`): lit on the graph. */
+  analyseLit?: { nodes: string[]; edges: string[] };
+  /** FC9 (R94 (2)): whether the reader holds the rights a board's writes need (`submit_data`, `investigate`); absent when not read. */
+  submits?: boolean;
 }
 
-/** The canvas's height, the one CSSOM write this module makes (decision 3's named helper). */
-const CANVAS_HEIGHT_PX = 480;
+/** The canvas's height, the one CSSOM write this module makes (decision 3's named helper). G4 GRAPH (d, B; R79): the window's height
+ * less what is above the canvas on a first view (the frame, the title row and the toolbar), never under 480px (its height before), so the graph and its side
+ * column fill the window and the canvas grows with a taller one. 510px on a 900px window. P3 (R225): the case's navigation is one row now,
+ * so 31px less is above the canvas at 1280 and 1440 (372px, from 403px), and the allowance follows it (390px, from 420px): GP6. */
+const CANVAS_LEAST_PX = 480;
+// The last UX round: the separate phase row is gone and the case header is one band; about 306px is above the canvas at 1280 and 1440
+// (GP6). The service navigation is one row with or without the phase's tag (the header fix of 12 December 2026, TBB3 at beta), so the
+// allowance is the same at every phase.
+const CANVAS_ABOVE_PX = 310;
+/** Room kept under the canvas's foot in the window: 4px, so that with a short case name (the canvas's top settles at 306.4px at 1280 and
+ * 1440, round 8b's measure, 306 rounded) the canvas is the 590px on a 900px window that GP6 and GS1 to GS4 were proved at. */
+const CANVAS_FOOT_PX = 4;
+/** The canvas's height for the window as it is now, in whole pixels (the one helper writes them). Round 7 of 12 December 2026: what is
+ * above the canvas is measured, not assumed, since a long case name puts the case's tabs on a row of their own (about 44px more at 1024
+ * and 1280: the canvas ran 41px past a 900px window on Operation Ledger). `CANVAS_ABOVE_PX` stands where nothing is laid out to measure. */
+const canvasHeightNow = (canvas: HTMLElement): number => {
+  const top = Math.round(canvas.getBoundingClientRect().top + window.scrollY);
+  const above = Number.isFinite(top) && top > 0 ? top + CANVAS_FOOT_PX : CANVAS_ABOVE_PX;
+  return Math.max(CANVAS_LEAST_PX, Math.round(window.innerHeight - above));
+};
+/** The drawing's margin inside the canvas's edges (Sigma's `stagePadding`, 30px by default). izi 005: 28px, so a case of Fenwick Moor's size
+ * fills the canvas as the frozen prototype's graph does (it was 80px, a quarter of a 1024-wide canvas lost at each side). */
+const STAGE_PADDING_PX = 28;
+/** What the foot of the canvas keeps clear while no item is chosen: the zoom control's strip and a gap. The selection bar's own foot is kept
+ * once one is (`barFoot`). */
+const ZOOM_FOOT_PX = 64;
+/** What the selection bar takes of the canvas's foot, at least: the zoom strip (3.25rem), a gap, the bar's two rows and a gap above it. */
+const BAR_FOOT_PX = 136;
+/** The gap kept between the drawing and the legend's box (the review's S1). */
+const LEGEND_GAP_PX = 16;
+/** The most items whose drawn extent is worked out after each render: past it the page says none, as it measures every label. */
+const EXTENT_MOST = 2000;
+/** PV-GRAPH: a graph this small is drawn whole: its items at a size to see and to take with the pointer, each with its type's mark, and its
+ * labels thinned clear of one another. A larger graph keeps Sigma's thinning and `NODE_SIZE`, which the frame budget is measured with
+ * (`WHOLE_GRAPH_MOST`, liveLook.ts, says why it is no longer 200). */
+const SMALL_GRAPH_MOST = WHOLE_GRAPH_MOST;
+/** How long the frames must have stopped before the labels are thinned and the extent measured, and the longest they wait while frames go on. */
+const POST_QUIET_MS = 120;
+const POST_MOST_MS = 400;
+/** N7: a link's weight in pixels, the prototype's 1.4, and 2.4 for the links of an item chosen. */
+const LINK_WEIGHT = 1.4;
+const LINK_WEIGHT_CHOSEN = 2.4;
+/** Labels per cell of Sigma's label grid that no small graph reaches: every label is drawn. */
+const ALL_LABELS = 10_000;
 function setCanvasHeight(element: HTMLElement, pixels: number): void {
   element.style.height = `${pixels}px`;
+}
+/** The selection bar's height, so the legend ends above it (the B1 items 1-4 review, S2; `graphPage.css`); listed in `PATTERNS.md`. */
+function setSelectionHeight(element: HTMLElement, pixels: number): void {
+  element.style.setProperty("--selection-height", `${pixels}px`);
 }
 
 function pageData(): PageData | undefined {
@@ -103,6 +184,34 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLE
   return made;
 };
 
+/**
+ * Batch 8 (R50 E): *Hide this section* folds the sections under the graph in place, rather than drawing the page again: the sections are
+ * hidden, the control says how to bring them back, and the address says it too (`&below=hidden`), so a reload keeps it. With scripts off
+ * the link draws the page with none of them.
+ */
+function foldBelow(): void {
+  const hide = document.querySelector<HTMLAnchorElement>('a[data-action="hide-below"]');
+  const below = byId("graph-below");
+  if (!hide || !below) return;
+  const hideWords = hide.textContent ?? "";
+  const says = hide.nextSibling;
+  const hideSays = says?.textContent ?? "";
+  const folds = Array.from(below.querySelectorAll<HTMLDetailsElement>(":scope > details"));
+  const data = pageData();
+  hide.addEventListener("click", (event) => {
+    event.preventDefault();
+    const hiding = !folds[0]?.hidden;
+    for (const fold of folds) fold.hidden = hiding;
+    hide.textContent = hiding ? (data?.words.showBelow ?? hideWords) : hideWords;
+    if (says) says.textContent = hiding ? ` ${data?.words.showBelowSays ?? ""}` : hideSays;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("below");
+    if (hiding) url.searchParams.append("below", "hidden");
+    window.history.replaceState(null, "", url.toString());
+    hide.focus();
+  });
+}
+
 function start(): void {
   const data = pageData();
   const region = byId("live-graph");
@@ -110,14 +219,96 @@ function start(): void {
   const status = byId("live-graph-status");
   if (!data || !region || !canvas || !status) return;
   region.hidden = false;
+  // Batch 8 (R50 C): the toolbar's canvas controls, outside the region (the toolbar's first control is a link, there with scripts off).
+  const toolbarCanvas = byId("live-graph-toolbar-canvas");
+  if (toolbarCanvas) toolbarCanvas.hidden = false;
+  // The owner's look at 17:08, item 4, and P3 (R225): Tools (once More), the toolbar's one menu. A tool chosen there acts and More closes, the focus back on
+  // More unless the tool moved it (a dialog it opened); Escape inside it, or a press outside it, closes it the same way.
+  const more = document.querySelector<HTMLDetailsElement>("details.live-graph__more");
+  const moreSummary = more?.querySelector<HTMLElement>("summary") ?? null;
+  const closeMore = (refocus: boolean): void => {
+    if (!more?.open) return;
+    const within = more.contains(document.activeElement);
+    more.open = false;
+    if (refocus && within) moreSummary?.focus();
+  };
+  more?.querySelector(".live-graph__more-items")?.addEventListener("click", (event) => {
+    if ((event.target as Element | null)?.closest("button")) closeMore(true);
+  });
+  more?.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !more.open) return;
+    event.preventDefault();
+    closeMore(true);
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (more && !more.contains(event.target as Node)) closeMore(false);
+  });
+  // The B1 items 1-4 review, S4: More is drawn only while it holds a tool the reader is offered; each tool keeps its own conditions,
+  // set by `hidden` wherever the module decides them, so More follows them as they change.
+  // P3 (R225): More is now Tools, the toolbar's one menu: its canvas controls' group, hidden with scripts off, is shown here, and the
+  // graph's pages (plain links, the server's) are offered with or without a script, so Tools stays while it holds either.
+  const moreItems = more?.querySelector<HTMLElement>(".live-graph__more-items") ?? null;
+  if (moreItems) moreItems.hidden = false;
+  const morePages = more?.querySelectorAll(".live-graph__more-links a").length ?? 0;
+  const syncMore = (): void => {
+    if (!more || !moreItems) return;
+    const offered = morePages > 0 || Array.from(moreItems.children).some((tool) => !(tool as HTMLElement).hidden);
+    if (!offered) closeMore(false);
+    more.hidden = !offered;
+  };
+  if (moreItems) new MutationObserver(syncMore).observe(moreItems, { subtree: true, attributes: true, attributeFilter: ["hidden"], childList: true });
+  syncMore();
+  /** A tool under More given the focus back (its dialog closed): More itself, while More is closed. */
+  const focusTool = (tool: HTMLElement | null): void => {
+    if (tool && more?.contains(tool) && !more.open) moreSummary?.focus();
+    else tool?.focus();
+  };
+  // The Preview's graph gaps, item 3: the jumps and the keyboard's help, behind How to use the graph, name what the module draws.
+  for (const id of ["live-graph-jumps", "live-graph-help"]) {
+    const part = byId(id);
+    if (part) part.hidden = false;
+  }
+  // G4 GRAPH (d, row 8): Drawn, Group and the picture of the item chosen, moved under the side column's Inspector, which alone names
+  // the item (the owner's look at 17:08, item 1). The server draws it in the region hidden with scripts off, so the side column's
+  // markup holds no control then (GW138).
+  const chosenPanel = byId("live-graph-panel");
+  const inspectorParts = byId("inspector");
+  if (chosenPanel && inspectorParts) inspectorParts.after(chosenPanel);
+  // The owner's answer 2: the ranking's figures in the side column. 0.7.5 P5 (the owner's 7c): Metrics is no panel of its own but one of
+  // Analyse's tabs, so the figures go into the Analyse panel (under its tab's own words), which the toolbar's Ranking button folds.
+  const rankingSection = byId("live-metrics");
+  const analyseBody = byId("analyse") ?? document.querySelector<HTMLElement>('[data-panel-body="connections"]');
+  if (rankingSection && analyseBody) {
+    // Where the panel is the slot's own words ("Nothing to show here yet."), they give way to the figures.
+    if (analyseBody.matches("[data-panel-body]")) for (const said of Array.from(analyseBody.children)) if (said !== rankingSection) (said as HTMLElement).hidden = true;
+    analyseBody.append(rankingSection);
+  }
+  // Batch 8 (R50 E): the matrix, under the graph in its own fold, is drawn from the live graph: its controls shown, its sentence hidden.
+  const matrixScripted = byId("live-matrix-scripted");
+  if (matrixScripted) matrixScripted.hidden = false;
+  byId("live-matrix-scripts-off")?.setAttribute("hidden", "");
+  foldBelow();
+  startTimeline(data.timeline);
+  // The last UX round (item 1): the dock's tabs, More's panels, the zoom and the drag across the chart.
+  const dockInterval = data.timeline?.interval ?? 86_400_000;
+  mountDock(
+    byId("graph-timeline"),
+    data.timeline?.periods ? { periods: data.timeline.periods, interval: dockInterval, ...(data.timeline.other ? { other: data.timeline.other } : {}), ...(data.timeline.span ? { span: data.timeline.span } : {}) } : undefined,
+    { spanHref: (from, to) => addressWith(window.location.href, { span: { from, to } }), titleOf: (p) => periodTitle(p, dockInterval), storageKey: `ospreyflow.timeline-zoom.${data.case}` },
+  );
   byId("live-graph-scripts-off")?.setAttribute("hidden", "");
   status.textContent = data.words.connecting;
-  setCanvasHeight(canvas, CANVAS_HEIGHT_PX);
+  // The height follows where the canvas is drawn: again whenever the page's layout changes, since what stands above it at start-up (the
+  // connecting line, a notice) can go once the stream is in (round 8: measured once, the canvas came out about 21px short). Setting the
+  // same height again changes nothing, so this settles.
+  const fitCanvas = (): void => {
+    const want = canvasHeightNow(canvas);
+    if (Math.round(canvas.getBoundingClientRect().height) !== want) setCanvasHeight(canvas, want);
+  };
+  fitCanvas();
+  window.addEventListener("resize", fitCanvas);
+  if (typeof ResizeObserver === "function") new ResizeObserver(fitCanvas).observe(document.body);
   const announce = byId("live-graph-announce");
-  const panelLabel = byId("live-graph-panel-label");
-  const panelType = byId("live-graph-panel-type");
-  // The panel's own words for no selection, as the server drew them.
-  const noneSelected = panelLabel?.textContent ?? "";
   const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? "";
   // GG2h2: the reader's label choice, kept in this browser only (or for this page, where its storage is refused), and their own icons.
   const storage = (): StorageLike | undefined => {
@@ -133,6 +324,8 @@ function start(): void {
   const icons = iconStore(storage);
   let ownIcons = new Set(Object.keys(icons.choices()));
   let entityTypes: EntityTypeLike[] = [];
+  /** Whether the ontology's one read (below) has answered: until it has, nothing says it failed (B2G1). */
+  let ontologyRead: "pending" | "read" | "failed" = "pending";
   // GG3h: Select what is lit and its Undo (declared here: the selection's actions read it).
   const lits = litSelection();
 
@@ -175,6 +368,28 @@ function start(): void {
           relinkTo = newId;
           relink();
         },
+        // FE4 (R97): the item open in the Inspector offers Expand, as the selection bar does: to an Editor, never for a drawn item.
+        expand: {
+          offered: (id) => expansion.canChange() && !isDrawn(dataOf(id) as never),
+          run: (id) => expansion.expand(id),
+        },
+        // PV-GRAPH item 5: Show on the map (the trail's own subjects played there, any other item on the graph's map) and Relationships
+        // (Find connections, From the item's name), the addresses the page's own other ways to them make.
+        jumps: (id, details) => {
+          const name = labelOfId(id);
+          return {
+            map: playable(details.type) && !isDrawn(dataOf(id) as never) ? playOnGraphMapHref(data.case, id) : graphMapHref(data.case),
+            relationships: `/cases/connections?case=${encodeURIComponent(data.case)}${name ? `&from_name=${encodeURIComponent(name)}` : ""}`,
+          };
+        },
+        // PV-GRAPH item 5: an item named in Links in this case, selected as choosing it on the canvas selects it.
+        go: (id) => {
+          if (!graph()?.hasNode(id)) return;
+          ring = [id];
+          focused = id;
+          link = null;
+          show();
+        },
       })
     : null;
   let edgeTypes: { name: string; label?: string | null; from: string[]; to: string[]; system?: boolean }[] = [];
@@ -199,11 +414,21 @@ function start(): void {
     } else if (focused !== null && g.hasNode(focused)) {
       const node = g.getNodeAttribute(focused, "data");
       const links: Record<string, number> = {};
+      // PV-GRAPH item 5: each link's other end, by its name as the canvas labels it, for Links in this case.
+      const neighbours: { id: string; linkType: string; name: string; type: string }[] = [];
       for (const id of g.edges(focused)) {
         const type = g.getEdgeAttribute(id, "data").type;
         links[type] = (links[type] ?? 0) + 1;
+        const other = g.opposite(focused, id);
+        neighbours.push({ id: other, linkType: type, name: labelOfId(other) ?? "", type: (g.getNodeAttribute(other, "data") as { type?: string } | undefined)?.type ?? "item" });
       }
-      selected = { kind: "node", id: focused, details: { type: node.type, classification: node.handling?.classification, properties: (node.properties ?? {}) as Record<string, unknown>, links } };
+      // G4 GRAPH (d, row 8): its provenance as the stream sent it, for the Inspector's Provenance part: how many source records, never which.
+      const p = node.provenance as { state?: unknown; first_seen?: unknown; last_confirmed?: unknown; sources?: unknown; sources_withheld?: unknown } | undefined;
+      const provenance =
+        p && typeof p.state === "string" && typeof p.first_seen === "string"
+          ? { state: p.state, firstSeen: p.first_seen, lastConfirmed: typeof p.last_confirmed === "string" ? p.last_confirmed : null, sources: Array.isArray(p.sources) ? p.sources.length : 0, withheld: p.sources_withheld === true }
+          : undefined;
+      selected = { kind: "node", id: focused, details: { type: node.type, classification: node.handling?.classification, properties: (node.properties ?? {}) as Record<string, unknown>, links, neighbours, ...(provenance ? { provenance } : {}) } };
     }
     inspector.select(selected, edgeTypes);
   };
@@ -232,6 +457,7 @@ function start(): void {
   const expansion = attachExpansion({
     caseId: data.case,
     csrf,
+    investigates: typeof data.investigates === "boolean" ? data.investigates : null,
     canvas,
     region,
     graph: () => graph(),
@@ -240,7 +466,9 @@ function start(): void {
     selected: () => ring,
     isDrawn: (id) => isDrawn(dataOf(id) as never),
     // The item's own entries: the pathfinder (GG4g2), the suppression mark (GG2g4), Set picture… (GG2h1), then why its group is shown as one (GG4i3), last.
-    nodeItems: (id) => [...pathItems(id), ...markItems(id), ...pictureItems(id), ...explain.menuItems(id)],
+    // Batch 7 (R32, R62): *Play on the map* on a vehicle or a person heads them, so the entries that were there keep their places from the end and
+    // End still reaches the last of them (spec 02 §3.1d; `keyboard/live-graph.spec.ts` LM5, LF1; `keyboard/graph-map-switch.spec.ts` GS3).
+    nodeItems: (id) => [...playItems(id), ...provenanceItems(id), ...boardItems(id), ...pathItems(id), ...markItems(id), ...pictureItems(id), ...explain.menuItems(id)],
     selectFirst: (id) => {
       if (ring.includes(id)) return;
       ring = [id];
@@ -249,6 +477,27 @@ function start(): void {
     },
     selectionActions: () => selectionNow().map((action) => ({ says: SELECTION_WORDS[action], act: () => doAction(action) })),
   });
+  /** Batch 7 (R32, R62): *Play on the map* on a vehicle or a person not drawn by hand: the graph's map (R68) with the item to play, a
+   * plain address, so the trail chooses it there by its index and the id stops on the server. */
+  const caseOfPage = data.case;
+  const playItems = (id: string): { says: string; act: () => void }[] => {
+    const item = dataOf(id) as { type?: unknown } | undefined;
+    if (typeof item?.type !== "string" || !playable(item.type) || isDrawn(item as never)) return [];
+    return [{ says: GRAPH_MAP_WORDS.playOnMap, act: () => window.location.assign(playOnGraphMapHref(caseOfPage, id)) }];
+  };
+  /** FC4 (C-2135; rule 13, `menu-item-provenance`): the item's Provenance page, a plain address, as the Inspector's Provenance. */
+  const provenanceItems = (id: string): { says: string; act: () => void }[] => [
+    { says: INSPECTOR_WORDS.provenance, act: () => window.location.assign(provenanceHref(caseOfPage, id)) },
+  ];
+  /** FC9 (R94 (2)): *Add to a board* and *Attach evidence…*, to a holder of Submit data, each the chooser's plain address for the item;
+   * the routes decide all the same. */
+  const boardItems = (id: string): { says: string; act: () => void }[] =>
+    data.submits === true
+      ? [
+          { says: FROM_GRAPH_WORDS.addToBoard, act: () => window.location.assign(placeHref(caseOfPage, id)) },
+          { says: FROM_GRAPH_WORDS.attachEvidence, act: () => window.location.assign(evidenceChooseHref(caseOfPage, id)) },
+        ]
+      : [];
   // GG2g1: links hidden for this reader alone (Delete on a link L reached), shown again by Show hidden links; nothing is sent.
   const hiddenLinks = new Set<string>();
   const showHidden = region.querySelector<HTMLButtonElement>('button[data-action="show-hidden-links"]');
@@ -268,71 +517,52 @@ function start(): void {
     canvas.focus();
   });
 
-  // ------------------------------------------------------------------------------------------ the selection bar and saving a view (GG2g1)
+  // --------------------------------------------------------------------------------------------------------- the selection bar (GG2g1)
   const barBox = byId("live-graph-selection");
+  // The B1 items 1-4 review, S2: the bar's own height, so the legend ends above it (`graphPage.css`, --selection-height).
+  const stageBox = byId("live-graph-stage");
+  if (barBox && stageBox && typeof ResizeObserver === "function") {
+    new ResizeObserver(() => {
+      if (!barBox.hidden) setSelectionHeight(stageBox, Math.ceil(barBox.getBoundingClientRect().height));
+    }).observe(barBox);
+  }
   const barCount = byId("live-graph-selection-count");
   const barActions = byId("live-graph-selection-actions");
-  const saveBox = byId("live-graph-save");
-  const saveName = byId<HTMLInputElement>("live-graph-save-name");
-  const saveStatus = byId("live-graph-save-status");
   const drawBar = (): void => {
     if (!barBox || !barCount || !barActions) return;
     barBox.hidden = ring.length === 0;
     barCount.textContent = ring.length === 0 ? "" : SELECT_WORDS.selected(ring.length);
-    barActions.replaceChildren(
-      ...selectionNow().map((action) => {
-        const button = el("button", SELECTION_WORDS[action]);
-        button.type = "button";
-        button.className = "btn";
-        button.addEventListener("click", () => doAction(action));
-        return button;
-      }),
-    );
+    drawSelectionBar(barActions, selectionBarModel());
   };
-  let saving: string[] = [];
-  const openSave = (): void => {
-    if (!saveBox || !saveName) return;
-    saving = [...ring];
-    saveName.value = SELECT_WORDS.defaultName(saving.length);
-    if (saveStatus) saveStatus.replaceChildren();
-    saveBox.hidden = false;
-    saveName.focus();
-    saveName.select();
+  /** 0.7.5 N2: the bar's eight actions (REPORT 4a): Expand (or Show links), Provenance and Show on the map inline; the rest the reader is
+   * offered, in More; Remove from the case apart; Clear (Esc). Each is an action the page already had (`selectionNow`, the item menu's
+   * Provenance, Play on the map, Add to a board, Attach evidence), none new. */
+  const selectionBarModel = (): SelectionBarModel => {
+    const now = selectionNow();
+    const said = (action: SelectionAction) => ({ says: SELECTION_WORDS[action], act: () => doAction(action) });
+    const one = ring.length === 1 ? (ring[0] as string) : undefined;
+    const item = one === undefined ? undefined : (dataOf(one) as { type?: unknown } | undefined);
+    const playsOnMap = one !== undefined && typeof item?.type === "string" && playable(item.type) && !isDrawn(item as never);
+    return {
+      inline: [
+        ...now.filter((a) => a === "expand" || a === "linksAmong").map(said),
+        ...(one === undefined ? [] : [{ says: BAR_WORDS.provenance, href: provenanceHref(caseOfPage, one) }]),
+        { says: BAR_WORDS.showOnMap, href: one !== undefined && playsOnMap ? playOnGraphMapHref(caseOfPage, one) : graphMapHref(caseOfPage) },
+        ...(ring.length >= 1 && ring.length <= PICK_MOST ? [{ says: BAR_WORDS.addToDossier, href: pickHref(caseOfPage, ring) }] : []),
+        // Ask is 0.7.6: shown as the prototype shows it, with nothing behind it yet but a sentence saying so (no read, no route).
+        { says: BAR_WORDS.ask, act: () => say(BAR_WORDS.askLater) },
+      ],
+      more: [
+        ...now.filter((a) => a === "connectChosen" || a === "manualSplit" || a === "undoLit").map(said),
+        ...(one === undefined ? [] : boardItems(one).map((b) => ({ says: b.says, act: b.act }))),
+      ],
+      remove: now.includes("remove") ? said("remove") : null,
+      clear: { says: BAR_WORDS.clear, act: () => doAction("clear") },
+    };
   };
-  const closeSave = (): void => {
-    if (saveBox) saveBox.hidden = true;
-    canvas.focus();
-  };
-  const sendSave = (): void => {
-    const drawn = handle?.graph;
-    const asked = saveRequestOf(saveName?.value ?? "", saving, (id) => (drawn?.hasNode(id) ? { x: Number(drawn.getNodeAttribute(id, "x")), y: Number(drawn.getNodeAttribute(id, "y")) } : undefined));
-    if ("refused" in asked) {
-      if (saveStatus) saveStatus.textContent = asked.refused;
-      return;
-    }
-    void saveView(data.case, csrf, asked.body).then((answer) => {
-      if (!saveStatus) return;
-      if ("refused" in answer) {
-        saveStatus.textContent = answer.refused;
-        return;
-      }
-      const link = el("a", SELECT_WORDS.open);
-      link.href = answer.href;
-      saveStatus.replaceChildren(el("span", answer.saved), document.createTextNode(" "), link);
-      if (saveBox) saveBox.hidden = true;
-      link.focus();
-    });
-  };
-  saveBox?.querySelector('button[data-action="save-view"]')?.addEventListener("click", sendSave);
-  saveBox?.querySelector('button[data-action="save-cancel"]')?.addEventListener("click", closeSave);
-  saveName?.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") sendSave();
-    else if (event.key === "Escape") closeSave();
-    else return;
-    event.preventDefault();
-  });
   const doAction = (action: SelectionAction): void => {
     if (action === "remove") return removeSelected();
+    if (action === "connectChosen") return void window.location.assign(connectChosenHref(data.case, ring));
     if (action === "undoLit") {
       const back = lits.undoTo(ring);
       if (back === null) return;
@@ -343,10 +573,9 @@ function start(): void {
       canvas.focus();
       return;
     }
-    if ((action === "manualLink" || action === "manualSplit") && ring.length === 2) return resolution.open(action === "manualLink" ? "link" : "split", ring[0] as string, ring[1] as string);
+    if (action === "manualSplit" && ring.length === 2) return resolution.open("split", ring[0] as string, ring[1] as string);
     if (action === "expand" && ring[0] !== undefined) expansion.expand(ring[0]);
     else if (action === "linksAmong") expansion.linksAmong([...ring]);
-    else if (action === "saveView") openSave();
     else if (action === "clear") {
       ring = [];
       show();
@@ -355,6 +584,40 @@ function start(): void {
   };
 
   // ------------------------------------------------------------------------------------------ the selection, the panel, the region
+  /** FE5: the search's choice as it arrived (the focus and the selection) and its words, until either changes. */
+  let arrival: { state: string; says: string } | undefined;
+  /** N7 (R249; the prototype's lines): every link at 1.4 in the secondary ink, the chosen items' links at 2.4 in the primary ink and each
+   * saying its kind in words, no other link with a word. Both inks are tokens. Only on a graph a page draws whole; a larger one keeps Sigma's
+   * own thin lines, which the frame budget is measured with. The canvas says what was drawn (`data-link-weights`, `-colours`, `-lit`, `-labelled`). */
+  const styleLinks = (h: GraphHandle, chosen: ReadonlySet<string>): void => {
+    if (h.graph.order > SMALL_GRAPH_MOST) return;
+    const style = getComputedStyle(canvas);
+    const quiet = style.getPropertyValue("--text-secondary").trim();
+    const heavy = style.getPropertyValue("--text-primary").trim();
+    const weights = new Set<number>();
+    const colours = new Set<string>();
+    let lit = 0;
+    let labelled = 0;
+    h.graph.forEachEdge((id, a, source, target) => {
+      const on = chosen.has(source) || chosen.has(target);
+      const size = on ? LINK_WEIGHT_CHOSEN : LINK_WEIGHT;
+      const colour = on ? heavy : quiet;
+      const type = typeOfEdge(id);
+      const label = on && type !== undefined ? linkTypeName(type, []) : "";
+      if (a["size"] !== size) h.graph.setEdgeAttribute(id, "size", size);
+      if (colour !== "" && a["color"] !== colour) h.graph.setEdgeAttribute(id, "color", colour);
+      if ((a["label"] ?? "") !== label) h.graph.setEdgeAttribute(id, "label", label);
+      weights.add(size);
+      if (colour !== "") colours.add(colour);
+      if (on) lit += 1;
+      if (label !== "") labelled += 1;
+    });
+    canvas.setAttribute("data-link-weights", [...weights].sort((x, y) => x - y).join(","));
+    canvas.setAttribute("data-link-colours", [quiet, heavy].filter((c) => colours.has(c)).join(","));
+    canvas.setAttribute("data-links-lit", String(lit));
+    canvas.setAttribute("data-links-labelled", String(labelled));
+  };
+  let barWasShown = false;
   const show = (): void => {
     const g = graph();
     // An item taken out by any reader's change leaves the selection (GG2g2).
@@ -364,11 +627,20 @@ function start(): void {
       for (const id of lit) if (!now.includes(id) && handle.graph.hasNode(id)) handle.graph.setNodeAttribute(id, "highlighted", false);
       for (const id of now) handle.graph.setNodeAttribute(id, "highlighted", true);
       lit = now;
+      // The owner's look at 17:08, item 2: the item chosen ringed (the halo), and no other.
+      const chosen = focused;
+      handle.graph.forEachNode((id, a) => {
+        const ringed = id === chosen;
+        if ((a["halo"] === true) !== ringed) handle?.graph.setNodeAttribute(id, "halo", ringed);
+      });
+      canvas.setAttribute("data-halo", chosen !== null && handle.graph.hasNode(chosen) ? "1" : "0");
+      styleLinks(handle, new Set(now));
       handle.renderer.refresh();
     }
     const node = focused !== null && g?.hasNode(focused) ? g.getNodeAttribute(focused, "data") : undefined;
-    if (panelLabel) panelLabel.textContent = node ? (labelOfId(focused as string) ?? "") : noneSelected;
-    if (panelType) panelType.textContent = node ? node.type : "";
+    // The owner's look at 17:08, item 1: the item chosen is named in the column by the Inspector alone; the canvas carries its name, as
+    // it carries how many are chosen, so a reader of the page (and its walks) knows which it is before the Inspector's read returns.
+    canvas.setAttribute("data-selected-name", node ? (labelOfId(focused as string) ?? "") : "");
     const panelDrawn = byId("live-graph-panel-drawn");
     if (panelDrawn) {
       const board = node ? boardOf(node as never) : null;
@@ -379,7 +651,10 @@ function start(): void {
         panelDrawn.append(document.createTextNode(" "), link);
       }
     }
-    if (announce) announce.textContent = node ? [nodeSaid(node, g?.edges(focused as string).length ?? 0, LIVE_ACTION_WORDS), iconSaid(node, entityTypes, ownIcons)].filter((said) => said !== null).join(", ") : "";
+    // FE5: while the selection is still the search's choice as it arrived, what was chosen is what is said; any change says the item.
+    const arrived = arrival !== undefined && arrival.state === `${focused ?? ""}|${ring.join(",")}` ? arrival.says : undefined;
+    if (arrived === undefined) arrival = undefined;
+    if (announce) announce.textContent = arrived ?? (node ? [nodeSaid(node, g?.edges(focused as string).length ?? 0, LIVE_ACTION_WORDS), iconSaid(node, entityTypes, ownIcons)].filter((said) => said !== null).join(", ") : "");
     canvas.setAttribute("data-selected", String(ring.length));
     if (handle && focused !== null && handle.graph.hasNode(focused)) {
       const at = handle.renderer.graphToViewport({ x: Number(handle.graph.getNodeAttribute(focused, "x")), y: Number(handle.graph.getNodeAttribute(focused, "y")) });
@@ -388,6 +663,17 @@ function start(): void {
     // The selected item's group, if it is in one, and why (GG4i3).
     explain.panelFor(node ? focused : null);
     drawBar();
+    // izi 005: the drawing is fitted to the whole canvas while nothing is chosen, and above the selection bar once something is: the camera
+    // is fitted again when the bar comes or goes (never for a change from one item chosen to another).
+    const barNow = ring.length > 0;
+    if (barNow !== barWasShown) {
+      barWasShown = barNow;
+      try {
+        refit();
+      } catch {
+        /* the camera is not made yet: the first fit follows the same rule */
+      }
+    }
     inspect();
     drawPicturePart();
     // The canvas's selection carried to the Matrix (`canvas-selection-carried-to-the-matrix`).
@@ -402,16 +688,37 @@ function start(): void {
 
   // ------------------------------------------------------------------------------------------ arranging and clearing (GG2g2)
   const noticeBox = byId("live-graph-notice");
+  // Batch 2 (REQ-028): whatever writes a short message, its close is shown while there is one; Close clears it and the focus goes
+  // back to the canvas.
+  const noticeClose = region.querySelector<HTMLButtonElement>('button[data-action="notice-close"]');
+  if (noticeBox && noticeClose) {
+    const showClose = (): void => {
+      noticeClose.hidden = (noticeBox.textContent ?? "") === "";
+    };
+    new MutationObserver(showClose).observe(noticeBox, { childList: true, characterData: true, subtree: true });
+    noticeClose.addEventListener("click", () => {
+      noticeBox.textContent = "";
+      canvas.focus();
+    });
+  }
   const dataOf = (id: string) => (graph()?.hasNode(id) ? graph()?.getNodeAttribute(id, "data") : undefined);
   /** The selection's items that may be taken off the graph: never one drawn on a board (ADR-143 C15). */
   /** The bar's actions; a lone drawn item is offered no Expand (ADR-143 C15, GG2g4). */
   const selectionNow = (): SelectionAction[] => [
-    ...selectionActionsOf(ring.length, expansion.canChange(), removable().length).filter((a) => !(a === "expand" && ring.length === 1 && isDrawn(dataOf(ring[0] as string) as never))),
+    ...withConnect(selectionActionsOf(ring.length, expansion.canChange(), removable().length).filter((a) => !(a === "expand" && ring.length === 1 && isDrawn(dataOf(ring[0] as string) as never)))),
     // GG3h: Undo, while the selection is what Select what is lit chose.
     ...(lits.undoTo(ring) !== null ? (["undoLit"] as const) : []),
-    // GG2h3: a manual link or split of exactly two items, to a reader who may resolve entities at the Editor level.
-    ...(ring.length === 2 && mayResolve && expansion.canChange() ? (["manualLink", "manualSplit"] as const) : []),
+    // GG2h3: a manual split of exactly two items, to a reader who may resolve entities at the Editor level. Its *Link as the same*
+    // went to the board as *Same as…* (C-2309); *Confirm as the same* stays on a same-as link's menu.
+    ...(ring.length === 2 && mayResolve && expansion.canChange() ? (["manualSplit"] as const) : []),
   ];
+  /** FC2 (R97): How are these connected? with 2 to 25 chosen, to a holder of the right to investigate (B8O12: a tool that needs it is
+   * offered to a holder alone), after Expand and Show links, which also act on the chosen; Save, Remove and Clear after it. */
+  const withConnect = (actions: SelectionAction[]): SelectionAction[] => {
+    if (ring.length < 2 || ring.length > MAX_CHOSEN || data.investigates !== true) return actions;
+    const at = actions.filter((a) => a === "expand" || a === "linksAmong").length;
+    return [...actions.slice(0, at), "connectChosen", ...actions.slice(at)];
+  };
   const removable = (): string[] => ring.filter((id) => !isDrawn(dataOf(id) as never));
   const removeSelected = (): void => {
     const ids = removable();
@@ -420,50 +727,98 @@ function start(): void {
       if (said !== null && noticeBox) noticeBox.textContent = said;
     });
   };
-  const layoutSelect = byId<HTMLSelectElement>("live-graph-layout");
-  const gridButton = region.querySelector<HTMLButtonElement>('button[data-action="grid"]');
-  const previousButton = region.querySelector<HTMLButtonElement>('button[data-action="previous-positions"]');
+  // Batch 2 (REQ-006): the layouts, the bubbles' grouping and the playback speed are radios, short lists all (`choice.ts`).
+  const layoutBox = byId("live-graph-layout");
+  const layoutChoice = layoutBox ? choiceControl(layoutBox, "layout", ARRANGE_WORDS.layout) : null;
+  const gridButton = document.querySelector<HTMLButtonElement>('button[data-action="grid"]');
+  const previousButton = document.querySelector<HTMLButtonElement>('button[data-action="previous-positions"]');
   const previousList = byId("live-graph-previous");
-  const clearButton = region.querySelector<HTMLButtonElement>('button[data-action="clear-graph"]');
+  const clearButton = document.querySelector<HTMLButtonElement>('button[data-action="clear-graph"]');
   const clearBox = byId("live-graph-clear");
   const clearAll = clearBox?.querySelector<HTMLButtonElement>('button[data-action="clear-all"]');
   let previous = new Map<string, { x: number; y: number }>();
   canvas.setAttribute("data-layout-mode", "organic");
-  if (layoutSelect) {
-    for (const choice of LAYOUT_CHOICES) {
-      const option = el("option", choice.label);
-      option.value = choice.mode;
-      layoutSelect.append(option);
+  /** `first`: the first drawing's own layout (PV-GRAPH), organic whatever the list says, with no previous positions to offer: the reader
+   * never saw the scatter it replaces. */
+  /** izi 005: an organic layout settles into a round clump, which the fit then shrinks to the canvas's shorter side and leaves the rest empty.
+   * Stretched along the room's long side to the room's own shape (never past three to one, so a chain is not flattened to a line), the
+   * drawing fills the canvas and its labels have room. Only the places move; nothing is sent. */
+  const fillRoom = (placed: Map<string, { x: number; y: number }>): void => {
+    const h = handle;
+    if (!h || placed.size < 8) return;
+    const { width, height } = h.renderer.getDimensions();
+    const reserve = legendReserve();
+    const roomW = width - reserve.left - reserve.right - 2 * STAGE_PADDING_PX;
+    const roomH = height - barFoot() - 2 * STAGE_PADDING_PX;
+    if (!(roomW > 0 && roomH > 0)) return;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const at of placed.values()) {
+      minX = Math.min(minX, at.x);
+      maxX = Math.max(maxX, at.x);
+      minY = Math.min(minY, at.y);
+      maxY = Math.max(maxY, at.y);
     }
-    layoutSelect.value = "organic";
-    layoutSelect.addEventListener("change", () => {
+    const spanX = maxX - minX;
+    const spanY = maxY - minY;
+    if (!(spanX > 0 && spanY > 0)) return;
+    const k = Math.min(3, Math.max(1 / 3, roomW / roomH / (spanX / spanY)));
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    for (const [id, at] of placed) placed.set(id, k >= 1 ? { x: cx + (at.x - cx) * k, y: at.y } : { x: at.x, y: cy + (at.y - cy) / k });
+  };
+  /** The room the opening drawing is to fill, in pixels: the canvas less the legend and the foot, as `fillRoom` reads it; null before it has a size. */
+  const organicRoom = (): { width: number; height: number } | null => {
+    const h = handle;
+    if (!h) return null;
+    const { width, height } = h.renderer.getDimensions();
+    const reserve = legendReserve();
+    const w = width - reserve.left - reserve.right - 2 * STAGE_PADDING_PX;
+    const ht = height - barFoot() - 2 * STAGE_PADDING_PX;
+    return w > 0 && ht > 0 ? { width: w, height: ht } : null;
+  };
+  const applyLayout = (first = false): void => {
+    {
       const drawn = handle?.graph;
-      if (!drawn) return;
-      const mode = layoutSelect.value as LayoutMode;
+      if (!drawn || (!layoutChoice && !first)) return;
+      const chosenLayout = first ? { mode: "organic" as LayoutMode, by: "type" as const } : layoutValue(layoutChoice?.value ?? "organic");
+      const mode = chosenLayout.mode;
       const nodes = drawn.mapNodes((id, a) => ({ id, type: dataOf(id)?.type ?? "", x: Number(a["x"]), y: Number(a["y"]) }));
       // Clustered bubbles (GG2g3): grouped by entity type, or by community once Bubbles by says so.
-      if (bubblesBy) bubblesBy.hidden = mode !== "bubbles";
-      if (bubblesByLabel) bubblesByLabel.hidden = mode !== "bubbles";
-      if (mode === "bubbles" && bubblesBy?.value === "community" && communities === null) {
-        void findGroups().then(() => layoutSelect.dispatchEvent(new Event("change")));
+      const grouping = chosenLayout.by;
+      if (mode === "bubbles" && grouping === "community" && communities === null) {
+        void findGroups().then(() => applyLayout());
         return;
       }
-      const nameOfBubble = bubbleOf((bubblesBy?.value ?? "type") as BubblesBy, communities ?? [], (id) => dataOf(id)?.type ?? "");
+      const nameOfBubble = bubbleOf(grouping as BubblesBy, communities ?? [], (id) => dataOf(id)?.type ?? "");
+      bubbleNamer = mode === "bubbles" ? nameOfBubble : null;
       if (bubblesList) {
         bubblesList.hidden = mode !== "bubbles";
         bubblesList.replaceChildren(...(mode === "bubbles" ? bubblesSaid(drawn.nodes(), nameOfBubble).map((said) => el("li", said)) : []));
       }
-      const placed = mode === "bubbles" ? arrangeBubbles(nodes, nameOfBubble) : layoutOf(mode, nodes, drawn.mapEdges((_e, _a, source, target) => [source, target] as [string, string]), focused);
+      const linksOf = drawn.mapEdges((_e, _a, source, target) => [source, target] as [string, string]);
+      // izi 014: from eight items up the organic layout is spread to the room, its labels pushed apart and its unlinked items kept in rows at
+      // the foot (`liveOrganic.ts`); under eight, and for every other layout, as before.
+      const room = mode === "organic" && nodes.length >= 8 ? organicRoom() : null;
+      const placed =
+        mode === "bubbles"
+          ? arrangeBubbles(nodes, nameOfBubble)
+          : room
+            ? organicPlace(nodes.map((n) => ({ ...n, label: labelOfId(n.id) ?? "" })), linksOf, room)
+            : layoutOf(mode, nodes, linksOf, focused);
       canvas.setAttribute("data-layout-mode", mode);
       if (placed === null) {
         if (noticeBox) noticeBox.textContent = ARRANGE_WORDS.tooLarge;
         return;
       }
+      if (mode === "organic" && !room) fillRoom(placed);
       // Where each moved item was, for Show previous positions; nothing is sent.
       previous = new Map();
       for (const [id, at] of placed) {
         const was = { x: Number(drawn.getNodeAttribute(id, "x")), y: Number(drawn.getNodeAttribute(id, "y")) };
-        if (Math.abs(was.x - at.x) > 0.01 || Math.abs(was.y - at.y) > 0.01) previous.set(id, was);
+        if (!first && (Math.abs(was.x - at.x) > 0.01 || Math.abs(was.y - at.y) > 0.01)) previous.set(id, was);
         drawn.setNodeAttribute(id, "x", at.x);
         drawn.setNodeAttribute(id, "y", at.y);
       }
@@ -471,12 +826,24 @@ function start(): void {
       drawPrevious();
       handle?.renderer.refresh();
       counts();
-    });
+      syncRegions();
+    }
+  };
+  if (layoutChoice) {
+    // The frozen prototype's own words in the closed list: "Layout: Organic".
+    layoutChoice.set(LAYOUT_CHOICES.map((choice) => ({ value: choice.mode, text: ARRANGE_WORDS.layout + ": " + choice.label })), "organic");
+    layoutChoice.onChange(() => applyLayout());
   }
-  const bubblesBy = byId<HTMLSelectElement>("live-graph-bubbles-by");
-  const bubblesByLabel = document.querySelector<HTMLLabelElement>('label[for="live-graph-bubbles-by"]');
   const bubblesList = byId("live-graph-bubbles");
-  bubblesBy?.addEventListener("change", () => layoutSelect?.dispatchEvent(new Event("change")));
+  // The toolbar's Strictness: a change fills in and sends the section's own form (the same POST, gate and words as below).
+  const strictSelect = byId("live-graph-strictness") as HTMLSelectElement | null;
+  strictSelect?.addEventListener("change", () => {
+    const form = document.querySelector<HTMLFormElement>("#match-strictness form");
+    const radio = form?.querySelector<HTMLInputElement>('input[name="strictness"][value="' + strictSelect.value + '"]');
+    if (!form || !radio) return;
+    radio.checked = true;
+    form.requestSubmit();
+  });
   const arrangeBubbles = (nodes: { id: string; type: string; x: number; y: number }[], groupOf: (id: string) => string) =>
     layoutOf("bubbles", nodes, handle?.graph.mapEdges((_e, _a, source, target) => [source, target] as [string, string]) ?? [], null, groupOf);
 
@@ -581,20 +948,26 @@ function start(): void {
   // back as it was and the focus given back to the canvas. A route's item the graph does not hold is said, never drawn or added.
   const pathsBox = byId("live-graph-paths");
   const pathsFrom = byId("live-graph-paths-from");
-  const pathsTo = byId<HTMLSelectElement>("live-graph-paths-to");
+  // Batch 2 (REQ-006): the items to choose from, radios when fewer than seven (`choice.ts`).
+  const pathsToBox = byId("live-graph-paths-to");
+  const pathsTo = pathsToBox ? choiceControl(pathsToBox, "paths-to", PATH_WORDS.to) : null;
   const resultBox = byId("live-graph-paths-result");
   const resultSaid = byId("live-graph-paths-said");
   const resultMissing = byId("live-graph-paths-missing");
   const resultTable = byId("live-graph-paths-table");
-  const errorBox = byId("live-graph-paths-error");
-  const errorSaid = byId("live-graph-paths-error-said");
+  // Batch 2: "failed", not "error": an id ending -error is a field's own message (the kit's REQ-008 check).
+  const errorBox = byId("live-graph-paths-failed");
+  const errorSaid = byId("live-graph-paths-failed-said");
   let pathFrom: string | null = null;
   let routes: LiveRoute[] = [];
   let routeAt = routeCycle(1);
   let unlight: (() => void) | null = null;
+  /** The route lit now (Find paths' or Analyse's), so a redraw of the items' looks can light it again (the item 2 review, S1). */
+  let litRoute: LiveRoute | null = null;
   const putBack = (): void => {
     unlight?.();
     unlight = null;
+    litRoute = null;
     canvas.removeAttribute("data-path-lit");
     canvas.removeAttribute("data-path-quiet");
     handle?.renderer.refresh();
@@ -612,6 +985,7 @@ function start(): void {
     const quiet = getComputedStyle(canvas).getPropertyValue("--border").trim();
     const lit = lightRoute(h.graph as never, route, quiet);
     unlight = lit.restore;
+    litRoute = route;
     canvas.setAttribute("data-path-lit", String(lit.lit.length));
     canvas.setAttribute("data-path-quiet", String(lit.quiet));
     h.renderer.refresh();
@@ -627,13 +1001,7 @@ function start(): void {
     const others = (graph()?.nodes() ?? []).filter((other) => other !== id).map((other) => ({ id: other, label: labelOfId(other) ?? "" })).sort((a, b) => a.label.localeCompare(b.label, "en-GB"));
     pathFrom = id;
     pathsFrom.textContent = PATH_WORDS.from(labelOfId(id) ?? "");
-    pathsTo.replaceChildren(
-      ...others.map((other) => {
-        const option = el("option", other.label);
-        option.value = other.id;
-        return option;
-      }),
-    );
+    pathsTo.set(others.map((other) => ({ value: other.id, text: other.label })));
     pathsBox.hidden = false;
     if (others.length === 0) {
       pathsBox.hidden = true;
@@ -693,12 +1061,50 @@ function start(): void {
     event.preventDefault();
     closeRoutes();
   });
-  errorBox?.querySelector('button[data-action="paths-error-close"]')?.addEventListener("click", backToCanvas);
+  errorBox?.querySelector('button[data-action="paths-failed-close"]')?.addEventListener("click", backToCanvas);
   errorBox?.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     event.preventDefault();
     backToCanvas();
   });
+  /** The owner's look at 17:08, item 2: each item in its type's channel colour and shape, as the ontology assigns them (a type with no
+   * channel, or the ontology unread, in the tertiary text colour, a circle). Drawn-by-hand, lit and playback colours are laid over again
+   * after, so a look never undoes them; the looks drawn are said on the canvas by type, never by id. */
+  const applyLooks = (): void => {
+    const h = handle;
+    if (!h) return;
+    // A lit route is put back first, so the looks are drawn under it, and lit again last (the item 2 review, S1).
+    const routeHeld = litRoute;
+    if (routeHeld) {
+      unlight?.();
+      unlight = null;
+    }
+    const style = getComputedStyle(canvas);
+    const quiet = style.getPropertyValue("--text-tertiary").trim();
+    const said = new Set<string>();
+    h.graph.forEachNode((id) => {
+      const type = dataOf(id)?.type ?? "";
+      const look = lookOf(type, entityTypes as readonly { name: string; channel?: unknown; shape?: unknown }[]);
+      const colour = (look.channel ? style.getPropertyValue(`--ch-${look.channel}`).trim() : "") || quiet;
+      h.graph.setNodeAttribute(id, "shape", look.shape);
+      if (quietColours.has(id)) quietColours.set(id, colour);
+      else if (colour) h.graph.setNodeAttribute(id, "color", colour);
+      said.add(`${type}:${look.channel ?? "none"}:${look.shape}`);
+    });
+    canvas.setAttribute("data-item-looks", [...said].sort().join(";"));
+    markDrawn();
+    if (litNodes !== null) applyLit();
+    if (clock) drawClock(false);
+    applyImages();
+    drawLegendItems();
+    if (routeHeld) {
+      const lit = lightRoute(h.graph as never, routeHeld, style.getPropertyValue("--border").trim());
+      unlight = lit.restore;
+      canvas.setAttribute("data-path-lit", String(lit.lit.length));
+      canvas.setAttribute("data-path-quiet", String(lit.quiet));
+    }
+    h.renderer.refresh();
+  };
   /** Drawn items drawn as drawn: the drawing's quiet colour (a token), counted on the canvas (GG2g4). */
   const markDrawn = (): void => {
     const h = handle;
@@ -724,7 +1130,7 @@ function start(): void {
   // ------------------------------------------------------------------------------------------ exporting the chart (AE3)
   // The gate first, then the picture (`liveChart.ts`): offered to a holder of `export` at Editor; the picture is the live renderer's own
   // drawing at the moment the route clears it, and the route's mark is the one written on it.
-  const chartButton = region.querySelector<HTMLButtonElement>('button[data-action="export-chart"]');
+  const chartButton = document.querySelector<HTMLButtonElement>('button[data-action="export-chart"]');
   const exportBox = byId("live-graph-export");
   const exportStatus = byId("live-graph-export-status");
   const exportProblems = byId("live-graph-export-problems");
@@ -814,7 +1220,7 @@ function start(): void {
   };
   const closeExport = (): void => {
     if (exportBox) exportBox.hidden = true;
-    chartButton?.focus();
+    focusTool(chartButton);
   };
   chartButton?.addEventListener("click", () => {
     if (!exportBox) return;
@@ -846,43 +1252,155 @@ function start(): void {
   });
 
   // ------------------------------------------------------------------------------------------ groups (GG2g3)
-  const groupsButton = region.querySelector<HTMLButtonElement>('button[data-action="communities"]');
+  // The owner's answer 2: Communities is a display option in the toolbar, outside the region.
+  const groupsButton = document.querySelector<HTMLButtonElement>('button[data-action="communities"]');
   const collapseAll = region.querySelector<HTMLButtonElement>('button[data-action="collapse-all"]');
   const expandAll = region.querySelector<HTMLButtonElement>('button[data-action="expand-all"]');
   const groupsList = byId("live-graph-groups");
   const groupsStatus = byId("live-graph-groups-status");
   let communities: Community[] | null = null;
   let folded = new Set<string>();
+  // ADR-155 / the frozen prototype: a circle round each clustered bubble and a dashed boundary round each community, drawn under the items
+  // (`liveRegions.ts`). `regionsView` is made when the drawing is; `bubbleNamer` is the layout's own naming of its bubbles.
+  let regionsView: Regions | null = null;
+  let bubbleNamer: ((id: string) => string) | null = null;
+  const syncRegions = (): void => {
+    const h = handle;
+    if (!regionsView || !h) return;
+    const g = h.graph;
+    const drawn = (id: string): boolean => g.hasNode(id) && g.getNodeAttribute(id, "hidden") !== true;
+    const regions: Region[] = [];
+    if (canvas.getAttribute("data-layout-mode") === "bubbles" && bubbleNamer) {
+      const by = new Map<string, string[]>();
+      g.forEachNode((id) => {
+        const name = (bubbleNamer as (id: string) => string)(id);
+        by.set(name, [...(by.get(name) ?? []), id]);
+      });
+      for (const [name, ids] of by) regions.push({ key: "b:" + name, kind: "bubble", label: name, ids: ids.filter(drawn), count: ids.length });
+    } else if (groupsButton?.getAttribute("aria-pressed") === "true" && communities !== null) {
+      const style = getComputedStyle(canvas);
+      communities.forEach((c, i) => {
+        const channel = GROUP_CHANNELS[i % GROUP_CHANNELS.length] as string;
+        const tint = style.getPropertyValue("--ch-" + channel).trim();
+        regions.push({
+          key: c.id,
+          kind: "community",
+          label: groupName(c),
+          ids: c.members.filter(drawn),
+          count: c.members.length,
+          ...(tint !== "" ? { tint } : {}),
+          folded: folded.has(c.id),
+          onToggle: () => toggleFold(c.id),
+        });
+      });
+    }
+    regionsView.set(regions);
+  };
   const labelsBefore = new Map<string, string>();
   const workerUrl = region.getAttribute("data-groups-worker") ?? "";
   let worker: Worker | undefined;
   let answers: ReturnType<typeof latestAnswers> | undefined;
+  /** Said beside the canvas as well as under it: the groups' own list is below the canvas, where a click that changed nothing visible read as nothing. */
+  const sayGroups = (words: string): void => {
+    if (groupsStatus) groupsStatus.textContent = words;
+    say(words);
+  };
+  const giveUp = (): void => {
+    worker?.terminate();
+    worker = undefined;
+    answers = undefined;
+    communities = null;
+    paintGroups();
+    groupsButton?.setAttribute("aria-pressed", "false");
+    sayGroups(GROUP_WORDS.failed);
+  };
   const findGroups = async (): Promise<void> => {
     const g = graph();
-    if (!g || workerUrl === "") {
-      if (groupsStatus) groupsStatus.textContent = GROUP_WORDS.failed;
-      return;
-    }
+    if (!g || workerUrl === "") return giveUp();
     if (!worker) {
       // The worker's own file, from the page's own origin (`worker-src 'self'`): never a `blob:` address.
-      worker = new Worker(workerUrl, { type: "module" });
+      try {
+        worker = new Worker(workerUrl, { type: "module" });
+      } catch {
+        return giveUp();
+      }
       answers = latestAnswers((message) => worker?.postMessage(message));
       worker.addEventListener("message", (event: MessageEvent<{ asked: number; groups: Community[] }>) => answers?.answered(event.data));
     }
-    if (groupsStatus) groupsStatus.textContent = GROUP_WORDS.finding;
+    sayGroups(GROUP_WORDS.finding);
+    // A worker whose file is refused or which throws never answers: that is said, not waited for.
+    const broken = new Promise<"broken">((resolve) => {
+      worker?.addEventListener("error", () => resolve("broken"), { once: true });
+      worker?.addEventListener("messageerror", () => resolve("broken"), { once: true });
+    });
     // This reader's own canvas, and nothing else (rule 3).
-    const found = await answers?.ask(g.nodes(), g.mapEdges((_e, _a, source, target) => [source, target] as [string, string]));
+    const found = await Promise.race([answers?.ask(g.nodes(), g.mapEdges((_e, _a, source, target) => [source, target] as [string, string])), broken]);
+    if (found === "broken") return giveUp();
     if (found === null || found === undefined) return;
     communities = found;
+    // Found for Bubbles by community alone (Communities not pressed): the groups are held, but nothing is coloured or said.
+    if (groupsButton?.getAttribute("aria-pressed") !== "true") return;
     folded = new Set([...folded].filter((id) => found.some((c) => c.id === id)));
-    if (groupsStatus) groupsStatus.textContent = found.length === 0 ? GROUP_WORDS.none : GROUP_WORDS.found(found.length);
+    sayGroups(found.length === 0 ? GROUP_WORDS.none : GROUP_WORDS.found(found.length) + " " + GROUP_WORDS.coloured);
     applyFolds();
+  };
+  /** Each group's items in its own colour, from the channel tokens in turn; every other item as it was. Read back from the drawing itself. */
+  const groupColour = new Map<string, string | undefined>();
+  const paintGroups = (): void => {
+    const h = handle;
+    if (!h) return;
+    for (const [id, own] of groupColour) {
+      if (!h.graph.hasNode(id)) continue;
+      if (own === undefined) h.graph.removeNodeAttribute(id, "color");
+      else h.graph.setNodeAttribute(id, "color", own);
+    }
+    groupColour.clear();
+    const style = getComputedStyle(canvas);
+    const used: string[] = [];
+    let painted = 0;
+    (groupsButton?.getAttribute("aria-pressed") === "true" ? communities ?? [] : []).forEach((c, i) => {
+      const channel = GROUP_CHANNELS[i % GROUP_CHANNELS.length] as string;
+      const colour = style.getPropertyValue("--ch-" + channel).trim();
+      if (colour === "") return;
+      used.push(colour);
+      for (const id of c.members) {
+        if (!h.graph.hasNode(id)) continue;
+        groupColour.set(id, h.graph.getNodeAttribute(id, "color") as string | undefined);
+        h.graph.setNodeAttribute(id, "color", colour);
+        painted += 1;
+      }
+    });
+    const keyBox = byId("live-graph-groups-key");
+    const keyList = keyBox?.querySelector(":scope > ul");
+    if (keyBox && keyList) {
+      keyBox.hidden = used.length === 0;
+      keyList.replaceChildren(
+        ...(groupsButton?.getAttribute("aria-pressed") === "true" ? communities ?? [] : []).map((c, i) => {
+          const li = el("li", groupName(c));
+          const swatch = el("span");
+          swatch.className = "live-graph__key";
+          swatch.setAttribute("aria-hidden", "true");
+          swatch.setAttribute("data-shape", "circle");
+          swatch.setAttribute("data-channel", GROUP_CHANNELS[i % GROUP_CHANNELS.length] as string);
+          const count = el("span", String(c.members.length));
+          count.className = "live-graph__legend-count";
+          li.prepend(swatch, " ");
+          li.append(" ", count);
+          return li;
+        }),
+      );
+    }
+    canvas.setAttribute("data-group-colours", used.join(";"));
+    canvas.setAttribute("data-groups-painted", String(painted));
+    h.renderer.refresh();
   };
   const groupName = (c: Community): string => groupLabel(c.members.map((id) => dataOf(id)?.type ?? ""));
   const drawGroups = (): void => {
     if (!groupsList) return;
     const list = communities ?? [];
     canvas.setAttribute("data-groups", String(list.length));
+    // ADR-155: status is a short line, "2 groups, 0 folded", never a panel.
+    if (groupsStatus && list.length > 0) groupsStatus.textContent = GROUP_WORDS.summary(list.length, folded.size);
     if (collapseAll) collapseAll.hidden = list.length === 0;
     if (expandAll) expandAll.hidden = list.length === 0;
     groupsList.replaceChildren(
@@ -890,7 +1408,7 @@ function start(): void {
         const li = el("li", `${groupName(c)} `);
         const button = el("button", folded.has(c.id) ? GROUP_WORDS.open(groupName(c)) : GROUP_WORDS.fold(groupName(c)));
         button.type = "button";
-        button.className = "btn btn--quiet";
+        button.className = "govuk-button govuk-button--secondary";
         button.setAttribute("data-group", String(list.indexOf(c)));
         button.addEventListener("click", () => {
           toggleFold(c.id);
@@ -914,6 +1432,8 @@ function start(): void {
       labelsBefore.set(id, String(h.graph.getNodeAttribute(id, "label") ?? ""));
       h.graph.setNodeAttribute(id, "label", standIn.label);
     }
+    paintGroups();
+    syncRegions();
     canvas.setAttribute("data-folded", String(folded.size));
     canvas.setAttribute("data-hidden-items", String(view.hidden.size));
     h.renderer.refresh();
@@ -932,7 +1452,7 @@ function start(): void {
       communities = null;
       folded.clear();
       applyFolds();
-      if (groupsStatus) groupsStatus.textContent = "";
+      sayGroups("");
     }
   });
   collapseAll?.addEventListener("click", () => {
@@ -956,10 +1476,29 @@ function start(): void {
     previousButton.setAttribute("aria-pressed", String(previousButton.getAttribute("aria-pressed") !== "true"));
     drawPrevious();
   });
+  // izi 005: the grid is off when the page opens, as the frozen prototype's graph is, and a reader who turns it on finds it on next time
+  // (kept in this browser only, like the labels' and icons' choices; where storage is refused, for this page).
+  const GRID_KEY = "ospreyflow.graph-grid";
+  const gridWanted = (): boolean => {
+    try {
+      return storage()?.getItem(GRID_KEY) === "on";
+    } catch {
+      return false;
+    }
+  };
+  const showGrid = (on: boolean): void => {
+    gridButton?.setAttribute("aria-pressed", String(on));
+    canvas.classList.toggle("network-canvas--no-grid", !on);
+  };
+  showGrid(gridWanted());
   gridButton?.addEventListener("click", () => {
     const on = gridButton.getAttribute("aria-pressed") !== "true";
-    gridButton.setAttribute("aria-pressed", String(on));
-    canvas.classList.toggle("network-canvas--no-grid", !on);
+    showGrid(on);
+    try {
+      storage()?.setItem(GRID_KEY, on ? "on" : "off");
+    } catch {
+      /* the choice holds for this page only */
+    }
   });
   const clearables = (): string[] => graph()?.filterNodes((id) => !isDrawn(dataOf(id) as never)) ?? [];
   clearButton?.addEventListener("click", () => {
@@ -970,7 +1509,7 @@ function start(): void {
   });
   const closeClear = (): void => {
     if (clearBox) clearBox.hidden = true;
-    clearButton?.focus();
+    focusTool(clearButton);
   };
   clearBox?.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
@@ -1014,7 +1553,7 @@ function start(): void {
     if (!box) return [];
     box.replaceChildren();
     const table = el("table");
-    table.className = "table govuk-table matrix-grid";
+    table.className = "govuk-table matrix-grid";
     table.id = `live-matrix-${name}-grid`;
     table.setAttribute("data-matrix", name);
     table.setAttribute("aria-describedby", "live-matrix-keys");
@@ -1039,7 +1578,7 @@ function start(): void {
         const td = el("td");
         const button = el("button", "Show");
         button.type = "button";
-        button.className = "btn btn--quiet";
+        button.className = "govuk-button govuk-button--secondary";
         button.setAttribute("aria-label", `Show ${row.cells[0] ?? ""} on the graph`);
         // Show a row on the graph (`show-a-row-on-the-graph-by-keyboard`): the canvas's focus goes to the row's own item.
         button.addEventListener("click", () => {
@@ -1109,8 +1648,47 @@ function start(): void {
       redraw();
     });
   };
-  region.querySelector<HTMLButtonElement>('button[data-action="sort-strength"]')?.addEventListener("click", () => askSort("strength"));
-  region.querySelector<HTMLButtonElement>('button[data-action="sort-rarity"]')?.addEventListener("click", () => askSort("rarity"));
+  document.querySelector<HTMLButtonElement>('button[data-action="sort-strength"]')?.addEventListener("click", () => askSort("strength"));
+  document.querySelector<HTMLButtonElement>('button[data-action="sort-rarity"]')?.addEventListener("click", () => askSort("rarity"));
+
+  // ------------------------------------------------------------------------------------------ Ranking sizes the items (0.7.5 group 2)
+  // The prototype: "Ranking sizes the items by how central they are." From the figures the Ranking section has already read (no new read):
+  // each ranked item from 0.8 to 2.5 times its own size, by where its figure falls between the least and the most; an item with no figure
+  // keeps its own size. A ranking refused, or none, puts every size back.
+  const ownSize = new Map<string, number>();
+  const sizeByRank = (values: Readonly<Record<string, number>> | null): void => {
+    const h = handle;
+    if (!h) return;
+    for (const [id, size] of ownSize) if (h.graph.hasNode(id)) h.graph.setNodeAttribute(id, "size", size);
+    ownSize.clear();
+    canvas.removeAttribute("data-ranked-items");
+    canvas.removeAttribute("data-ranked-sizes");
+    canvas.removeAttribute("data-ranked-largest");
+    if (values !== null) {
+      const ids = Object.keys(values).filter((id) => h.graph.hasNode(id));
+      const figures = ids.map((id) => values[id] as number);
+      const least = Math.min(...figures);
+      const most = Math.max(...figures);
+      let sizes: number[] = [];
+      let largest: { id: string; size: number } | undefined;
+      for (const id of ids) {
+        const own = Number(h.graph.getNodeAttribute(id, "size") ?? 1);
+        ownSize.set(id, own);
+        const share = most === least ? 0.5 : ((values[id] as number) - least) / (most - least);
+        const size = Math.round(own * (0.8 + 1.7 * share) * 100) / 100;
+        h.graph.setNodeAttribute(id, "size", size);
+        sizes = sizes.concat(size);
+        if (largest === undefined || size > largest.size) largest = { id, size };
+      }
+      if (ids.length > 0) {
+        canvas.setAttribute("data-ranked-items", String(ids.length));
+        canvas.setAttribute("data-ranked-sizes", Math.min(...sizes) + "-" + Math.max(...sizes));
+        canvas.setAttribute("data-ranked-largest", largest?.id ?? "");
+        say("Ranking sizes the items by how central they are.");
+      }
+    }
+    h.renderer.refresh();
+  };
 
   // ------------------------------------------------------------------------------------------ the Ranking section (GG4i2)
   // A row's item focused, selected and said as the canvas says it, then centred where it is drawn (`row-select-and-centre`).
@@ -1120,6 +1698,7 @@ function start(): void {
     region,
     graph: () => graph(),
     labelOf: (id) => labelOfId(id),
+    size: (values) => sizeByRank(values),
     focusOn: (id) => {
       if (!graph()?.hasNode(id)) return;
       focused = id;
@@ -1139,27 +1718,100 @@ function start(): void {
     legendList.hidden = legend.folded;
     legendBox.querySelector('button[data-action="legend-fold"]')?.setAttribute("aria-expanded", String(!legend.folded));
     legendList.replaceChildren();
-    for (const row of legend.types) {
+    legend.types.forEach((row, index) => {
       const li = el("li");
-      const button = el("button", `${row.label} (${row.shown ? LIVE_ACTION_WORDS.shown : LIVE_ACTION_WORDS.leftOut})`);
-      button.type = "button";
-      button.className = "btn btn--quiet";
-      button.setAttribute("aria-pressed", String(row.shown));
-      button.addEventListener("click", () => {
+      // ADR-155 and the frozen prototype: a tick box on each link type, named "Show <type> links"; a left-out type is unticked. The row is a
+      // line sample, the type's words and its count.
+      const tick = document.createElement("input");
+      tick.type = "checkbox";
+      tick.className = "live-graph__tick";
+      tick.checked = row.shown;
+      tick.id = "live-graph-link-type-" + index;
+      tick.setAttribute("aria-label", LIVE_ACTION_WORDS.showLinks(row.label));
+      tick.setAttribute("data-link-type", row.type);
+      tick.addEventListener("change", () => {
         legend = legend.toggle(row.type);
         drawLegend();
         applyLegend();
-        legendList.querySelectorAll("button")[legend.types.findIndex((t) => t.type === row.type)]?.focus();
+        legendList.querySelector<HTMLInputElement>('input[data-link-type="' + row.type + '"]')?.focus();
       });
-      li.append(button);
+      const line = el("span");
+      line.className = "live-graph__line";
+      line.setAttribute("aria-hidden", "true");
+      const name = el("label", row.label);
+      name.htmlFor = tick.id;
+      name.className = "live-graph__legend-name";
+      const count = el("span", String(row.count));
+      count.className = "live-graph__legend-count";
+      li.append(tick, line, name, " ", count);
       legendList.append(li);
-    }
+    });
+    drawLegendItems();
+    drawLegendStrokes();
+  };
+  // R259: how a link is known, each state on the graph with the stroke it is drawn in (solid, dashed, dotted) and `provenancePlain`'s words;
+  // a state with no link on the graph is not listed, and nothing is listed while the legend is folded.
+  const strokesBox = byId("live-graph-legend-strokes");
+  const strokesList = byId("live-graph-legend-strokes-list");
+  const drawLegendStrokes = (): void => {
+    if (!strokesBox || !strokesList) return;
+    const present = new Set<string>();
+    graph()?.forEachEdge((_id, attributes) => {
+      const state = (attributes as { data?: { provenance?: { state?: unknown } } }).data?.provenance?.state;
+      present.add(state === "inferred" || state === "unresolved" ? state : "asserted");
+    });
+    strokesBox.hidden = legend.folded || present.size === 0;
+    strokesList.replaceChildren(
+      ...(["asserted", "inferred", "unresolved"] as const)
+        .filter((state) => present.has(state))
+        .map((state) => {
+          const li = el("li");
+          li.setAttribute("data-state", state);
+          const line = el("span");
+          line.className = `live-graph__line live-graph__line--${state}`;
+          line.setAttribute("aria-hidden", "true");
+          li.append(line, provenancePlain(state));
+          return li;
+        }),
+    );
+  };
+  // G4 GRAPH (d, row 7): the item types on the graph, each with how many, above the link types (wave2f screen 2's legend).
+  const legendItems = byId("live-graph-legend-items");
+  const drawLegendItems = (): void => {
+    if (!legendItems) return;
+    legendItems.hidden = legend.folded;
+    const counted = new Map<string, number>();
+    graph()?.forEachNode((_id, attributes) => {
+      const type = (attributes as { data?: { type?: unknown } }).data?.type;
+      if (typeof type === "string") counted.set(type, (counted.get(type) ?? 0) + 1);
+    });
+    legendItems.replaceChildren(
+      ...[...counted.entries()]
+        .sort(([a], [b]) => a.localeCompare(b, "en-GB"))
+        .map(([type, count]) => {
+          const li = el("li", type);
+          // The owner's look at 17:08, item 2: the type's own mark (its channel's colour and its shape) before its name, as the canvas draws it.
+          const look = lookOf(type, entityTypes as readonly { name: string; channel?: unknown; shape?: unknown }[]);
+          // N7 (R249): and the name in the same colour, as the prototype's legend writes it (`graphPage.css`: the channel's token).
+          li.setAttribute("data-channel", look.channel ?? "none");
+          const key = el("span");
+          key.className = "live-graph__key";
+          key.setAttribute("aria-hidden", "true");
+          key.setAttribute("data-shape", look.shape);
+          key.setAttribute("data-channel", look.channel ?? "none");
+          li.prepend(key, " ");
+          const figure = el("span", String(count));
+          figure.setAttribute("class", "live-graph__legend-count");
+          li.append(" ", figure);
+          return li;
+        }),
+    );
   };
   // The legend's value icons (GG2h2; ADR-128 decision 4): one line for each value now shown, its icon and what it means.
   const iconsList = byId("live-graph-legend-icons");
-  const iconsHeading = byId("live-graph-legend-icons-heading");
+  const iconsDetails = byId("live-graph-legend-icons-details");
   const drawLegendIcons = (): void => {
-    if (!iconsList || !iconsHeading) return;
+    if (!iconsList || !iconsDetails) return;
     const g = graph();
     const lines = g ? legendIconsOf(g.mapNodes((_id, a) => a.data), entityTypes, ownIcons) : [];
     const ink = getComputedStyle(canvas).getPropertyValue("--text-primary").trim();
@@ -1179,22 +1831,23 @@ function start(): void {
         return li;
       }),
     );
-    iconsList.hidden = legend.folded || lines.length === 0;
-    iconsHeading.hidden = iconsList.hidden;
+    iconsDetails.hidden = legend.folded || lines.length === 0;
     canvas.setAttribute("data-value-icons", String(lines.length));
   };
   legendBox?.querySelector('button[data-action="legend-fold"]')?.addEventListener("click", () => {
     legend = legend.fold();
     drawLegend();
     drawLegendIcons();
+    refit();
   });
   legendBox?.querySelector('button[data-action="legend-move"]')?.addEventListener("click", () => {
     legend = legend.move();
     drawLegend();
+    refit();
   });
 
   // ------------------------------------------------------------------------------------------ Labels (GG2h2)
-  const labelsButton = region.querySelector<HTMLButtonElement>('button[data-action="labels"]');
+  const labelsButton = document.querySelector<HTMLButtonElement>('button[data-action="labels"]');
   const labelsBox = byId("live-graph-labels");
   const pickersBox = byId("live-graph-labels-pickers");
   /** Names every drawn item again by the choice now in force, then the folded groups' stand-ins, the Matrix and the region. */
@@ -1223,7 +1876,7 @@ function start(): void {
         const row = el("p");
         const id = `live-graph-label-${i}`;
         const label = el("label", LABEL_WORDS.nameBy(picker.type));
-        label.className = "label";
+        label.className = "govuk-label";
         label.htmlFor = id;
         const select = el("select");
         select.id = id;
@@ -1273,16 +1926,48 @@ function start(): void {
       const types = (body as { edge_types?: unknown } | undefined)?.edge_types;
       edgeTypes = Array.isArray(types) ? types.filter((t): t is (typeof edgeTypes)[number] => typeof t === "object" && t !== null && typeof (t as { name?: unknown }).name === "string" && Array.isArray((t as { from?: unknown }).from) && Array.isArray((t as { to?: unknown }).to)) : [];
       depictable = depictableTypes(body);
+      ontologyRead = body === undefined ? "failed" : "read";
       if (labelsBox && !labelsBox.hidden) drawPickers();
       drawLegendIcons();
+      applyLooks();
       show();
     })
-    .catch(() => undefined);
+    .catch(() => {
+      ontologyRead = "failed";
+    });
+
+  // ------------------------------------------------------------------------------------------ the dock's status line (the last UX round)
+  // Under the dock, folded or open: what the graph holds and how many items the timeline dims ("N dimmed by the timeline"), from the
+  // store and the one first-seen read (GG3h); nothing is dimmed until dates or cells are chosen and the read is in.
+  const dockStatusBox = byId("graph-timeline-status");
+  // Once Play has run, the line counts the items the clock has not reached yet (`drawClock`), not the timeline's dimming (the owner's
+  // ruling of 12 December 2026: the status line follows Play).
+  let playUnseen: number | null = null;
+  function dockStatus(): void {
+    const g = graph();
+    if (!dockStatusBox || !g) return;
+    const dimmedNow = Number(canvas?.getAttribute("data-dimmed-items") ?? "0") || 0;
+    const part = (name: string): HTMLElement | null => dockStatusBox.querySelector<HTMLElement>(`[data-dock-${name}]`);
+    const items = part("items");
+    const links = part("links");
+    const dimmedSaid = part("dimmed");
+    if (items) items.textContent = DOCK_WORDS.items(g.order);
+    if (links) links.textContent = DOCK_WORDS.links(g.size);
+    if (dimmedSaid && playUnseen !== null) {
+      dimmedSaid.textContent = DOCK_WORDS.notYetSeen(playUnseen);
+      dimmedSaid.classList.toggle("timeline-dock__dimmed", playUnseen > 0);
+    } else if (dimmedSaid) {
+      dimmedSaid.textContent = dimmedNow > 0 ? DOCK_WORDS.dimmed(dimmedNow) : DOCK_WORDS.noneDimmed;
+      dimmedSaid.classList.toggle("timeline-dock__dimmed", dimmedNow > 0);
+    }
+    dockStatusBox.hidden = false;
+  }
 
   // ------------------------------------------------------------------------------------------ what is lit (GG3h)
   const litSaid = byId("live-graph-lit");
-  const selectLitButton = region.querySelector<HTMLButtonElement>('button[data-action="select-lit"]');
-  const litWindow = data.window ? litWindowOf(data.window) : null;
+  const selectLitButton = document.querySelector<HTMLButtonElement>('button[data-action="select-lit"]');
+  // Batch 8 (R50 D): cells chosen with no span light within the whole strip: the window is the strip's own, and the cells narrow it.
+  const litWindow = data.window ? litWindowOf(data.window) : data.cells && data.timeline ? { validFrom: data.timeline.t0, validTo: data.timeline.t1 } : null;
   let litNodes: Set<string> | null = null;
   let litAsked = false;
   const storeLinks = () => graph()?.mapEdges((id, _a, source, target) => ({ id, source, target })) ?? [];
@@ -1300,10 +1985,11 @@ function start(): void {
     canvas.setAttribute("data-lit-items", String(h.graph.order - dimmed));
     canvas.setAttribute("data-dimmed-items", String(dimmed));
     h.renderer.refresh();
+    dockStatus();
   };
   // The page's one first-seen read at load (GG3h's dimming and GG3i's playback ask the same filter: the case and the window), made once.
   let loadRead: Promise<FirstSeenAnswer | undefined> | null = null;
-  const firstSeenOnce = (): Promise<FirstSeenAnswer | undefined> => (loadRead ??= readFirstSeen(data.case, csrf, litWindow));
+  const firstSeenOnce = (): Promise<FirstSeenAnswer | undefined> => (loadRead ??= readFirstSeen(data.case, csrf, litWindow, undefined, data.cells));
   const askLit = (): void => {
     if (litWindow === null || litAsked || !graph()) return;
     litAsked = true;
@@ -1314,14 +2000,14 @@ function start(): void {
       if (!answer && noticeBox) noticeBox.textContent = LIT_WORDS.failed;
     });
   };
-  if (data.window && litSaid && selectLitButton) {
+  if (litWindow && litSaid && selectLitButton) {
     litSaid.hidden = false;
-    litSaid.textContent = LIT_WORDS.lit(data.window.fromWords, data.window.toWords);
+    litSaid.textContent = data.timeline?.litSays ?? (data.window ? LIT_WORDS.lit(data.window.fromWords, data.window.toWords) : "");
     selectLitButton.hidden = false;
     selectLitButton.addEventListener("click", () => {
       if (litWindow === null) return;
       const atPress = [...ring];
-      void readLitLive(data.case, csrf, litWindow, storeLinks()).then((read) => {
+      void readLitLive(data.case, csrf, litWindow, storeLinks(), undefined, data.cells).then((read) => {
         const outcome = lits.applied(atPress, ring, read, (id) => graph()?.hasNode(id) === true);
         if ("says" in outcome) {
           if (noticeBox) noticeBox.textContent = outcome.says;
@@ -1340,7 +2026,7 @@ function start(): void {
   const playNone = byId("live-graph-playback-none");
   const playButton = playBox?.querySelector<HTMLButtonElement>('button[data-action="play"]') ?? null;
   const playAt = byId("live-graph-playback-at");
-  const speedSelect = byId<HTMLSelectElement>("live-graph-speed");
+  const speedGroup = byId("live-graph-speed");
   const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   let clock: Clock | null = null;
   let times = new Map<string, number>();
@@ -1370,6 +2056,10 @@ function start(): void {
     canvas.setAttribute("data-playback-shown", String(shown));
     canvas.setAttribute("data-playback-at", new Date(at).toISOString());
     h.renderer.refresh();
+    if (playUnseen !== h.graph.order - shown) {
+      playUnseen = h.graph.order - shown;
+      dockStatus();
+    }
     const day = PLAY_WORDS.at(dayOf(new Date(at)));
     if (said) sayOnce(() => playAt && (playAt.textContent = day));
   };
@@ -1395,31 +2085,48 @@ function start(): void {
     };
     frame = requestAnimationFrame(step);
   };
+  // The one first-seen answer, once it is in (`null` until then); every change to the store reads it again for the items drawn now, so
+  // items drawn after an empty start bring Play with no second read (F02's review: what is said follows what is on the graph).
+  let firstSeen: FirstSeenAnswer | undefined | null = null;
+  const decidePlayback = (): void => {
+    const g = graph();
+    if (firstSeen === null || !g) return;
+    if (!firstSeen) {
+      if (playNone) {
+        playNone.hidden = false;
+        playNone.textContent = PLAY_WORDS.failed;
+      }
+      return;
+    }
+    times = itemTimes(firstSeen, g.nodes(), g.mapEdges((id, _a, source, target) => ({ id, source, target })));
+    if (clock) return;
+    const range = rangeOf(times, litWindow);
+    if (range === null || times.size === 0) {
+      if (playNone) {
+        playNone.hidden = false;
+        playNone.textContent = nothingToPlay(data.datedEvents, g.order, litWindow !== null);
+      }
+      canvas.setAttribute("data-playback", "none");
+      return;
+    }
+    clock = clockOver(range, reducedMotion);
+    if (playNone) playNone.hidden = true;
+    if (playBox) playBox.hidden = false;
+    // Play from the start, under the dock's More (the last UX round): there once there is something to play.
+    const fromStart = byId("graph-timeline-play-start");
+    if (fromStart) fromStart.hidden = false;
+    canvas.setAttribute("data-playback", "ready");
+  };
   const askPlayback = (): void => {
-    if (playAsked || !graph()) return;
+    if (!graph()) return;
+    if (playAsked) {
+      decidePlayback();
+      return;
+    }
     playAsked = true;
     void firstSeenOnce().then((answer) => {
-      const g = graph();
-      if (!answer || !g) {
-        if (playNone) {
-          playNone.hidden = false;
-          playNone.textContent = PLAY_WORDS.failed;
-        }
-        return;
-      }
-      times = itemTimes(answer, g.nodes(), g.mapEdges((id, _a, source, target) => ({ id, source, target })));
-      const range = rangeOf(times, litWindow);
-      if (range === null || times.size === 0) {
-        if (playNone) {
-          playNone.hidden = false;
-          playNone.textContent = PLAY_WORDS.noDated;
-        }
-        canvas.setAttribute("data-playback", "none");
-        return;
-      }
-      clock = clockOver(range, reducedMotion);
-      if (playBox) playBox.hidden = false;
-      canvas.setAttribute("data-playback", "ready");
+      firstSeen = answer;
+      decidePlayback();
     });
   };
   playButton?.addEventListener("click", () => {
@@ -1442,10 +2149,12 @@ function start(): void {
     playButton.textContent = PLAY_WORDS.pause;
     run();
   });
-  speedSelect?.addEventListener("change", () => {
-    if (clock) clock.speed = Number(speedSelect.value);
+  speedGroup?.addEventListener("change", () => {
+    if (clock) clock.speed = Number(checkedIn(speedGroup, "speed", "1"));
   });
-  playBox?.querySelector('button[data-action="play-start"]')?.addEventListener("click", () => {
+  document.querySelector('#graph-timeline button[data-action="play-start"]')?.addEventListener("click", () => {
+    const more = document.querySelector<HTMLDetailsElement>("#graph-timeline-more");
+    if (more) more.open = false;
     if (!clock) return;
     playedOnce = true;
     clock.start();
@@ -1509,12 +2218,17 @@ function start(): void {
       const colour = String(h.graph.getNodeAttribute(id, "color") ?? "");
       // The fill a drawing's ink is read against: the item's own colour where it is a hex value, else the tokens' quiet text colour.
       const fill = /^#[0-9a-f]{6}$/i.test(colour) ? colour : quietFill;
-      const drawn = nodeImageOf(dataOf(id)?.type ?? "", entityPictureFor(id), choices, fill, (name, ink) => drawingUri(glyphMarkup(name, ink)));
+      const item = dataOf(id);
+      const type = item?.type ?? "";
+      // The type's default icon, and the item's value icon where its type maps the value and the reader has chosen nothing for the type.
+      const ontologyIcon = entityTypes.find((t) => t.name === type)?.icon ?? null;
+      const byValue = item === undefined ? null : valueIconShown(item as never, entityTypes, new Set(Object.keys(choices)));
+      const drawn = nodeImageOf(type, entityPictureFor(id), choices, fill, (name, ink) => drawingUri(glyphMarkup(name, ink)), ontologyIcon, byValue?.glyph ?? null);
       if (drawn.from === "own") own += 1;
       else if (drawn.from === "type") typed += 1;
       if ((h.graph.getNodeAttribute(id, "image") ?? "") === drawn.image) return;
       h.graph.setNodeAttribute(id, "image", drawn.image);
-      h.graph.setNodeAttribute(id, "size", drawn.image === "" ? NODE_SIZE : PICTURED_NODE_SIZE);
+      h.graph.setNodeAttribute(id, "size", itemSize(h, id, drawn.image));
     });
     canvas.setAttribute("data-pictured-items", String(own));
     canvas.setAttribute("data-icon-items", String(typed));
@@ -1530,7 +2244,8 @@ function start(): void {
   const partNow = byId("live-graph-picture-now");
   const partThumb = byId("live-graph-picture-thumb");
   const partFile = byId<HTMLInputElement>("live-graph-picture-file");
-  const partMarking = byId<HTMLSelectElement>("live-graph-picture-marking");
+  const partMarkingBox = byId("live-graph-picture-marking");
+  const partMarking = partMarkingBox ? choiceControl(partMarkingBox, "picture-marking", ICON_WORDS.marking) : null;
   const partBasis = byId<HTMLInputElement>("live-graph-picture-legal-basis");
   const partSet = partBox?.querySelector<HTMLButtonElement>('button[data-action="picture-set"]') ?? null;
   const partRemove = partBox?.querySelector<HTMLButtonElement>('button[data-action="picture-remove"]') ?? null;
@@ -1540,13 +2255,7 @@ function start(): void {
     mayMark && expansion.canChange() && graph()?.hasNode(id) === true && depictable.has(dataOf(id)?.type ?? "") && !isDrawn(dataOf(id) as never);
   const fillMarkings = (order: string[]): void => {
     if (!partMarking) return;
-    partMarking.replaceChildren(
-      ...order.map((name) => {
-        const option = el("option", name);
-        option.value = name;
-        return option;
-      }),
-    );
+    partMarking.set(order.map((name) => ({ value: name, text: name })));
   };
   function drawPicturePart(): void {
     if (!partBox) return;
@@ -1566,7 +2275,9 @@ function start(): void {
       else {
         const img = el("img");
         img.src = own;
-        img.alt = PICTURE_WORDS.has;
+        // The owner's condition for 0.7.5: with the file store hung this is a broken image and its alt is all a person gets, so it names the
+        // item it belongs to, never a file name, a reference or an id. An item with no name on the graph is said as one with no name.
+        img.alt = PICTURE_WORDS.alt(labelOfId(id) ?? "");
         img.width = 64;
         img.height = 64;
         partThumb.replaceChildren(img);
@@ -1583,6 +2294,9 @@ function start(): void {
           focused = id;
           if (!ring.includes(id)) ring = [id];
           show();
+          // PV-GRAPH item 5: the form is folded behind Add a picture; it is opened first, so the file field can take the focus.
+          const fold = byId<HTMLDetailsElement>("live-graph-picture-add");
+          if (fold) fold.open = true;
           partFile?.focus();
         },
       },
@@ -1621,7 +2335,7 @@ function start(): void {
   });
 
   // Icons: one picker and one file control for each type on the canvas, kept in this browser only.
-  const iconsButton = region.querySelector<HTMLButtonElement>('button[data-action="icons"]');
+  const iconsButton = document.querySelector<HTMLButtonElement>('button[data-action="icons"]');
   const iconsBox = byId("live-graph-icons");
   const iconPickers = byId("live-graph-icons-pickers");
   const iconsSaid = byId("live-graph-icons-status");
@@ -1646,7 +2360,7 @@ function start(): void {
         const row = el("p");
         const selectId = "live-graph-icon-" + String(i);
         const label = el("label", ICON_WORDS.drawWith(picker.type));
-        label.className = "label";
+        label.className = "govuk-label";
         label.htmlFor = selectId;
         const select = el("select");
         select.id = selectId;
@@ -1666,7 +2380,7 @@ function start(): void {
         const fileRow = el("p");
         const fileId = "live-graph-icon-file-" + String(i);
         const fileLabel = el("label", ICON_WORDS.fromFile(picker.type));
-        fileLabel.className = "label";
+        fileLabel.className = "govuk-label";
         fileLabel.htmlFor = fileId;
         const file = el("input");
         file.type = "file";
@@ -1726,6 +2440,42 @@ function start(): void {
   // conversation selects nothing.
   const answerWanted = answerParam(location.search);
   let answerRead: Promise<unknown> | undefined = answerWanted === undefined ? undefined : readConversation(data.case);
+  // FE5 (R97): what the case's search chose, selected once as the graph is first drawn, the first focused so focusing the canvas keeps
+  // the choice; how many are not on the graph is said. FC2's analysis takes the selection from there (landing C2).
+  let searchChoice = data.choose;
+  /** FC2: the Analyse panel's route, lit once the graph holds it, as Find paths lights one (`lightRoute`): the rest quiet, put back the
+   * same way. An item the route holds that the graph does not is the panel's to count, in words. */
+  let analyseRoute = data.analyseLit;
+  const lightAnalysed = (): void => {
+    const wanted = analyseRoute;
+    const h = handle;
+    if (!wanted || !h || !wanted.nodes.some((id) => h.graph.hasNode(id))) return;
+    analyseRoute = undefined;
+    putBack();
+    const quiet = getComputedStyle(canvas).getPropertyValue("--border").trim();
+    const route = { nodes: wanted.nodes.map((id) => ({ id, type: "", label: "" })), edges: wanted.edges.map((id) => ({ id, type: "" })) } as LiveRoute;
+    const lit = lightRoute(h.graph as never, route, quiet);
+    unlight = lit.restore;
+    litRoute = route;
+    canvas.setAttribute("data-path-lit", String(lit.lit.length));
+    canvas.setAttribute("data-path-quiet", String(lit.quiet));
+    h.renderer.refresh();
+  };
+  const selectSearchChoice = (): void => {
+    const wanted = searchChoice;
+    searchChoice = undefined;
+    if (wanted === undefined || wanted.length === 0) return;
+    const got = chosenFromSearch(wanted, (id) => handle?.graph.hasNode(id) === true);
+    const first = got.ring[0];
+    if (first !== undefined) {
+      ring = got.ring;
+      focused = first;
+      link = null;
+    }
+    arrival = { state: `${focused ?? ""}|${ring.join(",")}`, says: got.says };
+    show();
+  };
+
   const selectAnswer = (): void => {
     const reading = answerRead;
     if (reading === undefined || answerWanted === undefined) return;
@@ -1743,16 +2493,159 @@ function start(): void {
   };
 
   // ------------------------------------------------------------------------------------------ the drawing
+  // The marking strip (FRAME_SKETCH_v3, layer 1 and check 6): the items arrive by the live stream after the page has drawn, so the server's
+  // strip says the deployment's floor; each change raises it to the highest marking drawn, by the server's own rule (`screenMarking`,
+  // ADR-115 decision 2), from the scheme's order the frame writes on the strip (`macros/marking.njk`). It never says less than an item.
+  const strip = document.querySelector<HTMLElement>(".classification-strip");
+  const stripOrder = (strip?.dataset["markingOrder"] ?? "").split("|").filter((m) => m !== "");
+  const stripFloor = strip?.dataset["markingFloor"] || null;
+  const raiseStrip = (store: NonNullable<ReturnType<typeof graph>>): void => {
+    if (strip === null || stripOrder.length === 0) return;
+    const drawn: string[] = [];
+    const markingOf = (attributes: unknown): string | undefined => (attributes as { data?: { handling?: { classification?: unknown } } }).data?.handling?.classification as string | undefined;
+    store.forEachNode((_id, attributes) => {
+      const marking = markingOf(attributes);
+      if (typeof marking === "string" && marking !== "") drawn.push(marking);
+    });
+    store.forEachEdge((_id, attributes) => {
+      const marking = markingOf(attributes);
+      if (typeof marking === "string" && marking !== "") drawn.push(marking);
+    });
+    strip.textContent = screenMarking(drawn, stripOrder, stripFloor);
+  };
+  // The review's S5: while the graph holds nothing, the canvas says how to start, and the legend, with nothing to list, is not shown.
+  const emptyWords = byId("live-graph-empty");
+  // P4 (R223 7b): with scripts, the list is taken into the stage, the canvas's own box (`liveEmptyState.ts`).
+  adoptEmptyState(emptyWords, byId("live-graph-stage"));
+  // izi 031: Dismiss on the starting cards, kept in this browser for this case; once pressed they do not return.
+  const startKey = "ospreyflow.graph.start-dismissed." + data.case;
+  const startDismissed = (): boolean => {
+    try {
+      return storage()?.getItem(startKey) === "1";
+    } catch {
+      return false;
+    }
+  };
+  if (emptyWords && startDismissed()) emptyWords.hidden = true;
+  // izi 033 item 2: Where to start as a corner card over a graph that holds items; Dismiss or acting folds it to its tab, kept per case.
+  const cornerBox = byId("live-graph-corner") as HTMLDetailsElement | null;
+  const cornerKey = "ospreyflow.graph.start-corner." + data.case;
+  const cornerOpened = (): boolean => {
+    try {
+      return storage()?.getItem(cornerKey) === "open";
+    } catch {
+      return false;
+    }
+  };
+  const keepCorner = (state: "open" | "tab"): void => {
+    try {
+      storage()?.setItem(cornerKey, state);
+    } catch {
+      /* the state then holds for this page only */
+    }
+  };
+  // The tab is where it starts (an open card's room is left out of the drawing's fit, which costs the drawing a third of its width); a reader who
+  // opens it keeps it open for this case, and the drawing is fitted again clear of it.
+  const foldCorner = (): void => {
+    if (!cornerBox) return;
+    keepCorner("tab");
+    cornerBox.open = false;
+  };
+  if (cornerBox) {
+    cornerBox.open = cornerOpened();
+    cornerBox.querySelector<HTMLButtonElement>('button[data-action="corner-close"]')?.removeAttribute("hidden");
+    cornerBox.querySelector('button[data-action="corner-close"]')?.addEventListener("click", () => {
+      foldCorner();
+      refit();
+    });
+    cornerBox.querySelectorAll("a").forEach((a) => a.addEventListener("click", foldCorner));
+    // Escape inside the card closes it and puts focus back on its summary (the keyboard's way out); the canvas's own Escape (clear the selection,
+    // leave full screen) is not also taken.
+    cornerBox.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !cornerBox.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      foldCorner();
+      cornerBox.querySelector("summary")?.focus();
+      refit();
+    });
+    cornerBox.addEventListener("toggle", () => {
+      keepCorner(cornerBox.open ? "open" : "tab");
+      refit();
+    });
+  }
+  // izi 033: the "Since your last visit" line, dismissed for this page view.
+  const sinceLine = byId("live-graph-since");
+  const sinceButton = sinceLine?.querySelector<HTMLButtonElement>('button[data-action="dismiss-since"]');
+  if (sinceLine && sinceButton) {
+    sinceButton.hidden = false;
+    sinceButton.addEventListener("click", () => {
+      sinceLine.hidden = true;
+    });
+  }
+  const dismissStart = emptyWords?.querySelector<HTMLButtonElement>('button[data-action="dismiss-start"]');
+  if (dismissStart) {
+    dismissStart.hidden = false;
+    dismissStart.addEventListener("click", () => {
+      try {
+        storage()?.setItem(startKey, "1");
+      } catch {
+        /* the choice then holds for this page only */
+      }
+      if (emptyWords) emptyWords.hidden = true;
+      announce?.replaceChildren();
+    });
+  }
+  const showEmpty = (empty: boolean): void => {
+    const corner = byId("live-graph-corner");
+    if (corner) corner.hidden = empty;
+    if (emptyWords) emptyWords.hidden = !empty || startDismissed();
+    if (legendBox) legendBox.hidden = empty;
+  };
+  /** PV-GRAPH (the conductor, 10:44 and 12:06): the first drawing of two or more items is laid out, organic, and fitted to the room, once,
+   * whether those items came with the first mount or with a later delta; never again after, so a reader's own arrangement stays. */
+  let laidOutFirst = false;
+  const layOutFirst = (): void => {
+    if (laidOutFirst || !handle || !canvas || handle.graph.order < 2) return;
+    laidOutFirst = true;
+    applyLayout(true);
+    spaceLabels(handle);
+    refit();
+    canvas.setAttribute("data-first-layout", "organic");
+  };
   const draw = (): void => {
     const store = graph();
     if (!store) return;
+    raiseStrip(store);
+    showEmpty(store.order === 0);
     if (!handle) {
+      // The owner's look at 17:08, item 2: the item chosen ringed in the focus colour (a token: GOV.UK's yellow).
+      const haloColour = getComputedStyle(canvas).getPropertyValue("--focus").trim();
       handle = mountGraph(
         canvas,
-        { nodes: store.mapNodes((id, a) => ({ id, type: a.data.type })), edges: store.mapEdges((id, _a, source, target) => ({ id, source, target })) },
-        { labelOf: (id) => labelOfId(id), images: true },
+        { nodes: store.mapNodes((id, a) => ({ id, type: a.data.type })), edges: store.mapEdges((id, a, source, target) => ({ id, source, target, state: a.data.provenance?.state })) },
+        // G4 GRAPH (d, rows 6 and 7): the zoom, the legend and the selection bar lie on the canvas, so the drawing keeps a margin inside
+        // its edges, where they sit, and an item drawn at an edge is not hidden under the selection bar it is chosen with.
+        { labelOf: (id) => labelOfId(id), images: true, settings: { stagePadding: STAGE_PADDING_PX }, ...(haloColour ? { halo: haloColour } : {}) },
+      );
+      const drawing = handle;
+      regionsView = mountRegions(
+        canvas,
+        (id) => {
+          if (!drawing.graph.hasNode(id)) return null;
+          const shown = drawing.renderer.getNodeDisplayData(id);
+          if (!shown || (shown as { hidden?: boolean }).hidden) return null;
+          const at = drawing.renderer.framedGraphToViewport(shown as never);
+          return { x: at.x, y: at.y, r: drawing.renderer.scaleSize(shown.size) };
+        },
+        { collapse: (name) => GROUP_WORDS.fold(name), expand: (name) => GROUP_WORDS.open(name), folded: "folded" },
+        (listener) => {
+          drawing.renderer.on("afterRender", listener);
+          return () => drawing.renderer.off("afterRender", listener);
+        },
       );
       wire(handle);
+      applyLooks();
       selectAnswer();
     } else {
       const drawn = handle.graph;
@@ -1763,18 +2656,23 @@ function start(): void {
         if (!store.hasNode(id)) drawn.dropNode(id);
       });
       const nodes = store.filterNodes((id) => !drawn.hasNode(id)).map((id) => ({ id, type: store.getNodeAttribute(id, "data").type }));
-      const edges = store.filterEdges((id) => !drawn.hasEdge(id)).map((id) => ({ id, source: store.source(id), target: store.target(id) }));
+      const edges = store.filterEdges((id) => !drawn.hasEdge(id)).map((id) => ({ id, source: store.source(id), target: store.target(id), state: store.getEdgeAttribute(id, "data").provenance?.state }));
       void handle.expand({ nodes, edges }).then(() => {
+        applyLooks();
         applyLegend();
         counts();
+        if (handle) smallGraph(handle);
+        layOutFirst();
       });
     }
+    layOutFirst();
     legend = legendOf(store.mapEdges((_id, a) => a.data.type), legend.folded, legend.position, legend.hidden());
     drawLegend();
     drawLegendIcons();
     if (labelsBox && !labelsBox.hidden) drawPickers();
     applyLegend();
     counts();
+    if (handle) smallGraph(handle);
     redraw();
     expansion.changed();
     metrics.changed();
@@ -1788,6 +2686,7 @@ function start(): void {
     askLit();
     applyLit();
     askPlayback();
+    dockStatus();
     if (playedOnce) drawClock(false);
     // GG3d2: a change's new link, once its replace delta is in the store.
     relink();
@@ -1797,6 +2696,330 @@ function start(): void {
     if (iconsBox && !iconsBox.hidden) drawIconPickers();
     // The selection and the bar follow the store (an item taken out leaves the selection: GG2g2).
     show();
+    // FE5: the search's choice, once, with the graph whole (its own words said last, not lost to the item's above).
+    selectSearchChoice();
+    lightAnalysed();
+  };
+
+  // ------------------------------------------------------------------------------------------ clear of the legend (the review's S1)
+  /** How much of the canvas's width the legend takes on each side, with a gap: none while it is folded or hidden. */
+  const legendSide = (): { left: number; right: number } => {
+    if (!canvas || !legendBox || legendBox.hidden || legend.folded || legendBox.offsetParent === null) return { left: 0, right: 0 };
+    const c = canvas.getBoundingClientRect();
+    const l = legendBox.getBoundingClientRect();
+    if (l.width === 0) return { left: 0, right: 0 };
+    return legend.position.endsWith("right") ? { left: 0, right: Math.max(0, c.right - l.left) + LEGEND_GAP_PX } : { left: Math.max(0, l.right - c.left) + LEGEND_GAP_PX, right: 0 };
+  };
+  // izi 033: the corner card sits on the side the legend does not, and its room (open or a folded tab) is left out of the fit with the legend's.
+  /** The band along the canvas's top the folded corner tab takes, so the drawing starts below it (an open card's column is `legendReserve`'s). */
+  const cornerTop = (): number => {
+    const card = byId("live-graph-corner");
+    if (!canvas || !card || card.hidden || card.offsetParent === null || (card as HTMLDetailsElement).open) return 0;
+    const k = card.getBoundingClientRect();
+    return k.height === 0 ? 0 : Math.max(0, k.bottom - canvas.getBoundingClientRect().top) + LEGEND_GAP_PX / 2;
+  };
+  const legendReserve = (): { left: number; right: number } => {
+    const side = legendSide();
+    const card = byId("live-graph-corner");
+    if (!canvas || !card || card.hidden || card.offsetParent === null) return side;
+    const c = canvas.getBoundingClientRect();
+    const k = card.getBoundingClientRect();
+    if (k.width === 0 || !(card as HTMLDetailsElement).open) return side;
+    return legend.position.endsWith("right") || legend.folded
+      ? { left: Math.max(side.left, Math.max(0, k.right - c.left) + LEGEND_GAP_PX), right: side.right }
+      : { left: side.left, right: Math.max(side.right, Math.max(0, c.right - k.left) + LEGEND_GAP_PX) };
+  };
+  /** The camera that fits the drawing to the canvas less the legend's side. For a graph a page can draw (PV-GRAPH): the drawing as it
+   * is drawn, its labels included, as large as fits the room the legend leaves inside the stage's padding, its middle the room's middle.
+   * Past that, or with nothing to measure: the whole-canvas fit scaled to the room left, and moved so the drawing's middle is the room's. */
+  const clearFit = (h: GraphHandle): { x: number; y: number; ratio: number; angle: number } => {
+    const whole = { x: 0.5, y: 0.5, ratio: 1, angle: 0 };
+    const { width, height } = h.renderer.getDimensions();
+    const reserve = legendReserve();
+    const room = width - reserve.left - reserve.right;
+    if (width > 0 && height > 0 && room > width / 3 && h.graph.order > 0 && h.graph.order <= EXTENT_MOST) {
+      const fitted = drawingFit(h, whole, zoomClear({ left: reserve.left + STAGE_PADDING_PX, right: width - reserve.right - STAGE_PADDING_PX, top: Math.max(STAGE_PADDING_PX, cornerTop()), bottom: height - Math.max(STAGE_PADDING_PX, barFoot()) - (h.graph.order > 100 ? cornerTop() : 0) }));
+      if (fitted) return fitted;
+    }
+    if (width <= 0 || room <= width / 3 || reserve.left + reserve.right === 0) return whole;
+    const ratio = width / room;
+    const scaled = { ...whole, ratio };
+    const middle = h.renderer.viewportToFramedGraph({ x: width / 2, y: 0 }, { cameraState: scaled });
+    const roomMiddle = h.renderer.viewportToFramedGraph({ x: reserve.left + room / 2, y: 0 }, { cameraState: scaled });
+    return { ...scaled, x: 0.5 + (middle.x - roomMiddle.x) };
+  };
+  /**
+   * How much of the canvas's foot the selection bar takes when an item is chosen: the strip of the zoom controls, the bar's own gap above it
+   * and the bar, which is two rows (the count, then its actions) and more where the actions wrap. The drawing is fitted above it, so an item
+   * chosen never has the bar drawn over the drawing's labels (the owner's sweep of 13 December 2026, at 1280 and 1440 wide). The bar's own
+   * height is read where it is shown; where it is not, the two rows it has at every width the page is laid out for.
+   */
+  const barFoot = (): number => {
+    const bar = region?.querySelector<HTMLElement>(".live-graph__selection");
+    if (!canvas || !bar) return ZOOM_FOOT_PX;
+    if (bar.offsetParent === null) return ZOOM_FOOT_PX;
+    return Math.max(BAR_FOOT_PX, canvas.getBoundingClientRect().bottom - bar.getBoundingClientRect().top + LEGEND_GAP_PX);
+  };
+  /** The room clear of the zoom buttons, which lie on the canvas in a corner: moved in from their side or from their edge, whichever
+   * leaves the larger room. */
+  const zoomClear = (room: { left: number; right: number; top: number; bottom: number }): { left: number; right: number; top: number; bottom: number } => {
+    const zoom = region?.querySelector<HTMLElement>(".live-graph__zoom");
+    if (!canvas || !zoom || zoom.offsetParent === null) return room;
+    const c = canvas.getBoundingClientRect();
+    const z = zoom.getBoundingClientRect();
+    if (z.width === 0 || z.height === 0) return room;
+    const box = { left: z.left - c.left - LEGEND_GAP_PX, right: z.right - c.left + LEGEND_GAP_PX, top: z.top - c.top - LEGEND_GAP_PX, bottom: z.bottom - c.top + LEGEND_GAP_PX };
+    if (box.right <= room.left || box.left >= room.right || box.bottom <= room.top || box.top >= room.bottom) return room;
+    const atLeft = box.left - room.left < room.right - box.right;
+    const atTop = box.top - room.top < room.bottom - box.bottom;
+    const across = atLeft ? { ...room, left: Math.max(room.left, box.right) } : { ...room, right: Math.min(room.right, box.left) };
+    const down = atTop ? { ...room, top: Math.max(room.top, box.bottom) } : { ...room, bottom: Math.min(room.bottom, box.top) };
+    const area = (r: typeof room): number => Math.max(0, r.right - r.left) * Math.max(0, r.bottom - r.top);
+    return area(across) >= area(down) ? across : down;
+  };
+  /** The most a fit enlarges the drawing: a graph of one or two items is not drawn across the whole canvas. */
+  const FIT_MOST = 4;
+  /** The camera at which the drawing (each item's disc and its label's box, in the canvas's pixels) is as large as fits `room`, and
+   * centred in it; `null` with nothing drawn. Items' places scale with the zoom; their labels keep their size on the screen, and each
+   * disc is allowed the largest an item is drawn at (Sigma's display size follows the camera, and the fit must not: F gives one view). */
+  const drawingFit = (h: GraphHandle, whole: { x: number; y: number; ratio: number; angle: number }, room: { left: number; right: number; top: number; bottom: number }): { x: number; y: number; ratio: number; angle: number } | null => {
+    const { width, height } = h.renderer.getDimensions();
+    if (measure) measure.font = `normal ${LABEL_PX}px Arial`;
+    const parts: { x: number; y: number; radius: number; label: number }[] = [];
+    h.graph.forEachNode((id) => {
+      const shown = h.renderer.getNodeDisplayData(id);
+      if (!shown || shown.visibility === "hidden") return;
+      const at = h.renderer.framedGraphToViewport(shown, { cameraState: whole });
+      const text = typeof shown.label === "string" ? shown.label : "";
+      // A thinned graph is fitted by its items alone: its labels are chosen after the fit, to what room is left (`thinLabels`).
+      parts.push({ x: at.x - width / 2, y: at.y - height / 2, radius: PICTURED_NODE_SIZE, label: text !== "" && measure && !thinned(h) ? measure.measureText(text).width + 3 : 0 });
+    });
+    if (parts.length === 0 || room.right <= room.left || room.bottom <= room.top) return null;
+    const extentAt = (zoom: number) => {
+      let left = Infinity;
+      let right = -Infinity;
+      let top = Infinity;
+      let bottom = -Infinity;
+      for (const part of parts) {
+        left = Math.min(left, part.x * zoom - part.radius);
+        right = Math.max(right, part.x * zoom + part.radius + part.label);
+        top = Math.min(top, part.y * zoom - Math.max(part.radius, LABEL_PX / 2));
+        bottom = Math.max(bottom, part.y * zoom + Math.max(part.radius, LABEL_PX / 2));
+      }
+      return { left, right, top, bottom };
+    };
+    const fits = (zoom: number): boolean => {
+      const e = extentAt(zoom);
+      return e.right - e.left <= room.right - room.left && e.bottom - e.top <= room.bottom - room.top;
+    };
+    // The largest zoom that fits, found by halving: the extent grows with the zoom, so what fits at one zoom fits at any smaller.
+    let low = 0.01;
+    let high = FIT_MOST;
+    if (fits(high)) low = high;
+    else for (let step = 0; step < 30; step++) {
+      const mid = (low + high) / 2;
+      if (fits(mid)) low = mid;
+      else high = mid;
+    }
+    const zoom = low;
+    const e = extentAt(zoom);
+    // The canvas's middle shows the point that puts the drawing's middle at the room's middle, in the whole fit's pixels.
+    const lookX = ((e.left + e.right) / 2 - ((room.left + room.right) / 2 - width / 2)) / zoom;
+    const lookY = ((e.top + e.bottom) / 2 - ((room.top + room.bottom) / 2 - height / 2)) / zoom;
+    const look = h.renderer.viewportToFramedGraph({ x: width / 2 + lookX, y: height / 2 + lookY }, { cameraState: whole });
+    return { x: look.x, y: look.y, ratio: 1 / zoom, angle: 0 };
+  };
+  let refit = (): void => undefined;
+  /** The size an item is drawn at: on a small graph by how connected it is (the owner's look at 17:08, item 2: a hub stands out); on a
+   * larger one a picture's size with a picture, else `NODE_SIZE`, which the frame budget is measured with. */
+  const itemSize = (h: GraphHandle, id: string, image: unknown): number => {
+    if (h.graph.order <= SMALL_GRAPH_MOST) {
+      let most = 0;
+      h.graph.forEachNode((other) => {
+        most = Math.max(most, h.graph.degree(other));
+      });
+      return Math.round(sizeByLinks(h.graph.hasNode(id) ? h.graph.degree(id) : 0, most) * sizeScale(h.graph.order) * 10) / 10;
+    }
+    return typeof image === "string" && image !== "" ? PICTURED_NODE_SIZE : NODE_SIZE;
+  };
+  /** Every label and visible items on a small graph, Sigma's thinning and `NODE_SIZE` on a larger one. The label setting is set only when
+   * the graph crosses the line, as each setting redraws; the sizes are written while it is small, and once more as it crosses. */
+  let wasSmall: boolean | null = null;
+  const smallGraph = (h: GraphHandle): void => {
+    const small = h.graph.order <= SMALL_GRAPH_MOST;
+    if (!small && wasSmall === false) return;
+    let changed = false;
+    h.graph.forEachNode((id, a) => {
+      const size = itemSize(h, id, a["image"]);
+      if (a["size"] !== size) {
+        h.graph.setNodeAttribute(id, "size", size);
+        changed = true;
+      }
+    });
+    // The owner's look at 17:08, item 2: the sizes drawn, least to most, said on the canvas (never which item is which).
+    const sizes = h.graph.mapNodes((_id, a) => Number(a["size"] ?? 0));
+    canvas.setAttribute("data-item-size-range", sizes.length === 0 ? "" : `${Math.min(...sizes)}-${Math.max(...sizes)}`);
+    if (small !== wasSmall) {
+      wasSmall = small;
+      applyDensity(h);
+    } else if (changed) h.renderer.refresh();
+  };
+  /** R241 (Organic A): whether labels are thinned by the page: a graph past `THIN_ABOVE` items and still one a page can draw whole. Past it,
+   * Sigma's own label grid thins them, as before. */
+  const thinned = (h: GraphHandle): boolean => h.graph.order > THIN_ABOVE && h.graph.order <= SMALL_GRAPH_MOST;
+  let density: number | null = null;
+  /** Every label on a small graph; none by Sigma's grid on a thinned one (the page names the ones it chooses, `labelShown`); the grid's own on a larger. */
+  const applyDensity = (h: GraphHandle): void => {
+    const want = h.graph.order > SMALL_GRAPH_MOST ? 1 : thinned(h) ? 0 : ALL_LABELS;
+    if (want === density) return;
+    density = want;
+    h.renderer.setSetting("labelDensity", want);
+  };
+  const labelsNote = byId("live-graph-labels-note");
+  /** R241 (Organic A): above `THIN_ABOVE` items, the labels drawn are the chosen items', their neighbours' and the most linked items', each clear of
+   * every other and inside the room the legend leaves; the page says how many of how many. Worked out after each render, and writing only
+   * what changed, so it settles. */
+  const thinLabels = (h: GraphHandle): void => {
+    applyDensity(h);
+    const g = h.graph;
+    if (!thinned(h)) {
+      let cleared = false;
+      g.forEachNode((id, a) => {
+        if (a["labelShown"] === true) {
+          g.setNodeAttribute(id, "labelShown", false);
+          cleared = true;
+        }
+      });
+      if (cleared) h.renderer.scheduleRender();
+      if (labelsNote) labelsNote.textContent = "";
+      canvas.removeAttribute("data-labels-shown");
+      return;
+    }
+    const { width, height } = h.renderer.getDimensions();
+    const reserve = legendReserve();
+    const chosen = new Set(ring.filter((id) => g.hasNode(id)));
+    if (focused !== null && g.hasNode(focused)) chosen.add(focused);
+    const neighbours = new Set<string>();
+    for (const id of chosen) for (const other of g.neighbors(id)) neighbours.add(other);
+    const route = new Set((litRoute?.nodes ?? []).map((n) => n.id).filter((id) => g.hasNode(id)));
+    const boxes = drawnBoxes(h, false);
+    const shown = chooseLabels(
+      boxes.map((d) => ({ id: d.id, box: d.label, links: g.degree(d.id) })),
+      chosen,
+      route,
+      neighbours,
+      { l: reserve.left, t: 0, r: width - reserve.right, b: height },
+    );
+    let changed = false;
+    g.forEachNode((id, a) => {
+      const now = shown.has(id);
+      if ((a["labelShown"] === true) !== now) {
+        g.setNodeAttribute(id, "labelShown", now);
+        changed = true;
+      }
+    });
+    if (changed) h.renderer.scheduleRender();
+    const named = boxes.filter((d) => d.named).length;
+    if (labelsNote) labelsNote.textContent = labelsShownSays(shown.size, named);
+    canvas.setAttribute("data-labels-shown", `${shown.size}/${named}`);
+    canvas.setAttribute("data-label-px", String(LABEL_PX));
+    // For the page's tests: whether every item on the route lit is named (never an id).
+    if (route.size === 0) canvas.removeAttribute("data-route-labelled");
+    else canvas.setAttribute("data-route-labelled", [...route].every((id) => shown.has(id) || !boxes.find((d) => d.id === id)?.named) ? "1" : "0");
+    // For the page's tests: whether every item chosen is named (never an id).
+    if (chosen.size === 0) canvas.removeAttribute("data-chosen-labelled");
+    else canvas.setAttribute("data-chosen-labelled", [...chosen].every((id) => shown.has(id) || !boxes.find((d) => d.id === id)?.named) ? "1" : "0");
+  };
+  /** Sigma 4 holds no label size, weight or font among its settings: its labels are drawn in its own default, 14px Arial, normal. */
+  const LABEL_PX = 12;
+  /** Each drawn item on the canvas, in the canvas's pixels, with its label's box as Sigma draws it (from the disc's edge, the font's height
+   * about the item's middle; none for an item with no label). `onlyShown`: only the labels Sigma shows, as its label grid thins them. */
+  const drawnBoxes = (h: GraphHandle, onlyShown: boolean): { id: string; x: number; y: number; radius: number; label: { l: number; t: number; r: number; b: number } | null; named: boolean }[] => {
+    if (measure) measure.font = `normal ${LABEL_PX}px Arial`;
+    const shownLabels = onlyShown ? h.renderer.getNodeDisplayedLabels() : null;
+    const out: { id: string; x: number; y: number; radius: number; label: { l: number; t: number; r: number; b: number } | null; named: boolean }[] = [];
+    h.graph.forEachNode((id) => {
+      const shown = h.renderer.getNodeDisplayData(id);
+      if (!shown || shown.visibility === "hidden") return;
+      const at = h.renderer.framedGraphToViewport(shown);
+      const radius = h.renderer.scaleSize(shown.size);
+      const text = typeof shown.label === "string" ? shown.label : "";
+      const width = text !== "" && measure ? measure.measureText(text).width + 3 : 0;
+      const label = width > 0 && (shownLabels === null || shownLabels.has(id)) ? { l: at.x + radius, t: at.y - LABEL_PX / 2, r: at.x + radius + width, b: at.y + LABEL_PX / 2 } : null;
+      out.push({ id, x: at.x, y: at.y, radius, label, named: width > 0 });
+    });
+    return out;
+  };
+  const overlap = (a: { l: number; t: number; r: number; b: number }, b: { l: number; t: number; r: number; b: number }): boolean => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+  /** PV-GRAPH: the first drawing's labels spaced clear of each other. Where two labels overlap, their items are moved apart up and down,
+   * each half the overlap and a 4px gap, in the canvas's pixels under the fitted camera; a few rounds, as each move refits the drawing. */
+  const LABEL_GAP_PX = 4;
+  const SPACING_ROUNDS = 12;
+  const spaceLabels = (h: GraphHandle): void => {
+    if (h.graph.order > EXTENT_MOST || thinned(h)) return;
+    const camera = h.renderer.getCamera();
+    for (let round = 0; round < SPACING_ROUNDS; round++) {
+      camera.setState(clearFit(h));
+      const boxes = drawnBoxes(h, false).filter((d) => d.label !== null);
+      const moves = new Map<string, number>();
+      for (let i = 0; i < boxes.length; i++) {
+        for (let k = i + 1; k < boxes.length; k++) {
+          const a = boxes[i]!;
+          const b = boxes[k]!;
+          if (!overlap(a.label!, b.label!)) continue;
+          const [upper, lower] = a.y <= b.y ? [a, b] : [b, a];
+          const need = (upper.label!.b - lower.label!.t + LABEL_GAP_PX) / 2;
+          moves.set(upper.id, (moves.get(upper.id) ?? 0) - need);
+          moves.set(lower.id, (moves.get(lower.id) ?? 0) + need);
+        }
+      }
+      if (moves.size === 0) break;
+      for (const [id, dy] of moves) {
+        const shown = boxes.find((d) => d.id === id)!;
+        const to = h.renderer.viewportToGraph({ x: shown.x, y: shown.y + dy });
+        h.graph.setNodeAttribute(id, "y", to.y);
+      }
+      h.renderer.refresh();
+    }
+  };
+  let extentAsked = false;
+  const measure = document.createElement("canvas").getContext("2d");
+  /** The drawing's extent on the canvas, its labels' ends included, said on the canvas for the page and its tests (`data-drawn-extent`:
+   * left, top, right, bottom, in the canvas's pixels; never an id). Worked out after a render, once a frame, for a graph a page can draw. */
+  const sayExtent = (h: GraphHandle): void => {
+    if (extentAsked || !canvas) return;
+    extentAsked = true;
+    requestAnimationFrame(() => {
+      extentAsked = false;
+      const g = h.graph;
+      if (g.order === 0 || g.order > EXTENT_MOST) {
+        canvas.removeAttribute("data-drawn-extent");
+        canvas.removeAttribute("data-label-overlaps");
+        canvas.removeAttribute("data-labels-hidden");
+        canvas.removeAttribute("data-smallest-item");
+        return;
+      }
+      let left = Infinity;
+      let top = Infinity;
+      let right = -Infinity;
+      let bottom = -Infinity;
+      const drawn = drawnBoxes(h, true);
+      for (const d of drawn) {
+        left = Math.min(left, d.x - d.radius);
+        top = Math.min(top, d.y - Math.max(d.radius, LABEL_PX / 2));
+        right = Math.max(right, d.label ? d.label.r : d.x + d.radius);
+        bottom = Math.max(bottom, d.y + Math.max(d.radius, LABEL_PX / 2));
+      }
+      if (Number.isFinite(left)) canvas.setAttribute("data-drawn-extent", [left, top, right, bottom].map((n) => n.toFixed(0)).join(","));
+      // PV-GRAPH: how many pairs of the labels Sigma shows are drawn over each other (`data-label-overlaps`), for the page and its tests.
+      const labels = drawn.flatMap((d) => (d.label ? [d.label] : []));
+      let overlaps = 0;
+      for (let a = 0; a < labels.length; a++) for (let b = a + 1; b < labels.length; b++) if (overlap(labels[a]!, labels[b]!)) overlaps++;
+      canvas.setAttribute("data-label-overlaps", String(overlaps));
+      // How many named items are drawn with no label (Sigma's label grid thins them), and the smallest item's width on the screen.
+      canvas.setAttribute("data-labels-hidden", String(drawn.filter((d) => d.named && d.label === null).length));
+      if (drawn.length > 0) canvas.setAttribute("data-smallest-item", Math.min(...drawn.map((d) => 2 * d.radius)).toFixed(1));
+    });
   };
 
   // ------------------------------------------------------------------------------------------ the canvas's keys
@@ -1809,14 +3032,78 @@ function start(): void {
     };
     camera.on("updated", showCamera);
     showCamera();
+    smallGraph(h);
     const ZOOM_STEP = 1.5;
-    const zoomIn = (): void => void camera.animate({ ratio: camera.getBoundedRatio(camera.ratio / ZOOM_STEP) }, { duration: 150 });
-    const zoomOut = (): void => void camera.animate({ ratio: camera.getBoundedRatio(camera.ratio * ZOOM_STEP) }, { duration: 150 });
-    const fit = (): void => void camera.animate({ x: 0.5, y: 0.5, ratio: 1, angle: 0 }, { duration: 150 });
-    for (const button of Array.from(region?.querySelectorAll<HTMLButtonElement>(".live-graph__zoom button[data-action]") ?? [])) {
+    const zoomIn = (): void => void camera.animate({ ratio: camera.getBoundedRatio(camera.ratio / ZOOM_STEP) }, { duration: motionMs(150) });
+    const zoomOut = (): void => void camera.animate({ ratio: camera.getBoundedRatio(camera.ratio * ZOOM_STEP) }, { duration: motionMs(150) });
+    const fit = (): void => void camera.animate(clearFit(h), { duration: motionMs(150) });
+    // G4 GRAPH (d, the review's S1): the drawing fitted clear of the legend's box from the start, and again when the legend moves,
+    // folds or unfolds, or the window changes.
+    camera.setState(clearFit(h));
+    refit = () => void camera.animate(clearFit(h), { duration: motionMs(150) });
+    // A resize makes Sigma 4 index the items again, and it normalises their places (`getNodeDisplayData`'s x and y) in its next frame, not in
+    // this event: the fit read in between measured raw places against an extent of 0 to 1 and zoomed to 100 (the chosen item alone, "Labels
+    // shown for 1 of 47"). So the refit waits for the frame Sigma draws after the resize.
+    window.addEventListener("resize", () => {
+      h.renderer.once("afterRender", () => refit());
+      h.renderer.scheduleRender();
+    });
+    // The work that follows a frame (which labels are drawn clear of one another, and the drawing's measured extent) is not done in the
+    // frame: a drag or a zoom draws a frame every 16ms, and measuring every item's box and every pair of labels in each cost more than
+    // drawing it (the owner's sweep of 13 December 2026: 46 frames a second where the frame alone is 60, measured at 269 items). It runs
+    // once the frames have stopped for `POST_QUIET_MS`, and at least every `POST_MOST_MS` while they go on, so the labels follow a
+    // zoom a few times a second and are exact the moment it rests.
+    let postTimer: ReturnType<typeof setTimeout> | undefined;
+    let postSince = 0;
+    h.renderer.on("afterRender", () => {
+      const now = performance.now();
+      if (postSince === 0) postSince = now;
+      if (postTimer !== undefined) clearTimeout(postTimer);
+      postTimer = setTimeout(() => {
+        postTimer = undefined;
+        postSince = 0;
+        thinLabels(h);
+        sayExtent(h);
+        // For the page's tests: how many times this work has run (never per frame: `GQ3`).
+        canvas.setAttribute("data-post-runs", String(Number(canvas.getAttribute("data-post-runs") ?? "0") + 1));
+      }, Math.max(0, Math.min(POST_QUIET_MS, postSince + POST_MOST_MS - now)));
+    });
+    // The empty graph's "Keys worth knowing" (the frozen prototype): "/" goes to the case's search, from anywhere that is not a field.
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(input|textarea|select)$/i.test(target.tagName))) return;
+      const search = document.querySelector<HTMLInputElement>('[role="search"] input[type="text"], [role="search"] input[type="search"]');
+      if (!search) return;
+      event.preventDefault();
+      search.focus();
+    });
+    // ADR-155 decision 6: the shared zoom and full-screen control. This page acts on −, + and fit; the shared module on full screen and the
+    // percentage, and Esc clears a selection before it leaves full screen.
+    const zoomGroup = region?.querySelector<HTMLElement>("[data-canvas-zoom]") ?? null;
+    for (const button of Array.from(zoomGroup?.querySelectorAll<HTMLButtonElement>("button[data-action]") ?? [])) {
       const action = button.getAttribute("data-action");
+      if (action === "full-screen") continue;
       button.addEventListener("click", () => (action === "zoom-in" ? zoomIn() : action === "zoom-out" ? zoomOut() : fit()));
     }
+    const fullFrame = canvas.closest<HTMLElement>(".panel-frames__main") ?? region;
+    const zoomControl = zoomGroup && fullFrame
+      ? mountCanvasZoom({
+          group: zoomGroup,
+          region: fullFrame,
+          canvas,
+          sideColumn: document.querySelector<HTMLElement>(".panel-frames__side"),
+          clearSelection: () => {
+            if (ring.length === 0) return false;
+            doAction("clear");
+            return true;
+          },
+          onChange: () => window.setTimeout(() => fit(), 60),
+        })
+      : null;
+    const showPercent = (): void => zoomControl?.setPercent(100 / camera.ratio);
+    camera.on("updated", showPercent);
+    showPercent();
     canvas.addEventListener("focus", () => {
       const g = graph();
       if (focused === null && g && g.order > 0) {
@@ -1850,7 +3137,12 @@ function start(): void {
     h.renderer.on("clickNode", ({ node, event }) => {
       const original = event.original as MouseEvent;
       if (original.ctrlKey || original.metaKey) ring = ring.includes(node) ? ring.filter((id) => id !== node) : [...ring, node];
-      else ring = [node];
+      else if (original.shiftKey) {
+        // FE4 (R97): Shift-click chooses 2 to 25 items; a 26th is refused in words and nothing changes.
+        const chosen = shiftChoice(ring, node);
+        ring = chosen.ring;
+        if (chosen.refused !== undefined && announce) announce.textContent = chosen.refused;
+      } else ring = [node];
       focused = node;
       show();
     });
@@ -1875,6 +3167,9 @@ function start(): void {
         const at = focused;
         const own = communities.find((c) => c.members.includes(at));
         if (own) toggleFold(own.id);
+      } else if (event.key === "Escape" && ring.length > 0) {
+        // 0.7.5 N2: Escape on the canvas is the bar's Clear (Esc): the selection is cleared and the focus stays on the canvas.
+        doAction("clear");
       } else if (event.key === "Delete" && link === null && ring.length > 0) {
         // Delete with items selected and no link reached takes them off the graph (GG2g2, `delete-removes-selected-nodes`).
         removeSelected();
@@ -1925,36 +3220,10 @@ function start(): void {
   // ------------------------------------------------------------------------------------------ the case past the cap (GG2f3)
   const overCap = (() => {
     const box = byId("live-graph-over-cap");
-    const typesBox = byId("live-graph-over-cap-types");
-    const kind = byId<HTMLInputElement>("live-graph-over-cap-kind");
-    const fill = (): void => {
-      // The ontology's types (its read above, as the person), never the case's contents.
-      if (!typesBox || entityTypes.length === 0) return;
-      typesBox.replaceChildren(
-        ...entityTypes.map((t, i) => {
-          const item = el("div");
-          item.className = "govuk-checkboxes__item";
-          const box = el("input");
-          box.type = "checkbox";
-          box.className = "govuk-checkboxes__input";
-          box.name = "type";
-          box.value = t.name;
-          box.id = `live-graph-over-cap-type-${i}`;
-          const label = el("label", t.name);
-          label.className = "govuk-label govuk-checkboxes__label";
-          label.htmlFor = box.id;
-          item.append(box, label);
-          return item;
-        }),
-      );
-    };
     box?.querySelector('button[data-action="try-again"]')?.addEventListener("click", () => live.tryAgain());
     return {
-      show(on: boolean, capKind: string): void {
-        if (!box) return;
-        if (on && box.hidden) fill();
-        box.hidden = !on;
-        if (kind) kind.value = capKind;
+      show(on: boolean): void {
+        if (box) box.hidden = !on;
       },
     };
   })();
@@ -1965,10 +3234,10 @@ function start(): void {
     createSocket: () => new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/v1/investigations/${encodeURIComponent(data.case)}/stream`) as unknown as SocketLike,
     sessionStands,
     onState: (state) => {
-      // Past the cap (GG2f3): the figure, and Save a smaller view and Try again in place of the options in words.
+      // Past the cap (GG2f3; R146): the figure, then the cap's two options in words and Try again.
       status.textContent = state.kind === "live" ? "" : state.says;
       status.setAttribute("data-live-state", state.kind);
-      overCap.show(state.kind === "too-large", state.kind === "too-large" ? state.capKind : "nodes");
+      overCap.show(state.kind === "too-large");
     },
     onChange: draw,
     // The case's matches changed (another reader's change of match strictness): this reader's own groups come with a fresh snapshot of

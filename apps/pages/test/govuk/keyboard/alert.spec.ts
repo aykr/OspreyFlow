@@ -3,6 +3,7 @@
 // and Enter on each doing what it says. The address `/alerts/<id>` is followed to the page. The service is the real one for the `govuk`
 // tree, over the golden Conduit (the routes' own answers). No `page.mouse`, no `.click()`.
 import { FOOTER_TAB_STOPS } from "../../support/footerStops.js";
+import { treeStopsWithHide as treeStops } from "../../support/placeTree.js";
 import { expect, test } from "@playwright/test";
 
 import { goldenConduit, goldenReaders } from "../../support/goldenConduit.js";
@@ -42,9 +43,15 @@ test.describe("an alert's own page with scripts", () => {
       // The skip link and the sign-out first; then Claim (RM1d1) and the close form's fields (RM1d2); the links last, in the page's order.
       const order = await tabOrder(page);
       // The frame (FRM1): the reader's two places (HM2), then the sign-out and the account link (SI1).
-      expect(order.slice(0, 6)).toEqual(["a: Skip to main content", "a: The Glass", "a: Rules and Monitoring", "button: Sign out", "a: Your account", "button: Claim"]);
+      // Batch 9: then Rules and alerts' tree, beside the alert, for its case, no leaf current; then (R52) Show on the graph, before Claim.
+      const tree = treeStops("case-wing", null, undefined, undefined, true);
+      // R109: the alert's case chosen, so the tree begins with a plain Change case.
+      // R223 (P2): the frame's plain Search link (both it and the box are stops in this world, which draws no pack stylesheet), then the
+      // context bar's place and the case bar's Ask AI, the alert's case flowing through.
+      expect(order.slice(0, 15 + tree.length)).toEqual(["a: Skip to main content", "a: Home", "a: Analyse networks", "a: Rules and alerts", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out", "a: Rules and alerts", "a: AI Ask AI about this case", "a: About this case", ...tree, "a: Show on the graph", "div: The transactions this alert cites", "button: Claim"]);
       expect(order).toContain("button: Close the alert");
-      expect(order.slice(-5)).toEqual(["a: See the trend", "a: Back to the queue", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+      // The tail's length follows the footer's (S3 added its third link).
+      expect(order.slice(-(3 + FOOTER_TAB_STOPS.length))).toEqual(["a: See the trend", "a: Back to the queue", "a: Back to Home", ...FOOTER_TAB_STOPS]);
     });
   });
 

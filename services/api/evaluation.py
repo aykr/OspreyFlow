@@ -62,14 +62,24 @@ from knowledge_adapters import REGISTRY, NormalisationError
 from ontology.handling import HandlingScheme
 from ports.graph import GraphPort
 from principal_auth import PrincipalExchangeError
-from schemas.domain import Alert, Hotlist, Monitor, Principal, StoppedReason, Subgraph
+from schemas.domain import (
+    Alert,
+    Hotlist,
+    Monitor,
+    OntologySchema,
+    Principal,
+    StoppedReason,
+    Subgraph,
+)
 
-from .alerts import AlertStore, DisclosurePolicy, record_match
+from .alerts import AlertStore, DisclosurePolicy, default_severity, record_match
 from .audit import AuditWriter
 from .change_stream import ChangeStreamEntry
+from .hotlist_values import EntryTest, entry_test, identifier_values
 from .hotlists import HotlistStore
 from .monitors import MonitorStore
 from .pattern_store import PatternNotFoundError, PatternStore
+from .value_match import ValueRefused
 from .watch_reach import DatasetReach
 from .watch_status import UNREACHABLE_STOPS_AT, reason_of
 
@@ -98,6 +108,23 @@ def touched_chunks(node_ids: list[str]) -> Iterator[list[str]]:
 _HOTLIST_LOCK_PREFIX = "hotlist:running:"
 _MONITOR_LOCK_PREFIX = "monitor:running:"
 _MONITOR_LAST_SIGNATURE_PREFIX = "monitor:last_signature:"
+
+
+async def forget_monitor_signatures(valkey: Valkey) -> int:
+    """Every watch's last match signature (`monitor:last_signature:*`), deleted; how many were.
+
+    A revert calls it (`scripts/revert_load.py`'s `build_revert_deps`), so a match the reverted
+    load took away alerts again when it is loaded again, though no evaluation saw it gone (R28,
+    the owner, 3 December 2026). By `SCAN`, never `KEYS`."""
+    deleted = 0
+    cursor = 0
+    while True:
+        pattern = f"{_MONITOR_LAST_SIGNATURE_PREFIX}*"
+        cursor, keys = await valkey.scan(cursor, match=pattern, count=500)
+        if keys:
+            deleted += await valkey.delete(*keys)
+        if not cursor:
+            return deleted
 
 
 @dataclass(frozen=True)
@@ -221,6 +248,7 @@ async def evaluate_hotlists_for_entry(
     principal_for_owner: Callable[[str], Awaitable[Principal | None]],
     policy: DisclosurePolicy,
     reaches_dataset: DatasetReach | None = None,
+    ontology: OntologySchema | None = None,
 ) -> list[Alert]:
     """One overlap-guarded evaluation per active hotlist. `principal_for_owner` is supplied by the
     caller, never resolved here — `06_DECISIONS.md` ADR-036's own "resolved fresh, never cached"
@@ -241,24 +269,47 @@ async def evaluate_hotlists_for_entry(
         return []
     matcher = service_principal(scheme)
     all_alerts: list[Alert] = []
-    #: The entry's nodes by `value_normalised`, read **once** however many hotlists are active
-    #: (H hotlists over N nodes cost ceil(N / 200) reads, not H times that), and only when a hotlist
-    #: needs them. Each holds only a node's id and datasets: the match is on the value alone.
-    index: dict[str, list[tuple[str, list[str]]]] | None = None
+    #: The entry's nodes by identifier value (`hotlist_values.identifier_values`: what hotlists
+    #: have always watched, and each type's declared identifiers), read **once** however many
+    #: hotlists are active (H hotlists over N nodes cost ceil(N / 200) reads, not H times that), and
+    #: only when a hotlist needs them. Each holds only a node's id, datasets and type: the match is
+    #: on the value, and R53's Look in on the type.
+    index: dict[str, list[tuple[str, list[str], str | None]]] | None = None
 
-    async def nodes_by_value() -> dict[str, list[tuple[str, list[str]]]]:
+    async def nodes_by_value() -> dict[str, list[tuple[str, list[str], str | None]]]:
         nonlocal index
         if index is None:
-            built: dict[str, list[tuple[str, list[str]]]] = {}
+            built: dict[str, list[tuple[str, list[str], str | None]]] = {}
             # Every node of the entry is read (rule 2), a chunk at a time: the cap bounds the
             # cost of one read, never how much of the entry is looked at. A hidden or absent id
             # is left out of a chunk's answer alike.
             for chunk in touched_chunks(entry.node_ids):
                 for node in await graph.get_nodes(chunk, matcher):
-                    for value in sorted(watched_values(node.properties)):
-                        built.setdefault(value, []).append((node.id, list(node.datasets)))
+                    kind = getattr(node, "type", None)
+                    for value in sorted(identifier_values(kind, node.properties, ontology)):
+                        built.setdefault(value, []).append((node.id, list(node.datasets), kind))
             index = built  # only once whole: a failed read leaves nothing half-read behind
         return index
+
+    async def matching(test: EntryTest, hotlist: Hotlist) -> list[tuple[str, list[str]]]:
+        """The touched nodes the entry matches, each once. An exact entry looks its value up, as
+        every hotlist always has; any other kind (R53) is tried on each value of the load, on the
+        linear-time engine for a pattern (`value_match`)."""
+        by_value = await nodes_by_value()
+        if hotlist.match == "exact":
+            candidates = by_value.get(hotlist.identifier, [])
+            hits = [(i, d) for i, d, kind in candidates if test.looks_at(kind)]
+        else:
+            hits = [
+                (i, d)
+                for value, nodes in by_value.items()
+                for i, d, kind in nodes
+                if test.matches(kind, value)
+            ]
+        once: dict[str, list[str]] = {}
+        for node_id, datasets in hits:
+            once.setdefault(node_id, datasets)
+        return list(once.items())
 
     for hotlist in await hotlist_store.list_all_active():
         recipient, why = await _owner_or_why(principal_for_owner, hotlist.owner_id)
@@ -266,6 +317,19 @@ async def evaluate_hotlists_for_entry(
             if await _still_counting(hotlist_store, hotlist.id, why, f"hotlist:{hotlist.id}"):
                 continue
             await hotlist_store.set_status(hotlist.id, "stopped", why)
+            continue
+
+        # R53: the entry's test. One kept before a limit was lowered or RE2 was upgraded is not
+        # taken any more: never a silent non-match (the owner's RE2 ruling, 3 December 2026), so
+        # the hotlist is stopped with its reason, shown to its owner beside it (ADR-044 Amendment
+        # 1), and the load's other hotlists still run. A later load that takes it again resumes it.
+        try:
+            test = entry_test(hotlist.identifier, hotlist.match, hotlist.look_in, None)
+        except ValueRefused as refused:
+            _log.warning(
+                "hotlist:%s stopped: its value is not taken (%s)", hotlist.id, refused.words
+            )
+            await hotlist_store.set_status(hotlist.id, "stopped", "value_refused")
             continue
         await hotlist_store.set_status(hotlist.id, "active")
 
@@ -279,9 +343,21 @@ async def evaluate_hotlists_for_entry(
                 continue
             recipient = narrowed
 
-        async def _run(hotlist: Hotlist = hotlist, recipient: Principal = recipient) -> list[Alert]:
+        # The owner's ruling of 4 December 2026 (the batch 9 review's M3, option (a)): under
+        # `notify`, only an exact entry writes a stub for a match its owner may not see. A
+        # starts-with, contains or pattern entry would let its owner narrow a hidden value load by
+        # load (`^\+4477009007`, then one digit more), so its hidden match is suppressed and
+        # audited exactly as under `strict`. A match its owner may see raises in full either way.
+        disclosure: DisclosurePolicy = policy if hotlist.match == "exact" else "strict"
+
+        async def _run(
+            hotlist: Hotlist = hotlist,
+            recipient: Principal = recipient,
+            test: EntryTest = test,
+            disclosure: DisclosurePolicy = disclosure,
+        ) -> list[Alert]:
             found: list[Alert] = []
-            for node_id, datasets in (await nodes_by_value()).get(hotlist.identifier, []):
+            for node_id, datasets in await matching(test, hotlist):
                 # Another dataset's node is not in the hotlist's world: not even a `notify` stub,
                 # which would say that something matched there.
                 if hotlist.dataset_id is not None and hotlist.dataset_id not in datasets:
@@ -292,10 +368,13 @@ async def evaluate_hotlists_for_entry(
                     audit=audit,
                     recipient=recipient,
                     rule_id=f"hotlist:{hotlist.id}",
+                    severity=default_severity("hotlist", None),
                     matched_identifier=hotlist.identifier,
                     triggering_node_ids=[node_id],
-                    policy=policy,
-                    investigation_id=entry.investigation_id,
+                    policy=disclosure,
+                    # Filed under the hotlist's own case, never the load's (whose id may be a
+                    # dataset's): the owner, 13 December 2026.
+                    investigation_id=hotlist.investigation_id,
                     dataset_id=hotlist.dataset_id,
                     # ADR-133: the owner's team, which sees it while the hotlist's audience is
                     # `team` (read at the queue, so a later change of audience applies at once).
@@ -367,7 +446,7 @@ async def evaluate_monitors_for_entry(
             return await match_monitor(
                 monitor, recipient, graph=graph, monitor_store=monitor_store,
                 pattern_store=pattern_store, alert_store=alert_store, audit=audit, valkey=valkey,
-                investigation_id=entry.investigation_id,
+                investigation_id=monitor.investigation_id,
             )  # fmt: skip
 
         result = await _with_overlap_guard(f"{_MONITOR_LOCK_PREFIX}{monitor.id}", valkey, _run)
@@ -403,10 +482,13 @@ async def match_monitor(
         return []
     await monitor_store.set_status(monitor.id, "active")
     subgraph = await graph.match(saved.definition, recipient)
+    sig_key = f"{_MONITOR_LAST_SIGNATURE_PREFIX}{monitor.id}"
     if not subgraph.nodes and not subgraph.edges:
+        # R28 (the owner, 3 December 2026): the match is gone, so when it comes back, even with
+        # the same ids (a link withdrawn and restored), it is a new match and alerts again.
+        await valkey.delete(sig_key)
         return []
     signature = _match_signature(subgraph)
-    sig_key = f"{_MONITOR_LAST_SIGNATURE_PREFIX}{monitor.id}"
     last = await valkey.get(sig_key)
     last_str = last.decode() if isinstance(last, bytes) else last
     if last_str == signature:
@@ -427,7 +509,12 @@ async def match_monitor(
         # ADR-133 stage (a): a monitor's alert goes to its owner's team in the one queue.
         team=recipient.org_unit,
     )
-    return [alert] if alert is not None else []
+    if alert is None:
+        # R28: nothing was raised (a match with an element the owner may not see), so nothing
+        # was told: the signature written above must not silence it once it can be raised.
+        await valkey.delete(sig_key)
+        return []
+    return [alert]
 
 
 async def match_monitor_guarded(

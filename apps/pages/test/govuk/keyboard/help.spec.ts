@@ -43,7 +43,8 @@ test.describe("the Help page with scripts", () => {
       await expect(page).toHaveURL(/#main$/);
       await expect(page.getByRole("main")).toBeFocused();
       await page.keyboard.press("Tab");
-      await expect(page.getByRole("link", { name: "The places" })).toBeFocused();
+      // FC16 (R100): the first link inside main is the welcome page, reopened from Help (the link's words follow the prototype's, 15 December).
+      await expect(page.getByRole("link", { name: "Open the welcome page again" })).toBeFocused();
     });
   });
 

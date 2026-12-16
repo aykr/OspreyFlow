@@ -2,8 +2,8 @@
 
 `06_DECISIONS.md` ADR-051. A realm import runs only when Keycloak first starts against an empty
 database, so a deployment applied before the launcher had a sign-in holds a realm with no
-`osprey-launcher` or `osprey-harness` client and no `osprey-demo-admin` subject, and re-rendering
-`realm.json` changes nothing there. This registers them through the admin API, from the **same
+`osprey-demo-admin` subject, and re-rendering `realm.json` changes nothing there. This registers
+it through the admin API, from the **same
 rendered realm** a fresh `apply --demo-analyst` builds (`harness.realm.render_realm`), so a running
 deployment cannot drift from a new one.
 
@@ -30,11 +30,9 @@ from harness.realm import (
     DEMO_ENGINEER_SUBJECT,
     DEMO_REPORT_VIEWER_SUBJECT,
     GLASS_CLIENT_ID,
-    HARNESS_CLIENT_ID,
     LOGIN_THEME_NAME,
     PAGES_CLIENT_ID,
     PAGES_CLIENT_SECRET_KEY,
-    REALM_DISPLAY_NAME,
     RETIRED_CLIENT_IDS,
     SUPERSET_CLIENT_ID,
     WITHDRAWN_DEMO_ROLES,
@@ -45,7 +43,9 @@ from harness.realm import (
     organisation_redirect_uris,
     organisation_sign_in_flows,
     pages_client,
+    realm_display_name,
     render_realm,
+    session_lifetime_rules,
     sign_in_rules,
     superset_client,
 )
@@ -54,6 +54,8 @@ from harness.site import (
     answer_localhost_with_loopback,
     answer_the_deployment_here,
     deployment_origins,
+    sites,
+    trust_the_local_ca_in,
 )
 from schemas.deployment import OspreyConfig, Profile, generated_folder
 
@@ -138,11 +140,6 @@ def register(*, issuer: str, realm: str, env_path: Path, config: OspreyConfig) -
     rendered = render_realm(config, realm_name=realm, demo_analyst=True)
     (admin,) = [u for u in rendered["users"] if u["username"] == DEMO_ADMIN_SUBJECT]
     lines = ensure_identity(issuer=issuer, realm=realm, token=token, config=config, values=values)
-    (client,) = [c for c in rendered["clients"] if c["clientId"] == HARNESS_CLIENT_ID]
-    lines.append(
-        f"sign-in client {HARNESS_CLIENT_ID}: "
-        + keycloak_admin.ensure_client(issuer=issuer, realm=realm, token=token, client=client)
-    )
     lines.append(
         f"account {DEMO_ADMIN_SUBJECT}: "
         + keycloak_admin.ensure_user(issuer=issuer, realm=realm, token=token, user=admin)
@@ -221,6 +218,13 @@ def ensure_identity(
             issuer=issuer, realm=realm, token=token, rules=sign_in_rules(config)
         )
     )
+    lifetimes = session_lifetime_rules(config)
+    if lifetimes:  # R261: at the default nothing is read, written or said
+        lines.append(
+            keycloak_admin.ensure_realm_session_lifetimes(
+                issuer=issuer, realm=realm, token=token, rules=lifetimes
+            )
+        )
     if config.mail is not None:
         # ADR-114 Amendment 5: invitations and resets by email. Written each time — Keycloak never
         # gives the password back to compare with.
@@ -255,9 +259,11 @@ def ensure_identity(
         )
     )
     superset_secret = values.get("SUPERSET_OIDC_CLIENT_SECRET")
-    if superset_secret:
-        # ADR-111 Amendment 2: Superset's sign-in, only when the deployment runs Superset.
-        origin = values["SUPERSET_PUBLIC_ORIGIN"]
+    if config.reporting.superset and superset_secret:
+        # ADR-111 Amendment 2: Superset's sign-in, only when the deployment runs Superset — its
+        # setting, not a secret `deployment.env` may still hold from before it was turned off (the
+        # address is written only while it is on). Its address as `reporting_env` writes it.
+        origin = values.get("SUPERSET_PUBLIC_ORIGIN") or sites(config).dashboards
         lines.append(
             f"sign-in client {SUPERSET_CLIENT_ID}: "
             + keycloak_admin.ensure_client(
@@ -336,7 +342,9 @@ def ensure_identity(
             realm=realm,
             token=token,
             theme=LOGIN_THEME_NAME,
-            display_name=REALM_DISPLAY_NAME,
+            # FC17 part 3 (R102): the realm is named by the setting, so the emails and the
+            # sign-in page's title say the service's name.
+            display_name=realm_display_name(config),
         )
     )
     return lines
@@ -410,6 +418,8 @@ def main(argv: list[str] | None = None) -> int:
     answer_localhost_with_loopback()
     # ADR-114 Amendment 33 decision 2: a server's own names, here, with its certificate trusted.
     answer_the_deployment_here(load_config(args.config))
+    # B20: on Lite over HTTPS, the root of the deployment's own authority trusted here.
+    trust_the_local_ca_in(env_path.parent)
     if args.no_demo_accounts:
         try:
             lines = _identity_only(

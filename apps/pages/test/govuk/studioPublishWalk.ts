@@ -8,14 +8,16 @@ import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import type { FakeConduit, Person } from "../support/fakeConduit.js";
-import { CASE_ID, DATASET, caseRow } from "../support/studioWorld.js";
+import { ALL_RIGHTS, CASE_ID, DATASET, caseRow } from "../support/studioWorld.js";
 import { draft, seedPublish } from "./publishConduit.js";
 import { focusedName } from "./studioDatasetMapWalk.js";
 import { openStudio } from "./studioServer.js";
 
-export const PATH = `/studio/publish?case=${CASE_ID}`;
+export const PATH = `/studio/publish?dataset=${DATASET}`;
 
 export const PUBLISH_PERSON: Partial<Person> = {
+  // Test, then load calls the Test (`verify_pipelines`) as well as the run.
+  rights: [...ALL_RIGHTS, "verify_pipelines"],
   cases: [caseRow({ domains: [] })],
   proposals: [],
   pipelines: [
@@ -44,8 +46,12 @@ const writes = (conduit: FakeConduit, kind: string) => conduit.calls.filter((c) 
 
 /** From the pipelines, the draft opened by keyboard and deployed as v3; nothing is run. */
 export async function deployWithoutRunning(page: Page, base: string, conduit: FakeConduit): Promise<void> {
+  // sol2 006: the page opens on the first deployed pipeline; the draft is chosen in the Pipeline choice, by keyboard.
   await openStudio(page, base, PATH);
-  await tabTo(page, "a: Calls into events — draft (v3)");
+  await expect(page).toHaveURL(`${base}${PATH}&pipeline=r2`);
+  await tabTo(page, "select: Pipeline");
+  await page.keyboard.type("Calls");
+  await tabTo(page, "button: Choose pipeline");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`${base}${PATH}&pipeline=r1`);
   await tabTo(page, "button: Deploy as v3");
@@ -65,11 +71,13 @@ export async function deployAndRunAtOnce(page: Page, base: string, conduit: Fake
   expect(conduit.calls.filter((c) => c.method === "POST").map((c) => c.path.split("/").pop())).toEqual(["publish", "run"]);
 }
 
-/** A deployed pipeline run now by keyboard, and its outcome in words. */
+/** A deployed pipeline tested, then loaded by keyboard (Test, then load), and its outcome in words. */
 export async function runNow(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   await openStudio(page, base, `${PATH}&pipeline=r2`);
-  await tabTo(page, "button: Run now");
+  await tabTo(page, "button: Test, then load");
   await page.keyboard.press("Enter");
+  await expect(banner(page)).toContainText("Tested, then loaded.");
   await expect(banner(page)).toContainText("Ran: load load-7.");
+  expect(conduit.calls.filter((c) => c.method === "POST").map((c) => c.path.split("/").pop())).toEqual(["verify", "run"]);
   expect(writes(conduit, "run").map((c) => c.body)).toEqual([JSON.stringify({ source_location: null })]);
 }

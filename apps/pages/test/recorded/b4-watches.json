@@ -1,0 +1,149 @@
+{
+  "about": "Batch 4: a person's watches and hotlists in one case: one watched pattern, a second saved pattern to watch, and one hotlist just kept (the list as read after the keep). Synthetic.",
+  "answers": [
+    {
+      "request": "GET /v1/me",
+      "status": 200,
+      "body": {
+        "id": "sub-kit-b4",
+        "clearance": "OFFICIAL",
+        "org_unit": "unit-1",
+        "roles": [
+          "analyst"
+        ],
+        "receivable_handling_codes": []
+      }
+    },
+    {
+      "request": "GET /v1/me/rights",
+      "status": 200,
+      "body": {
+        "rights": [
+          "add_ingest_files",
+          "add_site_plans",
+          "ask_model",
+          "confirm_inferred",
+          "create_case",
+          "deploy_rules",
+          "edit_graph",
+          "export",
+          "export_override",
+          "extract_files",
+          "investigate",
+          "keep_watches",
+          "manage_strength_influencers",
+          "propose_types",
+          "read_alert_queue",
+          "read_data_feeds",
+          "read_reports",
+          "read_rule_audit",
+          "record_assessment",
+          "remove_case",
+          "resolve_entities",
+          "run_analysis",
+          "submit_data",
+          "trace_ownership",
+          "triage_alerts",
+          "verify_submitted",
+          "work_cases"
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/handling-scheme",
+      "status": 200,
+      "body": {
+        "name": "synthetic",
+        "classification": [
+          "OFFICIAL",
+          "OFFICIAL-SENSITIVE",
+          "SECRET"
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/investigations",
+      "status": 200,
+      "body": [
+        {
+          "id": "case-b4",
+          "name": "Harbour inquiry"
+        }
+      ]
+    },
+    {
+      "request": "GET /v1/investigations/case-b4/monitors",
+      "status": 200,
+      "body": {
+        "monitors": [
+          {
+            "id": "mon-b4-1",
+            "pattern_id": "pat-b4-1",
+            "owner_id": "sub-kit-b4",
+            "status": "active",
+            "created_at": "2026-11-20T08:00:00Z",
+            "every": "daily",
+            "hour": 6
+          }
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/investigations/case-b4/patterns",
+      "status": 200,
+      "body": {
+        "patterns": [
+          {
+            "pattern_id": "pat-b4-1",
+            "name": "Calls to the harbour at night"
+          },
+          {
+            "pattern_id": "pat-b4-2",
+            "name": "Two phones at one address"
+          }
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/investigations/case-b4/hotlists",
+      "status": 200,
+      "body": {
+        "hotlists": [
+          {
+            "id": "hl-b4-1",
+            "identifier": "447700900123",
+            "identifier_typed": "07700 900123",
+            "owner_id": "sub-kit-b4",
+            "review_date": "2027-03-01",
+            "status": "active",
+            "created_at": "2026-12-02T10:00:00Z",
+            "audience": "only_me"
+          }
+        ],
+        "audience_default": "only_me",
+        "audience_editable": true
+      }
+    },
+    {
+      "request": "POST /v1/investigations/case-b4/hotlists",
+      "status": 201,
+      "body": {
+        "id": "hl-b4-1",
+        "identifier": "447700900123",
+        "identifier_typed": "07700 900123",
+        "owner_id": "sub-kit-b4",
+        "review_date": "2027-03-01",
+        "status": "active",
+        "created_at": "2026-12-02T10:00:00Z",
+        "audience": "only_me"
+      }
+    },
+    {
+      "request": "POST /v1/investigations/case-b4/monitors",
+      "status": 201,
+      "body": {
+        "id": "mon-b4-2"
+      }
+    }
+  ]
+}

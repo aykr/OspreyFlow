@@ -2,11 +2,14 @@
 the two commands a presenter runs mid-demo (`06_DECISIONS.md` ADR-127 Amendment 23, as corrected by
 Amendments 25 to 27 and 30 to 32; Brief 2 sections 5, 7 and 8).
 
-    python -m scripts.seed_pid --case-name "Prison Intelligence Dataset (synthetic demo)" \\
+    python -m scripts.seed_pid --case-name "Fenwick Moor throw-overs" \\
         --grant ACCOUNT=LEVEL ...        # the seed (through `seed_internal`; Conduit stopped)
     python -m scripts.seed_pid --reset-live --case-name ... [--show-ids]   # the rehearsal reset
     python -m scripts.seed_pid --check --case-name ...       # the demo numbers, loading nothing
+    python -m scripts.seed_pid --starting-graph --investigation-scope <case id>
+                                                             # the case's starting graph alone
     python -m scripts.seed_pid --release-batch-2             # chapter 9's files (Conduit stays up)
+    python -m scripts.seed_pid --release-chapter-12          # chapter 12's files (Conduit stays up)
     python -m scripts.seed_pid --publish-reports-fallback    # chapter 4 fallback: publishes, loads
                                                              # nothing (Conduit stays up)
 
@@ -18,8 +21,10 @@ the last two write only files, or only Postgres and the recipe repository, and l
 **The seed.** The case is made as the other seeds make theirs (`scripts.case_seed`). The loads are
 made as the demo data engineer, `osprey-demo-engineer` (OFFICIAL, the demo unit, the role's rights;
 Amendment 31 withdrew the SECRET-cleared worker, the dataset being OFFICIAL throughout), **scoped to
-the case before any write**, so every node, link and picture is stamped with the dataset and a
-reference finds only that dataset's nodes. The role holds no `EDIT_GRAPH`, which the picture path
+the dataset before any write** as Load data scopes a data engineer, by the unit and never through
+the case (WP-DS, ADR-140 Amendment 25): every node, link and picture is stamped with the dataset, a
+reference finds only that dataset's nodes, and each run is the dataset's, so the reset and `--check`
+ask the run ledger for the dataset's loads. The role holds no `EDIT_GRAPH`, which the picture path
 needs, so that one right is granted to the persona within the pictures step alone and to nothing
 else. The files are written into `<ingest root>/uploaded/<dataset>/`, the one folder the Conduit's
 image may write, with chapter 9's files (batch 2 of the seized-phone file, and the visit bookings
@@ -82,7 +87,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import copy
+import csv
 import dataclasses
+import io
 import os
 import re
 import resource
@@ -104,9 +111,12 @@ from scripts.revert_load import build_revert_deps
 from services.api.audit import AuditWriter
 from services.api.case_brief import CaseBriefService, CaseBriefStore
 from services.api.config import ApiConfig, PostgresConfig
-from services.api.dataset_scope import scope_to_case
+from services.api.connections import find_connections
+from services.api.dataset_scope import scope_to_case, scope_to_dataset
 from services.api.datasets import DatasetRefusedError, PostgresDatasetStore
 from services.api.document_content import UploadRefusedError
+from services.api.dossier_service import DossierService
+from services.api.dossiers import DossierStore
 from services.api.entity_pictures import EntityPictureService
 from services.api.history import InvestigationHistoryStore
 from services.api.ingest_sources import UPLOAD_SUBDIR, ingest_root
@@ -120,7 +130,11 @@ from services.api.jobs import JobQueue
 from services.api.recipe_run import RecipeRunDeps, run_recipe_as
 from services.api.recipe_runs import RecipeRunStore
 from services.api.run_resources import build_run_resources
+from services.api.saved_result_service import SavedResultService
+from services.api.saved_results import SavedResultStore
 from services.api.search import SearchRequest, search
+from services.api.site_images import object_key_for, site_image_storage_config, write_site_image
+from services.api.sites import ControlPointRecord, Site, SiteStore
 from services.api.studio_map import HandlingLoosenedError
 from services.api.studio_publish import (
     GitCommitError,
@@ -144,7 +158,8 @@ from services.api.studio_recipes import (
     check_seeded_recipe,
 )
 from services.api.working_set.service import WorkingSetService
-from services.api.working_set.store import ValkeyWorkingSetStore
+from services.api.working_set.store import WorkingSetStorage
+from services.api.working_set.wiring import OpenedRecord, open_working_set_record
 from services.extract.writer import NodeNotFoundError
 from services.ingest.engine import RowKeyDefinitionChanged, RowKeyRunInProgress, StaleRecipeError
 from services.ingest.load_revert import (
@@ -156,15 +171,35 @@ from services.ingest.load_revert import (
 from services.ingest.pipeline import pipeline_run_violations
 from services.ingest.recipe_loader import load_recipe
 from services.ingest.recipe_rules import RecipeRuleError
+from services.ingest.watermark import RefreshRead
+from valkey.asyncio import Valkey
 
 from adapters.graph_arcadedb.adapter import GraphArcadeDBAdapter
 from adapters.graph_arcadedb.client import ArcadeDBClient, ArcadeDBConfig
-from demo_fixtures import pid_files, pid_monitoring, pid_plan, pid_writes
+from conduit_common.identity import new_id
+from demo_fixtures import (
+    pid_chapter12,
+    pid_files,
+    pid_monitoring,
+    pid_plan,
+    pid_site_plan_files,
+    pid_writes,
+)
 from demo_fixtures.datasets import PID
-from demo_fixtures.pid_files import SEED_ORDER, SeedStage, seed_stages
+from demo_fixtures.pid_files import SEED_ORDER, SEED_REFRESHES, SeedRefresh, SeedStage, seed_stages
+from geo.geotiff import Placed as PlacedFromFile
+from geo.site_plan_file import read_plan
 from ontology.handling import HandlingScheme, load_uk_le_scheme
 from ontology.packs import load_deployment_ontology
-from schemas.domain import ExpandRequest, Node, PatternQuery, Principal, Subgraph
+from ontology.yardstick import load_phia_yardstick
+from schemas.domain import (
+    ConnectionsRequest,
+    ExpandRequest,
+    Node,
+    PatternQuery,
+    Principal,
+    Subgraph,
+)
 from schemas.ingest import (
     LoadRecord,
     LoadReport,
@@ -364,9 +399,10 @@ def agree_on_repository(committed_to: Path, read_by_runs: Path) -> None:
         )
 
 
-def stages_to_run() -> tuple[SeedStage, ...]:
-    """The seed's own part of the one load order: before the analyst begins."""
-    return seed_stages("seed")
+def stages_to_run() -> tuple[SeedStage | SeedRefresh, ...]:
+    """The seed's own part of the one load order, before the analyst begins, then its withdrawal
+    stage (`pid_files.SEED_REFRESHES`), each run by `run_stages`."""
+    return (*seed_stages("seed"), *SEED_REFRESHES)
 
 
 def engineer(unit: str = WORKER_UNIT, run_as: str | None = None) -> Principal:
@@ -492,7 +528,24 @@ def write_listed_files(
         for record in report.files:
             _place(Path(scratch) / record.name, listed / record.name)
             written[record.name] = record.rows
+        for refresh in SEED_REFRESHES:
+            part = Path(scratch) / refresh.file
+            written[refresh.file] = without_last_record(Path(scratch) / refresh.of, part)
+            _place(part, incoming_folder(root) / refresh.file)
     return written
+
+
+def without_last_record(source: Path, into: Path) -> int:
+    """`source` less its last record, written to `into`: the header and every other record as
+    they were, a quoted field holding a new line kept whole. Answers the records written beneath
+    the header."""
+    with source.open(encoding="utf-8", newline="") as f:
+        records = list(csv.reader(f))
+    kept = records[:-1] if len(records) > 1 else records
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows(kept)
+    into.write_text(out.getvalue(), encoding="utf-8", newline="")
+    return max(len(kept) - 1, 0)
 
 
 def rewrite_reports_file(
@@ -513,6 +566,15 @@ CHAPTER_9_FILES: tuple[str, ...] = (
     pid_files.BATCH_2,
     *(stage.file for stage in pid_monitoring.MONITORING_STAGES),
 )
+#: Chapter 12's files (R38), in the order the engineer loads them: the cameras, the vehicles, the
+#: reads. Released by their own step, after chapter 11.
+CHAPTER_12_FILES: tuple[str, ...] = pid_chapter12.CHAPTER_12_FILES
+
+
+def later_stages() -> tuple[Any, ...]:
+    """The loads the seed's own order does not run, whose pipelines it enters all the same: chapter
+    9's two monitoring batches, then chapter 12's three files."""
+    return (*pid_monitoring.MONITORING_STAGES, *pid_chapter12.STAGES)
 
 
 def _release_one(root: Path, file: str) -> str:
@@ -533,6 +595,31 @@ def _is_released_copy(root: Path, file: str) -> bool:
     """Whether the listed `file` is still the seed's own copy of a chapter-9 file."""
     held = incoming_folder(root) / file
     return held.is_file() and held.read_bytes() == (listed_folder(root) / file).read_bytes()
+
+
+async def withdraw_untaken_releases(
+    root: Path, taken: Callable[[str], Awaitable[set[str]]]
+) -> list[str]:
+    """A chapter 9 or 12 file already in the listed folder when the seed sets the watches, that no
+    run of its pipeline ever took, is a leftover (a deployment uninstalled and installed again
+    keeps the host's ingest folder): a watch takes only a file that arrives after it is set, so the
+    chapter's release, finding the same bytes there, would change nothing and the watch would
+    never run (the `sweep` reinstall of 13 December 2026). Removed, so the release writes it again.
+    A file a run took stays: that release stands. `taken` is the pipeline's watched files
+    (`RecipeRunStore.watched_files`), each identity holding the file's name."""
+    said: list[str] = []
+    for recipe_id, file in [*chapter_9_watches(), *chapter_12_watches()]:
+        leftover = listed_folder(root) / file
+        if not leftover.is_file():
+            continue
+        if any(file in identity for identity in await taken(recipe_id)):
+            continue
+        leftover.unlink()
+        said.append(
+            f"removed a leftover {file} from the listed folder: no run of its pipeline took it, "
+            "so its chapter's release writes it again"
+        )
+    return said
 
 
 #: What the three chapter-9 watches say while they wait (ADR-140 Amendment 3).
@@ -559,22 +646,22 @@ class _Schedules(Protocol):
         schedule_watch: str | None,
         schedule_timezone: str | None = None,
         now: datetime | None = None,
-        schedule_case: str | None = None,
     ) -> Any: ...
 
     async def set_paused(self, recipe_id: str, *, paused: bool, reason: str | None) -> None: ...
 
 
 async def set_chapter_9_watches(
-    store: _Schedules, principal: Principal, *, case_id: str, now: datetime
+    store: _Schedules, principal: Principal, *, now: datetime
 ) -> list[str]:
     """Chapter 9 loads by folder watch (ADR-140 Amendment 3, the owner's ruling "Folder watch"):
     since build-order step 30 a run reads only the file Test checked, so no run can name a released
     file. Each pipeline watches the dataset's listed folder for its own file, owned by `principal`
-    (the demo engineer, who runs it), in the case; and each starts **paused**, so nothing loads
-    until the engineer resumes it at its step on the Runs tab: the seized batch after the analyst's
-    hotlist, the first contacts after the Author's rule. A watch takes only a file that arrived
-    after it was set, so setting it here, before any release, leaves every release to it."""
+    (the demo engineer, who runs it), in the pipeline's dataset; and each starts **paused**, so
+    nothing loads until the engineer resumes it at its step on the Runs tab: the seized batch after
+    the analyst's hotlist, the first contacts after the Author's rule. A watch takes only a file
+    that arrived after it was set, so setting it here, before any release, leaves every release to
+    it."""
     said: list[str] = []
     for recipe_id, file in chapter_9_watches():
         await store.update_schedule(
@@ -583,24 +670,75 @@ async def set_chapter_9_watches(
             schedule_cron=None,
             schedule_watch=file,
             now=now,
-            schedule_case=case_id,
         )
         await store.set_paused(recipe_id, paused=True, reason=CHAPTER_9_PAUSED)
         said.append(f"watch set on {file}, paused until its chapter 9 step")
     return said
 
 
-def release_batch_2(root: Path) -> str:
-    """Chapter 9: copies batch 2, and the two monitoring batches after it (ADR-127 Amendment 41),
-    from `incoming/` into the listed folder. A file copy only, so the Conduit stays up. Refuses,
-    before copying anything, when the seed has not written one; says so of a file there already."""
-    for file in CHAPTER_9_FILES:
+#: What the three chapter-12 watches say while they wait (R38).
+CHAPTER_12_PAUSED = "waiting for its chapter 12 step: resume it on the Studio's Runs tab"
+
+
+def chapter_12_recipe_ids() -> list[str]:
+    """Chapter 12's three recipes, in its order: each reads only its own file."""
+    return [recipe_id_of(stage.recipe) for stage in pid_chapter12.STAGES]
+
+
+def chapter_12_watches() -> list[tuple[str, str]]:
+    """Each chapter-12 pipeline and the one file its folder watch takes, in chapter 12's order."""
+    return [(recipe_id_of(stage.recipe), stage.file) for stage in pid_chapter12.STAGES]
+
+
+async def set_chapter_12_watches(
+    store: _Schedules, principal: Principal, *, now: datetime
+) -> list[str]:
+    """Chapter 12 loads as chapter 9 does (R38; ADR-140 Amendment 3): each pipeline watches the
+    listed folder for its own file, owned by `principal` (the demo engineer), in its dataset, and
+    starts paused, so nothing loads before chapter 12, after every figure chapters 10 and 11 quote.
+    Set before any release, so every release is the watch's."""
+    said: list[str] = []
+    for recipe_id, file in chapter_12_watches():
+        await store.update_schedule(
+            recipe_id,
+            principal,
+            schedule_cron=None,
+            schedule_watch=file,
+            now=now,
+        )
+        await store.set_paused(recipe_id, paused=True, reason=CHAPTER_12_PAUSED)
+        said.append(f"watch set on {file}, paused until its chapter 12 step")
+    return said
+
+
+def release_files(root: Path, files: Sequence[str]) -> str:
+    """The one release of files out of `incoming/` into the listed folder, where a run reads them:
+    a user's chapter 9 and chapter 12 steps (`--release-batch-2`, `--release-chapter-12`) and the
+    seed's own withdrawal stage (`ready_to_run`) all go through it (R198 condition 2: the seed
+    releases as a user does, never by a move of its own). A file copy only, so the Conduit stays up.
+    Refuses, before copying anything, when the seed has not written one; says so of a file there
+    already. The user's commands guard it with `require_resolution_off` (Amendment 34), a
+    rehearsal's reset guard; the seed's own stage is no rehearsal step and runs with resolution as
+    the deployment has it, on by default."""
+    for file in files:
         if not (incoming_folder(root) / file).is_file():
             raise SeedRefusal(
                 f"{file} is not at {incoming_folder(root) / file}: seed the dataset first "
                 "(`ospreyflow demo add prison-intelligence`)"
             )
-    return "\n".join(_release_one(root, file) for file in CHAPTER_9_FILES)
+    return "\n".join(_release_one(root, file) for file in files)
+
+
+def release_chapter_12(root: Path) -> str:
+    """Chapter 12: copies the cameras, the vehicles and the reads from `incoming/` into the listed
+    folder, in that order (`release_files`)."""
+    return release_files(root, CHAPTER_12_FILES)
+
+
+def release_batch_2(root: Path) -> str:
+    """Chapter 9: copies batch 2, and the two monitoring batches after it (ADR-127 Amendment 41),
+    from `incoming/` into the listed folder (`release_files`)."""
+    return release_files(root, CHAPTER_9_FILES)
 
 
 # --- the recipes ---------------------------------------------------------------------------------
@@ -634,7 +772,7 @@ async def enter_recipes(
     committed nor published. Answers each recipe's row by its id."""
     rows: dict[str, Any] = {}
     reports_file = reports_recipe_file()
-    for stage in (*SEED_ORDER, *pid_monitoring.MONITORING_STAGES):
+    for stage in (*SEED_ORDER, *later_stages()):
         recipe = _recipe(stage.recipe)
         if recipe.id in rows:
             continue
@@ -702,15 +840,39 @@ def without_post_ingest_resolution(deps: RecipeRunDeps) -> RecipeRunDeps:
 class Resolved:
     """A stage with what a run needs of it: its recipe's id and version, and its source."""
 
-    stage: SeedStage
+    stage: SeedStage | SeedRefresh
     recipe_id: str
     version: int
     source: str
 
 
-def resolve(stage: SeedStage, root: Path) -> Resolved:
+def resolve(stage: SeedStage | SeedRefresh, root: Path) -> Resolved:
+    """Every stage is read from the listed folder: a run reads a file only directly in its
+    dataset's folder (`studio_profile._confined`). A refresh's file waits beneath it, where the
+    Studio's listing does not look, until `ready_to_run` releases it as its stage runs."""
     recipe = _recipe(stage.recipe)
     return Resolved(stage, recipe.id, recipe.version, source_of(root, stage.file))
+
+
+def ready_to_run(item: Resolved, root: Path) -> None:
+    """Releases a refresh's file from `incoming/` into the listed folder, where its run reads it,
+    as chapter 9's files are released; refused by name when the file is not waiting. Every other
+    stage's file was written where it is read, so nothing is moved for it."""
+    if isinstance(item.stage, SeedRefresh):
+        release_files(root, [item.stage.file])
+
+
+def run_arguments(item: Resolved) -> dict[str, Any]:
+    """How a stage is run: the withdrawal stage as a source refresh read as a full snapshot that
+    withdraws dropped rows (ADR-110 Amendment 15, keyed by its recipe), every other a manual run."""
+    if isinstance(item.stage, SeedRefresh):
+        return {
+            "trigger": "source_refresh",
+            "refresh": RefreshRead(
+                source_id=item.recipe_id, mode="snapshot", dropped_rows="withdraw"
+            ),
+        }
+    return {"trigger": "manual", "refresh": None}
 
 
 @dataclass(frozen=True)
@@ -789,15 +951,34 @@ class _Ledger(Protocol):
     async def unreverted_loads(self, case: str, recipe_ids: Sequence[str]) -> list[LoadRecord]: ...
 
 
+class _NoCases:
+    """The seed's loader reaches the dataset by its unit, as Load data's data engineer does, and
+    through no case (WP-DS): `scope_to_dataset` is given no case to reach it by."""
+
+    async def list_for(self, principal: Principal) -> list[tuple[Any, Any]]:
+        return []
+
+
+async def scope_to_the_dataset(principal: Principal, store: Any) -> Principal:
+    """`principal`, reading and writing the seed's dataset alone; refused when the unit does not
+    hold it (another unit's dataset of that id is never borrowed)."""
+    scoped = await scope_to_dataset(principal, FOLDER, _NoCases(), store)
+    if scoped is None:
+        raise SeedRefusal(
+            f"{principal.id}'s unit does not hold the dataset {FOLDER!r}: nothing loaded"
+        )
+    return scoped
+
+
 async def loaded_so_far(
-    ledger: _Ledger, case: str, resolved: Sequence[Resolved]
+    ledger: _Ledger, scope: str, resolved: Sequence[Resolved]
 ) -> list[LoadRecord]:
-    """The case's unreverted loads of the recipes the stages name (and of the reports recipe, when
-    a stage is the incident-to-report recipe, for its guard)."""
+    """The unreverted loads in `scope` (the dataset: WP-DS) of the recipes the stages name (and of
+    the reports recipe, when a stage is the incident-to-report recipe, for its guard)."""
     ids = {r.recipe_id for r in resolved}
     if incidents_recipe_id() in ids:
         ids.add(reports_recipe_id())
-    return await ledger.unreverted_loads(case, sorted(ids))
+    return await ledger.unreverted_loads(scope, sorted(ids))
 
 
 async def run_stages(
@@ -983,10 +1164,40 @@ class PictureSummary:
     missing: list[str] = field(default_factory=list)
     #: Subjects the picture service refused, with the reason.
     refused: list[tuple[str, str]] = field(default_factory=list)
+    #: Item 1 of the 0.7.5 UX phase: the step's seconds, and the slowest one picture's (its
+    #: attach, the object store's write within it).
+    seconds: float = 0.0
+    slowest: float = 0.0
 
     @property
     def ok(self) -> bool:
         return not self.missing and not self.refused
+
+
+#: The owner's ruling R221 (item 1 of the 0.7.5 UX phase): each picture's write is tried up to
+#: three times in all, waiting these seconds between tries. It sits on top of the S3 client's own
+#: five tries (`conduit_common.s3.s3_timeouts`), so one picture makes at most 15 attempts at the
+#: store. It is safe because a picture is kept under the hash of its bytes, so a repeated write is
+#: the same object, and a subject that already has a picture history is left alone.
+PICTURE_BACKOFF_S: tuple[float, ...] = (0.5, 1.0)
+
+
+async def _attach_with_tries(
+    attach: Callable[..., Awaitable[bool]], node_id: str, **kwargs: Any
+) -> bool:
+    """`attach`, tried again only when the store fails as pyarrow's S3 layer raises it (`OSError`:
+    a connection dropped, a timeout, an S3 error answer). A refusal (`UploadRefusedError`,
+    `NodeNotFoundError`, `ValueError`) goes straight back to be counted and named."""
+    for wait in (*PICTURE_BACKOFF_S, None):
+        try:
+            return await attach(node_id, **kwargs)
+        except (UploadRefusedError, NodeNotFoundError, ValueError):
+            raise
+        except OSError:
+            if wait is None:
+                raise
+            await asyncio.sleep(wait)
+    raise AssertionError("unreachable: the last try returns or raises")
 
 
 async def seed_pictures(
@@ -999,6 +1210,7 @@ async def seed_pictures(
     history is left alone (`attach` answers False: Amendment 27), one no reference finds is counted
     and fails the seed, and one the service refuses is named with its reason and fails it."""
     summary = PictureSummary()
+    began = time.monotonic()
     for key, (_, name, data) in zip(
         plan.picture_subjects, pid_writes.picture_writes(plan), strict=True
     ):
@@ -1007,22 +1219,144 @@ async def seed_pictures(
         if node is None:
             summary.missing.append(key)
             continue
+        started = time.monotonic()
         try:
-            attached = await attach(node.id, name=name, data=data, legal_basis=LEGAL_BASIS)
+            attached = await _attach_with_tries(
+                attach, node.id, name=name, data=data, legal_basis=LEGAL_BASIS
+            )
         except (UploadRefusedError, NodeNotFoundError, ValueError) as error:
             summary.refused.append((key, f"{type(error).__name__}: {error}"))
             continue
+        finally:
+            summary.slowest = max(summary.slowest, time.monotonic() - started)
         if attached:
             summary.attached += 1
         else:
             summary.skipped += 1
+    summary.seconds = time.monotonic() - began
     return summary
+
+
+#: WP-DEMO (6 December 2026; B1's finding `2026-12-06_0941_b1-graph-empty.md`): the items the demo
+#: case's graph opens with, on a
+#: fresh seed and after every reset: the Vance network the Preview's graph held (the principal, his
+#: brother, the third member, his
+#: mother and sister, Larkhill Lane Group, the brother's PIN, Fenwick Moor, cell F1-11 and yard 03),
+#: with the links among them.
+STARTING_GRAPH: tuple[str, ...] = (
+    "principal", "brother", "third_member", "mother", "sister", "ocg:larkhill-lane", "pin:brother",
+    "est:fenwick-moor",
+    "cell:F1-11", "yard:03",
+)  # fmt: skip
+
+
+@dataclass
+class StartingGraph:
+    """What the seed put on the case's graph to start with: items found and added, links added among
+    them, and the keys no
+    reference found (each fails the seed: the demo graph must open drawn)."""
+
+    items: int = 0
+    links: int = 0
+    missing: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.missing
+
+
+async def seed_starting_graph(
+    plan: pid_plan.Plan,
+    *,
+    find: Callable[[str, str, str], Awaitable[Any]],
+    add: Callable[[list[str]], Awaitable[int]],
+    link: Callable[[list[str]], Awaitable[int]],
+) -> StartingGraph:
+    """Puts `STARTING_GRAPH` on the case's graph: each item found by reference (as the pictures are,
+    never by plan id), added by
+    the ids the store holds in one add (the working set's own, so the reader's access and the cap
+    hold), then the links among
+    them that the reader may see. Idempotent: an item already on the graph is added again as
+    itself."""
+    summary = StartingGraph()
+    ids: list[str] = []
+    for key in STARTING_GRAPH:
+        entity_type, identifier, value = identity_of(plan, key)
+        node = await find(entity_type, identifier, value)
+        if node is None:
+            summary.missing.append(key)
+            continue
+        ids.append(node.id)
+    if ids:
+        summary.items = await add(ids)
+        summary.links = await link(ids)
+    return summary
+
+
+def starting_graph_lines(summary: StartingGraph) -> list[str]:
+    drawn = f"{summary.items} items and {summary.links} links"
+    lines = [f"The case's graph: {drawn} drawn to start with."]
+    if summary.missing:
+        lines.append(f"  Not found, so not drawn: {', '.join(summary.missing)}.")
+    return lines
+
+
+def _working_store(resources: Any) -> WorkingSetStorage:
+    """A case's working set store, through its record before its Valkey cache (Q4), as the Conduit
+    writes it: the record opened beside the resources (`_open_record_beside`)."""
+    opened: OpenedRecord = resources.working_set_record
+    return opened.store(
+        resources.valkey,
+        graph=resources.graph,
+        scheme=resources.handling_scheme,
+        # Every resources this is given carries its audit writer (the run's, or `--starting-graph`'s
+        # own), so a cold case it rebuilds is audited (the C2 re-check's S6).
+        audit=resources.audit,
+    )
+
+
+async def _open_record_beside(resources: Any, dsn: str) -> None:
+    """The working sets' record and the declared units, opened beside the resources and closed
+    with them by `_close_record_beside`."""
+    resources.working_set_record = await open_working_set_record(dsn)
+
+
+async def _close_record_beside(resources: Any) -> None:
+    opened = getattr(resources, "working_set_record", None)
+    if opened is not None:
+        await opened.close()
+
+
+def _starting_parts(resources: Any, case_id: str, principal: Principal) -> dict[str, Any]:
+    """`seed_starting_graph`'s three parts through the case's working set, as the case-scoped reader
+    `principal`: the links
+    among the items are the ones it may see (`links_among`, rule 3), all or none against the cap
+    (rule 2)."""
+    working = WorkingSetService(
+        resources.graph,
+        _working_store(resources),
+        resources.handling_scheme,
+        valkey=resources.valkey,
+    )
+
+    async def find(entity_type: str, identifier: str, value: str) -> Any:
+        return await resources.graph.find_node(entity_type, identifier, value, principal)
+
+    async def add(ids: list[str]) -> int:
+        await working.add_by_ids(case_id, ids, [], principal)
+        return len(ids)
+
+    async def link(ids: list[str]) -> int:
+        return (await working.links_among(case_id, principal, ids)).added
+
+    return {"find": find, "add": add, "link": link}
 
 
 def picture_lines(summary: PictureSummary, subjects: int) -> list[str]:
     lines = [
         f"pictures: {subjects:,} subjects, {summary.attached:,} attached, {summary.skipped:,} "
-        "already had a picture history and were left alone"
+        "already had a picture history and were left alone",
+        f"the pictures took {summary.seconds:.1f} s; the slowest {summary.slowest:.1f} s",
     ]
     if summary.missing:
         lines.append(
@@ -1235,6 +1569,224 @@ def brief_lines(summary: BriefSummary, author_id: str) -> list[str]:
         said,
         f"check {'ok' if summary.ok else 'FAILED'}: the case holds a brief with a priority "
         "requirement and information requirements",
+    ]
+
+
+# --- the case's dossiers (FS2; R96, R97; WP-DEMO) -----------------------------------------------
+#
+# The final prototype's three dossiers, so the case's Dossiers page is populated on the Preview the
+# day it lands: written through the dossier service as the case's Author (the brief's author), with
+# the plan's own people as their evidence, found by reference as the pictures' subjects are. Every
+# item is found before anything is written, so a missing one writes nothing and fails the step by
+# name. Only a case holding no dossier is written to: a second seed writes nothing, and an
+# analyst's own dossier is never touched. The seed marks no question answered and names no question
+# (rule 5; the purpose and questions replace the brief with FE11).
+
+#: (plan key, side, comment) for each dossier's items, in the prototype's order.
+DOSSIER_SEED: tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...] = (
+    (
+        "Ryan Vance runs the handset supply on Wing F",
+        (
+            ("brother", "for", "The handset was found in his cell, two days after the throw-over."),
+            ("relay_2", "against", "Also on Wing F and named in the throw-over: he may be the "
+             "receiver, not Vance."),
+        ),
+    ),
+    (
+        "Callum Vance throws the packages himself",
+        (
+            ("principal", "for", "Named by two prisoners as the thrower."),
+            ("relay_2", "against", "Was seen at the fence on both nights instead."),
+        ),
+    ),
+    (
+        "A family network on Wing F organises the throw-overs",
+        (
+            ("principal", "for", ""),
+            ("brother", "for", ""),
+        ),
+    ),
+)  # fmt: skip
+DOSSIER_GAP = "No forensic report on the handset yet."
+DOSSIER_CONCLUSION = ("The phone records place him elsewhere on two of the nights.", "unlikely")
+
+
+@dataclass
+class DossierSummary:
+    #: How many dossiers the step wrote (0: the case already held one, or an item was not found).
+    written: int = 0
+    #: Plan keys no reference found.
+    missing: list[str] = field(default_factory=list)
+    #: The case already held a dossier, so nothing was written.
+    left_alone: bool = False
+    #: Saved results written and cited (FS3).
+    results: int = 0
+
+    @property
+    def ok(self) -> bool:
+        return not self.missing
+
+
+async def seed_dossiers(
+    service: Any,
+    case_id: str,
+    author: Principal,
+    *,
+    find: Callable[[str], Awaitable[Any]],
+    results: Any = None,
+) -> DossierSummary:
+    """Writes the prototype's dossiers when the case holds none (`DossierService`); given the saved
+    results' service, also saves a "How are these connected?" answer between Ryan Vance and Dominic
+    Fairlop as the Author and cites it in the first dossier (FS3: Analysis cited)."""
+    if await service.list_dossiers(case_id, author):
+        return DossierSummary(left_alone=True)
+    keys = sorted({key for _, items in DOSSIER_SEED for key, _, _ in items})
+    found = {key: await find(key) for key in keys}
+    missing = [key for key in keys if found[key] is None]
+    if missing:
+        return DossierSummary(missing=missing)
+    made: list[str] = []
+    for hypothesis, items in DOSSIER_SEED:
+        dossier = await service.start(case_id, author, hypothesis)
+        for key, side, comment in items:
+            await service.add_item(case_id, dossier.id, author, found[key].id, side, comment)
+        made.append(dossier.id)
+    handset, callum, family = made
+    await service.add_gap(case_id, handset, author, DOSSIER_GAP)
+    text, confidence = DOSSIER_CONCLUSION
+    await service.conclude(case_id, callum, author, text, confidence)
+    await service.close(case_id, callum, author, "not_supported")
+    await service.publish(case_id, callum, author)  # FS4: Reports > Published holds a dossier
+    saved_results = 0
+    if results is not None:
+        request = ConnectionsRequest(source=found["brother"].id, target=found["relay_2"].id)
+        saved = await results.save_connections(case_id, author, request)
+        await service.cite_result(case_id, handset, author, saved.id, "for", "")
+        saved_results = 1
+    latest = await service.read(case_id, handset, author)
+    await service.cite(case_id, family, author, handset, latest.version, "for", "")
+    return DossierSummary(written=len(made), results=saved_results)
+
+
+def dossier_lines(summary: DossierSummary, author_id: str) -> list[str]:
+    if summary.left_alone:
+        said = "dossiers: the case already holds dossiers, left alone"
+    elif summary.missing:
+        said = f"dossiers: none written, since no reference found {', '.join(summary.missing)}"
+    else:
+        said = (
+            f"dossiers: {summary.written} written as {author_id}, one citing another, one closed "
+            f"and published, {summary.results} saved result cited; no question marked"
+        )
+    return [said, f"check {'ok' if summary.ok else 'FAILED'}: the case's dossiers are there"]
+
+
+# --- the site plans (SITE-STEP2 step 8, ADR-010 Amendment 3) -------------------------------------
+#
+# The case's two plans, `pid_site_plan_files.SEED_PLANS`: Fenwick Moor's PDF, pinned from the plan's
+# own frame, and Harwood Grange's GeoTIFF, placed from its own tags. Each is read through
+# `read_plan` and stored as `POST .../sites` stores an upload (its image written first, then the
+# site, then its four control points), as the case's Author, whose level the brief's step has
+# confirmed (above Editor, which the route asks). A plan is found by its label in the case, so a
+# second seed adds nothing.
+
+#: What the seed marks its plans: the dataset is OFFICIAL throughout (Amendment 31).
+SITE_MARKING = "OFFICIAL"
+
+
+class _SiteWriter(Protocol):
+    async def list_of_case(self, investigation_id: str, principal: Principal) -> list[Site]: ...
+
+    async def create(
+        self,
+        principal: Principal,
+        *,
+        investigation_id: str,
+        label: str,
+        image_object_key: str,
+        image_width_px: int,
+        image_height_px: int,
+        marking: str,
+        site_id: str | None = None,
+    ) -> Site: ...
+
+    async def set_control_points(
+        self, site_id: str, principal: Principal, control_points: Any
+    ) -> Site: ...
+
+
+@dataclass
+class SitesSummary:
+    #: The plans the step added now, and those the case already held, by label.
+    written: list[str] = field(default_factory=list)
+    kept: list[str] = field(default_factory=list)
+    #: Read back as the author: every plan held once, each with its four control points.
+    ok: bool = False
+
+
+async def seed_sites(
+    sites: _SiteWriter,
+    case_id: str,
+    author: Principal,
+    *,
+    write_image: Callable[[str, bytes], None],
+    record: Callable[[Site, bool], Awaitable[None]],
+    plans: Sequence[pid_site_plan_files.SeedPlan] = pid_site_plan_files.SEED_PLANS,
+) -> SitesSummary:
+    """Adds each of `plans` the case does not hold by label; `record` audits each one added, with
+    whether its own file placed it. A plan neither placed by its file nor pinned is refused by
+    name before anything of it is stored."""
+    summary = SitesSummary()
+    held = {s.label for s in await sites.list_of_case(case_id, author)}
+    for plan in plans:
+        if plan.label in held:
+            summary.kept.append(plan.label)
+            continue
+        read = await asyncio.to_thread(read_plan, plan.file.read_bytes(), page=plan.page)
+        placed = isinstance(read.placement, PlacedFromFile)
+        corners = (
+            read.placement.corners if isinstance(read.placement, PlacedFromFile) else plan.corners
+        )
+        if corners is None:
+            raise SeedRefusal(
+                f"{plan.label}: its file does not place it and the seed gives no corners to pin it "
+                "by, so it is not added."
+            )
+        site_id = new_id()
+        write_image(object_key_for(site_id), read.image)
+        site = await sites.create(
+            author,
+            investigation_id=case_id,
+            label=plan.label,
+            image_object_key=object_key_for(site_id),
+            image_width_px=read.width,
+            image_height_px=read.height,
+            marking=SITE_MARKING,
+            site_id=site_id,
+        )
+        site = await sites.set_control_points(
+            site.id,
+            author,
+            tuple(ControlPointRecord(px=c.px, py=c.py, lon=c.lon, lat=c.lat) for c in corners),
+        )
+        await record(site, placed)
+        summary.written.append(plan.label)
+    after = await sites.list_of_case(case_id, author)
+    labels = [s.label for s in after]
+    summary.ok = all(
+        labels.count(p.label) == 1
+        and next(s for s in after if s.label == p.label).control_points is not None
+        for p in plans
+    )
+    return summary
+
+
+def sites_lines(summary: SitesSummary, author_id: str) -> list[str]:
+    lines = [f"site plan: {label}, added and pinned, as {author_id}" for label in summary.written]
+    lines += [f"site plan: {label}, already in the case, left alone" for label in summary.kept]
+    return [
+        *lines,
+        f"check {'ok' if summary.ok else 'FAILED'}: the case holds each site plan once, on the map",
     ]
 
 
@@ -1736,10 +2288,20 @@ def demo_check_lines(results: Sequence[CheckResult]) -> tuple[list[str], bool]:
     return lines, all(r.ok for r in results)
 
 
-def exit_code(*, files_ok: bool, pictures_ok: bool, demo_ok: bool, brief_ok: bool = True) -> int:
-    """0 only when every file was read whole, every picture found, every demo number held and the
-    case's brief is there."""
-    return 0 if files_ok and pictures_ok and demo_ok and brief_ok else 1
+def exit_code(
+    *,
+    files_ok: bool,
+    pictures_ok: bool,
+    demo_ok: bool,
+    brief_ok: bool = True,
+    sites_ok: bool = True,
+    dossiers_ok: bool = True,
+) -> int:
+    """0 only when every file was read whole, every picture found, every demo number held, and the
+    case's brief, its site plans and its dossiers are there."""
+    return (
+        0 if files_ok and pictures_ok and demo_ok and brief_ok and sites_ok and dossiers_ok else 1
+    )
 
 
 # --- the seed ------------------------------------------------------------------------------------
@@ -1796,7 +2358,10 @@ def choose_reset(records: Sequence[LoadRecord]) -> list[LoadRecord]:
     incident-to-report recipe, of the reports recipe and of the two monitoring recipes (ADR-127
     Amendment 41), and of the seized-phone recipe only where its source is batch 2 under the
     dataset's folder (listed, or still under `incoming/`)."""
-    wanted = {incidents_recipe_id(), reports_recipe_id(), *monitoring_recipe_ids()}
+    wanted = {
+        incidents_recipe_id(), reports_recipe_id(), *monitoring_recipe_ids(),
+        *chapter_12_recipe_ids(),
+    }  # fmt: skip
     return sorted(
         (r for r in records if r.recipe_id in wanted or is_batch_2(r)),
         key=lambda r: r.load_id,
@@ -1824,7 +2389,8 @@ CANNOT_UNDO = (
     "  - Rules deployed in a rehearsal, and what each has already raised: a rule raises a finding "
     "once, so retire the rehearsal's rule and write it again before the next run.",
     "  - Review-queue findings.",
-    "  - The contents of working sets.",
+    "  - What was put on the case's graph since the seed: the reset only puts the starting "
+    "items back.",
     "  - Hotlists and saved patterns.",
     "  - The reports recipe's climbing version number, and its commits in the recipe repository.",
     "  Nothing is deleted by hand.",
@@ -1911,7 +2477,6 @@ async def _say_resting_links(
 
 async def reset_live(
     *,
-    case_id: str,
     root: Path,
     ledger: _LedgerWithRecords,
     graph: _Graph,
@@ -1932,8 +2497,14 @@ async def reset_live(
     revert stopped part way (run it again). Only a complete run restores R9's draft and the
     files."""
     found = await ledger.unreverted_loads(
-        case_id,
-        [incidents_recipe_id(), reports_recipe_id(), comms_recipe_id(), *monitoring_recipe_ids()],
+        FOLDER,
+        [
+            incidents_recipe_id(),
+            reports_recipe_id(),
+            comms_recipe_id(),
+            *monitoring_recipe_ids(),
+            *chapter_12_recipe_ids(),
+        ],  # fmt: skip
     )
     chosen = choose_reset(found)
     done: list[str] = []
@@ -1983,19 +2554,24 @@ async def reset_live(
         # ADR-140 Amendment 3: each watch set again, paused, before a kept release is written
         # again below, so the next rehearsal's watch takes it as a file that arrived after it.
         await set_watches()
-        say("set chapter 9's three watches again, paused")
+        say("set the watches of chapters 9 and 12 again, paused")
     listed = listed_folder(root)
     keep = {stage.file for stage in SEED_ORDER if stage.file not in CHAPTER_9_FILES}
+    released = {
+        **dict.fromkeys(CHAPTER_9_FILES, "chapter 9"),
+        **dict.fromkeys(CHAPTER_12_FILES, "chapter 12"),
+    }
     if listed.is_dir():
         for path in sorted(listed.iterdir()):
             if not path.is_file() or path.name in keep:
                 continue
-            if path.name in CHAPTER_9_FILES and _is_released_copy(root, path.name):
+            if path.name in released and _is_released_copy(root, path.name):
                 # Amendment 45: chapter 9's release stands, so its loads are ready again. Written
                 # again (ADR-140 Amendment 3): a watch takes a file once, by its name, size and
                 # modification time, and only one that arrived after the watch was set.
                 _place(incoming_folder(root) / path.name, path)
-                say(f"kept {path.name} (chapter 9's release, written again for its watch)")
+                chapter = released[path.name]
+                say(f"kept {path.name} ({chapter}'s release, written again for its watch)")
                 continue
             path.unlink()
             say(f"removed {path.name} from the listed folder")
@@ -2225,6 +2801,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="With --reset-live: list the links that stop a revert by type and id, not counts.",
     )
+    parser.add_argument(
+        "--until-scope",
+        action="store_true",
+        help="Make the case, its dataset and the files, then stop before any pipeline is entered, "
+        "so the dataset's domain model can be made live through the routes first (`--complete`, "
+        "the owner's ruling (b) of 13 December 2026). A later seed carries on from there.",
+    )
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--reset-live", action="store_true", help="The rehearsal reset.")
     modes.add_argument(
@@ -2233,12 +2816,25 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="Run every demo number for the moment the stored loads reach; loads nothing.",
     )
     modes.add_argument(
+        "--starting-graph",
+        action="store_true",
+        help=(
+            "Put the demo case's starting items back on its graph, and nothing else (no load, "
+            "check, reset, brief or picture). For a case whose graph is empty."
+        ),
+    )
+    modes.add_argument(
         "--release-batch-2",
         action="store_true",
         help=(
             "Chapter 9: list batch 2, the visit bookings and the PIN first contacts "
             "(Conduit stays up)."
         ),
+    )
+    modes.add_argument(
+        "--release-chapter-12",
+        action="store_true",
+        help="Chapter 12: list the cameras, the vehicles and the reads (Conduit stays up).",
     )
     modes.add_argument(
         "--publish-reports-fallback",
@@ -2252,14 +2848,21 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     args.mode = (
         "reset" if args.reset_live
         else "check" if args.check
+        else "starting" if args.starting_graph
         else "release" if args.release_batch_2
+        else "release12" if args.release_chapter_12
         else "fallback" if args.publish_reports_fallback
         else "seed"
     )  # fmt: skip
+    if args.until_scope and args.mode != "seed":
+        parser.error("--until-scope goes with a seed alone")
     if args.mode == "seed":
         check_case_arguments(parser, args)
-    elif args.mode in ("reset", "check") and not (args.case_name or args.investigation_scope):
-        flag = "--reset-live" if args.mode == "reset" else "--check"
+    elif args.mode in ("reset", "check", "starting") and not (
+        args.case_name or args.investigation_scope
+    ):
+        flags = {"reset": "--reset-live", "check": "--check", "starting": "--starting-graph"}
+        flag = flags[args.mode]
         parser.error(f"{flag} needs --case-name or --investigation-scope")
     return args
 
@@ -2286,12 +2889,15 @@ async def _seed(args: argparse.Namespace, root: Path) -> int:
         agree_on_repository(repo_root, resources.recipe_repo_root)
         base = engineer(args.org_unit, args.run_as)
         await _find_case(config.postgres.dsn, args, base)  # refuses two cases of one name
+        # Q4: after the checks that stop the seed before any write, as the run's own stores are.
+        await _open_record_beside(resources, config.postgres.dsn)
         store = await StudioRecipeStore.connect(config.postgres.dsn)
         try:
             return await _seed_into(args, root, resources, store, repo_root, base)
         finally:
             await store.close()
     finally:
+        await _close_record_beside(resources)
         await resources.close()
 
 
@@ -2322,6 +2928,81 @@ async def _seed_brief_into(case_id: str, author: Principal, audit: AuditWriter) 
     return summary
 
 
+async def _seed_dossiers_into(
+    case_id: str, author: Principal, resources: Any, plan: pid_plan.Plan
+) -> DossierSummary:
+    """Writes the prototype's dossiers through the dossier service as the case's Author, each item
+    found by reference in the graph as that account, and audits the step when it wrote."""
+    store = await DossierStore.connect(PostgresConfig.from_env().dsn)
+
+    async def no_questions(_case: str) -> set[str]:
+        return set()
+
+    async def find(key: str) -> Any:
+        return await resources.graph.find_node(*identity_of(plan, key), author)
+
+    async def connections(case: str, request: ConnectionsRequest, who: Principal) -> Any:
+        return await find_connections(resources.graph, request, who)
+
+    results_store = await SavedResultStore.connect(PostgresConfig.from_env().dsn)
+    results = SavedResultService(
+        results_store, resources.graph, resources.handling_scheme, connections=connections
+    )
+    try:
+        service = DossierService(
+            store,
+            resources.graph,
+            resources.handling_scheme,
+            load_phia_yardstick().labels(),
+            questions=no_questions,
+            results=results.readable,
+        )
+        summary = await seed_dossiers(service, case_id, author, find=find, results=results)
+    finally:
+        await store.close()
+        await results_store.close()
+    if summary.written:
+        await resources.audit.record(
+            principal=author,
+            action="case_dossiers_seed",
+            investigation_id=case_id,
+            resolved_query={},
+            result_cardinality=summary.written,
+        )
+    return summary
+
+
+async def _seed_sites_into(
+    case_id: str, author: Principal, audit: AuditWriter, scheme: HandlingScheme
+) -> SitesSummary:
+    """The case's site plans, through the sites store and the site-image bucket the Conduit uses,
+    each addition audited as the route audits an upload."""
+    store = await SiteStore.connect(PostgresConfig.from_env().dsn, scheme)
+    storage = site_image_storage_config(profile="background")
+
+    def write_image(object_key: str, data: bytes) -> None:
+        write_site_image(data, storage=storage, object_key=object_key)
+
+    async def record(site: Site, placed_from_file: bool) -> None:
+        await audit.record(
+            principal=author,
+            action="create_site",
+            investigation_id=case_id,
+            resolved_query={
+                "site_id": site.id,
+                "marking": SITE_MARKING,
+                "placed_from_file": placed_from_file,
+                "seed": True,
+            },
+            result_cardinality=1,
+        )
+
+    try:
+        return await seed_sites(store, case_id, author, write_image=write_image, record=record)
+    finally:
+        await store.close()
+
+
 async def _seed_into(
     args: argparse.Namespace,
     root: Path,
@@ -2347,6 +3028,12 @@ async def _seed_into(
         f"  {len(rows)} file(s) written; chapter 9's files are under {INCOMING}/, out of the "
         "listing."
     )
+    if args.until_scope:
+        print(
+            "Stopped before the pipelines (--until-scope): make the domain model live, then seed "
+            "again to carry on."
+        )
+        return 0
     entered: dict[str, Any] = {}
     stages = [resolve(stage, root) for stage in stages_to_run()]
     peaks: dict[str, float] = {}
@@ -2354,7 +3041,7 @@ async def _seed_into(
     deps = without_post_ingest_resolution(resources.run_deps())
 
     async def scope(principal: Principal) -> Principal:
-        return await scope_to_case(principal, case_id, resources.datasets_store)
+        return await scope_to_the_dataset(principal, resources.datasets_store)
 
     async def recipes(principal: Principal) -> None:
         entered.update(
@@ -2380,18 +3067,19 @@ async def _seed_into(
         return pick_standing_run(runs, record)
 
     async def run(principal: Principal) -> list[StageResult]:
-        loaded = await loaded_so_far(resources.recipe_runs, case_id, stages)
+        loaded = await loaded_so_far(resources.recipe_runs, FOLDER, stages)
 
         async def one(item: Resolved) -> LoadReport | PipelineRunReport:
             if item.stage.file == pid_files.CALLS:
                 peaks["before"] = peak_now()
+            await asyncio.to_thread(ready_to_run, item, root)
             report = await run_recipe_as(
                 deps,
                 principal=principal,
                 recipe=entered[item.recipe_id],
-                investigation_id=case_id,
+                investigation_id=FOLDER,
                 source_location=item.source,
-                trigger="manual",
+                **run_arguments(item),
             )
             if item.stage.file == pid_files.CALLS:
                 peaks["after"] = peak_now()
@@ -2428,7 +3116,7 @@ async def _seed_into(
     async def pictures(principal: Principal) -> PictureSummary:
         working = WorkingSetService(
             resources.graph,
-            ValkeyWorkingSetStore(resources.valkey),
+            _working_store(resources),
             resources.handling_scheme,
             valkey=resources.valkey,
         )
@@ -2451,15 +3139,19 @@ async def _seed_into(
 
     async def checks(principal: Principal) -> tuple[pid_plan.Moment, list[CheckResult]]:
         standing = await resources.recipe_runs.unreverted_loads(
-            case_id, [incidents_recipe_id(), reports_recipe_id(), comms_recipe_id()]
+            FOLDER, [incidents_recipe_id(), reports_recipe_id(), comms_recipe_id()]
         )
         moment = moment_of(standing)
         return moment, await run_demo_checks(resources.graph, principal, plan, moment)
 
     async def watches(principal: Principal) -> None:
-        for line in await set_chapter_9_watches(
-            store, principal, case_id=case_id, now=datetime.now(UTC)
-        ):
+        for line in await withdraw_untaken_releases(root, resources.recipe_runs.watched_files):
+            print(f"  {line}")
+        now = datetime.now(UTC)
+        for line in [
+            *await set_chapter_9_watches(store, principal, now=now),
+            *await set_chapter_12_watches(store, principal, now=now),
+        ]:
             print(f"  {line}")
 
     _, results, summary, (moment, numbers) = await seed_all(
@@ -2472,6 +3164,15 @@ async def _seed_into(
         watches=watches,
     )
     brief = await _seed_brief_into(case_id, author, resources.audit)
+    dossiers = await _seed_dossiers_into(case_id, author, resources, plan)
+    # WP-DEMO: the demo case's graph opens drawn (STARTING_GRAPH).
+    starting = await seed_starting_graph(
+        plan,
+        **_starting_parts(
+            resources, case_id, await scope_to_case(base, case_id, resources.datasets_store)
+        ),
+    )
+    plans = await _seed_sites_into(case_id, author, resources.audit, resources.handling_scheme)
     draft = await store.get(reports_recipe_id())
     for line in summary_lines(results, run_as=base.id):
         print(line)
@@ -2483,9 +3184,15 @@ async def _seed_into(
         print(line)
     for line in picture_lines(summary, len(plan.picture_subjects)):
         print(line)
+    for line in starting_graph_lines(starting):
+        print(line)
     for line in inferred_lines(inferred[0]):
         print(line)
     for line in brief_lines(brief, author.id):
+        print(line)
+    for line in sites_lines(plans, author.id):
+        print(line)
+    for line in dossier_lines(dossiers, author.id):
         print(line)
     file_lines, files_ok = check_lines(results, rows)
     for line in file_lines:
@@ -2509,6 +3216,8 @@ async def _seed_into(
         pictures_ok=summary.ok and inferred[0].ok,
         demo_ok=demo_ok,
         brief_ok=brief.ok,
+        sites_ok=plans.ok,
+        dossiers_ok=dossiers.ok,
     )
 
 
@@ -2518,14 +3227,14 @@ async def check_case(
     ledger: _Ledger,
     principal: Principal,
     plan: pid_plan.Plan,
-    case_id: str,
     say: Callable[[str], None],
     resolution_on: bool = False,
 ) -> int:
-    """Every demo number for the moment the case's stored loads reach (`moment_of`), as `principal`,
-    loading nothing. 0 when every number held (one not run is not a failure), 1 when one failed."""
+    """Every demo number for the moment the dataset's stored loads reach (`moment_of`), as
+    `principal`, loading nothing. 0 when every number held (one not run is not a failure), 1 when
+    one failed."""
     standing = await ledger.unreverted_loads(
-        case_id, [incidents_recipe_id(), reports_recipe_id(), comms_recipe_id()]
+        FOLDER, [incidents_recipe_id(), reports_recipe_id(), comms_recipe_id()]
     )
     moment = moment_of(standing)
     if resolution_on:
@@ -2561,7 +3270,6 @@ async def _check(args: argparse.Namespace) -> int:
             ledger=ledger,
             principal=scoped,
             plan=pid_plan.build_plan("demo"),
-            case_id=case_id,
             say=print,
             resolution_on=resolution_is_on(),
         )
@@ -2575,16 +3283,14 @@ async def _reset(args: argparse.Namespace, root: Path) -> int:
     require_resolution_off()
     config = ApiConfig.from_env()
     base = engineer(args.org_unit, args.run_as)
-    case_id = await _find_case(config.postgres.dsn, args, base)
-    if case_id is None:
-        print("There is no such case, so there is nothing to reset.")
-        return 0
+    # WP-DS: the loads are the dataset's, so the reset reverts them whatever case reads it.
     plan = pid_plan.build_plan("demo")
     resources = await build_run_resources(config)
     store = await StudioRecipeStore.connect(config.postgres.dsn)
     history = await InvestigationHistoryStore.connect(config.postgres.dsn)
     try:
-        scoped = await scope_to_case(base, case_id, resources.datasets_store)
+        await _open_record_beside(resources, config.postgres.dsn)
+        scoped = await scope_to_the_dataset(base, resources.datasets_store)
         graph = GraphArcadeDBAdapter(resources.arcadedb_client, resources.handling_scheme)
         deps = build_revert_deps(
             scheme=resources.handling_scheme,
@@ -2596,6 +3302,7 @@ async def _reset(args: argparse.Namespace, root: Path) -> int:
             audit=resources.audit,
             history=history,
             valkey=resources.valkey,
+            working_store=_working_store(resources),
         )
         source = source_of(root, pid_files.REPORTS)
 
@@ -2615,8 +3322,7 @@ async def _reset(args: argparse.Namespace, root: Path) -> int:
                 now=datetime.now(UTC),
             )
 
-        return await reset_live(
-            case_id=case_id,
+        code = await reset_live(
             root=root,
             ledger=resources.recipe_runs,
             graph=graph,
@@ -2629,16 +3335,90 @@ async def _reset(args: argparse.Namespace, root: Path) -> int:
             rewrite_reports=lambda: rewrite_reports_file(plan, root),
             say=print,
             show_ids=args.show_ids,
-            set_watches=lambda: _set_watches_quietly(store, scoped, case_id),
+            set_watches=lambda: _set_watches_quietly(store, scoped),
         )
+        # WP-DEMO: the reset puts the demo case's starting graph back (STARTING_GRAPH), so the graph
+        # opens drawn after it too. The loads are the dataset's (WP-DS), the graph the case's: the
+        # items go on the case named, through its working set, as a reader scoped to that case.
+        case_id = await _find_case(config.postgres.dsn, args, base)
+        if case_id is None:
+            print("There is no such case, so no graph was drawn.")
+            return code
+        on_case = await scope_to_case(base, case_id, resources.datasets_store)
+        starting = await seed_starting_graph(plan, **_starting_parts(resources, case_id, on_case))
+        for line in starting_graph_lines(starting):
+            print(line)
+        return code if starting.ok else 1
     finally:
         await history.close()
         await store.close()
+        await _close_record_beside(resources)
         await resources.close()
 
 
-async def _set_watches_quietly(store: _Schedules, principal: Principal, case_id: str) -> None:
-    await set_chapter_9_watches(store, principal, case_id=case_id, now=datetime.now(UTC))
+class _WorkingSetResources:
+    """What `--starting-graph` opens: the graph (its schema taken in memory, as `--check` takes
+    it: no DDL), Valkey, the datasets store and an audit writer (a cold case's rebuild is audited,
+    the C2 re-check's S6). Never the run's resources, whose analytics store a running API holds
+    locked (the conductor, 10:44)."""
+
+    def __init__(self, graph: Any, valkey: Any, datasets_store: Any, audit: AuditWriter) -> None:
+        self.graph = graph
+        self.valkey = valkey
+        self.datasets_store = datasets_store
+        self.audit = audit
+        self.handling_scheme = load_uk_le_scheme()
+
+    async def close(self) -> None:
+        await _close_record_beside(self)
+        await self.valkey.aclose()
+        await self.datasets_store.close()
+        await self.audit.close()
+
+
+async def _working_set_resources(config: Any) -> _WorkingSetResources:
+    graph = GraphArcadeDBAdapter(
+        ArcadeDBClient(ArcadeDBConfig.from_env(database="ospreyflow")), load_uk_le_scheme()
+    )
+    graph.use_schema(load_deployment_ontology())
+    valkey = Valkey(**config.valkey.client_kwargs())
+    datasets = await PostgresDatasetStore.connect(config.postgres.dsn)
+    audit = await AuditWriter.connect(config.postgres.dsn)
+    resources = _WorkingSetResources(graph, valkey, datasets, audit)
+    await _open_record_beside(resources, config.postgres.dsn)
+    return resources
+
+
+async def _starting(args: argparse.Namespace) -> int:
+    """`--starting-graph` (6 December 2026): the case's starting graph alone (`STARTING_GRAPH`), for
+    a deployment whose case's set
+    is empty, through the case's working set as the seed's worker scoped to the case, as the seed's
+    own last step runs it. It
+    loads, checks, resets and writes nothing else, and asks no Author (the brief's step). Run twice,
+    each item is held once (the
+    working set keeps an item by its id)."""
+    config = ApiConfig.from_env()
+    base = engineer(args.org_unit, args.run_as)
+    case_id = await _find_case(config.postgres.dsn, args, base)
+    if case_id is None:
+        print("There is no such case, so no graph was drawn.")
+        return 1
+    plan = pid_plan.build_plan("demo")
+    resources = await _working_set_resources(config)
+    try:
+        scoped = await scope_to_case(base, case_id, resources.datasets_store)
+        starting = await seed_starting_graph(plan, **_starting_parts(resources, case_id, scoped))
+    finally:
+        await resources.close()
+    for line in starting_graph_lines(starting):
+        print(line)
+    return 0 if starting.ok else 1
+
+
+async def _set_watches_quietly(store: _Schedules, principal: Principal) -> None:
+    now = datetime.now(UTC)
+    await set_chapter_9_watches(store, principal, now=now)
+    await set_chapter_12_watches(store, principal, now=now)
 
 
 async def _fallback(args: argparse.Namespace, root: Path) -> int:
@@ -2678,12 +3458,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             require_resolution_off()
             print(release_batch_2(root))
             return 0
+        if args.mode == "release12":
+            require_resolution_off()
+            print(release_chapter_12(root))
+            return 0
         if args.mode == "reset":
             return asyncio.run(_reset(args, root))
         if args.mode == "fallback":
             return asyncio.run(_fallback(args, root))
         if args.mode == "check":
             return asyncio.run(_check(args))
+        if args.mode == "starting":
+            return asyncio.run(_starting(args))
         return asyncio.run(_seed(args, root))
     except REFUSALS as refusal:
         print(f"seed_pid: refused ({type(refusal).__name__}): {refusal}", file=sys.stderr)

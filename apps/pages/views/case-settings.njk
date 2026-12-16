@@ -1,0 +1,67 @@
+{% from "ui/emptyState.njk" import emptyState %}
+{#- A case's settings (slice GR1f1, and the owner's ruling R90; scenario CS's rows CS62 to CS85), drawn on the server and complete without
+    a script. A summary of the case (its name, the dataset it reads, its unit and its Author), with Change and Hand over for the case's
+    Author holding `work_cases`; who can work the case, in words (R90: by unit and role, never one person at a time); the data it reads and
+    its one change form (slice GR1f3, the same Author), the pack's radios posted to `/cases` with the anti-forgery token; and its
+    history, a table in the Conduit's order. A change done is said once (role status). The rename and the Hand over are pages of
+    their own (`case-settings-edit.njk`). The words are `server/views/caseSettingsWords.ts`'s. -#}
+{% from "ui/button.njk" import button %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/inset.njk" import inset %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/summaryList.njk" import summaryList %}
+{% from "ui/table.njk" import table %}
+{% from "ui/tag.njk" import tag %}
+<p>{{ settingsWords.caseIs(view.name) }}</p>
+<h1>{{ settingsWords.title }}</h1>
+{% if notice %}<p role="status">{{ notice }}</p>
+{% endif %}{% if problem %}{{ errorSummary({ title: settingsWords.problem, errors: [{ text: problem.text, href: "#dataset" if (problem.choice and change and change.radios.length) else none }] }) }}
+{% endif %}{{ summaryList({ rows: [
+  { key: settingsWords.name, value: view.rawName, action: { href: renameHref, text: settingsWords.change, hidden: settingsWords.changeHidden } if mayChange else none },
+  { key: settingsWords.readsDataset, value: (view.datasets | join(", ")) if view.datasets.length else settingsWords.noDatasets },
+  { key: settingsWords.unit, value: view.unit },
+  { key: settingsWords.author, value: (view.authors | join(", ")) if view.authors.length else settingsWords.noAuthor, action: { href: handOverHref, text: settingsWords.handOver, hidden: settingsWords.handOverHidden } if mayChange else none }
+] }) }}
+{% if purposeSection %}
+<h2 id="purpose">{{ purposeWords.heading }}</h2>
+{% if purposeSection == "unreadable" %}<p>{{ purposeWords.unreadable }}</p>
+{% else %}<p data-part="purpose">{% if purposeSection.purpose.purpose %}{{ purposeSection.purpose.purpose }}{% else %}{{ purposeWords.noPurpose }}{% endif %}</p>
+<h3>{{ purposeWords.questionsHeading }}</h3>
+{% if purposeSection.purpose.questions.length %}<ul class="app-list-number" data-part="questions">{% for q in purposeSection.purpose.questions %}<li>{{ q.text }} {{ tag({ text: purposeWords.answered if q.answered else purposeWords.open, kind: "good" if q.answered else "neutral" }) }}</li>{% endfor %}</ul>
+{% else %}<p>{{ purposeWords.noQuestions }}</p>
+{% endif %}{% endif %}{% if mayChange and purposeSection != "unreadable" %}<p><a href="{{ purposeEditHref }}">{{ purposeWords.change }}</a></p>
+{% endif %}{% endif %}
+<h2 id="who">{{ settingsWords.whoHeading }}</h2>
+<p>{% for part in view.whoParts %}{% if part.strong %}<strong>{{ part.text }}</strong>{% else %}{{ part.text }}{% endif %}{% endfor %}</p>
+{{ inset({ text: settingsWords.narrower }) }}
+{% if change and change.radios.length %}
+<h2 id="change">{{ settingsWords.changeHeading }}</h2>
+<form method="post" action="/cases" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="datasets">
+<input type="hidden" name="case" value="{{ caseId }}">
+{% set items = [] %}{% for radio in change.radios %}{% set items = (items.push({ value: radio.value, text: radio.label, checked: radio.checked }), items) %}{% endfor %}
+{{ radios({ name: "dataset", id: "dataset", legend: settingsWords.chooseLegend, hint: settingsWords.changeSays, items: items, error: problem.text if (problem and problem.choice) else none }) }}
+{{ button({ text: settingsWords.changeButton }) }}
+</form>
+{% elif change %}
+{{ emptyState({ text: settingsWords.noneToChoose }) }}
+{% elif rightsUnread %}
+<p>{{ settingsWords.rightsUnread }}</p>
+{% endif %}
+{% if record %}
+<h2 id="record">{{ purposeWords.recordHeading }}</h2>
+{% if record == "unreadable" %}<p>{{ purposeWords.recordUnreadable }}</p>
+{% else %}<p data-part="record">{{ purposeWords.record(record.dossiers, record.results) }} <a href="{{ dossiersHref }}">{{ purposeWords.openDossiers }}</a></p>
+{% endif %}{% endif %}
+<h2 id="history">{{ settingsWords.historyHeading }}</h2>
+{% if view.history.length %}
+{% set head = [] %}{% for column in settingsWords.historyColumns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
+{% set rows = [] %}{% for row in view.history %}{% set rows = (rows.push([{ text: row.when }, { text: row.who }, { text: row.what }]), rows) %}{% endfor %}
+{{ table({ caption: settingsWords.historyCaption, head: head, rows: rows }) }}
+{% else %}
+<p>{{ settingsWords.noHistory }}</p>
+{% endif %}
+<p><a href="{{ view.caseHref }}">{{ settingsWords.toCase }}</a></p>
+<p><a href="/cases">{{ words.toCases }}</a></p>
+<p><a href="/">{{ words.back }}</a></p>

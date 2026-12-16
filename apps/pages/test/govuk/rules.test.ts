@@ -34,6 +34,7 @@ import { MemorySessionStore } from "../../server/sessionStore.js";
 import { NOT_FOUND } from "../../server/views/notFoundWords.js";
 import { RULES_WORDS } from "../../server/views/rulesWords.js";
 import { testClock } from "../support/clock.js";
+import { checkPage } from "../kit/pageRules.js";
 import { FRAME_PATHS } from "../support/frameRead.js";
 import { goldenConduit, goldenOf, goldenReaders } from "../support/goldenConduit.js";
 import type { GoldenConduit } from "../support/goldenConduit.js";
@@ -49,7 +50,11 @@ const ROUTE = "rules-routes";
 const CASE = "case-rules";
 const SOURCES = `/v1/investigations/${CASE}/alert-sources`;
 const LISTS = "/v1/screening-lists";
+// Batch 9 (R52): the About column's reads, made after the inventory's two, one for each kind of row the page holds.
+const ABOUT = ["rules", "hotlists", "monitors", "patterns"].map((part) => `/v1/investigations/${CASE}/${part}`);
 const page = (query = "", caseId = CASE): string => `/rules?case=${caseId}${query}`;
+/** Batch 9: the screening lists are a view of their own, the tree's Screening lists leaf; the inventory no longer reads or draws them. */
+const SCREENING = "&part=screening";
 
 function appFor(conduit: { url: string }, token: string): Express {
   return createApp({
@@ -119,7 +124,8 @@ const listsOf = (b: Body): Body[] => b["lists"] as Body[];
 async function through(path: string, body: Body, reader = "rules-secret"): Promise<{ status: number; text: string }> {
   const v = await visit(reader);
   v.conduit.fault = { path, status: 200, body };
-  const res = await v.get(page());
+  // Batch 9: the lists' read is the screening view's alone.
+  const res = await v.get(page(path === LISTS ? SCREENING : ""));
   return { status: res.status, text: mainOf(res.text) };
 }
 
@@ -133,6 +139,9 @@ function fieldsOf(file: string, name: string): { field: string; required: boolea
 /** The scenario's "Left out, by field name" sentence, held here too: `test_govuk_rules_scenario.py` holds them equal. */
 const LEFT_OUT = [
   "AlertSource.rule_id", "AlertSource.kind", "AlertSource.maker", "AlertSource.owner", "SuppressedAlert.by",
+  // The final prototype's All alert rules draws five columns (Rule, About, State, Severity, Raised): these are left out (group 4, gap row 15).
+  "AlertSource.source", "AlertSource.maker_name", "AlertSource.dataset_id", "AlertSource.owner_name", "AlertSource.expires_on",
+  "AlertSource.last_fired_at", "AlertSource.not_of_interest",
   "ScreeningListStatus.location", "ScreeningListStatus.attempted_at", "ScreeningListStatus.schedule", "ScreeningListStatus.schedule_owner",
   "ScreeningListsOverview.can_manage",
 ];
@@ -141,16 +150,10 @@ const DRAWN: Record<string, (row: Body) => void> = {
   "AlertSource.name": (r) => void (r["name"] = "Another rule"),
   // RM2a2: a rule's name links to its page, so its id is drawn, in that link's address alone.
   "AlertSource.id": (r) => void (r["id"] = "another-rule"),
-  "AlertSource.source": (r) => void (r["source"] = "watch"),
-  "AlertSource.maker_name": (r) => void (r["maker_name"] = "Robin Other"),
-  "AlertSource.dataset_id": (r) => void (r["dataset_id"] = "moorland-extract"),
-  "AlertSource.owner_name": (r) => void (r["owner_name"] = "Robin Other"),
   "AlertSource.state": (r) => void (r["state"] = "draft"),
   "AlertSource.stopped_why": (r) => void ((r["state"] = "stopped"), (r["stopped_why"] = "A reason in words.")),
-  "AlertSource.expires_on": (r) => void (r["expires_on"] = "2027-03-01"),
-  "AlertSource.last_fired_at": (r) => void (r["last_fired_at"] = "2026-09-01T09:00:00Z"),
   "AlertSource.alerts_30_days": (r) => void (r["alerts_30_days"] = 9),
-  "AlertSource.not_of_interest": (r) => void (r["not_of_interest"] = 0.25),
+  "AlertSource.severity": (r) => void (r["severity"] = "low"),
   "AlertSource.suppressed": (r) => void (r["suppressed"] as unknown[]).reverse(),
   "SuppressedAlert.alert_id": (q) => void (q["alert_id"] = "alert-another"),
   "SuppressedAlert.until": (q) => void (q["until"] = "2027-01-05"),
@@ -178,7 +181,7 @@ describe("what raises alerts (the govuk tree)", () => {
     const v = await visit();
     const res = await v.get(page());
     expect(res.status).toBe(200);
-    expect(words(res.text)).toContain("What raises alerts");
+    expect(words(res.text)).toContain("All alert rules"); // batch 9: the inventory's heading
     expect(firstCells(res.text)).toEqual([
       "Payments just under the limit",
       "Money moved on within the hour",
@@ -187,24 +190,27 @@ describe("what raises alerts (the govuk tree)", () => {
       "Watched pattern",
     ]);
     const [structuring, draft, , hotlist] = rowsOf(res.text);
-    expect(structuring?.slice(1)).toEqual(["Robin Rulewright", "Rule", "harbour-extract", "Robin Rulewright", "Live", "—", "21 November 2026", "2", "50%"]);
-    expect(draft?.slice(1)).toEqual(["someone", "Rule", "—", "someone", "Draft", "—", "Never", "0", "none closed"]);
-    expect(hotlist?.slice(1)).toEqual(["Olu Official", "Watch", "harbour-extract", "Olu Official", "Live", "1 February 2027", "15 November 2026", "1", "none closed"]);
+    // The final prototype's columns (gap row 15): About, State (Deployed for live), Severity (the route's), Raised (the last 30 days').
+    // Batch 9 (R52): a typology rule's types are not known; a hotlist made before Look in looks in any identifier.
+    expect(structuring?.slice(1)).toEqual(["Not known", "Deployed", "Medium", "2"]);
+    expect(draft?.slice(1)).toEqual(["Not known", "Draft: never runs", "Medium", "0"]);
+    expect(hotlist?.slice(1)).toEqual(["Any identifier", "Deployed", "High", "1"]);
+    // The routed rule is a sentence on a Person; the stopped watch's pattern is gone, so it is "Several items".
+    expect(rowsOf(res.text).map((r) => r[1])).toEqual(["Not known", "Not known", "Person", "Any identifier", "Several items"]);
     expect(words(res.text)).toContain(RULES_WORDS.shown(5, 5));
-    expect(v.conduit.calls.map((c) => c.url)).toEqual([SOURCES, LISTS, ...FRAME_PATHS]);
+    // Batch 9: the inventory reads its sources and what each row is about; the lists are the screening view's.
+    expect(v.conduit.calls.map((c) => c.url)).toEqual([SOURCES, ...ABOUT, ...FRAME_PATHS]);
     // Rule 15: the same page with its rows sorted by name is not the order sent.
     const sorted = [...firstCells(res.text)].sort();
     expect(sorted).not.toEqual(firstCells(res.text));
   });
 
-  it("RU2: a maker and an owner by name, a team by its name, someone where none is sent, never the id", async () => {
+  it("RU2: no maker's, owner's or team's id is drawn (the final prototype's table names none of them)", async () => {
     const v = await visit();
     const res = await v.get(page());
-    const routed = rowsOf(res.text)[2];
-    expect(routed?.[4]).toBe("Wing team");
     for (const id of ["robin-rules", "nameless-rules", "analyst-rules-official", "team-wing"]) expect(mainOf(res.text)).not.toContain(id);
-    // Rule 15: the owner's id printed is found.
-    const planted = mainOf(res.text).replace(">Wing team<", ">team-wing<");
+    // Rule 15: an id printed is found.
+    const planted = mainOf(res.text).replace(">Payments just under the limit<", ">team-wing<");
     expect(planted).toContain("team-wing");
   });
 
@@ -212,24 +218,20 @@ describe("what raises alerts (the govuk tree)", () => {
     const v = await visit();
     const res = await v.get(page());
     const stopped = rowsOf(res.text)[4];
-    expect(stopped?.[5]).toBe("Stopped Its owner can no longer sign in to OspreyFlow.");
+    expect(stopped?.[2]).toBe("Stopped Its owner can no longer sign in to the service.");
   });
 
-  it("RU4: a filter on Maker keeps the rows whose shown maker holds the words, over what was sent; the route is asked once, with no filter", async () => {
+  it("RU4: a filter on State, or on About, keeps the rows whose shown words hold the words, over what was sent; the route is asked once, with no filter", async () => {
     const v = await visit();
-    const res = await v.get(page("&maker=rulewright"));
-    expect(firstCells(res.text)).toEqual(["Payments just under the limit", "Payments split across the team's accounts"]);
-    expect(words(res.text)).toContain(RULES_WORDS.shown(2, 5));
-    expect(v.conduit.calls.map((c) => c.url)).toEqual([SOURCES, LISTS, ...FRAME_PATHS]);
-    // "someone" is the shown word of an unnamed maker, so it is matched; an id never is.
-    expect(firstCells((await v.get(page("&maker=someone"))).text)).toEqual(["Money moved on within the hour"]);
-    expect(firstCells((await v.get(page("&maker=nameless"))).text)).toEqual([]);
-    expect(words((await v.get(page("&maker=nameless"))).text)).toContain(RULES_WORDS.noneMatch);
-    // Two filters at once, and each field keeps what was typed.
-    const both = await v.get(page("&source=watch&state=stop"));
-    expect(firstCells(both.text)).toEqual(["Watched pattern"]);
-    expect(mainOf(both.text)).toContain('id="filter-state" name="state" type="text" value="stop"');
-    expect(v.conduit.calls.every((c) => c.query.toString() === "")).toBe(true);
+    const res = await v.get(page("&state=draft"));
+    expect(firstCells(res.text)).toEqual(["Money moved on within the hour"]);
+    expect(words(res.text)).toContain(RULES_WORDS.shown(1, 5));
+    // Batch 9: the inventory reads its sources and what each row is about; the lists are the screening view's.
+    expect(v.conduit.calls.map((c) => c.url)).toEqual([SOURCES, ...ABOUT, ...FRAME_PATHS]);
+    // About's shown words are matched; an id never is.
+    expect(firstCells((await v.get(page("&about=identifier"))).text)).toEqual(["Hotlist 07700 900789"]);
+    expect(firstCells((await v.get(page("&about=robin-rules"))).text)).toEqual([]);
+    expect(words((await v.get(page("&about=robin-rules"))).text)).toContain(RULES_WORDS.noneMatch);
   });
 
   it("RU5: a rule's two suppressed alerts beside it, each a link to its alert, until when, by whom and why", async () => {
@@ -246,9 +248,9 @@ describe("what raises alerts (the govuk tree)", () => {
     expect(words(res.text.replace(">One alert suppressed until 1 December 2026<", ">alert-rules-1<"))).toContain("alert-rules-1");
   });
 
-  it("RU6: the screening lists beneath, read-only, in React's columns and sentences, with no control to subscribe or refresh", async () => {
+  it("RU6: the screening lists, read-only, in React's columns and sentences, with no control to subscribe or refresh (batch 9: their own view)", async () => {
     const v = await visit();
-    const res = await v.get(page());
+    const res = await v.get(page(SCREENING));
     expect(words(res.text)).toContain(RULES_WORDS.listsTitle);
     expect(words(res.text)).toContain(RULES_WORDS.listsStudio);
     expect([...tableOf(res.text, "rules__lists").matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((m) => m[1])).toEqual(RULES_WORDS.listColumns);
@@ -256,12 +258,11 @@ describe("what raises alerts (the govuk tree)", () => {
       ["Synthetic sanctions list OFAC SDN list (US Treasury) · synthetic Licence: Public domain (US government work)", "2026-11-20", "1,250", "20 November 2026",
         "Up to date with its last refresh.", "Refreshed every day at 06:00; next 24 November 2026"],
       ["Synthetic UN list UN Security Council consolidated list · synthetic Licence: Synthetic, made for OspreyFlow Synthetic lists only: no open licence was found for the UN consolidated list, and the UN's general terms allow personal, non-commercial use only.",
-        "—", "0", "—", "Not yet read: it is refreshed in the Ingest Studio's Sources.", "By hand only"],
+        "—", "0", "—", "Not yet read: it is refreshed in Load data's Sources.", "By hand only"],
     ]);
-    // The only form is the filter (a GET); nothing subscribes, refreshes or posts.
-    const forms = [...mainOf(res.text).matchAll(/<form\b[^>]*>/g)].map((m) => m[0]);
-    expect(forms).toEqual(['<form method="get" action="/rules" class="rules__filters" novalidate>']);
-    expect([...mainOf(res.text).matchAll(/<button\b[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual([RULES_WORDS.filterButton]);
+    // No form at all (batch 9: the inventory's filter is not on this view); nothing subscribes, refreshes or posts.
+    expect([...mainOf(res.text).matchAll(/<form\b[^>]*>/g)].map((m) => m[0])).toEqual([]);
+    expect([...mainOf(res.text).matchAll(/<button\b[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual([]);
     expect(mainOf(res.text)).not.toMatch(/method="post"/i);
     // No list at all: React's sentence (the route's own answer with its lists emptied: what a reader cleared for none is sent).
     const none = await through(LISTS, { ...listsBody(), lists: [] });
@@ -276,21 +277,22 @@ describe("what raises alerts (the govuk tree)", () => {
     const secret = (await (await visit("rules-secret")).get(page())).text;
     expect(firstCells(secret)).toEqual(["Payments just under the limit", "Money moved on within the hour", "Payments split across the team's accounts"]);
     expect(secret).not.toContain("07700 900789");
-    expect(rowsOf(official)[0]?.[8]).toBe("2");
-    expect(rowsOf(secret)[0]?.[8]).toBe("3");
-    expect(rowsOf(official)[0]?.[7]).toBe("21 November 2026");
-    expect(rowsOf(secret)[0]?.[7]).toBe("22 November 2026");
-    expect(official).not.toContain("Restricted watch list (synthetic)");
-    expect(secret).toContain("Restricted watch list (synthetic)");
+    // Raised, the last column (the final prototype's): each reader counted their own alerts.
+    expect(rowsOf(official)[0]?.[4]).toBe("2");
+    expect(rowsOf(secret)[0]?.[4]).toBe("3");
+    // Batch 9: the lists are the screening view's.
+    const officialLists = (await (await visit("rules-official")).get(page(SCREENING))).text;
+    const secretLists = (await (await visit("rules-secret")).get(page(SCREENING))).text;
+    expect(officialLists).not.toContain("Restricted watch list (synthetic)");
+    expect(secretLists).toContain("Restricted watch list (synthetic)");
     // Rule 15: one golden for both readers would draw the same page.
     expect(official).not.toBe(secret);
   });
 
-  it("RU8: access control: the place not offered, the right not held, no level and a case not there each get the unknown path's page, byte for byte", async () => {
+  it("RU8: access control: no level and a case not there each get the unknown path's page, byte for byte", async () => {
+    // Batch 4 (0.7.5), REQ-044: the place not offered and the right not held are said (RU8b); before batch 4 they were here.
     const pages: string[] = [];
     for (const [reader, path] of [
-      ["rules-no-place", page()],
-      ["rules-no-right", page()],
       ["rules-outsider", page()],
       ["rules-outsider", page("", "no-such-case")],
     ] as [string, string][]) {
@@ -315,13 +317,26 @@ describe("what raises alerts (the govuk tree)", () => {
     expect(v.conduit.calls).toEqual([]);
   });
 
-  it("RU9: access control, the lists' read: refused while the inventory is not, the page is still the unknown path's page, with no lists section", async () => {
+  it("RU8b: access control: the place not offered and the right not held are said, and nothing else is asked (batch 4, REQ-044; refused before the case, rule 3)", async () => {
+    for (const reader of ["rules-no-place", "rules-no-right"]) {
+      const v = await visit(reader);
+      const res = await v.get(page());
+      expect(res.status, reader).toBe(403);
+      expect(words(res.text), reader).toMatch(/Ask an administrator/);
+      for (const leak of ["place_required", "right_required", "read_alert_queue", "investigation_not_found"]) expect(res.text, reader).not.toContain(leak);
+      expect(v.conduit.calls.map((c) => c.url), reader).toEqual([SOURCES]);
+    }
+  });
+
+  it("RU9: access control, the lists' read: refused while the inventory is not, the page draws no lists section and no inventory", async () => {
+    // Batch 4 (0.7.5): the place's refusal is said (REQ-044); before batch 4 it was the unknown path's page.
     const v = await visit();
     v.conduit.fault = { path: LISTS, status: 403, body: { detail: { error: "place_required", place: "rules" } } };
-    const res = await v.get(page());
-    expect(res.status).toBe(404);
-    expect(sameFor(v.csrf, res.text)).toBe(sameFor(v.csrf, (await v.get("/nothing-is-served-here")).text));
+    // Batch 9: the lists are read by the screening view alone.
+    const res = await v.get(page(SCREENING));
+    expect(res.status).toBe(403);
     expect(res.text).not.toContain(RULES_WORDS.listsTitle);
+    expect(res.text).not.toContain(RULES_WORDS.caption);
   });
 
   it("RU10: a body missing any field its generated type requires is could not be read (502)", async () => {
@@ -381,12 +396,21 @@ describe("what raises alerts (the govuk tree)", () => {
     expect(read(PAGES_DIR, "test", "govuk", "scripts-off", "rules.spec.ts")).toContain("RUO1");
   });
 
-  it("RU13: a case nothing raises alerts in says so, with no table, and the lists still beneath", async () => {
+  it("RU13: a case nothing raises alerts in says so, with no table, and the lists still on their own view", async () => {
     const v = await visit("rules-secret");
     const res = await v.get(page("", "case-rules-empty"));
     expect(res.status).toBe(200);
     expect(words(res.text)).toContain(RULES_WORDS.noSources);
     expect(tableOf(res.text, "rules__table")).toBe("");
-    expect(rowsOf(res.text, "rules__lists")).toHaveLength(3);
+    expect(rowsOf((await v.get(page(SCREENING, "case-rules-empty"))).text, "rules__lists")).toHaveLength(3);
+  });
+
+  it("B4P1: batch 4 (0.7.5): what raises alerts, unfiltered and filtered to nothing, passes every every-page rule (the kit's checkPage)", async () => {
+    const v = await visit();
+    for (const path of [page(), page("&name=nothing-is-called-this")]) {
+      const res = await v.get(path);
+      expect(res.status, path).toBe(200);
+      await checkPage({ html: res.text, url: path });
+    }
   });
 });

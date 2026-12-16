@@ -40,11 +40,9 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
-    SerializerFunctionWrapHandler,
     ValidationError,
     ValidationInfo,
     field_validator,
-    model_serializer,
     model_validator,
 )
 
@@ -62,7 +60,8 @@ from schemas.appearance import (
     SignInSentence,
 )
 from schemas.domain import BUILT_IN_GRADING_SCHEMES, GradingSchemeAnswer
-from schemas.mapconfig import MapConfig
+from schemas.mapconfig import MapConfig, MapProvider
+from schemas.model_catalogue import Job, load_catalogue
 from schemas.sources import (
     ATHENA_NAME,
     AWS_REGION,
@@ -74,9 +73,11 @@ from schemas.sources import (
     private_host_entry,
 )
 
-#: The Lite address (`06_DECISIONS.md` ADR-114 Amendment 4): the front proxy on port 80 of this
+#: The Lite address (`06_DECISIONS.md` ADR-114 Amendment 4): the front proxy on port 443 of this
 #: machine, the Glass at this name, the identity provider at `id.` and the dashboards at `bi.`.
-DEFAULT_PUBLIC_ORIGIN = "http://ospreyflow.localhost"
+#: HTTPS with the deployment's own authority (`harness.local_ca`), since the page service, which
+#: every install runs (the owner's ruling F1 of 1 December 2026), signs nobody in over plain HTTP.
+DEFAULT_PUBLIC_ORIGIN = "https://ospreyflow.localhost"
 
 
 class Profile(StrEnum):
@@ -244,13 +245,13 @@ class ComponentsConfig(BaseModel):
     source_path: str | None = Field(
         default=None,
         description=(
-            "Default: none — the owned services (workspace, api, ingest) are PULLED, by the "
+            "Default: none — the owned services (pages, api, ingest) are PULLED, by the "
             "digest recorded in versions.lock, from the registry reference harness/render.py's "
             "own service_images names. This is the operator path: the harness image itself "
-            "carries no services/ or apps/workspace source, and a review found that "
+            "carries no services/ or apps/ source, and a review found that "
             "the documented one-command bootstrap could not Launch without it — a clean laptop "
             "has no checkout. Set to a checkout root containing services/api/Dockerfile, "
-            "services/ingest/Dockerfile and apps/workspace/Dockerfile (this repository's own "
+            "services/ingest/Dockerfile and apps/pages/Dockerfile (this repository's own "
             "root, for a developer/CI run) to BUILD owned images from source instead. Declared "
             "and the Dockerfiles absent is refused by name (harness.render.MissingDockerfileError) "
             "— never silently treated as the pull path."
@@ -258,39 +259,41 @@ class ComponentsConfig(BaseModel):
     )
 
 
-#: `06_DECISIONS.md` ADR-095: the models a deployment may choose for analysts' work, each pinned to
-#: its Ollama manifest id (the first 12 hex characters `ollama list` shows), so the pull can
-#: verify it (ADR-020). A model is added by adding it here, with its pin, and to ADR-095's table.
-EXTRACTION_MODELS: dict[str, str] = {
-    "qwen2.5:7b-instruct": "845dbda0ea48",
-    "qwen2.5:14b-instruct": "7cdf5a0187d5",
-}
-VISION_MODELS: dict[str, str] = {"moondream:1.8b-v2-q4_K_M": "c865c80afc38"}
-EMBEDDING_MODELS: dict[str, str] = {"all-minilm:22m-l6-v2-fp16": "1b226e2802db"}
-#: Served by the whisper container, pinned by its image, not by Ollama.
-TRANSCRIPTION_MODELS: tuple[str, ...] = ("Systran/faster-whisper-tiny.en",)
-#: The Hugging Face commit each transcription model is fetched at (`06_DECISIONS.md` ADR-020's
-#: Stage 2 addendum names the same commit). The `whisper-models` job checks the snapshot it holds is
-#: this one and refuses to start otherwise, as the Ollama pull does with a manifest id
-#: (`harness/render.py`, `_whisper_download_script`). Held to the licence register's pin by
-#: `tests/licence_check/test_register.py`.
-TRANSCRIPTION_MODEL_REVISIONS: dict[str, str] = {
-    "Systran/faster-whisper-tiny.en": "0d3d19a32d3338f10357c0889762bd8d64bbdeba",
-}
+#: `06_DECISIONS.md` ADR-095 Amendment 3: the models a deployment may choose for analysts' work are
+#: the model catalogue's (`schemas/model_catalogue.yaml`), each pinned to its Ollama manifest id
+#: (the first 12 hex characters `ollama list` shows) or its Hugging Face commit, so the pull can
+#: verify it (ADR-020). A model is added by adding it to the catalogue, never here: these tables are
+#: the catalogue's, read once, by job.
+_CATALOGUE = load_catalogue()
+EXTRACTION_MODELS: dict[str, str] = _CATALOGUE.pins("extraction")
+VISION_MODELS: dict[str, str] = _CATALOGUE.pins("vision")
+EMBEDDING_MODELS: dict[str, str] = _CATALOGUE.pins("embedding")
+#: Served by the whisper container, pinned by its Hugging Face commit, not by Ollama.
+TRANSCRIPTION_MODELS: tuple[str, ...] = tuple(_CATALOGUE.pins("transcription"))
+#: The Hugging Face commit each transcription model is fetched at. The `whisper-models` job checks
+#: the snapshot it holds is this one and refuses to start otherwise, as the Ollama pull does with a
+#: manifest id (`harness/render.py`, `_whisper_download_script`). Held to the licence register's pin
+#: by `tests/licence_check/test_register.py` and `tests/schemas/test_model_catalogue.py`.
+TRANSCRIPTION_MODEL_REVISIONS: dict[str, str] = _CATALOGUE.pins("transcription")
 
-ExtractionModel = Literal["qwen2.5:7b-instruct", "qwen2.5:14b-instruct"]
-#: ADR-135 Amendment 1 decision 3: the extraction model on an NVIDIA GPU when none is named.
-GPU_EXTRACTION_MODEL: ExtractionModel = "qwen2.5:14b-instruct"
-VisionModel = Literal["moondream:1.8b-v2-q4_K_M"]
-EmbeddingModel = Literal["all-minilm:22m-l6-v2-fp16"]
-TranscriptionModel = Literal["Systran/faster-whisper-tiny.en"]
+#: A model's name, checked against the catalogue for its job where a setting names it
+#: (`ModelsConfig._in_the_catalogue`), not by a type: a catalogue change needs no code change.
+ExtractionModel = str
+VisionModel = str
+EmbeddingModel = str
+TranscriptionModel = str
+#: ADR-135 Amendment 1 decision 3: the extraction model on an NVIDIA GPU when none is named (the
+#: catalogue's `gpu_defaults`).
+GPU_EXTRACTION_MODEL: str = _CATALOGUE.gpu_defaults["extraction"]
 
 #: The context an extraction model is served with (ADR-095 decision 2), in tokens: room for a long
 #: email whole; a longer text is read in windows rather than cut inside the model.
 EXTRACTION_CONTEXT_TOKENS = 32768
 
 
-ModelRole = Literal["extraction", "vision", "transcription", "embedding"]
+#: ADR-135 Amendment 16: `ask` may name an engine's model for Ask, or Ask's default engine; where
+#: none is named, Ask follows `extraction`.
+ModelRole = Literal["extraction", "vision", "transcription", "embedding", "ask"]
 
 
 #: The label analysts see for the providers ADR-135 names; any other is its name, capitalised.
@@ -721,23 +724,40 @@ class ModelsConfig(BaseModel):
         description="ADR-135: each role's default engine, `local` or an enabled provider's name. "
         "A role not named runs on `local` (for the single `provider`, on it).",
     )
+    ask: str = Field(
+        default=_CATALOGUE.defaults["ask"],
+        description="The local model that answers Ask & Chat and Ask to search, one the "
+        "model catalogue gives the job. Default: the extraction model where models.extraction is "
+        "named; else the catalogue's, and with resources.gpu: nvidia the catalogue's GPU default "
+        "for Ask.",
+    )
+    local: list[str] = Field(
+        default_factory=list,
+        description="More local models to install, each one the model catalogue gives Ask or "
+        "extraction, pulled and routed; an administrator chooses which of them Ask uses, in the "
+        "Admin area's Models section. Default: none beyond the extraction and Ask models, which "
+        "are always installed.",
+    )
     extraction: ExtractionModel = Field(
-        default="qwen2.5:7b-instruct",
-        description="ADR-095: the local model that extracts entities from text. Default: "
-        "qwen2.5:7b-instruct, the model the product ships with; with resources.gpu: nvidia and "
-        "this not named, qwen2.5:14b-instruct (ADR-135 Amendment 1).",
+        default=_CATALOGUE.defaults["extraction"],
+        description="ADR-095: the local model that extracts entities from text, one the model "
+        "catalogue gives the job (Amendment 3). Default: the catalogue's; with resources.gpu: "
+        "nvidia and this not named, the catalogue's GPU default (ADR-135 Amendment 1).",
     )
     vision: VisionModel = Field(
-        default="moondream:1.8b-v2-q4_K_M",
-        description="ADR-095: the local model that describes an image and reads its text.",
+        default=_CATALOGUE.defaults["vision"],
+        description="ADR-095: the local model that describes an image and reads its text, one the "
+        "model catalogue gives the job. Default: the catalogue's.",
     )
     transcription: TranscriptionModel = Field(
-        default="Systran/faster-whisper-tiny.en",
-        description="ADR-095: the local model that transcribes a video's speech.",
+        default=_CATALOGUE.defaults["transcription"],
+        description="ADR-095: the local model that transcribes a video's speech, one the model "
+        "catalogue gives the job. Default: the catalogue's.",
     )
     embedding: EmbeddingModel = Field(
-        default="all-minilm:22m-l6-v2-fp16",
-        description="ADR-095: the local model that turns text into vectors.",
+        default=_CATALOGUE.defaults["embedding"],
+        description="ADR-095: the local model that turns text into vectors, one the model "
+        "catalogue gives the job. Default: the catalogue's.",
     )
     #: ADR-135 Amendments 5 and 6 (P12 part 2): which engine runs `ModelPort.extract`. Deep read is
     #: the LiteLLM adapter; Laurium is its own service, rendered only when chosen, on
@@ -751,6 +771,72 @@ class ModelsConfig(BaseModel):
         "laurium (its own service, every call through the gateway). Left unset: laurium on "
         "cloud-platform (its preset), deep_read on every other profile.",
     )
+
+    #: ADR-095 Amendment 4: each retired name this file named, as (job, name, successor).
+    _retired: list[tuple[str, str, str]] = PrivateAttr(default_factory=list)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _retired_reads_as_not_named(cls, data: Any, handler: Any) -> Any:
+        """ADR-095 Amendment 4 (C-0320): a model the catalogue has retired, named for a job, reads
+        as not named, so the job takes the catalogue's default; the name is kept for the notice."""
+        retired: list[tuple[str, str, str]] = []
+        if isinstance(data, dict):
+            data = dict(data)
+            for job in ("ask", "extraction", "vision", "transcription", "embedding"):
+                named = data.get(job)
+                if isinstance(named, str) and named in _CATALOGUE.retired:
+                    retired.append((job, named, _CATALOGUE.retired[named]))
+                    del data[job]
+            # ADR-135 Amendment 17: a retired name in the list of installed models is dropped, so.
+            listed = data.get("local")
+            if isinstance(listed, list):
+                kept = []
+                for named in listed:
+                    if isinstance(named, str) and named in _CATALOGUE.retired:
+                        retired.append(("local", named, _CATALOGUE.retired[named]))
+                    else:
+                        kept.append(named)
+                data["local"] = kept
+        model = handler(data)
+        model._retired = retired
+        return model
+
+    @property
+    def retired_notices(self) -> list[str]:
+        """One line for each retired name this file named, which `apply`, `update` and `doctor`
+        print (Amendment 4)."""
+        return [
+            f"models.{job} names {name}, which this release no longer ships; it runs {successor}. "
+            "Remove the line from osprey.yaml to stop this notice."
+            for job, name, successor in self._retired
+        ]
+
+    @field_validator("ask", "extraction", "vision", "transcription", "embedding")
+    @classmethod
+    def _in_the_catalogue(cls, name: str, info: ValidationInfo) -> str:
+        """ADR-095 Amendment 3: a model the catalogue holds, for a job it can do; else refused in
+        words, naming the catalogue."""
+        job: Job = info.field_name  # type: ignore[assignment]
+        problem = _CATALOGUE.refusal(name, job)
+        if problem is not None:
+            raise ValueError(problem)
+        return name
+
+    @field_validator("local")
+    @classmethod
+    def _local_models_for_ask(cls, names: list[str]) -> list[str]:
+        """ADR-135 Amendment 17 decision 1: each installed model is one the catalogue holds and
+        gives Ask or extraction; else refused in words, naming it."""
+        for name in names:
+            if _CATALOGUE.get(name) is None:
+                raise ValueError(f"models.local: {name} is not in the model catalogue")
+            if all(_CATALOGUE.refusal(name, job) for job in ("ask", "extraction")):
+                raise ValueError(
+                    f"models.local: {name} cannot do ask or extraction, so it cannot be a local "
+                    "model for Ask"
+                )
+        return names
 
     @property
     def enabled_providers(self) -> list[ModelProviderConfig]:
@@ -851,14 +937,14 @@ class OrganisationProvider(BaseModel):
     )
     client_id: str = Field(
         min_length=1,
-        description="The application (client) id the organisation registered for OspreyFlow.",
+        description="The application (client) id the organisation registered for the service.",
     )
     trust_email: bool = Field(
         default=False,
         description="ADR-114 Amendment 33, 'Step 33': true joins a person arriving through the "
-        "organisation to the OspreyFlow account holding the same email address, automatically, "
+        "organisation to the service's account holding the same email address, automatically, "
         "with its roles and clearance. Off by default: a person whose email an account holds is "
-        "refused in words, and an administrator joins them in Admin, People and roles. Turn it on "
+        "refused in words, and an administrator joins them in Admin, People. Turn it on "
         "only with the organisation's security officer's written sign-off that every address its "
         "provider gives is verified and cannot be set by the person who holds it: anyone who can "
         "make the provider give an address takes over the account that holds it (the 2023 "
@@ -911,7 +997,7 @@ class GovernanceConfig(BaseModel):
             "The alias of an organisation's own identity provider brokered by Keycloak. When set, "
             "the welcome page offers *Continue with organisation sign-in* (*Continue with "
             "<label>* when `organisation_provider` names one), which goes straight to it (ADR-115 "
-            "decision 3, Amendment 5). Default: none — one *Sign in* to the OspreyFlow form."
+            "decision 3, Amendment 5). Default: none — one *Sign in* to the service's own form."
         ),
     )
     organisation_provider: OrganisationProvider | None = Field(
@@ -932,6 +1018,22 @@ class GovernanceConfig(BaseModel):
             "handling scheme's classifications. Default: the scheme's lowest."
         ),
     )
+    session_hours: int | None = Field(
+        default=None,
+        description=(
+            "Default: 8 (unset). How long one sign-in to the pages lasts, in whole hours, 8 to 12 "
+            "(R261; ADR-152 "
+            "decision 4, ADR-050 Amendment 4). 8 is today's: an idle limit of an hour and an "
+            "absolute "
+            "limit of eight hours, nothing written to the identity provider. Above 8, the "
+            "absolute limit "
+            "is that many hours, the idle limit rises to the same so a break does not sign anyone "
+            "out, and "
+            "the identity provider's own session is given the same length (`ospreyflow "
+            "repair-sign-in` "
+            "brings a running deployment's realm to it)."
+        ),
+    )
     real_data_exceptions: str = Field(
         default="config/real_data_exceptions.yaml",
         description=(
@@ -939,6 +1041,19 @@ class GovernanceConfig(BaseModel):
             "contents."
         ),
     )
+
+    @field_validator("session_hours", mode="before")
+    @classmethod
+    def _session_hours_are_whole_hours_from_8_to_12(cls, value: object) -> object:
+        if value is None:
+            return value
+        if isinstance(value, bool) or not isinstance(value, int) or not 8 <= value <= 12:
+            raise ValueError(
+                f"governance.session_hours must be a whole number of hours from 8 to 12, not "
+                f"{value!r}: "
+                "8 is the usual sign-in; up to 12 lets one sign-in cover a day's work"
+            )
+        return value
 
 
 class ClusterHost(BaseModel):
@@ -1153,7 +1268,7 @@ class EntraSignInConfig(BaseModel):
     """ADR-148 decision 9 and Amendment 8: how this deployment's people sign in with Entra ID, and
     where `principal_auth` finds each of clearance, unit and handling codes in their token (a claim,
     or a table from Entra group to value; `principal_auth.ClaimMapping` checks the shape at render).
-    Roles are not here: they are kept in Admin › People and roles, the first administrators named
+    Roles are not here: they are kept in Admin › People, the first administrators named
     below."""
 
     model_config = ConfigDict(extra="forbid")
@@ -1199,7 +1314,7 @@ class EntraSignInConfig(BaseModel):
     )
     clearance: dict[str, Any] = Field(
         description="Where clearance comes from: {claim: <name>}, {groups: {<group id>: <value>}}, "
-        "or {administrator: true}, set in Admin › People and roles (the poc shape alone, ADR-148 "
+        "or {administrator: true}, set in Admin › People (the poc shape alone, ADR-148 "
         "Amendment "
         "15)"
     )
@@ -1471,7 +1586,7 @@ class NetworkConfig(BaseModel):
     public_origin: str = Field(
         default=DEFAULT_PUBLIC_ORIGIN,
         description=(
-            "Default: http://ospreyflow.localhost. The origin a browser uses to reach the Glass; "
+            "Default: https://ospreyflow.localhost. The origin a browser uses to reach the Glass; "
             "the identity provider is `id.` and the dashboards `bi.` in front of the same host, "
             "with the same scheme and port, and the front proxy publishes that port "
             "(ADR-114 Amendment 4). "
@@ -1692,6 +1807,17 @@ class DeploymentConfig(BaseModel):
         ),
     )
 
+    #: R207: the unit `ospreyflow map build` names when given no `--unit`, recorded by the install.
+    map_unit: str | None = Field(
+        default=None,
+        description=(
+            "Default: none. The unit `ospreyflow map build` holds the gazetteer's places in when "
+            "given no --unit. The install records it: the demo unit where demo packs were chosen "
+            "with the demo accounts, else the starting unit. With none recorded (an install made "
+            "before this setting) the command asks for --unit; an explicit --unit always wins."
+        ),
+    )
+
     #: ADR-148 decision 10: the highest marking this deployment may hold. Checked against the
     #: handling scheme the Conduit loads at render (`harness.site.highest_marking`, which holds
     #: each profile's own default, `PROFILE_CEILINGS`).
@@ -1769,7 +1895,8 @@ class AppearanceConfig(BaseModel):
     @classmethod
     def _true_or_false(cls, value: object) -> object:
         # A setting that brings a restricted typeface into a build is not guessed at: a quoted
-        # "true", 1 or "yes" is not a boolean here (the same strictness as `pages.enabled`).
+        # "true", 1 or "yes" is not a boolean here (the deployment loader, `load_osprey_yaml`,
+        # keeps an unquoted `yes` a string, so this refuses that too).
         if not isinstance(value, bool):
             raise ValueError("appearance.govuk_identity must be true or false")
         return value
@@ -1784,39 +1911,6 @@ class AppearanceConfig(BaseModel):
         # `govuk_identity` is left out of the dump while it is false (the field's `exclude_if`):
         # the Glass reads an absent key as off (ADR-152 decision 14).
         return dumped
-
-
-class PagesConfig(BaseModel):
-    """Whether the deployment runs the page service (ADR-152 Amendment 3, 21 November 2026): the
-    server-rendered pages (`apps/pages`, the Ingest Studio's frame and Releases first). Off by
-    default, and turned on for one deployment at a time, by the owner, in that deployment's own
-    `osprey.yaml`; nothing else turns it on (not a profile, a brand or a release). The renderers
-    read it (`harness/pages_service.py`, slice PL7a2b); the release switch is PL7d's. A render is
-    exactly what it was while the setting is absent because `OspreyConfig` leaves this section out
-    of its dump unless the file wrote it (Amendment 3 point 2)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool = Field(
-        default=False,
-        description=(
-            "Default: false. Whether this deployment runs the page service, the server-rendered "
-            "pages. The setting exists and is off; it is not for use yet, and nothing is "
-            "switched on by it for a deployment you run. true or false, nothing else."
-        ),
-    )
-
-    @field_validator("enabled", mode="before")
-    @classmethod
-    def _true_or_false(cls, value: object) -> object:
-        # A quoted "true", 1 and a string "yes" are not booleans here: a setting that turns a
-        # service on is not guessed at. An *unquoted* `yes` or `on` in a file is a different case:
-        # `yaml.safe_load` (YAML 1.1) turns it into a real `True` before this runs, so it can only
-        # be refused where the file is read: `load_osprey_yaml` below reads such a spelling as the
-        # text it is, and this check then refuses it.
-        if not isinstance(value, bool):
-            raise ValueError("pages.enabled must be true or false")
-        return value
 
 
 class _DeploymentYamlLoader(yaml.SafeLoader):
@@ -2044,8 +2138,8 @@ class ResourcesConfig(BaseModel):
     postgres_max_connections: int | None = Field(
         default=None,
         description="Overrides PostgreSQL's max_connections: the connections its services may hold "
-        "at once. Default: none — the computed number (660), from the pools the product's services "
-        "open. Not less than 420, the same sum with one Conduit, and not more than 262121, "
+        "at once. Default: none — the computed number (700), from the pools the product's services "
+        "open. Not less than 440, the same sum with one Conduit, and not more than 262121, "
         "PostgreSQL's own limit. Lite, and Small with every store in a container; a cluster's "
         "or a cloud platform's database is set where it is run.",
     )
@@ -2054,9 +2148,9 @@ class ResourcesConfig(BaseModel):
     gpu: Literal["none", "nvidia"] = Field(
         default="none",
         description="Default: none — the local engine runs on the CPU. nvidia: the ollama service "
-        "reserves every NVIDIA GPU, and the extraction model is qwen2.5:14b-instruct unless "
-        "models.extraction names one. The NVIDIA driver and Container Toolkit are the "
-        "administrator's to install.",
+        "reserves every NVIDIA GPU, and the extraction model is the model catalogue's GPU "
+        "default unless models.extraction names one. The NVIDIA driver and Container Toolkit "
+        "are the administrator's to install.",
     )
 
     @property
@@ -2180,6 +2274,12 @@ class OspreyConfig(BaseModel):
     )
     network: NetworkConfig = Field(default_factory=NetworkConfig)
     map: MapConfig | None = Field(default=None, description="Default: none declared")
+    #: R105 (ADR-147 Amendment 7): the tile servers *Admin › Maps* may add, kept by the owner here
+    #: and never under `map:` (which the maps file replaces). Empty in 0.7.5: the map is the tile
+    #: pack.
+    map_approved_servers: list[MapProvider] = Field(
+        default_factory=list, description="Default: none (the map is the deployment's tile pack)"
+    )
     reporting: ReportingConfig = Field(default_factory=ReportingConfig)
     monitoring: MonitoringConfig = Field(default_factory=MonitoringConfig)
     connectors: ConnectorsConfig = Field(default_factory=ConnectorsConfig)
@@ -2187,25 +2287,12 @@ class OspreyConfig(BaseModel):
     welcome: WelcomeConfig = Field(default_factory=WelcomeConfig)
     deployment: DeploymentConfig = Field(default_factory=DeploymentConfig)
     appearance: AppearanceConfig = Field(default_factory=AppearanceConfig)
-    pages: PagesConfig = Field(default_factory=PagesConfig)
+    # No `pages` section (the owner's ruling F1 of 1 December 2026, 0.7.5 slice P1): the page
+    # service runs on every install and there is no switch, so a `pages:` key is an unknown key
+    # and refused as one (`extra="forbid"`).
     grading: GradingConfig = Field(default_factory=GradingConfig)
     external: ExternalConfig = Field(default_factory=ExternalConfig)
     resources: ResourcesConfig = Field(default_factory=ResourcesConfig)
-
-    @model_serializer(mode="wrap")
-    def _leave_out_pages_unless_the_file_wrote_it(
-        self, handler: SerializerFunctionWrapHandler
-    ) -> dict[str, object]:
-        """ADR-152 Amendment 3 point 2: off or absent renders byte for byte what it did. The
-        renderers write `osprey.yaml` from `model_dump(exclude_none=True)`, which keeps a
-        `False`, so a `pages` section the operator never wrote would appear in every rendered
-        file. It is dumped only when the file named it (as `AppearanceConfig.told()` does for
-        `banner_text`); `config.pages.enabled` still reads `False` when it is absent."""
-        # pydantic types the wrapped handler's answer as `Any`; it is the dict the plain dump makes.
-        dumped: dict[str, object] = handler(self)
-        if "pages" not in self.model_fields_set:
-            dumped.pop("pages", None)
-        return dumped
 
     @model_validator(mode="after")
     def _external_services_belong_to_a_cloud(self) -> OspreyConfig:
@@ -2355,7 +2442,7 @@ class OspreyConfig(BaseModel):
     def _the_address_suits_the_profile(self) -> OspreyConfig:
         """S11 and O2 (GDS re-audit; the owner's ruling of 2 November 2026; `05_DEPLOYMENT.md`
         §7). Small and Enterprise are reached by other people over a network, so their address is
-        HTTPS. Lite answers on this computer only, in plain HTTP (S10), so a gov.uk address, which
+        HTTPS. Lite answers on this computer only (S10), so a gov.uk address, which
         the public reaches, is never Lite. Refused in words, so `ospreyflow apply` and the guided
         page say why and what to write instead."""
         origin = self.network.public_origin
@@ -2379,10 +2466,10 @@ class OspreyConfig(BaseModel):
         if self.profile is Profile.LOCAL_LITE and (host == "gov.uk" or host.endswith(".gov.uk")):
             raise ValueError(
                 f"network.public_origin {origin!r} is a gov.uk address, and Lite answers on this "
-                "computer only, in plain HTTP. A gov.uk service is reached by the public over "
+                "computer only. A gov.uk service is reached by the public over "
                 "HTTPS: install it as Small or Enterprise (profile: small or cluster) with an "
                 "https:// address, or give Lite a localhost address such as "
-                "http://ospreyflow.localhost"
+                "https://ospreyflow.localhost"
             )
         return self
 
@@ -2477,7 +2564,7 @@ class OspreyConfig(BaseModel):
             return self
         raise ValueError(
             f"resources.postgres_max_connections is not for {where}: this profile's database is "
-            "not rendered by OspreyFlow: set max_connections where the database is run"
+            "not rendered by the service: set max_connections where the database is run"
         )
 
     @model_validator(mode="after")
@@ -2503,10 +2590,36 @@ class OspreyConfig(BaseModel):
         return self
 
     @property
+    def ask_model(self) -> str:
+        """R129: the local model Ask the case and Ask to search run on. Named in `models.ask`, that
+        one always. Else, where `models.extraction` is named, the extraction model, as Ask has
+        always run on it (so an `osprey.yaml` written before Ask had a model of its own routes as
+        it did). Else the model catalogue's GPU default for Ask on an NVIDIA GPU and its default
+        without one, as `extraction_model` decides the extraction model."""
+        named = self.models.model_fields_set
+        if "ask" in named:
+            return self.models.ask
+        if "extraction" in named:
+            return self.extraction_model
+        if self.resources.gpu != "nvidia":
+            return self.models.ask
+        return _CATALOGUE.gpu_defaults.get("ask", self.models.ask)
+
+    @property
+    def installed_models(self) -> list[str]:
+        """ADR-135 Amendment 17 decision 1: the local models this deployment installs, each pulled
+        and routed once: the extraction model and Ask's, always, first, then `models.local`."""
+        installed: list[str] = []
+        for name in (self.extraction_model, self.ask_model, *self.models.local):
+            if name not in installed:
+                installed.append(name)
+        return installed
+
+    @property
     def extraction_model(self) -> str:
         """ADR-135 Amendment 1 decision 3: the extraction model the deployment runs. Named in
-        `models.extraction`, that one always; else `qwen2.5:14b-instruct` on an NVIDIA GPU and the
-        shipped `qwen2.5:7b-instruct` without one. "Named" is the key being in the file
+        `models.extraction`, that one always; else the model catalogue's GPU default on an NVIDIA
+        GPU and its default without one (ADR-095 Amendment 3). "Named" is the key being in the file
         (`model_fields_set`), not its value, so a GPU deployment that names the 7b keeps it. The
         render, the pull and `start --build` read this, never `models.extraction` itself."""
         if "extraction" in self.models.model_fields_set or self.resources.gpu != "nvidia":

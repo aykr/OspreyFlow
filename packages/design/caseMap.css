@@ -1,0 +1,176 @@
+/* The case map that responds (the page service's case-map.njk; 0.7.5 batch 7, piece 3; R31; the owner on batch 6's map: "looks very
+   bland" and "not responsive"). Imported by primitives.css, so the pages' one stylesheet carries it. Colours are tokens only.
+
+   PV-MAP item 5 (the owner's look at 17:08 on 6 December 2026; the final prototype's `map` screen): the layout fills the window's width
+   (out of the page's column, never past the window: no sideways scroll), the map large on the left and its side panel on the right (the
+   layers and key, the trail, drawing a boundary), the tables folded below. Side by side only on a wide window, and only while the map
+   is shown: with scripts off the map region stays hidden (`hidden` restated, as an author's `display` beats the browser's own rule) and
+   the panel takes the width. The zoom, turn and tilt buttons sit over the map's top right corner, as the prototype draws them. The map
+   module writes no size of its own but a floor (`setMapHeight`'s `min-height`), and MapLibre follows the box it is given when the window
+   changes (its own resize observer). */
+/* F04b (the visual sweep of 9 December 2026, R205): the layout leaves the page's column, and lays the map and its panel side by side, only
+   while a map is drawn (the module hides `#map` where none can be: no WebGL 2, no basemap, a basemap not built, a failure). Otherwise the
+   map's place says only why, in the page's column under the title, and the panel follows it, with no empty block where the map would be;
+   the keyboard's words for the map go with the map. */
+.case-map-layout { margin-block-end: var(--sp-24); }
+.case-map-layout:has(> .case-map:not([hidden]) > .case-map__map:not([hidden])) {
+  width: calc(100vw - 2 * var(--sp-24));
+  margin-inline: calc(50% - 50vw + var(--sp-24));
+}
+/* Item 5 of the last UX round (12 December 2026): on a page drawn at the window's width less the gutters (`frameWidth = "full"`, the map
+   is a working page as the graph is), the layout and the strip already have the window's width: they take the column as it is. */
+.app-width-container--full .case-map-layout:has(> .case-map:not([hidden]) > .case-map__map:not([hidden])),
+.app-width-container--full .case-map-layout:has(> .case-map:not([hidden]) > .case-map__map:not([hidden])) + .case-map-strip { width: auto; margin-inline: 0; }
+.case-map:has(> .case-map__map[hidden]) > .case-map__keys { display: none; }
+/* The map's height, one value for the map and for the trail's player laid over its bottom (P8). */
+.case-map { position: relative; min-width: 0; --case-map-height: max(26rem, calc(100vh - 30rem)); --case-map-head: 28px; }
+.case-map[hidden] { display: none; }
+/* The map's floor, 30rem (480px), the stylesheet's like its size: the module writes no style of its own (glass-shared's CSSOM rule). */
+.case-map > .case-map__map { height: var(--case-map-height); min-height: 26rem; }
+
+/* P8 (the owner's ruling R231; the prototype's Trail tab): once the map is drawn, the trail module moves its player (Play, previous and
+   next, the time slider with a tick a sighting, the speed and how long the trail stays) from the side panel to just after the map. On a
+   window 40rem or wider it lies over the map's bottom, inside the map, below the camera buttons at the top right and never over them
+   (R225); narrower, it sits under the map. With no map drawn it stays in the panel, as before. */
+.case-map > .case-map__player {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8) var(--sp-16);
+  margin: var(--sp-8) 0 0; padding: var(--sp-8) var(--sp-12); font-size: var(--fs-14);
+  background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: var(--r-1);
+}
+.case-map > .case-map__player[hidden] { display: none; }
+@media (min-width: 40rem) {
+  .case-map > .case-map__player {
+    position: absolute; z-index: 3; left: var(--sp-8); right: var(--sp-8); margin: 0;
+    top: calc(var(--case-map-height) - var(--sp-8)); transform: translateY(-100%);
+  }
+}
+/* The group keeps its heading for the reader of the page, unseen over the map: the buttons say what they do. */
+.case-map__player > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
+.case-map__player #case-map-trail-now { margin: 0; color: var(--text-secondary); }
+.case-map__player #case-map-trail-slider { flex-basis: 100%; display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; column-gap: var(--sp-8); }
+.case-map__player #case-map-trail-slider > svg, .case-map__player #case-map-trail-slider > input { grid-column: 2; width: 100%; margin: 0; }
+.case-map__player #case-map-trail-slider > label { grid-row: 1 / span 2; }
+/* A tick a sighting: its subject's colour and, for the second, a dash, as the map's lines (colour is never the only signal). */
+.case-map__ticks { display: block; height: var(--sp-12); }
+.case-map__tick { stroke-width: 2; vector-effect: non-scaling-stroke; }
+.case-map__tick--0 { stroke: var(--ch-rose); }
+.case-map__tick--1 { stroke: var(--ch-azure); stroke-dasharray: 2 2; }
+.case-map__controls {
+  position: absolute; top: var(--sp-8); right: var(--sp-8); z-index: 3;
+  display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-8);
+}
+/* `hidden` restated, as for the region: the buttons go with the map where none is drawn (PV-MAP review S2). */
+.case-map__controls[hidden] { display: none; }
+/* The shared zoom and full-screen control (ADR-155 decision 6) over the map's top-left corner, clear of the camera's buttons at the right. */
+.case-map__canvas-zoom { position: absolute; top: calc(var(--case-map-head) + var(--sp-8)); left: var(--sp-8); z-index: 3; flex-direction: row; }
+.case-map__controls .case-map__zoom { display: flex; flex-direction: column; align-items: stretch; }
+.case-map__controls button { margin: 0; font-size: var(--fs-14); line-height: 1.2; padding: var(--sp-4) var(--sp-8); }
+.case-map__status, .case-map__keys, .case-map__place { margin: var(--sp-8) 0 0; font-size: var(--fs-14); color: var(--text-secondary); }
+.case-map__status:empty, .case-map__place:empty { display: none; }
+/* F04b: each of the panel's own headings (the key, Trail, Draw a boundary) has space above it. */
+.case-map-panel h2 { margin-top: var(--sp-24); }
+.case-map-panel > :first-child { margin-top: 0; }
+.case-map-panel .case-map-respond { margin-bottom: var(--sp-16); }
+@media (min-width: 60rem) {
+  .case-map-layout:has(> .case-map:not([hidden]) > .case-map__map:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+    column-gap: var(--sp-24);
+    align-items: start;
+  }
+  .case-map-layout:has(> .case-map:not([hidden]) > .case-map__map:not([hidden])) > .case-map-panel {
+    max-height: max(26rem, calc(100vh - 30rem)); overflow-y: auto; padding-inline-end: var(--sp-8);
+  }
+}
+
+/* The hover card (piece 3, part 2). MapLibre's own popup, placed by MapLibre at the place and offset from it; it never takes the pointer
+   (ADR-064: a hover popup anchored at the pointer caught the click that followed), so the click goes to the map under it. */
+.case-map-card { position: absolute; top: 0; left: 0; z-index: 2; display: flex; pointer-events: none; will-change: transform; }
+.case-map-card * { pointer-events: none; }
+.case-map-card .maplibregl-popup-tip { display: none; }
+.case-map-card .maplibregl-popup-content {
+  padding: var(--sp-8) var(--sp-12); font-size: var(--fs-14); line-height: 1.35; color: var(--text-primary);
+  background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: var(--r-1);
+}
+.case-map-card__name { display: block; }
+.case-map-card__line { display: block; color: var(--text-secondary); }
+.case-map--pointing canvas { cursor: pointer; }
+
+/* The place's detail (part 3): above the places table with scripts off; beside (or under) the map once the module has moved it. */
+.case-map-detail { margin: 0 0 var(--sp-16); padding: var(--sp-12) var(--sp-16); border: 1px solid var(--border-strong); background: var(--surface-raised); }
+.case-map-detail[hidden] { display: none; }
+.case-map-detail h2 { margin: 0 0 var(--sp-8); font-size: var(--fs-19); }
+.case-map-detail h3 { margin: var(--sp-12) 0 var(--sp-4); font-size: var(--fs-16); }
+.case-map-detail__list { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-4) var(--sp-12); margin: 0; }
+.case-map-detail__list dt { font-weight: 700; }
+.case-map-detail__list dd { margin: 0; }
+.case-map-detail__close {
+  min-height: 2.5rem; padding: var(--sp-6) var(--sp-12); font: inherit; color: var(--text-primary); background: var(--surface-sunken);
+  border: 1px solid var(--border-strong); border-radius: var(--r-1); cursor: pointer;
+}
+.case-map-detail__close:focus-visible { outline: 3px solid var(--text-primary); outline-offset: 2px; }
+
+/* The row of the place shown (part 4): marked by its words "(shown)" and bold type as well as its shade, never by colour alone. */
+#case-map-places tr:has(a[aria-current="true"]) > * { background: var(--surface-raised); }
+#case-map-places tr:has(a[aria-current="true"]) > :first-child { font-weight: 700; }
+
+/* The panel's key and layer switches (parts 5 and 8). */
+.case-map-respond__key h2 { margin: 0 0 var(--sp-8); font-size: var(--fs-19); }
+.case-map-respond__key ul { margin: 0 0 var(--sp-8); padding-inline-start: var(--sp-20); }
+.case-map-respond__key p, #case-map-layers-shown { font-size: var(--fs-14); color: var(--text-secondary); }
+
+/* The Graph | Map switch (0.7.5 batch 7; R68): two plain links in a row under the case's title, the current one marked by weight and
+   an underline as well as by `aria-current` (colour is never the only signal). */
+.app-graph-map-switch__list { display: flex; gap: var(--sp-24); list-style: none; margin: 0 0 var(--sp-24); padding: 0; }
+.app-graph-map-switch__list a[aria-current="page"] { font-weight: 700; text-decoration-thickness: 3px; }
+
+/* F04c (0.7.5 item 8; the binding prototype `…_mapsidecolumn.html`'s `.dstrip`): the date strip under the map and its side column. It is the
+   next block in the page's flow after the layout, so it can never lie over the trail's player or the camera's buttons, which are inside
+   the map, with the side column open, narrow or hidden. It takes the layout's own width while the map is drawn. The bars are a plain SVG,
+   a bar a day; the days in the dates chosen are the blue ones, and the words above say the same (colour is never the only signal). */
+/* The last UX round (item 2): the strip is the timeline dock (`timelineDock.css` draws it); here only its place in the page's flow. */
+.case-map-strip { margin: 0 0 var(--sp-24); }
+.case-map-layout:has(> .case-map:not([hidden]) > .case-map__map:not([hidden])) + .case-map-strip {
+  width: calc(100vw - 2 * var(--sp-24));
+  margin-inline: calc(50% - 50vw + var(--sp-24));
+}
+.case-map-strip__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-8) var(--sp-16); margin-top: var(--sp-8); }
+
+/* 0.7.5 group 3: the side column's seven tabs (the binding prototype's "Case map"), the dock's own tab look: links, the current one drawn plain. */
+.case-map-tabs { margin: 0 0 var(--sp-12); }
+.case-map-tabs > ul { margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-4); padding: 0; list-style: none; border-bottom: 1px solid var(--border-subtle); }
+.case-map-tabs li { margin: 0; }
+.case-map-tabs :is(a, strong) { display: block; margin: 0; padding: 6px 10px; font: inherit; background: var(--surface-band); border: 1px solid transparent; border-bottom: 0; color: var(--brass); text-decoration: underline; }
+.case-map-tabs strong { background: var(--surface-raised); color: var(--text-primary); font-weight: 700; text-decoration: none; border-color: var(--border-subtle); margin-bottom: -1px; }
+.case-map-pane[hidden] { display: none; }
+.case-map-pane > h2:first-child { margin-top: 0; }
+.case-map-steps { margin: 0 0 var(--sp-12); padding-left: var(--sp-24); }
+.case-map-steps__says { display: block; color: var(--text-secondary); }
+
+/* izi 007, p29 (the prototype's map has no loose link above it): the skip link to the table of places is seen when the keyboard reaches it. */
+.case-map__skip:not(:focus-within) { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* izi 017: the key to the types of place, under the zoom control at the map's top left (the prototype's map screen), and the summary line above the map. */
+/* izi 027: one 24 px line (a 4 px gap under it makes the band the overlays start below), so the zoom row never crosses it. */
+.case-map__summary { margin: 0 0 var(--sp-4); height: 24px; font-size: 16px; line-height: 24px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 7rem); }
+.case-map__legend { position: absolute; left: var(--sp-8); top: calc(var(--case-map-head) + 3.25rem); z-index: 3; max-width: 16rem; padding: var(--sp-8) var(--sp-12); font-size: 16px; line-height: 20px; background: var(--surface-panel); border: 1px solid var(--border-subtle); }
+.case-map__legend ul { list-style: none; margin: 0; padding: 0; }
+.case-map__legend li { display: flex; align-items: center; gap: var(--sp-8); margin: var(--sp-2) 0; }
+.case-map__legend-count { margin-left: auto; color: var(--text-secondary); }
+.case-map__key { flex: none; display: inline-block; width: var(--sp-12); height: var(--sp-12); background: var(--text-secondary); }
+.case-map__key[data-shape="circle"] { border-radius: 50%; }
+.case-map__key[data-shape="diamond"] { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.case-map__key[data-shape="triangle"] { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.case-map__key[data-shape="hexagon"] { clip-path: polygon(50% 0, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%); }
+.case-map__key[data-shape="pin"] { clip-path: polygon(50% 100%, 18% 50%, 14% 30%, 22% 12%, 38% 2%, 62% 2%, 78% 12%, 86% 30%, 82% 50%); }
+.case-map__key[data-channel="azure"] { background: var(--ch-azure); }
+.case-map__key[data-channel="ochre"] { background: var(--ch-ochre); }
+.case-map__key[data-channel="rose"] { background: var(--ch-rose); }
+.case-map__key[data-channel="plum"] { background: var(--ch-plum); }
+.case-map__key[data-channel="violet"] { background: var(--ch-violet); }
+.case-map__key[data-channel="indigo"] { background: var(--ch-indigo); }
+.case-map__key[data-channel="cyan"] { background: var(--ch-cyan); }
+.case-map__key[data-channel="jade"] { background: var(--ch-jade); }
+.case-map__key[data-channel="moss"] { background: var(--ch-moss); }
+
+.case-map__legend[hidden] { display: none; }

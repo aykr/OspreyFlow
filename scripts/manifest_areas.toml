@@ -96,11 +96,6 @@ generator = "scripts/superset_theme.py"
 command = "python -m scripts.superset_theme"
 
 [[generated]]
-paths = ["apps/workspace/PL4_BASELINE.json"]
-generator = "scripts/dist_compare.mjs"
-command = "node scripts/dist_compare.mjs rebaseline"
-
-[[generated]]
 paths = ["docs/pdf"]
 generator = ""
 note = "built by the document build, whose script is kept in the developer repository, not in this tree"
@@ -126,15 +121,17 @@ paths = [
   "apps/pages/tsconfig.json",
   "apps/pages/tsconfig.build.json",
   "apps/pages/vitest.config.ts",
+  # 0.7.5 foundation: the pack-neutral pages (F4, S2), the one glossary (H1),
+  # each batch's own function ids (L2), and ComputePort Tier 1's Node harness, moved here from the deleted workspace (D3).
+  "apps/pages/views",
+  "apps/pages/glossary",
+  "apps/pages/functions.d",
+  "apps/pages/compute-tier1",
 ]
 
 [[area]]
 name = "GOV.UK tree"
 paths = ["apps/pages/tree-govuk", "apps/pages/identity-govuk", "packages/themes/govuk"]
-
-[[area]]
-name = "default tree"
-paths = ["apps/pages/tree-default"]
 
 [[area]]
 name = "drawing modules"
@@ -149,12 +146,12 @@ name = "design"
 paths = ["packages/design"]
 
 [[area]]
-name = "schemas"
-paths = ["packages/schemas"]
+name = "UX foundations"
+paths = ["packages/ux_foundations"]
 
 [[area]]
-name = "React workspace"
-paths = ["apps/workspace"]
+name = "schemas"
+paths = ["packages/schemas"]
 
 [[area]]
 name = "Conduit"
@@ -204,12 +201,23 @@ name = "shared Conduit libraries"
 paths = ["packages/ports", "packages/conduit_common", "packages/principal_auth"]
 
 [[area]]
-name = "install page"
-paths = ["apps/harness"]
-
-[[area]]
 name = "operations"
 paths = ["scripts", "harness", "cli"]
+
+# BUILDER ONLY (hand-off 035). `release_images` says `not determined` for an input of built output. A file the build never reads
+# is not an input: it is copied into the builder stage with its folder and not carried, so it is `builder only`. `why` is the
+# evidence, and `tests/test_maintainer_manifest.py` fails if it stops being true: `tsc` is given the .ts files of `server/` alone
+# (`apps/pages/tsconfig.build.json`), the browser assets are built from the files of `modules/` alone, and nothing under `server/` or `modules/`
+# imports from `test/` or `keyboard/`. FUNCTIONS.yaml, views, tree-govuk and the rest are read by the build, so they are not here.
+[[builder_only]]
+image = "pages"
+paths = ["apps/pages/test", "apps/pages/keyboard", "apps/pages/README.md"]
+why = "the pages build compiles the .ts files of server/ and bundles those of modules/; no file of server/ or modules/ imports from test/ or keyboard/, and README.md is read by nothing"
+
+[[builder_only]]
+image = "pages"
+paths = ["docs/images/admin", "docs/images/user", "docs/images/developer"]
+why = "the pages build copies the walkthrough pictures alone out of docs/images (apps/pages/scripts/build.mjs); the guides' own pictures stay in the builder stage"
 
 [other]
 folders = ["docs", "notices", "config", "providers", "recipes"]

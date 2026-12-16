@@ -5,6 +5,7 @@
  * and its trigger; "Switched off in this case"; "How strength is worked out in this case"; "As the installation chooses"; "This case's
  * influencers are saved." No id is drawn as text: an influencer's id is in its checkbox's value alone. Plain words, British English.
  */
+import { SERVICE } from "../serviceName.js";
 import { isList, isNumber, isObject, isText, oneOf, optional } from "./packTrendsWords.js";
 
 type Fields = Record<string, unknown>;
@@ -18,7 +19,7 @@ export const COMPOSITIONS = [
 
 export const STRENGTH_WORDS = {
   title: "Connection strength",
-  lede: "How strong each link is drawn, and what changes it: the influencers in force in this case, from what OspreyFlow ships, this installation's set and this case's own.",
+  lede: `How strong each link is drawn, and what changes it: the influencers in force in this case, from what ${SERVICE} ships, this installation's set and this case's own.`,
   inForce: "Influencers in force",
   caption: "The influencers in force in this case",
   columns: ["Influencer", "From", "Changes", "How", "When"],
@@ -46,6 +47,8 @@ export const STRENGTH_WORDS = {
   saved: "This case's influencers are saved.",
   addToCase: "Add an influencer to this case",
   level: "Only an Author of this case can change how strength is worked out in it.",
+  needsRight: (right: string): string => `Connection strength needs the right to ${right}, which your account does not hold. Ask an administrator to give it to you.`,
+  toGraph: "Open the case's live graph",
   refused: (label: string, reason: string): string => `${label}: ${reason}`,
   errorTitle: "There is a problem",
   whyTooLong: "Why, in words, is at most 500 characters",
@@ -127,7 +130,7 @@ export function readStrength(body: unknown):
   const composition = isText(legend["composition"]) ? legend["composition"] : "standard";
   const from = LAYERS[isText(legend["composition_layer"]) ? legend["composition_layer"] : "file"] as string;
   const said = [
-    STRENGTH_WORDS.composition(STRENGTH_WORDS.compositionWords[composition] as string, from === "shipped" ? "what OspreyFlow ships" : from),
+    STRENGTH_WORDS.composition(STRENGTH_WORDS.compositionWords[composition] as string, from === "shipped" ? `what ${SERVICE} ships` : from),
     STRENGTH_WORDS.rarity(isText(legend["rarity_measure"]) ? legend["rarity_measure"] : "share"),
     legend["rarity_note"] as string,
     ...(isNumber(legend["case_version"]) ? [STRENGTH_WORDS.caseSet(legend["case_version"], isText(legend["case_set_by_name"]) ? legend["case_set_by_name"] : STRENGTH_WORDS.someone)] : []),
@@ -153,7 +156,7 @@ export const SET_WORDS = {
   proposed: (by: string, words: string): string => `Proposed by ${by}${words ? `: ${words}` : ""}.`,
   approvedBy: (by: string): string => `Approved by ${by}.`,
   influencer: (label: string, how: string, types: string): string => `${label}: ${how} on ${types}`,
-  defaults: "What OspreyFlow ships:",
+  defaults: `What ${SERVICE} ships:`,
   you: "you",
   approve: "Approve",
   sendBack: "Send it back",
@@ -243,6 +246,8 @@ export const FORM_WORDS = {
   values: "Values that trigger it",
   valuesTyped: "Values that trigger it, one on each line (at most 20)",
   datasets: "Datasets it is in",
+  /** R109: the case's own influencer, on a case that reads one dataset. */
+  onlyDataset: (name: string): string => `It applies to this case's dataset, ${name}.`,
   linkTypes: "Link types it changes",
   sharedValue: "A pair linked through a shared value",
   how: "How it changes the strength",

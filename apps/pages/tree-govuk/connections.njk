@@ -5,6 +5,7 @@
     "more" said where the route said it, and a link to widen one degree further, to eight. A node id is only a radio's value or a link's
     query, never text. The words are `server/views/exploreWords.ts`'s. -#}
 {% extends "layout.njk" %}
+{% from "ui/emptyState.njk" import emptyState %}
 {% block content %}
 <h1>{{ title }}</h1>
 {% if view.kind == "form" or view.kind == "found" %}
@@ -27,7 +28,7 @@
 {% if view.kind == "found" %}
 <h2 id="routes">{{ words.routes }}</h2>
 {% if view.apart %}<p>{{ view.apart }}</p>
-{% endif %}{% if view.noneUpTo %}<p>{{ view.noneUpTo }}</p>
+{% endif %}{% if view.noneUpTo %}{{ emptyState({ text: view.noneUpTo }) }}
 {% endif %}{% for group in view.groups %}<div class="connections-degree"><h3>{{ group.heading }}</h3>
 {% if group.routes.length %}<ol>{% for route in group.routes %}<li>{{ route }}</li>{% endfor %}</ol>
 {% endif %}{% if group.more %}<p>{{ group.more }}</p>
@@ -35,7 +36,13 @@
 {% endif %}</div>
 {% endfor %}{% if view.further %}<p><a href="{{ view.further.href }}">{{ view.further.text }}</a></p>
 {% endif %}{% endif %}
-<p><a href="{{ view.pathsHref }}">{{ words.toPaths }}</a></p>
+<div class="govuk-button-group">
+<a class="govuk-button govuk-button--secondary" href="{{ view.pathsHref }}" role="button" draggable="false" data-module="govuk-button">{{ words.toPaths }}</a>
+<a class="govuk-link" href="{{ view.caseHref }}">{{ words.toCase }}</a>
+<a class="govuk-link" href="/">{{ words.back }}</a>
+</div>
+{% elif view.kind == "no right" %}
+<p>{{ words.noRight }}</p>
 <p><a href="{{ view.caseHref }}">{{ words.toCase }}</a></p>
 <p><a href="/">{{ words.back }}</a></p>
 {% elif view.kind == "ended" %}

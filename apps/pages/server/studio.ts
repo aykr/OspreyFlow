@@ -2,9 +2,14 @@
  * The Ingest Studio's frame and its Releases screen, as server-rendered pages of the Default tree (slice IS5a; ADR-152
  * decisions 5, 7 and 12; ADR-140 Amendment 9 decision 4). The routes, and the view models their templates draw:
  *
- *   GET  /studio            the frame: the dataset switch, the readiness strip, the Needs-you reminder, the five places
- *   GET  /studio/releases   the frame with Releases in it: export (a GET form), its files and each file's download
- *   POST /studio/releases   the import's steps, each a form: `upload` (the folder, multipart), `check`, `import`
+ *   GET  /studio?dataset=<dataset>            the frame: the dataset switch, the readiness strip, the Needs-you reminder, the places
+ *   GET  /studio/releases?dataset=<dataset>   the frame with Releases in it: export (a GET form), its files and each file's download
+ *   POST /studio/releases                     the import's steps, each a form: `upload` (the folder, multipart), `check`, `import`
+ *
+ * Load data is keyed by the dataset, never a case (owner's ruling R102; FC14; ADR-140 Amendment 25 draft, decision 2): the datasets
+ * offered are the person's unit's (`GET /v1/datasets`), a page names one with `?dataset=` (a form, with its `dataset` field), and
+ * every pipeline read and write goes through the dataset's own twin route (`/v1/datasets/{id}/ingest/…`). A dataset not in the
+ * unit's list is said in one set of words, the same for another unit's and one that does not exist, and nothing of it is asked.
  *
  * Every read and write is made as the person (`conduit.ts`: their bearer, the Conduit's own address) and the Conduit
  * authorises each (rules 3 and 4). The page's checks of a right are words, and they are made again on every POST so that a
@@ -13,6 +18,7 @@
  * page or its data block, never in a URL, a cookie or a log line.
  */
 import type { Request, Response } from "express";
+import { showAccess } from "./datasetAccess.js";
 
 import { SessionEnded } from "./accessToken.js";
 import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
@@ -23,6 +29,10 @@ import type { PageModule, Places } from "./pages.js";
 import type { SessionStore } from "./sessionStore.js";
 import { MAX_FOLDER_BYTES, MAX_FOLDER_FILES, StagedTooLarge, heldBy } from "./staging.js";
 import type { Held, Staged } from "./staging.js";
+import { LOAD_DATA_NAV_WORDS, loadDataNav, stepStatuses } from "./views/loadDataNav.js";
+import type { DrawnNav, StepFacts } from "./views/loadDataNav.js";
+import { stepGuideOf } from "./views/stepGuide.js";
+import type { GuideDrawn } from "./views/stepGuide.js";
 import { UploadRefusal, drainBody, readUploadForm } from "./upload.js";
 import type { UploadedForm } from "./upload.js";
 import {
@@ -31,8 +41,6 @@ import {
   RELEASE_WORDS,
   STUDIO_WORDS,
   bundlePath,
-  caseForDataset,
-  currentDataset,
   downloadName,
   isDeployed,
   placeHref,
@@ -40,13 +48,20 @@ import {
   refusalWords,
   releaseName,
   rightName,
+  seededInWords,
   stripItems,
   stripRows,
-  studioDatasets,
+  stateRows,
+  stateLine,
+  pageHeading,
   whyNot,
-  workspaceStudioHref,
+  studioHomeHref,
+  unitDatasets,
 } from "./views/studioWords.js";
-import type { CaseListing, Pipeline, Plan, PlanView, Run, Source, StudioPlace } from "./views/studioWords.js";
+import type { Pipeline, Plan, PlanView, Run, Source, StudioPlace } from "./views/studioWords.js";
+import { TRACKER_WORDS, trackerOf } from "./views/studioTracker.js";
+import { domainModelOf, typesMapped } from "./views/datasetMapDrawing.js";
+import type { DomainModel, DrawnPipeline } from "./views/datasetMapDrawing.js";
 
 interface Studio {
   forward: ForwardSettings | undefined;
@@ -57,6 +72,13 @@ interface Studio {
 }
 
 const studioOf = (req: Request): Studio => req.app.locals["studio"] as Studio;
+declare module "express-session" {
+  interface SessionData {
+    /** The dataset Load data last opened for this person (the owner's look of 12 December 2026: "I am being asked to select a dataset
+     * when I have already done this"): a GET that names none opens on it while it is still one of the unit's, else on the first. */
+    studioDataset?: string;
+  }
+}
 
 /** The Studio places the pages of this app's tree name, by id, with each page's path (slice F1; `createApp` keeps them). */
 const placesOfApp = (req: Request): ReadonlyMap<string, string> =>
@@ -72,6 +94,8 @@ export function one(value: unknown): string | undefined {
 }
 
 const MAX_ID_CHARS = 200;
+/** The demo's Prison Intelligence Dataset (`packages/demo_fixtures/datasets.py`, `PID.id`): the dataset Load data opens on when a person has chosen none and used none. */
+const DEMO_DATASET_ID = "prison-intelligence";
 
 // -------------------------------------------------------------------------------------------------- what is read
 
@@ -82,18 +106,27 @@ interface NeedsYou {
 /** Everything the frame draws, read as the person. */
 export interface Frame {
   path: string;
+  /** Load data's strip and side navigation (FE9), from the pages this tree serves; null with no dataset open. */
+  nav: DrawnNav | null;
   place: StudioPlace | "frame" | "dataset-map";
-  caseId: string | null;
   conduit: Conduit | undefined;
-  /** The words for a case list that could not be read (or for a session that has ended); null when it was read. */
-  casesProblem: string | null;
-  cases: CaseListing[];
-  servingCase: CaseListing | undefined;
+  /** The words for a list of the unit's datasets that could not be read (or for a session that has ended); null when it was read. */
+  datasetsProblem: string | null;
+  /** The unit's datasets (`GET /v1/datasets`), the open one `selected`. */
   datasets: { id: string; name: string; selected: boolean }[];
+  /** The dataset Load data is open on: one of `datasets`, or null (none asked on a POST, none in the list, or one refused). */
   datasetId: string | null;
   datasetName: string;
   switchProblem: string | null;
   openingNote: string | null;
+  /** Load data's step guide (sol 017) for the open page, where it carries one; null elsewhere. */
+  guide: GuideDrawn | null;
+  /** What the last step done for the person said, shown once on the page they land on (sol 017). */
+  stepNote: string | null;
+  /** The model as the strip read it: whether a live version and a draft stand; null when it was not read (no right, or a failed read). */
+  modelHeld: { live: boolean; draft: boolean } | null;
+  /** The sources no pipeline reads, and all of them; null where either was not read (sol 020). */
+  sourcesWaiting: { waiting: number; total: number } | null;
   rights: ReadonlySet<string> | null;
   roles: string[] | null;
   /** The person's own principal id (`GET /v1/me`), which a draft's creator is compared with to say whether the forms are theirs to use; null when it could not be read (the Conduit decides all the same). */
@@ -106,10 +139,14 @@ export interface Frame {
    * map's drawing to name each file it draws; `null` when the read was refused or failed. No page reads the sources twice.
    */
   sourceNames: ReadonlyMap<string, string> | null;
+  /** Each registered source's id by its file (hand-off 074): the map's Detail links to the source's own page. */
+  sourceIds: ReadonlyMap<string, string> | null;
+  /** Each registered source's marking by its file (hand-off 079): line 2 of the map's source box. */
+  sourceMarkings: ReadonlyMap<string, string> | null;
   /** The pipelines read that did not work: a refusal says it is refused (a note, not an alert: it is the person's rights, not a fault), a failing Conduit says to try again (an alert); null when read. */
   pipelinesProblem: { words: string; refused: boolean } | null;
   /**
-   * What the Conduit answered for the case's pipelines (the registry), kept for a page that draws them (the dataset map, slice
+   * What the Conduit answered for the dataset's pipelines (the registry), kept for a page that draws them (the dataset map, slice
    * IS3): its status, and its list when it was read (200 and a list). `null` until the strip has been read.
    */
   registry: { status: number; list: Pipeline[] | undefined } | null;
@@ -118,9 +155,29 @@ export interface Frame {
    * recipe id, the Conduit's status and its list when it was read (200 and a list). `null` until the strip has been read.
    */
   runsByPipeline: Record<string, { status: number; list: unknown[] | undefined }> | null;
-  /** `opensModel` is the dataset the workspace is asked to open Model on when the link is followed (the Model place only). */
-  tabs: { id: string; label: string; href: string; current: boolean; opensModel: string | null }[];
-  reminder: { text: string; tip: string; href: string; opensModel: string | null } | null;
+  tabs: { id: string; label: string; href: string; current: boolean }[];
+  reminder: { text: string; tip: string; href: string } | null;
+  /**
+   * The dataset's domain model as its own ontology answered it (batch 1, slice 14: the state line's "n of m types mapped"), read
+   * once for a holder of Edit pipelines and taken by the dataset map; `null` for a read that did not work, absent when not asked.
+   */
+  domainModel?: DomainModel | null;
+  /** How many of the model's types the dataset's pipelines the person sees write, of how many; absent when not counted. */
+  typesMapped?: { mapped: number; of: number };
+  /**
+   * The dataset's domain model (`GET /v1/datasets/{id}/model`) as the strip's own read answered it, on a GET, for the Model page to
+   * take rather than read it twice (R102: the strip reads it for the live model's packs); absent when not read, or on a POST.
+   */
+  modelRead?: { status: number; json: unknown };
+  /**
+   * R208 (B5 (a)): the demo seed's loads on record (`GET /v1/datasets/{id}/loads`, every page), for a holder of Edit pipelines: how
+   * many, the last one's time, and the last one's own counts (never summed: a seed run into a second case writes the same items
+   * again, the review's S5), `null` where the Conduit withheld them (the review's S1); `null` when none is on record, absent when not
+   * read (no right, or a read that failed: never said as none).
+   */
+  seeded?: { times: number; lastAt: string; last: { items: number; links: number } | null } | null;
+  /** R208 item 4 (SF6): what the frame read that says where steps 1 to 3 stand. */
+  stepFacts?: StepFacts;
 }
 
 /** A read the page makes, or `undefined` when it did not work: a failed read is never an empty answer (rule 2), the caller says so. */
@@ -167,13 +224,15 @@ function unavailable(res: Response, status = 503): void {
 }
 
 /**
- * Reads what the frame draws for `caseId` and answers a dataset switch. Returns the frame, or `"sent"` when it has already
- * answered (a switch to another case is a redirect; the service being unreachable is a page of words).
+ * Reads what the frame draws for the dataset a page names (`dataset`: its `?dataset=`, or a form's `dataset` field). Returns the
+ * frame, or `"sent"` when it has already answered (the service being unreachable is a page of words). A GET that names no dataset
+ * opens on the first of the unit's; a POST that names none opens on none, so that nothing is written to a dataset the form did not
+ * name. A dataset not in the unit's list is refused in words (`switchProblem`), and nothing of it is read.
  */
 export async function loadFrame(
   req: Request,
   res: Response,
-  options: { path: string; place: Frame["place"]; caseId: string | undefined; wantsDataset?: string; opening?: string },
+  options: { path: string; place: Frame["place"]; dataset: string | undefined; opening?: string },
 ): Promise<Frame | "sent"> {
   const st = studioOf(req);
   const auth = req.session.auth;
@@ -181,20 +240,21 @@ export async function loadFrame(
     unavailable(res);
     return "sent";
   }
-  const caseId = options.caseId !== undefined && options.caseId !== "" && options.caseId.length <= MAX_ID_CHARS ? options.caseId : null;
+  const asked = options.dataset !== undefined && options.dataset !== "" ? options.dataset : null;
   const empty: Frame = {
     path: options.path,
     place: options.place,
-    caseId,
     conduit: undefined,
-    casesProblem: null,
-    cases: [],
-    servingCase: undefined,
+    datasetsProblem: null,
     datasets: [],
     datasetId: null,
     datasetName: "this dataset",
     switchProblem: null,
     openingNote: null,
+    guide: null,
+    stepNote: null,
+    modelHeld: null,
+    sourcesWaiting: null,
     rights: null,
     roles: null,
     meId: null,
@@ -202,13 +262,17 @@ export async function loadFrame(
     needsUnread: false,
     strip: null,
     sourceNames: null,
+    sourceIds: null,
+    sourceMarkings: null,
     pipelinesProblem: null,
     registry: null,
     runsByPipeline: null,
     tabs: [],
     reminder: null,
+    nav: null,
   };
-  if (caseId === null) return empty;
+  // A form that names no dataset is refused by its page with nothing read: a POST never opens on one it did not name.
+  if (asked === null && req.method !== "GET") return empty;
   let conduit: Conduit;
   try {
     conduit = await conduitFor(st.forward, auth, st.log);
@@ -219,17 +283,17 @@ export async function loadFrame(
     unavailable(res, 502);
     return "sent";
   }
-  const [casesReply, rightsRaw, meRaw, needsRaw] = await Promise.all([
-    conduit({ path: v1("investigations") }).catch((error: unknown) => {
+  const [datasetsReply, rightsRaw, meRaw, needsRaw] = await Promise.all([
+    conduit({ path: v1("datasets") }).catch((error: unknown) => {
       if (error instanceof ConduitUnreachable) return undefined;
       throw error;
     }),
-    // (the cases are read for their status too: an ended session is said as one, not as an unreadable list)
+    // (the datasets are read for their status too: an ended session is said as one, not as an unreadable list)
     read(conduit, v1("me", "rights")),
     read(conduit, v1("me")),
     read(conduit, v1("me", "needs-you")),
   ]);
-  const cases = casesReply?.status === 200 ? (asList(casesReply.json) as CaseListing[] | undefined) : undefined;
+  const listed = datasetsReply?.status === 200 ? unitDatasets(datasetsReply.json) : undefined;
   const rightsList = asList((rightsRaw as { rights?: unknown } | undefined)?.rights);
   const rights = rightsList ? new Set(rightsList.filter((r): r is string => typeof r === "string")) : null;
   const rolesList = asList((meRaw as { roles?: unknown } | undefined)?.roles);
@@ -243,43 +307,82 @@ export async function loadFrame(
     roles,
     meId,
     needsUnread: needs === undefined,
-    casesProblem: cases !== undefined ? null : casesReply?.status === 401 ? refusalWords(401, undefined, "") : STUDIO_WORDS.casesUnreadable,
+    datasetsProblem: listed !== undefined ? null : datasetsReply?.status === 401 ? refusalWords(401, undefined, "") : STUDIO_WORDS.datasetsUnreadable,
   };
-  if (cases !== undefined) {
-    frame.cases = cases;
-    frame.servingCase = cases.find((c) => c.id === caseId);
-    frame.datasetId = currentDataset(cases, caseId);
-    frame.datasets = studioDatasets(cases, caseId).map((d) => ({ ...d, selected: d.id === frame.datasetId }));
+  if (listed !== undefined) {
+    // The dataset asked for, when it is one of the unit's; else the words, the same for another unit's and one that does not exist,
+    // and none is open. With none asked, a GET opens on the first; a POST names its dataset or opens on none.
+    if (asked !== null) {
+      const found = asked.length <= MAX_ID_CHARS ? listed.find((d) => d.id === asked) : undefined;
+      if (found === undefined) frame.switchProblem = STUDIO_WORDS.switchRefused;
+      else frame.datasetId = found.id;
+    } else if (req.method === "GET") {
+      // The one this person opened last, while it is still the unit's (it is checked against the list, so a dataset since removed or
+      // another unit's is never opened); else the demo's Prison Intelligence Dataset where the unit has it (the owner's ruling of 13
+      // December 2026: the list's first is the alphabetically first, and not what a demonstration is about); else the first. The
+      // choice is read from the list the page already holds and the session it already keeps: no read of its own.
+      const remembered = req.session.studioDataset;
+      frame.datasetId =
+        (remembered !== undefined ? listed.find((d) => d.id === remembered)?.id : undefined) ??
+        listed.find((d) => d.id === DEMO_DATASET_ID)?.id ??
+        listed[0]?.id ??
+        null;
+    }
+    if (frame.datasetId !== null && req.session.studioDataset !== frame.datasetId) req.session.studioDataset = frame.datasetId;
+    frame.datasets = listed.map((d) => ({ ...d, selected: d.id === frame.datasetId }));
     frame.datasetName = frame.datasets.find((d) => d.id === frame.datasetId)?.name ?? "this dataset";
-    // The dataset switch (and a Needs-you request for a dataset): the case that serves it, or words.
-    const wanted = options.wantsDataset;
-    if (wanted !== undefined) {
-      const target = caseForDataset(cases, wanted, caseId);
-      if (target === null) {
-        frame.switchProblem = STUDIO_WORDS.switchRefused;
-      } else if (target !== caseId) {
-        const carried = options.opening === "model" ? `&opening=model&dataset=${encodeURIComponent(wanted)}` : "";
-        res.redirect(303, `${options.path}?case=${encodeURIComponent(target)}${carried}`);
-        return "sent";
-      }
+    if (frame.switchProblem !== null) {
+      // Every Load data page, GET or POST, answers a dataset not the unit's with the frame alone: the words, the switch of the
+      // unit's datasets, nothing read or sent of it, and one status (rule 3: another unit's is answered as one that does not exist).
+      res.status(404).render("studio/index", context(req, frame, { title: STUDIO_WORDS.place }));
+      return "sent";
     }
   }
   // What the proposals count is the Conduit's, for this dataset only: never a total, never another dataset's.
   frame.proposed = needs?.proposals.find((p) => p.dataset_id === frame.datasetId)?.to_decide ?? 0;
-  if (options.opening === "model" && options.wantsDataset !== undefined && options.wantsDataset === frame.datasetId && frame.switchProblem === null) {
+  if (options.opening === "model" && asked !== null && asked === frame.datasetId) {
     frame.openingNote = STUDIO_WORDS.needsYouCame(frame.proposed, frame.datasetName);
   }
-  if (frame.datasetId !== null) await readStrip(frame, conduit, caseId, frame.datasetId);
+  const datasetId = frame.datasetId;
+  if (datasetId === null) return frame;
+  await readStrip(frame, conduit, datasetId, req.method === "GET");
+  frame.nav = loadDataNav(
+    (req.app.locals["pagePathsById"] as ReadonlyMap<string, string> | undefined) ?? new Map<string, string>(),
+    datasetId,
+    options.path,
+    // The open view of the page, where a leaf names one (the Model page's reference lists).
+    one(req.query["view"]),
+  );
+  // R208 item 4 (SF6): each step's status, in words, from what the strip read.
+  if (frame.stepFacts) {
+    const statuses = stepStatuses(frame.stepFacts);
+    frame.nav.steps = frame.nav.steps.map((step, i) => ({ ...step, ...(statuses[i] ? { status: statuses[i] } : {}) }));
+  }
+  // Sol 017: what the last step done for the person said, once; and the step's guide, on the pages that carry one.
+  const stepNote = req.session.stepNote;
+  if (stepNote !== undefined && stepNote.datasetId === datasetId) {
+    frame.stepNote = stepNote.words;
+    delete req.session.stepNote;
+  }
+  frame.guide = stepGuideOf({
+    path: options.path,
+    query: new Set(Object.keys(req.query)),
+    datasetId,
+    csrf: req.session.auth?.csrfToken ?? "",
+    rights: frame.rights,
+    model: frame.modelHeld,
+    sources: frame.sourcesWaiting,
+    steps: frame.nav.steps.map((s) => ({ n: s.n, label: s.label, href: s.href })),
+  });
   // Each tab's path is the page that is the place in this tree (slice F1: said on the page's module, read once by `createApp`),
   // from the page list alone: it asks the Conduit nothing, and is the same for everyone.
   const placePaths = placesOfApp(req);
   frame.tabs = PLACES.map((place) => ({
     id: place.id,
     label: place.id === "model" && frame.proposed > 0 ? `${place.label} · ${frame.proposed} proposed` : place.label,
-    href: placeHref(placePaths.get(place.id), caseId),
+    href: placeHref(placePaths.get(place.id), datasetId),
     current: place.id === frame.place,
     // Model asks the workspace to open on it only while Model is not a page of this tree.
-    opensModel: place.id === "model" && !placePaths.has(place.id) ? frame.datasetId : null,
   }));
   const model = PLACES[0];
   if (frame.proposed > 0 && frame.place !== "model" && model) {
@@ -289,28 +392,53 @@ export async function loadFrame(
     frame.reminder = {
       text: NEEDS_YOU_WORDS.reminder(frame.proposed),
       tip: NEEDS_YOU_WORDS.reminderTip,
-      href: proposals === undefined ? workspaceStudioHref(caseId) : `${proposals}?case=${encodeURIComponent(caseId)}`,
-      opensModel: proposals === undefined ? frame.datasetId : null,
+      href: proposals === undefined ? studioHomeHref(datasetId) : `${proposals}?dataset=${encodeURIComponent(datasetId)}`,
     };
   }
   return frame;
 }
 
-/** The readiness strip's reads: the case's pipelines, each deployed one's runs, and the dataset's registered sources. */
-async function readStrip(frame: Frame, conduit: Conduit, caseId: string, datasetId: string): Promise<void> {
-  const [registryReply, sourcesReply] = await Promise.all([
-    readWithStatus(conduit, v1("investigations", caseId, "ingest", "recipe-registry")),
-    readWithStatus(conduit, v1("datasets", datasetId, "sources")),
+/**
+ * The readiness strip's reads: the dataset's pipelines, each deployed one's runs, the dataset's registered sources, and its live
+ * model's packs (the model item: they were the case's, and Load data reads no case), each through the dataset's own routes.
+ */
+async function readStrip(frame: Frame, conduit: Conduit, datasetId: string, keepModel: boolean): Promise<void> {
+  // A read the person's own rights say the Conduit will refuse is not made (the F1 look of 2 December, finding 4: every Studio page
+  // asked an analyst's pipelines of the Conduit, which refused each time). Rights not read: the read is made, and the Conduit decides.
+  const may = (right: string): boolean => frame.rights === null || frame.rights.has(right);
+  const notAsked = { status: 403, json: undefined };
+  const [registryReply, sourcesReply, modelReply, packsReply] = await Promise.all([
+    may("edit_pipelines") ? readWithStatus(conduit, v1("datasets", datasetId, "ingest", "recipe-registry")) : Promise.resolve(notAsked),
+    may("add_ingest_files") ? readWithStatus(conduit, v1("datasets", datasetId, "sources")) : Promise.resolve(notAsked),
+    // The model's types, for the state line's count (batch 1, slice 14): asked only where the map's own right is held.
+    may("edit_pipelines") ? readWithStatus(conduit, v1("datasets", datasetId, "ontology")) : Promise.resolve(undefined),
+    // The live model's packs, for the model item, where the model's own right is held (none is asked of a person without it).
+    may("edit_target_model") ? readWithStatus(conduit, v1("datasets", datasetId, "model")) : Promise.resolve(notAsked),
   ]);
+  if (modelReply !== undefined) frame.domainModel = modelReply.status === 200 ? domainModelOf(modelReply.json) : null;
+  if (keepModel && packsReply.status !== 0 && packsReply !== notAsked) frame.modelRead = packsReply;
+  frame.modelHeld = modelHeldOf(packsReply);
   const registry = asList(registryReply.json) as Pipeline[] | undefined;
   frame.registry = { status: registryReply.status, list: registry };
   const sources = (asList(sourcesReply.json) as Source[] | undefined) ?? "unreadable";
   if (sourcesReply.status === 200 && Array.isArray(sources)) {
     const names = new Map<string, string>();
-    for (const s of sources as { location?: unknown; name?: unknown }[]) {
+    const ids = new Map<string, string>();
+    const markings = new Map<string, string>();
+    for (const s of sources as { location?: unknown; name?: unknown; id?: unknown; handling?: unknown }[]) {
+      const word = typeof s.handling === "object" && s.handling !== null ? (s.handling as Record<string, unknown>)["classification"] : undefined;
+      if (typeof s.location === "string" && typeof word === "string" && word !== "") markings.set(s.location, word);
       if (typeof s.location === "string" && typeof s.name === "string" && s.name !== "") names.set(s.location, s.name);
+      if (typeof s.location === "string" && typeof s.id === "string" && s.id !== "") ids.set(s.location, s.id);
     }
     frame.sourceNames = names;
+    frame.sourceIds = ids;
+    frame.sourceMarkings = markings;
+  }
+  if (sourcesReply.status === 200 && Array.isArray(sources) && registry !== undefined) {
+    const read = new Set(registry.filter((p) => p.status !== "superseded").map((p) => p.source_location).filter((l): l is string => typeof l === "string"));
+    const located = (sources as { location?: unknown }[]).filter((s) => typeof s.location === "string");
+    frame.sourcesWaiting = { waiting: located.filter((s) => !read.has(s.location as string)).length, total: located.length };
   }
   const runs: Record<string, Run[]> = {};
   const runsByPipeline: Record<string, { status: number; list: unknown[] | undefined }> = {};
@@ -321,7 +449,7 @@ async function readStrip(frame: Frame, conduit: Conduit, caseId: string, dataset
     const deployed = pipelines.filter(isDeployed);
     await Promise.all(
       deployed.map(async (p) => {
-        const answered = await readWithStatus(conduit, v1("investigations", caseId, "ingest", "recipes", String(p.recipe_id), "runs"));
+        const answered = await readWithStatus(conduit, v1("datasets", datasetId, "ingest", "recipes", String(p.recipe_id), "runs"));
         const found = asList(answered.json);
         runsByPipeline[String(p.recipe_id)] = { status: answered.status, list: found };
         // A pipeline whose runs the person may not read, or that could not be read, is not shown as never run.
@@ -335,11 +463,75 @@ async function readStrip(frame: Frame, conduit: Conduit, caseId: string, dataset
   frame.pipelinesProblem =
     pipelines !== "unreadable"
       ? null
-      : refused(registryReply.status)
+      : !may("edit_pipelines")
+        ? { words: STUDIO_WORDS.readNeeds("Reading the pipelines", rightName("edit_pipelines")), refused: true }
+        : refused(registryReply.status)
         ? { words: refusalWords(registryReply.status, undefined, "Reading the pipelines"), refused: true }
         : { words: STUDIO_WORDS.pipelinesUnreadable, refused: false };
   frame.runsByPipeline = runsByPipeline;
-  frame.strip = stripItems({ packs: frame.servingCase?.domains, pipelines, sources, runs, runsUnread });
+  frame.strip = stripItems({ packs: livePacks(packsReply), pipelines, sources, runs, runsUnread });
+  // R208 (B5 (a)): the demo seed's loads, read where the loads' own right is held (`edit_pipelines`), every page of them.
+  if (may("edit_pipelines")) {
+    const seeds = await readSeedLoads(conduit, datasetId);
+    if (seeds !== undefined) frame.seeded = seeds;
+  }
+  const packs = livePacks(packsReply);
+  frame.stepFacts = {
+    modelLive: packs === undefined ? null : packs.length > 0,
+    deployed: pipelines === "unreadable" ? null : pipelines.filter(isDeployed).length,
+    runs: pipelines === "unreadable" || runsUnread ? null : Object.values(runs).reduce((n, list) => n + list.length, 0),
+    seeded: frame.seeded === undefined ? null : frame.seeded !== null,
+  };
+  if (frame.domainModel && pipelines !== "unreadable") {
+    frame.typesMapped = typesMapped(pipelines.filter((p) => p.dataset_id === datasetId) as DrawnPipeline[], frame.domainModel);
+  }
+}
+
+/**
+ * R208 (B5 (a)): the dataset's loads the demo seed wrote, every page of `GET /v1/datasets/{id}/loads` (rule 2: a seed load past the
+ * first page is not dropped): how many, and the last one's time and own counts, never summed (the review's S5: a seed run into a second
+ * case writes the same items again); its counts `null` where the Conduit withheld them for this reader (the review's S1: a marking the
+ * seed wrote at that the reader may not view). `null` when none is on record, `undefined` when any page could not be read (said as
+ * nothing).
+ */
+async function readSeedLoads(conduit: Conduit, datasetId: string): Promise<Frame["seeded"]> {
+  let before: string | null = null;
+  const seeds: { started_at: string; counts: { items: number; links: number } | null }[] = [];
+  for (;;) {
+    const page = (await read(conduit, v1("datasets", datasetId, "loads"), before === null ? undefined : { before })) as
+      | { loads?: unknown; next_before?: unknown }
+      | undefined;
+    if (page === undefined || !Array.isArray(page.loads)) return undefined;
+    for (const line of page.loads as { started_at?: unknown; seed?: { items?: unknown; links?: unknown; withheld?: unknown } | null }[]) {
+      const seed = line.seed;
+      if (!seed || typeof line.started_at !== "string") continue;
+      // Counts only as the Conduit gave them: withheld, or not two numbers, is no count (never 0).
+      const shown = seed.withheld !== true && typeof seed.items === "number" && typeof seed.links === "number";
+      seeds.push({ started_at: line.started_at, counts: shown ? { items: seed.items as number, links: seed.links as number } : null });
+    }
+    if (typeof page.next_before !== "string") break;
+    before = page.next_before;
+  }
+  if (seeds.length === 0) return null;
+  const last = seeds.reduce((a, b) => (b.started_at > a.started_at ? b : a));
+  return { times: seeds.length, lastAt: last.started_at, last: last.counts };
+}
+
+/** The live model's packs as `GET /v1/datasets/{id}/model` answered them: none when no model is live yet (the POLE core alone). */
+function modelHeldOf(reply: { status: number; json: unknown }): { live: boolean; draft: boolean } | null {
+  if (reply.status !== 200) return null;
+  const body = reply.json as { live?: unknown; draft?: unknown } | undefined;
+  if (typeof body !== "object" || body === null || !("live" in body)) return null;
+  return { live: body.live !== null && body.live !== undefined, draft: body.draft !== null && body.draft !== undefined };
+}
+
+function livePacks(reply: { status: number; json: unknown }): string[] | undefined {
+  if (reply.status !== 200) return undefined;
+  const body = reply.json as { live?: unknown } | undefined;
+  if (typeof body !== "object" || body === null || !("live" in body)) return undefined;
+  if (body.live === null) return [];
+  const packs = (body.live as { packs?: unknown } | undefined)?.packs;
+  return typeof packs === "object" && packs !== null && !Array.isArray(packs) ? Object.keys(packs) : undefined;
 }
 
 // ------------------------------------------------------------------------------------------------- the templates
@@ -350,16 +542,28 @@ export function context(req: Request, frame: Frame, extra: Record<string, unknow
     page: "studio",
     csrfToken: req.session.auth?.csrfToken,
     words: STUDIO_WORDS,
+    navWords: LOAD_DATA_NAV_WORDS,
+    // The frame's heading names the place and the dataset (batch 1, slice 14; the design's row 2), and one line says where it stands.
+    studioHeading: typeof extra["heading"] === "string" ? extra["heading"] : pageHeading(extra["title"]),
+    // The bar's second crumb (FE9): "Load data › {dataset}", the dataset open (`places.ts`, `whereFor`).
+    datasetName: frame.datasetId !== null && frame.datasetsProblem === null ? frame.datasetName : undefined,
+    stateLine: frame.strip === null ? null : stateLine(frame.strip, frame.typesMapped),
+    // Where the dataset stands as a summary list's rows (hand-off 023, p64).
+    stateRows: frame.strip === null ? [] : stateRows(frame.strip, frame.typesMapped),
+    // izi 060: the summary block is gone from the frame, but a read that failed is still said (rule 2): one sentence each, never shown as nothing.
+    stripProblems: (frame.strip ?? []).filter((item) => item.includes("could not be read")).map((item) => item.charAt(0).toUpperCase() + item.slice(1) + "."),
+    // R208 (B5 (a)): the demo seed's load in words, beside the state line; nothing when it was not read.
+    seededLine: frame.seeded ? seededInWords(frame.seeded) : null,
     needsWords: NEEDS_YOU_WORDS,
     release: RELEASE_WORDS,
     // The GOV.UK tree draws the strip as a summary list (slice GS0); the Default tree's list reads `f.strip` as it is.
     stripRows,
     // Whether a Studio place is a page of this app's tree (slice F1's places): a GOV.UK page links to a place only when it is (GS2's DM10).
     placeOnPage: (id: string): boolean => placesOfApp(req).has(id),
-    // The address of another page of this tree on the same case, or null where the tree has no such page (slice IS2d's links in).
+    // The address of another page of this tree on the same dataset, or null where the tree has no such page (slice IS2d's links in).
     pageHref: (id: string): string | null => {
       const found = pagePathOf(req, id);
-      return found === undefined || frame.caseId === null ? null : `${found}?case=${encodeURIComponent(frame.caseId)}`;
+      return found === undefined || frame.datasetId === null ? null : `${found}?dataset=${encodeURIComponent(frame.datasetId)}`;
     },
     f: frame,
     help: {
@@ -378,21 +582,40 @@ export const studioFrame: PageModule = {
   path: "/studio",
   methods: ["GET"],
   // Both trees (slice GS0): one handler, so one set of reads and refusals; each tree draws `studio/index` with its own templates.
-  trees: ["default", "govuk"],
+  trees: ["govuk"],
   handler: async (req, res) => {
     const frame = await loadFrame(req, res, {
       path: "/studio",
       place: "frame",
-      caseId: one(req.query["case"]),
-      ...(one(req.query["dataset"]) === undefined ? {} : { wantsDataset: one(req.query["dataset"]) as string }),
+      dataset: one(req.query["dataset"]),
       ...(one(req.query["opening"]) === undefined ? {} : { opening: one(req.query["opening"]) as string }),
     });
     if (frame === "sent") return;
-    res.render("studio/index", context(req, frame, { title: "Ingest Studio" }));
+    // R125: Who can work on this dataset, a view of this page (`&view=access`), the leaf of This dataset.
+    if (one(req.query["view"]) === "access") {
+      await showAccess(req, res, frame);
+      return;
+    }
+    // The four-step tracker (0.7.5 group 1): from what the strip read, nothing more; drawn with a dataset open and its strip read.
+    const tracker =
+      frame.datasetId === null || frame.strip === null
+        ? null
+        : trackerOf({
+            datasetId: frame.datasetId,
+            pathOf: (id) => pagePathOf(req, id),
+            rights: frame.rights,
+            modelRead: frame.modelRead,
+            sources: frame.sourceNames,
+            pipelines: frame.registry?.list === undefined ? null : frame.registry.list.filter((p) => p.status !== "superseded"),
+          });
+    res.render("studio/index", context(req, frame, { title: STUDIO_WORDS.place, tracker, trackerWords: TRACKER_WORDS }));
   },
 };
 
-// -------------------------------------------------------------------------------------------------- the Releases page
+// -------------------------------------------------------------------------------------------------- the Publish and export page
+
+/** sol2 001: the export and import moved here from Releases, which is now the list of releases (the frozen prototype's `R.publish`). */
+export const PUBLISH_EXPORT_PATH = "/studio/publish-export";
 
 /** What the Releases template draws beyond the frame. */
 interface ReleaseView {
@@ -402,7 +625,7 @@ interface ReleaseView {
   mayImport: boolean;
   whyExport: string | null;
   whyImport: string | null;
-  exported: { count: number; leftOut: number; files: { path: string; href: string; download: string }[]; cli: string } | null;
+  exported: { count: number; files: { path: string; href: string; download: string }[]; cli: string } | null;
   problem: string | null;
   staged: { count: number } | null;
   check: { view: PlanView; clean: boolean; replacesOwn: boolean; confirmed: boolean } | null;
@@ -437,7 +660,7 @@ function releaseView(frame: Frame, over: Partial<ReleaseView> = {}): ReleaseView
 }
 
 function renderReleases(req: Request, res: Response, frame: Frame, view: ReleaseView, status = 200): void {
-  res.status(status).render("studio/releases", context(req, frame, { title: "Ingest Studio · Releases", rel: view, refusal: view.problem }));
+  res.status(status).render("studio/publish-export", context(req, frame, { title: `${STUDIO_WORDS.place} · Publish and export`, rel: view, refusal: view.problem, pePath: PUBLISH_EXPORT_PATH }));
 }
 
 /** The export, asked of the Conduit as the person: its files, or the words for why not. */
@@ -446,14 +669,15 @@ async function askExport(
   datasetId: string,
   name: string,
   version: string,
-): Promise<{ files: Record<string, string>; leftOut: number } | { problem: string }> {
+): Promise<{ files: Record<string, string> } | { problem: string }> {
   try {
     const reply = await conduit({ path: v1("datasets", datasetId, "release"), query: { name, version } });
-    const body = reply.json as { files?: unknown; left_out?: unknown } | undefined;
+    // The Conduit no longer says how many pipelines were left out (the security batch's S9): the page says the same words whatever.
+    const body = reply.json as { files?: unknown } | undefined;
     if (reply.status === 200 && body && typeof body.files === "object" && body.files !== null) {
       const files = body.files as Record<string, unknown>;
       if (Object.values(files).every((text) => typeof text === "string")) {
-        return { files: files as Record<string, string>, leftOut: typeof body.left_out === "number" ? body.left_out : 0 };
+        return { files: files as Record<string, string> };
       }
     }
     return { problem: refusalWords(reply.status === 200 ? 502 : reply.status, reply.json, "The export") };
@@ -465,13 +689,12 @@ async function askExport(
 
 async function releasesGet(req: Request, res: Response): Promise<void> {
   const frame = await loadFrame(req, res, {
-    path: "/studio/releases",
+    path: PUBLISH_EXPORT_PATH,
     place: "releases",
-    caseId: one(req.query["case"]),
-    ...(one(req.query["dataset"]) === undefined ? {} : { wantsDataset: one(req.query["dataset"]) as string }),
+    dataset: one(req.query["dataset"]),
   });
   if (frame === "sent") return;
-  if (frame.caseId === null || frame.datasetId === null || frame.conduit === undefined) {
+  if (frame.datasetId === null || frame.conduit === undefined) {
     renderReleases(req, res, frame, releaseView(frame));
     return;
   }
@@ -510,13 +733,12 @@ async function releasesGet(req: Request, res: Response): Promise<void> {
     return;
   }
   const query = (path: string): string =>
-    `/studio/releases?${new URLSearchParams({ case: frame.caseId as string, name, version, download: path }).toString()}`;
+    `${PUBLISH_EXPORT_PATH}?${new URLSearchParams({ dataset: datasetId, name, version, download: path }).toString()}`;
   const paths = Object.keys(answer.files);
   renderReleases(req, res, frame, {
     ...view,
     exported: {
       count: paths.length,
-      leftOut: answer.leftOut,
       files: paths.map((path) => ({ path, href: query(path), download: downloadName(path) })),
       cli: RELEASE_WORDS.cliHint(datasetId, name, version),
     },
@@ -581,12 +803,12 @@ async function releasesPost(req: Request, res: Response): Promise<void> {
   const early: { frame?: Frame | "sent" } = {};
 
   const gate = (frame: Frame): string | null => {
-    if (frame.caseId === null || frame.datasetId === null) return RELEASE_WORDS.noDataset;
+    if (frame.datasetId === null) return RELEASE_WORDS.noDataset;
     return releaseView(frame).mayImport ? null : RELEASE_WORDS.noImport;
   };
 
-  const frameFor = (caseId: string | undefined): Promise<Frame | "sent"> =>
-    loadFrame(req, res, { path: "/studio/releases", place: "releases", caseId });
+  const frameFor = (dataset: string | undefined): Promise<Frame | "sent"> =>
+    loadFrame(req, res, { path: PUBLISH_EXPORT_PATH, place: "releases", dataset });
 
   if (multipart) {
     try {
@@ -599,7 +821,7 @@ async function releasesPost(req: Request, res: Response): Promise<void> {
         tooMany: RELEASE_WORDS.tooMany,
         // Before a byte of the folder is taken in: a person without the right is refused, with their folder unread.
         beforeFiles: async (found) => {
-          early.frame = await frameFor(found["case"]);
+          early.frame = await frameFor(found["dataset"]);
           if (early.frame === "sent") throw new UploadRefusal(403, RELEASE_WORDS.noImport);
           const why = gate(early.frame);
           if (why !== null) throw new UploadRefusal(403, why);
@@ -631,15 +853,14 @@ async function releasesPost(req: Request, res: Response): Promise<void> {
     }
   }
 
-  const frame = early.frame ?? (await frameFor(fields["case"]));
+  const frame = early.frame ?? (await frameFor(fields["dataset"]));
   if (frame === "sent") return;
   const closed = gate(frame);
   if (closed !== null) {
-    renderReleases(req, res, frame, releaseView(frame, { problem: closed }), frame.caseId === null ? 422 : 403);
+    renderReleases(req, res, frame, releaseView(frame, { problem: closed }), frame.datasetId === null ? 422 : 403);
     return;
   }
   const datasetId = frame.datasetId as string;
-  const caseId = frame.caseId as string;
   const conduit = frame.conduit as Conduit;
   const base = releaseView(frame);
 
@@ -659,7 +880,7 @@ async function releasesPost(req: Request, res: Response): Promise<void> {
       }
       files[path] = file.data.toString("utf8");
     }
-    const folder: Staged = { v: 1, subject: auth.subject, caseId, datasetId, files };
+    const folder: Staged = { v: 1, subject: auth.subject, datasetId, files };
     let token: string;
     try {
       token = await held.put(folder);
@@ -681,8 +902,8 @@ async function releasesPost(req: Request, res: Response): Promise<void> {
   }
   const token = fields["staged"] ?? "";
   const folder = await held.get(token);
-  // A folder held for another case or dataset is not this page's to use.
-  if (folder === null || folder.caseId !== caseId || folder.datasetId !== datasetId) {
+  // A folder held for another dataset is not this page's to use.
+  if (folder === null || folder.datasetId !== datasetId) {
     renderReleases(req, res, frame, { ...base, problem: RELEASE_WORDS.gone }, 410);
     return;
   }
@@ -774,14 +995,13 @@ async function continueSteps(input: {
   renderReleases(req, res, frame, { ...base, written: planView(answer.plan, answer.plan.dry_run ?? false) });
 }
 
-export const studioReleases: PageModule = {
-  id: "studio-releases",
-  path: "/studio/releases",
+export const studioPublishExport: PageModule = {
+  id: "studio-publish-export",
+  path: PUBLISH_EXPORT_PATH,
   methods: ["GET", "POST"],
   upload: true,
-  // Both trees (slice GS3): one handler, so one set of reads, writes and refusals; each tree draws `studio/releases` itself.
-  trees: ["default", "govuk"],
-  place: { area: "studio", id: "releases" },
+  // Names no place of its own: Releases is the place (`releases.ts`), and this page is reached from it and from the menu.
+  trees: ["govuk"],
   handler: async (req, res) => {
     if (req.method === "POST") await releasesPost(req, res);
     else await releasesGet(req, res);

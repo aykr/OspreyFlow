@@ -1,7 +1,11 @@
 """Working-set storage — `spec/03_CONDUIT_MIDDLEWARE.md` §4: "One Valkey
 hash per investigation holding the node and edge set in a compact binary
-encoding, plus a capped stream of deltas for reconnect. TTL of 24 hours on
-idle."
+encoding, plus a capped stream of deltas for reconnect." A case's items stay
+until removed (R96; §4 as amended on 6 December 2026: the 24-hour idle TTL it
+had emptied the Preview's demo graph); memory is bounded by the caps, not by
+time (`models.py` `MAX_NODES` 50,000 and `MAX_EDGES` 250,000; `working_set/test_service.py`
+`test_expand_past_the_node_cap_raises_limit_exceeded_with_all_three_options` and
+`test_expand_past_the_edge_cap_raises_limit_exceeded`).
 
 `WorkingSetStorage` is a `Protocol` so `WorkingSetService`'s own logic —
 the cap check, the projection, the reconnect gap detection — can be
@@ -13,8 +17,10 @@ same reasoning `GraphPort` is a `Protocol` rather than a concrete class.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
@@ -23,7 +29,7 @@ from typing import Any, Protocol
 
 import msgpack
 from valkey.asyncio import Valkey
-from valkey.exceptions import ResponseError, WatchError
+from valkey.exceptions import ResponseError, ValkeyError, WatchError
 
 from conduit_common.valkey_compat import reply as _reply
 from schemas.domain import Edge, EdgeId, Node, NodeId
@@ -61,10 +67,10 @@ _log = logging.getLogger(__name__)
 #: (`ValkeyWorkingSetStore._rebuild_access_index`).
 _REBUILD_ATTEMPTS = 5
 
-#: `03_CONDUIT_MIDDLEWARE.md` §4: "TTL of 24 hours on idle". Refreshed on
-#: every mutating call — `_touch_ttl` — so an active investigation never
-#: expires mid-session; only one nobody has touched in a day does.
-IDLE_TTL_SECONDS = 24 * 60 * 60
+#: Where the write scripts' first argument once carried the 24-hour idle TTL (`access_scripts.py`):
+#: a placeholder since spec 03 §4's amendment of 6 December 2026 (R96: a case's items stay until
+#: removed), kept so the scripts' other arguments keep their places. Nothing expires a working set.
+_NO_TTL = 0
 
 #: Approximate cap on the capped delta stream (`~` trim, not exact — Valkey
 #: trims to *approximately* this many entries for O(1) trimming rather than
@@ -227,6 +233,60 @@ class WorkingSetStorage(Protocol):
 
     async def set_threshold(self, investigation_id: str, tau: float) -> None: ...
 
+    async def is_ready(self, investigation_id: str) -> bool:
+        """Whether the case was checked against the durable record since this cache last lost
+        its data (Q4; the C2 clearing review's M1): the mark is a key beside the case's own, so
+        whatever empties the cache takes it too, and it holds the server run it was made in, so a
+        Valkey started from an older dump (an unclean stop, a restore, a failover) does not trust
+        the mark the dump held (the owner's R161)."""
+        ...
+
+    async def drop_checked(
+        self,
+        investigation_id: str,
+        token: str,
+        node_ids: Sequence[NodeId],
+        edge_ids: Sequence[EdgeId],
+    ) -> None:
+        """A check's removal of what the cache holds and the record does not (a dump's items, R161),
+        each step made only while the pending mark is the check's own (`CheckSuperseded` else)."""
+        ...
+
+    async def begin_ready(self, investigation_id: str) -> str | None:
+        """A check against the record begins: the pending mark taken, with a token of this check's
+        own, only if no check holds it (`None` when one does: the caller waits for that check's
+        mark, never takes the case from it; the C2 re-check's M3, round 2). The mark expires unless
+        kept (`keep_ready`), so a check whose Conduit stopped does not hold the case for ever."""
+        ...
+
+    async def keep_ready(self, investigation_id: str, token: str) -> bool:
+        """The pending mark's expiry renewed while its check runs, if still the check's own."""
+        ...
+
+    async def give_up_ready(self, investigation_id: str, token: str) -> None:
+        """A check that failed gives its pending mark back, if still its own, so the next call
+        need not wait for the mark to expire."""
+        ...
+
+    async def finish_ready(self, investigation_id: str, token: str) -> bool:
+        """The check ends: its pending mark becomes the case's ready mark, only if the mark is
+        still this check's own; `False` when the cache lost it meanwhile (the check runs again)."""
+        ...
+
+    async def write_checked(
+        self,
+        investigation_id: str,
+        token: str,
+        nodes: Sequence[Node],
+        edges: Sequence[Edge],
+        tau: float | None,
+    ) -> None:
+        """A rebuild's write (the items, then the links, then the threshold), each step made only
+        while the case's pending mark is still the check's own `token`: raises `CheckSuperseded`,
+        having written nothing more, once another check, a clear or a loss has taken it (the C2
+        re-check's M2), so a check superseded mid-rebuild never writes what it read before."""
+        ...
+
 
 def _node_key(investigation_id: str) -> str:
     return f"ws:{investigation_id}:nodes"
@@ -283,8 +343,108 @@ def _adjacency_key(investigation_id: str) -> str:
     return f"ws:{investigation_id}:adjacency"
 
 
+def _ready_key(investigation_id: str) -> str:
+    return f"ws:{investigation_id}:ready"
+
+
+def _ready_pending_key(investigation_id: str) -> str:
+    return f"ws:{investigation_id}:ready_pending"
+
+
+#: The pending mark becomes the ready mark only if it is still this check's own, in one step, and
+#: the ready mark holds the server run it was made in (`INFO server`'s `run_id`, read in the same
+#: step; empty when the server gives none, so never trusted), with no expiry (the owner's R161).
+_FINISH_READY = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  local info = redis.pcall('INFO', 'server')
+  local run = ''
+  if type(info) == 'string' then run = string.match(info, 'run_id:(%x+)') or '' end
+  redis.call('SET', KEYS[2], run)
+  redis.call('DEL', KEYS[1])
+  return 1
+end
+return 0
+"""
+
+#: Where a connection pool keeps the server run its newest connection found (R161).
+_RUN_ATTRIBUTE = "_ospreyflow_valkey_run_id"
+_RUN_ID = re.compile(r"run_id:([0-9a-f]+)")
+
+
+def _run_of(info: Any) -> str:
+    text = info.decode() if isinstance(info, bytes) else str(info)
+    found = _RUN_ID.search(text)
+    return found.group(1) if found else ""
+
+
+def _watch_the_server_run(client: Any) -> None:
+    """Each new connection of this client's pool reads the server's run once (`INFO server`),
+    before its first command, and keeps it on the pool: a restart, a restore or a failover is a new
+    run, met on the first new connection after it, with no `INFO` on any call (R161)."""
+    pool = getattr(client, "connection_pool", None)
+    if pool is None:
+        return
+    if pool.connection_kwargs.get("valkey_connect_func") is not None:
+        # Another hook is there already (the client sets the key to None by default): the run is
+        # then not watched, and `_server_run` gives none, so no mark is trusted (checked, never
+        # served from a dump).
+        setattr(pool, _RUN_ATTRIBUTE, "")
+        return
+
+    async def connected(connection: Any) -> None:
+        await connection.on_connect()
+        try:
+            await connection.send_command("INFO", "server")
+            run = _run_of(await connection.read_response())
+        except ResponseError:
+            run = ""  # a server that answers no INFO: no mark is trusted
+        setattr(pool, _RUN_ATTRIBUTE, run)
+
+    pool.connection_kwargs["valkey_connect_func"] = connected
+    # A connection the pool made before this store keeps the hook it was made with when it
+    # reconnects, so each is given this one too.
+    for held in (
+        *getattr(pool, "_available_connections", ()),
+        *getattr(pool, "_in_use_connections", ()),
+    ):
+        held.valkey_connect_func = connected
+
+
+#: The pending mark given back, only if it is still this check's own.
+_GIVE_UP_READY = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  redis.call('DEL', KEYS[1])
+end
+return 1
+"""
+
+#: The pending mark's expiry renewed, only while it is still this check's own.
+_KEEP_READY = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  redis.call('PEXPIRE', KEYS[1], ARGV[2])
+  return 1
+end
+return 0
+"""
+
+#: A rebuild's threshold, set only while the pending mark is still its check's own (one step).
+_SET_THRESHOLD_IF_CHECKING = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+  return 0
+end
+redis.call('SET', KEYS[2], ARGV[2])
+return 1
+"""
+
+_SUPERSEDED = "working set check superseded"
+
+
+class CheckSuperseded(Exception):  # noqa: N818 - says what happened, as `EdgeRewrite` does
+    """A check's write refused: the case's pending mark is no longer the check's own."""
+
+
 def _script_keys(investigation_id: str) -> list[str]:
-    """The thirteen keys every script takes, in the order `access_scripts.py` documents."""
+    """The fourteen keys every script takes, in the order `access_scripts.py` documents."""
     return [
         _node_key(investigation_id),
         _edge_key(investigation_id),
@@ -299,6 +459,7 @@ def _script_keys(investigation_id: str) -> list[str]:
         _seq_key(investigation_id),
         _deltas_key(investigation_id),
         _threshold_key(investigation_id),
+        _ready_pending_key(investigation_id),
     ]
 
 
@@ -380,9 +541,19 @@ class ValkeyWorkingSetStore:
         #: single script from, and what a test reads the chunk sizes from.
         self.script_runs: list[tuple[str, int, float]] = []
         self._scripts: dict[str, Any] = {}
+        #: How long a check's pending mark holds the case unless kept (`keep_ready`): a check whose
+        #: Conduit stopped mid-check releases it after this long (the C2 re-check's M3, round 2).
+        self.pending_ms = 15_000
+        _watch_the_server_run(client)
 
     async def _run_once(
-        self, name: str, source: str, investigation_id: str, args: list[Any], elements: int
+        self,
+        name: str,
+        source: str,
+        investigation_id: str,
+        args: list[Any],
+        elements: int,
+        token: str | None = None,
     ) -> Any:
         script = self._scripts.get(name)
         if script is None:
@@ -391,7 +562,7 @@ class ValkeyWorkingSetStore:
         reply = await _reply(
             script(
                 keys=_script_keys(investigation_id),
-                args=[IDLE_TTL_SECONDS, uuid.uuid4().hex, *args],
+                args=[_NO_TTL if token is None else token, uuid.uuid4().hex, *args],
             )
         )
         self.script_runs.append((name, elements, time.monotonic() - started))
@@ -400,24 +571,41 @@ class ValkeyWorkingSetStore:
         return reply
 
     async def _run(
-        self, name: str, source: str, investigation_id: str, args: list[Any], elements: int
+        self,
+        name: str,
+        source: str,
+        investigation_id: str,
+        args: list[Any],
+        elements: int,
+        token: str | None = None,
     ) -> Any:
         """One write script (`access_scripts.py`): the bodies, the counts, the entries and the
-        adjacency in one atomic step, the version counted up, every key's TTL refreshed, so that
+        adjacency in one atomic step, the version counted up, every key kept (no expiry), so that
         nothing follows it. A script that finds the index damaged stops and says so: the index is
-        rebuilt from the bodies, and the chunk runs again (once: a second refusal is raised)."""
+        rebuilt from the bodies, and the chunk runs again (once: a second refusal is raised).
+        With a check's `token`, a script whose check was superseded writes nothing and
+        `CheckSuperseded` is raised."""
         try:
-            return await self._run_once(name, source, investigation_id, args, elements)
+            return await self._run_once(name, source, investigation_id, args, elements, token)
         except ResponseError as error:
+            if _SUPERSEDED in str(error):
+                raise CheckSuperseded(investigation_id) from error
             if "access index damaged" not in str(error):
                 raise
             _log.warning(
                 "a write to %s found the access index damaged (%s)", investigation_id, error
             )
             await self._rebuild_access_index(investigation_id)
-            return await self._run_once(name, source, investigation_id, args, elements)
+            try:
+                return await self._run_once(name, source, investigation_id, args, elements, token)
+            except ResponseError as again:
+                if _SUPERSEDED in str(again):
+                    raise CheckSuperseded(investigation_id) from again
+                raise
 
     async def _touch_ttl(self, investigation_id: str) -> None:
+        """Every key of the case's set kept: any expiry removed (one an older Conduit set). A case's
+        items stay until removed (R96; spec 03 §4 as amended on 6 December 2026)."""
         pipe = self._client.pipeline()
         for key in (
             _node_key(investigation_id),
@@ -427,8 +615,45 @@ class ValkeyWorkingSetStore:
             _threshold_key(investigation_id),
             *_index_keys(investigation_id),
         ):
-            pipe.expire(key, IDLE_TTL_SECONDS)
+            pipe.persist(key)
         await _reply(pipe.execute())
+
+    async def keep_every_case(self) -> int:
+        """The Conduit's start: every working-set key (`ws:*`) an older Conduit gave the 24-hour
+        idle TTL loses it, so a case nobody writes to after the upgrade keeps its set (the
+        Preview's demo graph, 6 December 2026). Touches no other key. Returns how many keys it
+        looked at."""
+        seen = 0
+        pipe = self._client.pipeline()
+        async for raw in self._client.scan_iter(match="ws:*", count=500):
+            pipe.persist(raw)
+            seen += 1
+            if seen % 500 == 0:
+                await _reply(pipe.execute())
+                pipe = self._client.pipeline()
+        await _reply(pipe.execute())
+        return seen
+
+    async def keep_every_case_in_background(self, retry_seconds: float = 30.0) -> int:
+        """`keep_every_case`, run as the Conduit's start's background task (round 2, cause 2): the
+        start never waits on Valkey, so a Conduit comes up while Valkey is unreachable, as it did
+        before R96. Each failed sweep is logged and tried again after `retry_seconds`, until one
+        succeeds; the task is cancelled at shutdown. Persisting is idempotent, so a sweep cut short
+        and run again leaves the same keys. Returns how many keys the successful sweep looked at."""
+        while True:
+            try:
+                seen = await self.keep_every_case()
+            except (ValkeyError, OSError) as error:
+                _log.warning(
+                    "start-up could not clear old working-set expiries (Valkey: %s); "
+                    "trying again in %.0f s",
+                    error,
+                    retry_seconds,
+                )
+                await asyncio.sleep(retry_seconds)
+                continue
+            _log.info("start-up cleared old working-set expiries over %d key(s)", seen)
+            return seen
 
     async def source_fidelity_nodes(self, investigation_id: str) -> dict[NodeId, Node]:
         raw = await _reply(self._client.hgetall(_node_key(investigation_id)))
@@ -828,6 +1053,44 @@ class ValkeyWorkingSetStore:
         )
 
     async def add_nodes(self, investigation_id: str, nodes: Sequence[Node]) -> None:
+        await self._add_nodes(investigation_id, nodes, None)
+
+    async def add_edges(self, investigation_id: str, edges: Sequence[Edge]) -> None:
+        await self._add_edges(investigation_id, edges, None)
+
+    async def write_checked(
+        self,
+        investigation_id: str,
+        token: str,
+        nodes: Sequence[Node],
+        edges: Sequence[Edge],
+        tau: float | None,
+    ) -> None:
+        """Each chunk's script asks the pending mark in the same step as its write
+        (`access_scripts.py`), and so does the threshold's: a chunk written before another check
+        took the mark was written before that check read the cache, so it is that check's to see."""
+        await self._add_nodes(investigation_id, nodes, token)
+        await self._add_edges(investigation_id, edges, token)
+        if tau is None:
+            return
+        script = self._scripts.get("set_threshold_if_checking")
+        if script is None:
+            script = self._scripts["set_threshold_if_checking"] = self._client.register_script(
+                _SET_THRESHOLD_IF_CHECKING
+            )
+        done = await _reply(
+            script(
+                keys=[_ready_pending_key(investigation_id), _threshold_key(investigation_id)],
+                args=[token, str(tau)],
+            )
+        )
+        if not done:
+            raise CheckSuperseded(investigation_id)
+        await self._touch_ttl(investigation_id)
+
+    async def _add_nodes(
+        self, investigation_id: str, nodes: Sequence[Node], token: str | None
+    ) -> None:
         for chunk in _chunks(nodes):
             args: list[Any] = []
             for node in chunk:
@@ -838,9 +1101,11 @@ class ValkeyWorkingSetStore:
                     signature_id(signature),
                     encode_signature(signature),
                 ]
-            await self._run("add_nodes", ADD_NODES, investigation_id, args, len(chunk))
+            await self._run("add_nodes", ADD_NODES, investigation_id, args, len(chunk), token)
 
-    async def add_edges(self, investigation_id: str, edges: Sequence[Edge]) -> None:
+    async def _add_edges(
+        self, investigation_id: str, edges: Sequence[Edge], token: str | None
+    ) -> None:
         for chunk in _chunks(edges):
             args: list[Any] = []
             for edge in chunk:
@@ -853,7 +1118,7 @@ class ValkeyWorkingSetStore:
                     edge.source,
                     edge.target,
                 ]
-            await self._run("add_edges", ADD_EDGES, investigation_id, args, len(chunk))
+            await self._run("add_edges", ADD_EDGES, investigation_id, args, len(chunk), token)
 
     async def remove_nodes(self, investigation_id: str, node_ids: Sequence[NodeId]) -> None:
         for chunk in _chunks(node_ids):
@@ -954,8 +1219,84 @@ class ValkeyWorkingSetStore:
                 _deltas_key(investigation_id),
                 _threshold_key(investigation_id),
                 *_index_keys(investigation_id),
+                _ready_key(investigation_id),
+                _ready_pending_key(investigation_id),
             )
         )
+
+    async def _server_run(self) -> str:
+        """The server run this client's connections found (R161), read once if none has yet."""
+        pool = getattr(self._client, "connection_pool", None)
+        run = getattr(pool, _RUN_ATTRIBUTE, None)
+        if run is None:
+            try:
+                info = await _reply(self._client.info("server"))
+                run = str(info.get("run_id") or "") if isinstance(info, dict) else _run_of(info)
+            except ResponseError:
+                run = ""
+            if pool is not None:
+                setattr(pool, _RUN_ATTRIBUTE, run)
+        return str(run)
+
+    async def is_ready(self, investigation_id: str) -> bool:
+        """One `GET` (where an `EXISTS` was): the mark counts only if it holds the server's run."""
+        held = await _reply(self._client.get(_ready_key(investigation_id)))
+        run = await self._server_run()
+        if held is None or not run:
+            return False
+        return (held.decode() if isinstance(held, bytes) else str(held)) == run
+
+    async def drop_checked(
+        self,
+        investigation_id: str,
+        token: str,
+        node_ids: Sequence[NodeId],
+        edge_ids: Sequence[EdgeId],
+    ) -> None:
+        for chunk in _chunks(list(edge_ids)):
+            await self._run(
+                "remove_edges", REMOVE_EDGES, investigation_id, list(chunk), len(chunk), token
+            )
+        for chunk in _chunks(list(node_ids)):
+            await self._run(
+                "remove_nodes", REMOVE_NODES, investigation_id, list(chunk), len(chunk), token
+            )
+
+    async def begin_ready(self, investigation_id: str) -> str | None:
+        token = uuid.uuid4().hex
+        taken = await _reply(
+            self._client.set(
+                _ready_pending_key(investigation_id), token, nx=True, px=self.pending_ms
+            )
+        )
+        return token if taken else None
+
+    async def keep_ready(self, investigation_id: str, token: str) -> bool:
+        script = self._scripts.get("keep_ready")
+        if script is None:
+            script = self._scripts["keep_ready"] = self._client.register_script(_KEEP_READY)
+        kept = await _reply(
+            script(keys=[_ready_pending_key(investigation_id)], args=[token, self.pending_ms])
+        )
+        return bool(kept)
+
+    async def give_up_ready(self, investigation_id: str, token: str) -> None:
+        script = self._scripts.get("give_up_ready")
+        if script is None:
+            script = self._scripts["give_up_ready"] = self._client.register_script(_GIVE_UP_READY)
+        await _reply(script(keys=[_ready_pending_key(investigation_id)], args=[token]))
+
+    async def finish_ready(self, investigation_id: str, token: str) -> bool:
+        script = self._scripts.get("finish_ready")
+        if script is None:
+            script = self._scripts["finish_ready"] = self._client.register_script(_FINISH_READY)
+        done = await _reply(
+            script(
+                keys=[_ready_pending_key(investigation_id), _ready_key(investigation_id)],
+                args=[token],
+            )
+        )
+        return bool(done)
 
     async def get_threshold(self, investigation_id: str) -> float | None:
         value = await _reply(self._client.get(_threshold_key(investigation_id)))

@@ -35,11 +35,15 @@ export const OWNERSHIP_WORDS = {
   findLede:
     "Who ultimately owns or controls an organisation or an account in this case, and the due diligence on a person or an organisation. Nothing shown here is written to the graph.",
   // The React place's field, button and words for no match.
-  findLabel: "Organisation, account or person",
+  findLabel: "Name to look up",
   findHint: "Type at least 2 characters of its name.",
   findButton: "Find",
   matches: "Matching entities",
   noMatch: "Nothing by that name in this case.",
+  // REQ-040: the next step for a find that matches nothing: the case's own search, which looks at every kind of thing.
+  noMatchNext: "Search the whole case",
+  // REQ-044: what a person without the right to trace ownership was doing.
+  rightDoing: "trace who owns or controls an entity",
   // The route says when more matched than it sent (`SuggestResponse.more`): the page never shows the list as complete (rule 2).
   more: "More entities match than are shown here. Type more of the name to find fewer.",
   queryShort: "Type at least 2 characters of a name",

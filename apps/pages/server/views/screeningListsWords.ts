@@ -90,13 +90,15 @@ export function readManaged(value: unknown): { id: string; failure: string | nul
 }
 
 export const SCREENING_WORDS = {
-  title: "Ingest Studio · Screening lists",
+  title: "Load data · Screening lists",
   heading: "Screening lists",
   bannerTitle: "Success",
   intro: "Each list is imported once for the deployment. This dataset's rules and lookups read only the lists it subscribes to.",
   noLists: "No screening list is imported for this deployment yet.",
   caption: "Screening lists",
-  columns: ["List", "Template", "Version", "Entries", "Last import", "Refreshed", "This dataset"],
+  /** The scroll region's name (hand-off 024): what it does, not the table's caption again. */
+  region: "Screening lists, scrolls sideways",
+  columns: ["List", "Kind", "Template", "Version", "Entries", "Last import", "Refreshed", "This dataset"],
   manage: "Manage",
   noVersion: "none yet",
   byHand: "by hand",
@@ -109,7 +111,7 @@ export const SCREENING_WORDS = {
   nowReads: (name: string) => `This dataset now reads ${name}.`,
   noLongerReads: (name: string) => `This dataset no longer reads ${name}.`,
   noSuchList: "There is no deployment-wide list of that id.",
-  noDataset: "This case loads into no dataset, so it reads no screening list.",
+  noDataset: "No dataset is open, so there are no screening lists to show.",
   unreadable: "The screening lists could not be read. Try again in a few minutes.",
   managedUnreadable: "The lists' own import details could not be read just now, so a failed import is said without its words.",
   refusedWhat: "Reading the screening lists",

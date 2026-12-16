@@ -3,7 +3,7 @@
  * and 4; ADR-152 decisions 5, 6, 7 and 12; FUNCTIONS rows `studio-model-text` and `studio-model-proposals`). The route, and the
  * view model its template draws:
  *
- *   GET  /studio/model?case=<case>[&dataset=<dataset>]   the dataset's domain model: the draft's types and the live version's
+ *   GET  /studio/model?dataset=<dataset>   the dataset's domain model: the draft's types and the live version's
  *   POST /studio/model                                    one form each: `open` a draft, `save` it, `discard` it
  *
  * The path is under `/studio` because decision 7 sends the Studio's paths to this service on the default theme. It takes the
@@ -26,7 +26,7 @@
  *
  * **Make live, the GOV.UK tree's alone** (slice IS2b; scenario ML; the Default twin is owed for 0.7.5):
  *
- *   GET  /studio/model?case=<case>&view=make-live   the draft's impact, read before anything changes, and the Make live form
+ *   GET  /studio/model?dataset=<dataset>&view=make-live   the draft's impact, read before anything changes, and the Make live form
  *   POST /studio/model  action=make-live            `version` (the one read), and at a first Make live the owners
  *
  * The impact is read as the person (`GET …/model/impact`) and drawn in words: the versions, what changes, the pipelines that will
@@ -38,7 +38,7 @@
  *
  * **The version history, the GOV.UK tree's alone too** (slice IS2c1; scenario ML14 to ML21; ADR-152 X6):
  *
- *   GET  /studio/model?case=<case>&view=versions   the versions made live, newest first, as a GOV.UK table
+ *   GET  /studio/model?dataset=<dataset>&view=versions   the versions made live, newest first, as a GOV.UK table
  *   POST /studio/model  action=revert              `version`: the row's own, a draft opened as a copy of it
  *
  * Read as the person (`GET …/model/versions`, then `GET …/model` for an open draft). Each previous version's row has the form
@@ -47,7 +47,7 @@
  *
  * **The dataset's reference lists, the GOV.UK tree's alone too** (slice IS2c2; scenario ML22 to ML30; ADR-152 X6; O9 (a)):
  *
- *   GET  /studio/model?case=<case>&view=lists   the dataset's own lists as a GOV.UK table, its subscriptions named
+ *   GET  /studio/model?dataset=<dataset>&view=lists   the dataset's own lists as a GOV.UK table, its subscriptions named
  *   POST /studio/model  action=add-list         `name`, `key_column`: a list made with no Make live
  *   POST /studio/model  action=list-rows        `list`, `file`: the list given its rows from one of the dataset's own files
  *
@@ -66,8 +66,15 @@ import type { Frame } from "./studio.js";
 import { refusalWords } from "./views/studioWords.js";
 import { readImpact, readVersions } from "./views/modelImpact.js";
 import { LIVE_WORDS } from "./views/modelLiveWords.js";
+import { PANEL_WORDS, ontologyRead, packsTicked, panelsOf } from "./views/modelPanels.js";
+import type { OntologyRead, Panels } from "./views/modelPanels.js";
+import { MODEL_PAGE_WORDS, personWords } from "./views/modelPageWords.js";
+import { DIAGRAM_WORDS, diagramOf } from "./views/modelDiagram.js";
 import { MODEL_WORDS, PACK_FIELDS, packsFrom, pinsOf, readModel, revisionOf, storeWords, typeRows, versionOf, whenWords } from "./views/modelWords.js";
 import type { ModelRead, ModelVersion, TypeRow } from "./views/modelWords.js";
+import { modelYaml } from "./views/modelYaml.js";
+import { LINK_WORDS, POLE_CLASSES, TYPE_WORDS, emptyTypeForm, entityExtension, linkEnds, linkExtension, typeFormView, typedEntity, typedLink } from "./views/modelTypeWords.js";
+import type { TypeFormView } from "./views/modelTypeWords.js";
 
 declare module "express-session" {
   interface SessionData {
@@ -76,6 +83,10 @@ declare module "express-session" {
      * its next view of that dataset.
      */
     modelBanner?: { datasetId: string; words: string };
+    /** A step done for the person by Load data's *Do this step for me* (sol 017): said once, on the page they are sent to. */
+    stepNote?: { datasetId: string; words: string };
+    /** A pipeline made for the person by *Build the next pipeline for me* (sol 020): said once, on the pipeline's page. */
+    stepBuilt?: { datasetId: string; pipelineId: string; words: string; applied: { field: string; column: string; adapter: string; rate: number; ref: string }[] };
   }
 }
 
@@ -94,9 +105,13 @@ interface DraftView {
   mine: boolean;
   notYours: string;
   packs: { id: string; field: string; text: string; value: string }[];
+  /** The draft as YAML, read-only (batch 1, slice 6). */
+  yaml: string;
 }
 
 interface LiveView {
+  /** The live version as YAML, read-only (batch 1, slice 6). */
+  yaml: string;
   version: string;
   builtOn: string;
   caption: string;
@@ -108,7 +123,19 @@ export type ModelView =
   | { kind: "none" }
   | { kind: "refused" }
   | { kind: "unreadable" }
-  | { kind: "model"; draft: DraftView | null; live: LiveView | null; kept: KeptLine[] };
+  | {
+      kind: "model";
+      draft: DraftView | null;
+      live: LiveView | null;
+      kept: KeptLine[];
+      panels: Panels;
+      /** The live version's number, for the tag (`null`: none yet). */
+      liveNumber: number | null;
+      /** The dataset's own reference lists as the page names them (`GET …/reference-lists`, read as the person), `null` when that read did not work. */
+      lists: { name: string; line: string }[] | null;
+      /** The versions made live, newest first, one line each (`GET …/model/versions`, read as the person), `null` when that read did not work. */
+      history: string[] | null;
+    };
 
 /** One thing the person typed that no form on the page holds now (the draft is gone, or is another person's). */
 interface KeptLine {
@@ -120,6 +147,15 @@ interface Shown {
   status: number;
   /** What the Conduit answered, when it was a model. */
   read: ModelRead | undefined;
+  /** The entity types a new link may join (batch 1, R9), for the draft's holder; `null` where the deployment's were not read. */
+  ends?: { names: string[]; unread: boolean };
+}
+
+/** The deployment's entity types' names (`GET /v1/ontology`, as the person), or `null` for a read that did not work. */
+/** The deployment's ontology as the person reads it (`GET /v1/ontology`): the link form's ends and the panels' types; null when unread. */
+async function readOntology(conduit: Conduit): Promise<OntologyRead | null> {
+  const reply = await ask(conduit, { path: v1("ontology") });
+  return reply?.status === 200 ? ontologyRead(reply.json) : null;
 }
 
 // --------------------------------------------------------------------------------------------------------------- reading
@@ -135,6 +171,11 @@ async function ask(conduit: Conduit, call: Call): Promise<Reply | undefined> {
 }
 
 const modelPath = (datasetId: string): string => v1("datasets", datasetId, "model");
+
+/** The dataset's model as the frame read it for its strip on this GET (R102), else asked now: one read a page, never two. */
+async function modelReadOf(frame: Frame & { conduit: Conduit; datasetId: string }): Promise<{ status: number; json: unknown } | undefined> {
+  return frame.modelRead ?? (await ask(frame.conduit, { path: modelPath(frame.datasetId) }));
+}
 const draftPath = (datasetId: string): string => v1("datasets", datasetId, "model", "draft");
 
 function draftView(frame: Frame, draft: ModelVersion, typed: Record<string, string> | undefined): DraftView {
@@ -142,12 +183,13 @@ function draftView(frame: Frame, draft: ModelVersion, typed: Record<string, stri
   return {
     version: draft.version,
     revision: draft.revision ?? "",
-    held: MODEL_WORDS.held(draft.version, draft.created_by, whenWords(draft.created_at)),
+    held: MODEL_WORDS.held(draft.version, personWords(draft.created_by, frame.meId, draft.created_by_name) ?? MODEL_PAGE_WORDS.someone, whenWords(draft.created_at)),
     builtOn: MODEL_WORDS.builtOn(draft.packs),
     caption: MODEL_WORDS.draftCaption(frame.datasetName),
+    yaml: modelYaml(draft),
     rows: typeRows(draft.extensions),
     mine: frame.meId === null || draft.created_by === frame.meId,
-    notYours: MODEL_WORDS.notYours(draft.created_by),
+    notYours: MODEL_WORDS.notYours(personWords(draft.created_by, frame.meId, draft.created_by_name) ?? MODEL_PAGE_WORDS.someone),
     packs: PACK_FIELDS.map((pack) => ({
       id: pack.id,
       field: pack.field,
@@ -163,9 +205,10 @@ function keptLines(typed: Record<string, string>): KeptLine[] {
 
 function liveView(frame: Frame, live: ModelVersion): LiveView {
   return {
-    version: MODEL_WORDS.liveVersion(live.version, live.made_live_by ?? null, live.made_live_at ? whenWords(live.made_live_at) : null),
+    version: MODEL_WORDS.liveVersion(live.version, personWords(live.made_live_by ?? null, frame.meId, live.made_live_by_name), live.made_live_at ? whenWords(live.made_live_at) : null),
     builtOn: MODEL_WORDS.builtOn(live.packs),
     caption: MODEL_WORDS.liveCaption(frame.datasetName),
+    yaml: modelYaml(live),
     rows: typeRows(live.extensions),
   };
 }
@@ -176,17 +219,29 @@ function liveView(frame: Frame, live: ModelVersion): LiveView {
  * failing service, which says to try again and never draws an empty model.
  */
 async function showModel(frame: Frame, typed?: Record<string, string>): Promise<Shown> {
-  if (frame.caseId === null || frame.casesProblem !== null) return { view: { kind: "none" }, status: 200, read: undefined };
+  if (frame.datasetId === null || frame.datasetsProblem !== null) return { view: { kind: "none" }, status: 200, read: undefined };
   // A dataset asked for that no case of the person's loads into, a case that is not theirs or loads into none: one answer.
   if (frame.switchProblem !== null || frame.datasetId === null || frame.conduit === undefined) {
     return { view: { kind: "refused" }, status: 200, read: undefined };
   }
-  const reply = await ask(frame.conduit, { path: modelPath(frame.datasetId) });
+  const reply = await modelReadOf({ ...frame, conduit: frame.conduit, datasetId: frame.datasetId });
   if (reply !== undefined && reply.status >= 400 && reply.status < 500) return { view: { kind: "refused" }, status: 403, read: undefined };
   const read = reply?.status === 200 ? readModel(reply.json) : undefined;
   if (read === undefined) return { view: { kind: "unreadable" }, status: 502, read: undefined };
   const draft = read.draft === null ? null : draftView(frame, read.draft, typed);
+  // The deployment's ontology: the panels' types (batch 1, slice 15) and, for the draft's holder, the link form's ends (R9).
+  const ontology = await readOntology(frame.conduit);
+  const deployment = ontology === null ? null : ontology.entities.map((t) => t.name);
+  const ends = draft?.mine ? { names: linkEnds(deployment ?? [], read.draft), unread: deployment === null } : undefined;
+  const shownModel = read.draft ?? read.live;
+  // The Reference lists box and the Versions box read what the person's other two Model pages already read (the lists' and the versions'
+  // own routes, as the person): no route is new, and a read that does not work is said, never drawn as "none" (rule 2).
+  const ownReply = await ask(frame.conduit, { path: ownListsPath(frame.datasetId) });
+  const own = ownReply?.status === 200 ? readOwnLists(ownReply.json) : undefined;
+  const versionsReply = await ask(frame.conduit, { path: versionsPath(frame.datasetId) });
+  const versions = versionsReply?.status === 200 ? readVersions(versionsReply.json) : undefined;
   return {
+    ...(ends === undefined ? {} : { ends }),
     view: {
       kind: "model",
       draft,
@@ -194,41 +249,87 @@ async function showModel(frame: Frame, typed?: Record<string, string>): Promise<
       // What was typed is drawn back into the save form; where there is no form (no draft, or one that is not theirs) it is
       // listed, so a save that could not be made never loses what the person typed.
       kept: typed !== undefined && (draft === null || !draft.mine) ? keptLines(typed) : [],
+      panels: panelsOf(shownModel ?? { packs: {}, extensions: [], reference_lists: [] }, read.live, read.draft !== null, ontology),
+      liveNumber: read.live === null ? null : read.live.version,
+      lists: own === undefined ? null : own.map((l) => ({ name: l.name, line: MODEL_PAGE_WORDS.listLine(l.name, l.rows, l.version, l.used_by) })),
+      history:
+        versions === undefined
+          ? null
+          : versions.map((v) =>
+              MODEL_PAGE_WORDS.versionLine(v.version, v.state, v.made_live_at === null ? null : whenWords(v.made_live_at), LIVE_WORDS.holds(v.packs, v.extensions, v.reverted_from), personWords(v.made_live_by, frame.meId, v.made_live_by_name)),
+            ),
     },
     status: 200,
     read,
   };
 }
 
-function render(req: Request, res: Response, frame: Frame, shown: Shown, extra: { problem?: string | null; notice?: string | null; status?: number; madeLive?: string | null }): void {
+/**
+ * The diagram and its two controls (ADR-140 Amendment 29): drawn from the types the page already read, laid out in columns by kind or,
+ * with `organise=1` in the address, by link distance. `inspect=1` marks the draft's changed types (the page's script clears the marks
+ * after a few seconds; with no script they stay until the next load). Both are plain GET addresses, so each works with no script.
+ */
+function diagramContext(req: Request, frame: Frame, shown: Shown): Record<string, unknown> {
+  if (shown.view.kind !== "model" || frame.datasetId === null) return {};
+  const organised = one(req.query["organise"]) === "1";
+  const asked = one(req.query["inspect"]) === "1";
+  const inspect = asked && shown.view.panels.changes.length > 0;
+  const input = shown.view.panels.diagram;
+  const at = (extra: Record<string, string>): string => `/studio/model?${new URLSearchParams({ dataset: frame.datasetId as string, ...extra }).toString()}`;
+  return {
+    diagramWords: DIAGRAM_WORDS,
+    diagram: input === null ? null : diagramOf(input, organised),
+    diagramState: {
+      organised,
+      inspect,
+      nothingToMark: asked && !inspect,
+      organiseHref: `${at({ organise: organised ? "0" : "1" })}#model-diagram`,
+      inspectHref: `${at({ inspect: "1", ...(organised ? { organise: "1" } : {}) })}#model-diagram`,
+    },
+  };
+}
+
+function render(req: Request, res: Response, frame: Frame, shown: Shown, extra: { problem?: string | null; notice?: string | null; status?: number; madeLive?: string | null; addType?: TypeFormView; addLink?: TypeFormView }): void {
   // The frame's own note about a pipelines read that did not work belongs to the pipelines' pages; this page says what it read.
   frame.pipelinesProblem = null;
   res.status(shown.view.kind === "model" ? (extra.status ?? shown.status) : shown.status).render(
     "studio/model",
     context(req, frame, {
       title: MODEL_WORDS.title,
+      // The page's one heading, its h1: "Domain model for ‹dataset›" (the owner, 13 December 2026: the frame's "Domain model" over it went).
+      heading: MODEL_PAGE_WORDS.heading(frame.datasetName),
+      // The breadcrumb ends "› Domain model" (the prototype's screen).
+      whereHere: MODEL_PAGE_WORDS.where,
       mv: shown.view,
+      ...diagramContext(req, frame, shown),
+      pageWords: MODEL_PAGE_WORDS,
       modelWords: MODEL_WORDS,
       liveWords: LIVE_WORDS,
-      makeLiveHref: frame.caseId === null ? null : `/studio/model?${new URLSearchParams({ case: frame.caseId, view: "make-live" }).toString()}`,
-      versionsHref: frame.caseId === null ? null : `/studio/model?${new URLSearchParams({ case: frame.caseId, view: "versions" }).toString()}`,
-      listsHref: frame.caseId === null ? null : listsHref(frame.caseId),
+      panelWords: PANEL_WORDS,
+      makeLiveHref: frame.datasetId === null ? null : `/studio/model?${new URLSearchParams({ dataset: frame.datasetId, view: "make-live" }).toString()}`,
+      versionsHref: frame.datasetId === null ? null : `/studio/model?${new URLSearchParams({ dataset: frame.datasetId, view: "versions" }).toString()}`,
+      listsHref: frame.datasetId === null ? null : listsHref(frame.datasetId),
       // Make live is the GOV.UK tree's alone: the Default tree's template draws none of it.
       offerMakeLive: onGovuk(req),
       madeLive: extra.madeLive ?? null,
       problem: extra.problem ?? null,
       notice: extra.notice ?? null,
+      // Adding a type is the GOV.UK tree's alone (batch 1, slice 1): the Default tree's template draws none of it.
+      addType: onGovuk(req) ? (extra.addType ?? emptyTypeForm()) : null,
+      typeWords: TYPE_WORDS,
+      poleClasses: POLE_CLASSES,
+      addLink: onGovuk(req) ? (extra.addLink ?? typeFormView({}, [])) : null,
+      linkWords: LINK_WORDS,
+      linkEnds: shown.ends ?? { names: [], unread: false },
     }),
   );
 }
 
 async function modelGet(req: Request, res: Response): Promise<void> {
-  const wanted = one(req.query["dataset"]);
   const frame = await loadFrame(req, res, {
     path: "/studio/model",
     place: "model",
-    caseId: one(req.query["case"]),
-    ...(wanted === undefined ? {} : { wantsDataset: wanted }),
+    dataset: one(req.query["dataset"]),
   });
   if (frame === "sent") return;
   if (onGovuk(req) && one(req.query["view"]) === "make-live") {
@@ -296,7 +397,7 @@ const refusedWords = (status: number): string => (status === 401 ? refusalWords(
 
 /** The impact and the draft, read as the person, and what the page draws of them. */
 async function makeLiveView(frame: Frame, over: MakeLiveOver): Promise<{ view: MakeLiveView; status: number }> {
-  if (frame.caseId === null || frame.casesProblem !== null) return { view: { kind: "none" }, status: 200 };
+  if (frame.datasetId === null || frame.datasetsProblem !== null) return { view: { kind: "none" }, status: 200 };
   if (frame.switchProblem !== null || frame.datasetId === null || frame.conduit === undefined) {
     return { view: { kind: "refused", words: MODEL_WORDS.refused }, status: 403 };
   }
@@ -306,7 +407,7 @@ async function makeLiveView(frame: Frame, over: MakeLiveOver): Promise<{ view: M
   const impact = reply?.status === 200 ? readImpact(reply.json) : undefined;
   if (impact === undefined) return { view: { kind: "unreadable" }, status: 502 };
   // The draft itself, for whose it is and whether this is the dataset's first Make live (no live version yet).
-  const modelReply = await ask(frame.conduit, { path: modelPath(frame.datasetId) });
+  const modelReply = await modelReadOf({ ...frame, conduit: frame.conduit, datasetId: frame.datasetId });
   if (modelReply !== undefined && [401, 403, 404].includes(modelReply.status)) {
     return { view: { kind: "refused", words: refusedWords(modelReply.status) }, status: modelReply.status };
   }
@@ -319,7 +420,7 @@ async function makeLiveView(frame: Frame, over: MakeLiveOver): Promise<{ view: M
       kind: "impact",
       heading: LIVE_WORDS.heading(version),
       versions: LIVE_WORDS.versions(version, impact.live_version),
-      whose: LIVE_WORDS.whose(read.draft.version, read.draft.created_by, whenWords(read.draft.created_at)),
+      whose: LIVE_WORDS.whose(read.draft.version, personWords(read.draft.created_by, frame.meId, read.draft.created_by_name) ?? MODEL_PAGE_WORDS.someone, whenWords(read.draft.created_at)),
       changes: LIVE_WORDS.changes(impact),
       pipelines: impact.pipelines.map((p) => ({ label: p.label, writes: p.writes.join(", "), what: LIVE_WORDS.whatHappens(LIVE_WORDS.flagReason(version, p.writes)) })),
       cases: impact.cases.map((c) => LIVE_WORDS.caseName(c.name)),
@@ -340,7 +441,7 @@ async function showMakeLive(req: Request, res: Response, frame: Frame, over: Mak
   frame.pipelinesProblem = null;
   const shown = await makeLiveView(frame, over);
   const status = shown.view.kind === "impact" || shown.view.kind === "nodraft" ? (over.status ?? shown.status) : shown.status;
-  const caseId = frame.caseId;
+  const datasetId = frame.datasetId;
   res.status(status).render(
     "studio/model-make-live",
     context(req, frame, {
@@ -348,7 +449,7 @@ async function showMakeLive(req: Request, res: Response, frame: Frame, over: Mak
       lv: shown.view,
       liveWords: LIVE_WORDS,
       problem: shown.view.kind === "refused" ? null : (over.problem ?? null),
-      back: caseId === null ? null : `/studio/model?${new URLSearchParams({ case: caseId }).toString()}`,
+      back: datasetId === null ? null : `/studio/model?${new URLSearchParams({ dataset: datasetId }).toString()}`,
     }),
   );
 }
@@ -361,7 +462,6 @@ function ownersOf(fields: Record<string, string>, meId: string | null): Owners {
 async function makeLivePost(req: Request, res: Response, frame: Frame, fields: Record<string, string>): Promise<void> {
   const conduit = frame.conduit as Conduit;
   const datasetId = frame.datasetId as string;
-  const caseId = frame.caseId as string;
   const version = versionOf(fields["version"]);
   if (version === undefined) {
     await showMakeLive(req, res, frame, { status: 400, problem: MODEL_WORDS.notUnderstood });
@@ -381,14 +481,14 @@ async function makeLivePost(req: Request, res: Response, frame: Frame, fields: R
     const live = typeof said?.live?.version === "number" ? said.live.version : version;
     const flagged = Array.isArray(said?.flagged) ? said.flagged.length : 0;
     req.session.modelBanner = { datasetId, words: LIVE_WORDS.banner(live, flagged) };
-    res.redirect(303, `/studio/model?${new URLSearchParams({ case: caseId }).toString()}`);
+    res.redirect(303, `/studio/model?${new URLSearchParams({ dataset: datasetId }).toString()}`);
     return;
   }
   if (reply !== undefined && [401, 403, 404].includes(reply.status)) {
     // The right or the dataset's gate: one sentence, and nothing of the impact.
     res.status(reply.status).render(
       "studio/model-make-live",
-      context(req, frame, { title: MODEL_WORDS.title, lv: { kind: "refused", words: refusedWords(reply.status) }, liveWords: LIVE_WORDS, problem: null, back: `/studio/model?${new URLSearchParams({ case: caseId }).toString()}` }),
+      context(req, frame, { title: MODEL_WORDS.title, lv: { kind: "refused", words: refusedWords(reply.status) }, liveWords: LIVE_WORDS, problem: null, back: `/studio/model?${new URLSearchParams({ dataset: datasetId }).toString()}` }),
     );
     return;
   }
@@ -433,7 +533,7 @@ const revertPath = (datasetId: string): string => v1("datasets", datasetId, "mod
 
 /** The versions and the open draft, read as the person (slice IS2c1), and what the page draws of them. */
 async function versionsView(frame: Frame, readOnly: boolean): Promise<{ view: VersionsView; status: number }> {
-  if (frame.caseId === null || frame.casesProblem !== null) return { view: { kind: "none" }, status: 200 };
+  if (frame.datasetId === null || frame.datasetsProblem !== null) return { view: { kind: "none" }, status: 200 };
   if (frame.switchProblem !== null || frame.datasetId === null || frame.conduit === undefined) {
     return { view: { kind: "refused", words: MODEL_WORDS.refused }, status: 403 };
   }
@@ -441,7 +541,7 @@ async function versionsView(frame: Frame, readOnly: boolean): Promise<{ view: Ve
   if (reply !== undefined && [401, 403, 404].includes(reply.status)) return { view: { kind: "refused", words: refusedWords(reply.status) }, status: reply.status };
   const versions = reply?.status === 200 ? readVersions(reply.json) : undefined;
   if (versions === undefined) return { view: { kind: "unreadable" }, status: 502 };
-  const modelReply = await ask(frame.conduit, { path: modelPath(frame.datasetId) });
+  const modelReply = await modelReadOf({ ...frame, conduit: frame.conduit, datasetId: frame.datasetId });
   if (modelReply !== undefined && [401, 403, 404].includes(modelReply.status)) {
     return { view: { kind: "refused", words: refusedWords(modelReply.status) }, status: modelReply.status };
   }
@@ -453,7 +553,7 @@ async function versionsView(frame: Frame, readOnly: boolean): Promise<{ view: Ve
       rows: versions.map((v) => ({
         name: LIVE_WORDS.versionName(v.version),
         state: LIVE_WORDS.stateWords(v.state),
-        by: v.made_live_by ?? "",
+        by: personWords(v.made_live_by, frame.meId, v.made_live_by_name) ?? "",
         when: v.made_live_at === null ? "" : whenWords(v.made_live_at),
         holds: LIVE_WORDS.holds(v.packs, v.extensions, v.reverted_from),
         version: v.version,
@@ -470,7 +570,7 @@ async function showVersions(req: Request, res: Response, frame: Frame, over: { p
   frame.pipelinesProblem = null;
   const shown = await versionsView(frame, over.readOnly === true);
   const status = shown.view.kind === "versions" ? (over.status ?? shown.status) : shown.status;
-  const caseId = frame.caseId;
+  const datasetId = frame.datasetId;
   res.status(status).render(
     "studio/model-versions",
     context(req, frame, {
@@ -478,7 +578,7 @@ async function showVersions(req: Request, res: Response, frame: Frame, over: { p
       vv: shown.view,
       liveWords: LIVE_WORDS,
       problem: shown.view.kind === "refused" ? null : (over.problem ?? null),
-      back: caseId === null ? null : `/studio/model?${new URLSearchParams({ case: caseId }).toString()}`,
+      back: datasetId === null ? null : `/studio/model?${new URLSearchParams({ dataset: datasetId }).toString()}`,
     }),
   );
 }
@@ -486,7 +586,6 @@ async function showVersions(req: Request, res: Response, frame: Frame, over: { p
 async function revertPost(req: Request, res: Response, frame: Frame, fields: Record<string, string>): Promise<void> {
   const conduit = frame.conduit as Conduit;
   const datasetId = frame.datasetId as string;
-  const caseId = frame.caseId as string;
   // The row's own version, as its form carries it: never one the page picks.
   const version = versionOf(fields["version"]);
   if (version === undefined) {
@@ -498,13 +597,13 @@ async function revertPost(req: Request, res: Response, frame: Frame, fields: Rec
   if (reply?.status === 201 || reply?.status === 200) {
     const draft = typeof said?.version === "number" ? said.version : null;
     req.session.modelBanner = { datasetId, words: LIVE_WORDS.reverted(version, draft) };
-    res.redirect(303, `/studio/model?${new URLSearchParams({ case: caseId }).toString()}`);
+    res.redirect(303, `/studio/model?${new URLSearchParams({ dataset: datasetId }).toString()}`);
     return;
   }
   if (reply !== undefined && [401, 403, 404].includes(reply.status)) {
     res.status(reply.status).render(
       "studio/model-versions",
-      context(req, frame, { title: MODEL_WORDS.title, vv: { kind: "refused", words: refusedWords(reply.status) }, liveWords: LIVE_WORDS, problem: null, back: `/studio/model?${new URLSearchParams({ case: caseId }).toString()}` }),
+      context(req, frame, { title: MODEL_WORDS.title, vv: { kind: "refused", words: refusedWords(reply.status) }, liveWords: LIVE_WORDS, problem: null, back: `/studio/model?${new URLSearchParams({ dataset: datasetId }).toString()}` }),
     );
     return;
   }
@@ -526,7 +625,10 @@ interface ListRow {
   id: string;
   name: string;
   key: string;
-  version: string;
+  /** R125's columns, in words: the rows kept, the pipelines that look it up (or withheld), when it was last given rows. */
+  rowCount: string;
+  usedBy: string;
+  changed: string;
   /** No rows kept yet: its first import sends its name and key column. */
   first: boolean;
 }
@@ -547,6 +649,8 @@ export type ListsView =
       typed: { name: string; key: string };
       readOnly: boolean;
       banner: string | null;
+      /** izi 061: the add form is behind one button (`&add=1`, a page of its own), as the prototype's; a refused add keeps it open. */
+      adding: boolean;
     };
 
 interface OwnListRead {
@@ -554,13 +658,17 @@ interface OwnListRead {
   name: string;
   key_column: string | null;
   version: number | null;
+  /** R125: the version's rows and when it was kept (none before its first rows), and the pipelines that look it up, `null` withheld. */
+  rows: number | null;
+  changed_at: string | null;
+  used_by: string[] | null;
 }
 
 const ownListsPath = (datasetId: string): string => v1("datasets", datasetId, "reference-lists");
 const offeredPath = (datasetId: string): string => v1("datasets", datasetId, "reference-lists", "offered");
 const filesPath = (datasetId: string): string => v1("datasets", datasetId, "source-files");
 const importPath = (datasetId: string, listId: string): string => v1("datasets", datasetId, "reference-lists", listId, "import");
-const listsHref = (caseId: string): string => `/studio/model?${new URLSearchParams({ case: caseId, view: "lists" }).toString()}`;
+const listsHref = (datasetId: string): string => `/studio/model?${new URLSearchParams({ dataset: datasetId, view: "lists" }).toString()}`;
 
 /** `GET …/reference-lists` read whole, or `undefined` (rule 2). */
 function readOwnLists(json: unknown): OwnListRead[] | undefined {
@@ -571,8 +679,18 @@ function readOwnLists(json: unknown): OwnListRead[] | undefined {
     if (r === null || typeof r !== "object" || typeof r["id"] !== "string" || typeof r["name"] !== "string") return undefined;
     const key = r["key_column"];
     const version = r["version"];
+    const rows = r["rows"];
+    const changed = r["changed_at"];
+    const usedBy = r["used_by"];
     if ((key !== null && key !== undefined && typeof key !== "string") || (version !== null && version !== undefined && typeof version !== "number")) return undefined;
-    out.push({ id: r["id"], name: r["name"], key_column: typeof key === "string" ? key : null, version: typeof version === "number" ? version : null });
+    if ((rows !== null && rows !== undefined && typeof rows !== "number") || (changed !== null && changed !== undefined && typeof changed !== "string")) return undefined;
+    if (usedBy !== null && usedBy !== undefined && (!Array.isArray(usedBy) || !usedBy.every((u) => typeof u === "string"))) return undefined;
+    out.push({
+      id: r["id"], name: r["name"], key_column: typeof key === "string" ? key : null, version: typeof version === "number" ? version : null,
+      rows: typeof rows === "number" ? rows : null, changed_at: typeof changed === "string" ? changed : null,
+      // Absent or null is withheld: never drawn as "no pipeline" (rule 3).
+      used_by: Array.isArray(usedBy) ? (usedBy as string[]) : null,
+    });
   }
   return out;
 }
@@ -610,7 +728,7 @@ interface ListsOver {
 }
 
 async function listsView(req: Request, frame: Frame, over: ListsOver): Promise<{ view: ListsView; status: number }> {
-  if (frame.caseId === null || frame.casesProblem !== null) return { view: { kind: "none" }, status: 200 };
+  if (frame.datasetId === null || frame.datasetsProblem !== null) return { view: { kind: "none" }, status: 200 };
   if (frame.switchProblem !== null || frame.datasetId === null || frame.conduit === undefined) {
     return { view: { kind: "refused", words: MODEL_WORDS.refused }, status: 403 };
   }
@@ -633,13 +751,22 @@ async function listsView(req: Request, frame: Frame, over: ListsOver): Promise<{
   return {
     view: {
       kind: "lists",
-      rows: own.map((l) => ({ id: l.id, name: l.name, key: l.key_column ?? "", version: l.version === null ? LIVE_WORDS.noRows : LIVE_WORDS.versionName(l.version), first: l.version === null })),
+      rows: own.map((l) => ({
+        id: l.id,
+        name: l.name,
+        key: l.key_column ?? "",
+        rowCount: l.version === null || l.rows === null ? LIVE_WORDS.noRows : String(l.rows),
+        usedBy: l.used_by === null ? LIVE_WORDS.usedByWithheld : LIVE_WORDS.usedBy(l.used_by),
+        changed: l.changed_at === null ? LIVE_WORDS.notChanged : LIVE_WORDS.changedOn(l.changed_at),
+        first: l.version === null,
+      })),
       subscribed: subscribed ?? null,
       subscribedNote,
       files: files === undefined || files.length === 0 ? null : files.map((f) => f.name),
       filesNote,
       typed: over.typed ?? { name: "", key: "" },
       readOnly: over.readOnly === true,
+      adding: over.typed !== undefined || req.query["add"] === "1",
       banner: held !== undefined && held.datasetId === frame.datasetId ? held.words : null,
     },
     status: 200,
@@ -650,24 +777,24 @@ async function showLists(req: Request, res: Response, frame: Frame, over: ListsO
   frame.pipelinesProblem = null;
   const shown = await listsView(req, frame, over);
   const status = shown.view.kind === "lists" ? (over.status ?? shown.status) : shown.status;
-  const caseId = frame.caseId;
+  const datasetId = frame.datasetId;
   res.status(status).render(
     "studio/model-reference-lists",
     context(req, frame, {
-      title: MODEL_WORDS.title,
+      title: LIVE_WORDS.listsTitle,
       rv: shown.view,
       liveWords: LIVE_WORDS,
       problem: shown.view.kind === "refused" ? null : (over.problem ?? null),
-      back: caseId === null ? null : `/studio/model?${new URLSearchParams({ case: caseId }).toString()}`,
+      back: datasetId === null ? null : `/studio/model?${new URLSearchParams({ dataset: datasetId }).toString()}`,
     }),
   );
 }
 
 function listsRefused(req: Request, res: Response, frame: Frame, status: number): void {
-  const caseId = frame.caseId as string;
+  const datasetId = frame.datasetId as string;
   res.status(status).render(
     "studio/model-reference-lists",
-    context(req, frame, { title: MODEL_WORDS.title, rv: { kind: "refused", words: refusedWords(status) }, liveWords: LIVE_WORDS, problem: null, back: `/studio/model?${new URLSearchParams({ case: caseId }).toString()}` }),
+    context(req, frame, { title: LIVE_WORDS.listsTitle, rv: { kind: "refused", words: refusedWords(status) }, liveWords: LIVE_WORDS, problem: null, back: `/studio/model?${new URLSearchParams({ dataset: datasetId }).toString()}` }),
   );
 }
 
@@ -690,7 +817,7 @@ async function addListPost(req: Request, res: Response, frame: Frame, fields: Re
   if (reply?.status === 201 || reply?.status === 200) {
     const made = (reply.json as { name?: unknown } | undefined)?.name;
     req.session.modelBanner = { datasetId, words: LIVE_WORDS.added(typeof made === "string" ? made : typed.name) };
-    res.redirect(303, listsHref(frame.caseId as string));
+    res.redirect(303, listsHref(frame.datasetId as string));
     return;
   }
   await listsRefusal(req, res, frame, reply, typed);
@@ -735,7 +862,7 @@ async function listRowsPost(req: Request, res: Response, frame: Frame, fields: R
   if (reply?.status === 200) {
     const words = (reply.json as { words?: unknown } | undefined)?.words;
     req.session.modelBanner = { datasetId, words: typeof words === "string" ? words : LIVE_WORDS.rowsGiven };
-    res.redirect(303, listsHref(frame.caseId as string));
+    res.redirect(303, listsHref(frame.datasetId as string));
     return;
   }
   await listsRefusal(req, res, frame, reply, undefined);
@@ -815,13 +942,17 @@ interface Finish {
   problem?: string | ((fresh: ModelRead | undefined) => string | null);
   notice?: string;
   typed?: Record<string, string>;
+  /** The add-type form as it is drawn again: what was typed and each field's message. */
+  addType?: TypeFormView;
+  /** The add-link form, the same. */
+  addLink?: TypeFormView;
 }
 
 /** Draws the page after a write: the model as it now is, with what the write said and, when it kept them, what was typed. */
 async function finish(req: Request, res: Response, frame: Frame, over: Finish): Promise<void> {
   const shown = await showModel(frame, over.typed);
   const problem = typeof over.problem === "function" ? over.problem(shown.read) : (over.problem ?? null);
-  render(req, res, frame, shown, { problem, notice: over.notice ?? null, ...(over.status === undefined ? {} : { status: over.status }) });
+  render(req, res, frame, shown, { problem, notice: over.notice ?? null, ...(over.status === undefined ? {} : { status: over.status }), ...(over.addType === undefined ? {} : { addType: over.addType }), ...(over.addLink === undefined ? {} : { addLink: over.addLink }) });
 }
 
 /** The page for a request the Conduit refused as a right not held or a dataset it does not open: one sentence, no model. */
@@ -831,13 +962,13 @@ function refused(req: Request, res: Response, frame: Frame): void {
 
 async function modelPost(req: Request, res: Response): Promise<void> {
   const fields = fieldsOf(req);
-  const frame = await loadFrame(req, res, { path: "/studio/model", place: "model", caseId: fields["case"] });
+  const frame = await loadFrame(req, res, { path: "/studio/model", place: "model", dataset: fields["dataset"] });
   if (frame === "sent") return;
-  if (frame.caseId === null) {
+  if (frame.datasetId === null) {
     res.status(422).render("studio/model", context(req, frame, { title: MODEL_WORDS.title, mv: { kind: "none" }, modelWords: MODEL_WORDS, problem: null, notice: null, refusal: MODEL_WORDS.notUnderstood }));
     return;
   }
-  if (frame.casesProblem !== null) {
+  if (frame.datasetsProblem !== null) {
     render(req, res, frame, { view: { kind: "none" }, status: 502, read: undefined }, {});
     return;
   }
@@ -862,6 +993,36 @@ async function modelPost(req: Request, res: Response): Promise<void> {
   if (fields["action"] === "list-rows" && onGovuk(req)) {
     await listRowsPost(req, res, frame, fields);
     return;
+  }
+  if (fields["action"] === "add-entity-type" && onGovuk(req)) {
+    await addEntityPost(req, res, frame, fields, conduit, datasetId);
+    return;
+  }
+  if (fields["action"] === "add-link-type" && onGovuk(req)) {
+    await addLinkPost(req, res, frame, fields, conduit, datasetId);
+    return;
+  }
+  if (fields["action"] === "save-starting-point" && onGovuk(req)) {
+    // The starting point's tick boxes (batch 1, slice 15): each ticked pack at its pin, or at the version the deployment carries;
+    // then the save it always was, with the same version, revision and the draft's own types and lists.
+    const ticked = ([] as unknown[]).concat((req.body as { packs?: unknown } | undefined)?.packs ?? []).filter((p): p is string => typeof p === "string");
+    const [current, ontology] = await Promise.all([ask(conduit, { path: modelPath(datasetId) }), readOntology(conduit)]);
+    if (outcomeOf(current) === "refused") {
+      refused(req, res, frame);
+      return;
+    }
+    const pins = (outcomeOf(current) === "ok" ? readModel(current?.json) : undefined)?.draft?.packs ?? {};
+    if (ontology === null) {
+      await finish(req, res, frame, { status: 502, problem: PANEL_WORDS.ontologyUnread });
+      return;
+    }
+    const chosen = packsTicked(ticked, pins, ontology);
+    if ("problem" in chosen) {
+      await finish(req, res, frame, { status: 422, problem: chosen.problem });
+      return;
+    }
+    for (const pack of PACK_FIELDS) fields[pack.field] = chosen.packs[pack.name] === undefined ? "" : String(chosen.packs[pack.name]);
+    fields["action"] = "save";
   }
   const action = ACTIONS.find((a) => a === fields["action"]) as Action | undefined;
   if (action === undefined) {
@@ -945,12 +1106,119 @@ async function modelPost(req: Request, res: Response): Promise<void> {
   else await finish(req, res, frame, { status: 502, problem: MODEL_WORDS.saveFailed, typed });
 }
 
+/**
+ * Adds an entity type to the draft (batch 1, slice 1): the draft read again as the person, the type checked at its fields, then the
+ * draft saved with it, the version and revision the person's copy was read at, and the rest of the draft as the Conduit has it. The
+ * page decides nothing for the Conduit: what it refuses is said in its words, and what was typed stays in the form.
+ */
+async function addEntityPost(req: Request, res: Response, frame: Frame, fields: Record<string, string>, conduit: Conduit, datasetId: string): Promise<void> {
+  const typed = typedEntity(fields);
+  const kept = typeFormView(typed, []);
+  const expected = versionOf(fields["expected_version"]);
+  const revision = revisionOf(fields["expected_revision"]);
+  if (expected === undefined || revision === undefined) {
+    await finish(req, res, frame, { status: 400, problem: MODEL_WORDS.notUnderstood, addType: kept });
+    return;
+  }
+  const current = await ask(conduit, { path: modelPath(datasetId) });
+  const before = outcomeOf(current);
+  if (before === "refused") {
+    refused(req, res, frame);
+    return;
+  }
+  const read = before === "ok" ? readModel(current?.json) : undefined;
+  if (read === undefined) {
+    await finish(req, res, frame, { status: 502, problem: MODEL_WORDS.saveFailed, addType: kept });
+    return;
+  }
+  if (read.draft === null) {
+    await finish(req, res, frame, { status: 409, problem: conflictWords("saved", expected, revision, undefined), addType: kept });
+    return;
+  }
+  const made = entityExtension(typed, read.draft);
+  if ("errors" in made) {
+    await finish(req, res, frame, { status: 422, addType: typeFormView(typed, made.errors) });
+    return;
+  }
+  const reply = await ask(conduit, {
+    method: "PUT",
+    path: draftPath(datasetId),
+    json: {
+      packs: read.draft.packs,
+      extensions: [...read.draft.extensions, made.extension],
+      reference_lists: read.draft.reference_lists,
+      expected_version: expected,
+      expected_revision: revision,
+    },
+  });
+  const outcome = outcomeOf(reply);
+  if (outcome === "ok") {
+    const saved = (reply?.json as { version?: unknown } | undefined)?.version;
+    await finish(req, res, frame, { notice: TYPE_WORDS.added(made.extension.name, typeof saved === "number" ? saved : expected) });
+  } else if (outcome === "refused") refused(req, res, frame);
+  else if (outcome === "ended") await finish(req, res, frame, { status: 401, problem: refusalWords(401, undefined, ""), addType: kept });
+  else if (outcome === "conflict") await finish(req, res, frame, { status: 409, problem: conflictWords("saved", expected, revision, reply?.json), addType: kept });
+  else if (outcome === "other") await finish(req, res, frame, { status: reply?.status ?? 400, problem: MODEL_WORDS.refusedWith("The draft", reply?.status ?? 400), addType: kept });
+  else await finish(req, res, frame, { status: 502, problem: MODEL_WORDS.saveFailed, addType: kept });
+}
+
+/**
+ * Adds a link type, with its two ends, to the draft (batch 1, slice 1; ruling R9): as an entity type is added. The ends are checked
+ * by the store (an end that is no entity type of the deployment or the draft is refused in its words); the page checks only that
+ * each field was given and that the name is not already in the draft.
+ */
+async function addLinkPost(req: Request, res: Response, frame: Frame, fields: Record<string, string>, conduit: Conduit, datasetId: string): Promise<void> {
+  const typed = typedLink(fields);
+  const kept = typeFormView(typed, []);
+  const expected = versionOf(fields["expected_version"]);
+  const revision = revisionOf(fields["expected_revision"]);
+  if (expected === undefined || revision === undefined) {
+    await finish(req, res, frame, { status: 400, problem: MODEL_WORDS.notUnderstood, addLink: kept });
+    return;
+  }
+  const current = await ask(conduit, { path: modelPath(datasetId) });
+  const before = outcomeOf(current);
+  if (before === "refused") {
+    refused(req, res, frame);
+    return;
+  }
+  const read = before === "ok" ? readModel(current?.json) : undefined;
+  if (read === undefined) {
+    await finish(req, res, frame, { status: 502, problem: MODEL_WORDS.saveFailed, addLink: kept });
+    return;
+  }
+  if (read.draft === null) {
+    await finish(req, res, frame, { status: 409, problem: conflictWords("saved", expected, revision, undefined), addLink: kept });
+    return;
+  }
+  const made = linkExtension(typed, read.draft);
+  if ("errors" in made) {
+    await finish(req, res, frame, { status: 422, addLink: typeFormView(typed, made.errors) });
+    return;
+  }
+  const reply = await ask(conduit, {
+    method: "PUT",
+    path: draftPath(datasetId),
+    json: { packs: read.draft.packs, extensions: [...read.draft.extensions, made.extension], reference_lists: read.draft.reference_lists, expected_version: expected, expected_revision: revision },
+  });
+  const outcome = outcomeOf(reply);
+  if (outcome === "ok") {
+    const saved = (reply?.json as { version?: unknown } | undefined)?.version;
+    const link = made.extension as { name: string; from_type?: string; to_type?: string };
+    await finish(req, res, frame, { notice: LINK_WORDS.added(link.name, String(link.from_type), String(link.to_type), typeof saved === "number" ? saved : expected) });
+  } else if (outcome === "refused") refused(req, res, frame);
+  else if (outcome === "ended") await finish(req, res, frame, { status: 401, problem: refusalWords(401, undefined, ""), addLink: kept });
+  else if (outcome === "conflict") await finish(req, res, frame, { status: 409, problem: conflictWords("saved", expected, revision, reply?.json), addLink: kept });
+  else if (outcome === "other") await finish(req, res, frame, { status: reply?.status ?? 400, problem: MODEL_WORDS.refusedWith("The draft", reply?.status ?? 400), addLink: kept });
+  else await finish(req, res, frame, { status: 502, problem: MODEL_WORDS.saveFailed, addLink: kept });
+}
+
 export const studioModel: PageModule = {
   id: "studio-model-text",
   path: "/studio/model",
   methods: ["GET", "POST"],
   // Both trees (slice GS1): one handler, so one set of reads, writes and refusals; each tree draws `studio/model` itself.
-  trees: ["default", "govuk"],
+  trees: ["govuk"],
   place: { area: "studio", id: "model" },
   handler: async (req, res) => {
     if (req.method === "POST") await modelPost(req, res);

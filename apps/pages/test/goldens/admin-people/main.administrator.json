@@ -3,15 +3,20 @@
     {
       "body": [
         {
+          "access_from_default": [],
           "access_read_at": null,
+          "access_unset": [],
           "clearance": null,
+          "clearance_source": null,
           "email": null,
           "enabled": true,
           "guest": false,
+          "handling_codes_source": null,
           "id": "p-alex",
           "must_set_password": false,
           "name": "Alex Example",
           "org_unit": null,
+          "org_unit_source": null,
           "organisation_linked": false,
           "receivable_handling_codes": [],
           "roles": [
@@ -22,15 +27,20 @@
           "username": "alex.example"
         },
         {
+          "access_from_default": [],
           "access_read_at": null,
+          "access_unset": [],
           "clearance": null,
+          "clearance_source": null,
           "email": null,
           "enabled": true,
           "guest": false,
+          "handling_codes_source": null,
           "id": "p-blake",
           "must_set_password": false,
           "name": "Blake Sample",
           "org_unit": null,
+          "org_unit_source": null,
           "organisation_linked": false,
           "receivable_handling_codes": [],
           "roles": [
@@ -42,15 +52,20 @@
           "username": "blake.sample"
         },
         {
+          "access_from_default": [],
           "access_read_at": null,
+          "access_unset": [],
           "clearance": null,
+          "clearance_source": null,
           "email": null,
           "enabled": true,
           "guest": false,
+          "handling_codes_source": null,
           "id": "p-casey",
           "must_set_password": false,
           "name": "Casey Test",
           "org_unit": null,
+          "org_unit_source": null,
           "organisation_linked": false,
           "receivable_handling_codes": [],
           "roles": [],
@@ -59,15 +74,20 @@
           "username": "casey.test"
         },
         {
+          "access_from_default": [],
           "access_read_at": null,
+          "access_unset": [],
           "clearance": null,
+          "clearance_source": null,
           "email": null,
           "enabled": false,
           "guest": false,
+          "handling_codes_source": null,
           "id": "p-drew",
           "must_set_password": false,
           "name": "Drew Placeholder",
           "org_unit": null,
+          "org_unit_source": null,
           "organisation_linked": false,
           "receivable_handling_codes": [],
           "roles": [
@@ -81,6 +101,111 @@
       "method": "GET",
       "path": "/v1/admin/people",
       "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "access_from_default": [],
+          "access_read_at": null,
+          "access_unset": [],
+          "clearance": null,
+          "clearance_source": null,
+          "email": null,
+          "enabled": true,
+          "guest": false,
+          "handling_codes_source": null,
+          "id": "p-alex",
+          "must_set_password": false,
+          "name": "Alex Example",
+          "org_unit": null,
+          "org_unit_source": null,
+          "organisation_linked": false,
+          "receivable_handling_codes": [],
+          "roles": [
+            "analyst"
+          ],
+          "signed_in": true,
+          "system_account": false,
+          "username": "alex.example"
+        },
+        {
+          "access_from_default": [],
+          "access_read_at": null,
+          "access_unset": [],
+          "clearance": null,
+          "clearance_source": null,
+          "email": null,
+          "enabled": true,
+          "guest": false,
+          "handling_codes_source": null,
+          "id": "p-blake",
+          "must_set_password": false,
+          "name": "Blake Sample",
+          "org_unit": null,
+          "org_unit_source": null,
+          "organisation_linked": false,
+          "receivable_handling_codes": [],
+          "roles": [
+            "osprey-admin",
+            "role:night-desk"
+          ],
+          "signed_in": true,
+          "system_account": false,
+          "username": "blake.sample"
+        },
+        {
+          "access_from_default": [],
+          "access_read_at": null,
+          "access_unset": [],
+          "clearance": null,
+          "clearance_source": null,
+          "email": null,
+          "enabled": true,
+          "guest": false,
+          "handling_codes_source": null,
+          "id": "p-casey",
+          "must_set_password": false,
+          "name": "Casey Test",
+          "org_unit": null,
+          "org_unit_source": null,
+          "organisation_linked": false,
+          "receivable_handling_codes": [],
+          "roles": [],
+          "signed_in": true,
+          "system_account": false,
+          "username": "casey.test"
+        },
+        {
+          "access_from_default": [],
+          "access_read_at": null,
+          "access_unset": [],
+          "clearance": null,
+          "clearance_source": null,
+          "email": null,
+          "enabled": false,
+          "guest": false,
+          "handling_codes_source": null,
+          "id": "p-drew",
+          "must_set_password": false,
+          "name": "Drew Placeholder",
+          "org_unit": null,
+          "org_unit_source": null,
+          "organisation_linked": false,
+          "receivable_handling_codes": [],
+          "roles": [
+            "data_engineer"
+          ],
+          "signed_in": true,
+          "system_account": false,
+          "username": "drew.placeholder"
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/admin/people",
+      "query": {
+        "order": "name"
+      },
       "status": 200
     }
   ],

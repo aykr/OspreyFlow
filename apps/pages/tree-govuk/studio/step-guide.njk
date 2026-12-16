@@ -1,0 +1,7 @@
+{#- A step done for the person that could not be (sol 017): one sentence as a problem, and the way back. Never the dataset's own words. On the
+    pack's named components only (the seam check). -#}
+{% extends "studio/frame.njk" %}
+{% from "ui/problem.njk" import problem as stepProblem %}
+{% block place %}
+{{ stepProblem({ happened: words.problemTitle, todo: problem, next: { text: words.stepGuideBack, href: back } if back else none }) }}
+{% endblock %}

@@ -12,6 +12,13 @@
  * then `GET /v1/admin/roles`, then `GET /v1/admin/sign-in` (whether the invite is offered: Keycloak only; on Entra ID people are added by
  * object id, a later slice's).
  *
+ * The Filter and the order (the 6 December prototype; the conductor's ruling of 6 December 2026, 11:07, built to decision 5 with no
+ * amendment): the form's four values (`name`, `unit`, `role`, `status`) go to `GET /v1/admin/people` with `order=name`, and the Conduit's
+ * identity adapter narrows and orders; the page draws what comes back. A role is chosen by its words, so with a Role filter the roles are
+ * read first, to send its grant; a role no role is called, or a value sent twice, is the page of a path nothing serves and nothing is
+ * asked. The Unit filter offers the organisation's units (`GET /v1/admin/units`), read after the arrivals; when they cannot be read it is
+ * not offered.
+ *
  * Who may see it, and what it answers (the owner's ruling of 24 November 2026: "a non-viewer gets 404, the same as a missing thing"):
  *  - the Conduit refuses (any 4xx but a 401): the page of a path nothing serves, none of the Conduit's words, nothing more asked;
  *  - the Conduit's 401: the Studio's words, to sign in again (a 401);
@@ -32,6 +39,7 @@
  * Conduit refuses, is the page of a path nothing serves and nothing is written. Then a `303` back to the person's page, which says
  * "Saved." once. The giver's own page offers the same forms (the owner's O-A2 (a)): the Conduit decides.
  */
+import { CASES_SECTION_HREF } from "../views/adminCasesWords.js";
 import type { Request } from "express";
 
 import { ConduitUnreachable, v1 } from "../conduit.js";
@@ -52,12 +60,16 @@ import {
 import type { Answers, FieldError } from "../views/adminInviteWords.js";
 import { ADMIN_LIFECYCLE_WORDS, candidatesOf, withoutAuthorOf } from "../views/adminLifecycleWords.js";
 import { ADMIN_SIGN_IN_WORDS } from "../views/adminSignInWords.js";
-import { ADMIN_PEOPLE_WORDS, peopleView } from "../views/adminPeopleWords.js";
+import { ADMIN_PEOPLE_WORDS, withoutEntraTags, catalogueOf, filterChoicesOf, filterQueryOf, grantOfWords, peopleFilterOf, peopleView } from "../views/adminPeopleWords.js";
 import {
   ADMIN_PERSON_WORDS,
   accessFieldsOf,
+  reachRowsOf,
+  unitChoicesOf,
   accessMissing,
   accessToSend,
+  directoryHeld,
+  withKindSources,
   accessView,
   personIdOf,
   personOf,
@@ -95,18 +107,37 @@ const unreadable = (status = 502): SectionOutcome => page(status, { kind: "unrea
 const ended = (body?: unknown): SectionOutcome => page(401, { kind: "ended" }, false, { ended: refusalWords(401, body, "") });
 
 async function peopleList(req: Request, conduit: Conduit): Promise<SectionOutcome> {
-  // The people first: the Conduit's refusal decides before anything else is asked.
-  const people = await ask(conduit, v1("admin", "people"));
+  const filter = peopleFilterOf(req.query as Record<string, unknown>);
+  if (filter === undefined) return { kind: "not-found" };
+  // The people first: the Conduit's refusal decides before anything else is asked. A Role filter is the one exception: the roles say
+  // which grant its words are, so they are read first, behind the same right.
+  let roles: Reply | undefined;
+  let grant = "";
+  if (filter.role !== "") {
+    roles = await ask(conduit, v1("admin", "roles"));
+    if (roles === undefined) return unreadable();
+    if (roles.status === 401) return ended(roles.json);
+    if (refused(roles)) return { kind: "not-found" };
+    const catalogue = roles.status === 200 ? catalogueOf(roles.json) : undefined;
+    if (catalogue === undefined) return unreadable();
+    const found = grantOfWords(filter.role, catalogue);
+    if (found === undefined) return { kind: "not-found" };
+    grant = found;
+  }
+  const people = await ask(conduit, v1("admin", "people"), filterQueryOf(filter, grant));
   if (people === undefined) return unreadable();
   if (people.status === 401) return ended(people.json);
   if (refused(people)) return { kind: "not-found" };
   if (people.status !== 200) return unreadable();
-  const roles = await ask(conduit, v1("admin", "roles"));
-  if (roles === undefined) return unreadable();
-  if (roles.status === 401) return ended(roles.json);
-  if (refused(roles)) return { kind: "not-found" };
+  if (roles === undefined) {
+    roles = await ask(conduit, v1("admin", "roles"));
+    if (roles === undefined) return unreadable();
+    if (roles.status === 401) return ended(roles.json);
+    if (refused(roles)) return { kind: "not-found" };
+  }
   const view = roles.status === 200 ? peopleView(people.json, roles.json) : undefined;
-  if (view === undefined) return unreadable();
+  const catalogue = roles.status === 200 ? catalogueOf(roles.json) : undefined;
+  if (view === undefined || catalogue === undefined) return unreadable();
   // Whether the invite is offered: Keycloak only. An offer, so a kind that cannot be read offers nothing and the list is drawn.
   const kind = await ask(conduit, v1("admin", "sign-in"));
   if (kind?.status === 401) return ended(kind.json);
@@ -118,14 +149,21 @@ async function peopleList(req: Request, conduit: Conduit): Promise<SectionOutcom
   if (rows !== undefined && refused(rows)) return { kind: "not-found" };
   const cases = rows?.status === 200 ? withoutAuthorOf(rows.json) : undefined;
   const choices = candidatesOf(people.json) ?? [];
-  const noAuthor = cases !== undefined && cases.length > 0 ? { sentence: ADMIN_LIFECYCLE_WORDS.noAuthor(cases.length), cases, choices } : undefined;
+  const noAuthor = cases !== undefined && cases.length > 0 ? { sentence: ADMIN_LIFECYCLE_WORDS.noAuthor(cases.length), cases, choices, href: CASES_SECTION_HREF } : undefined;
   // Who can sign in (slice AD3e3): the refused organisation arrivals, and on Entra ID the guests' setting and the add by object id.
   const signInKind = kind?.status === 200 ? (kind.json as { kind?: unknown } | null)?.kind : undefined;
   const signIn = await listParts(conduit, signInKind === "keycloak" || signInKind === "entra" ? signInKind : undefined, people.json);
   if ("kind" in signIn) return signIn;
+  // The Filter's Unit choices: the organisation's units (R89's list); an offer, so a list that cannot be read offers no Unit filter.
+  const unitsReply = await ask(conduit, v1("admin", "units"));
+  if (unitsReply?.status === 401) return ended(unitsReply.json);
+  const unitChoices = unitsReply?.status === 200 ? unitChoicesOf(unitsReply.json, filter.unit) : undefined;
+  const filters = { ...filterChoicesOf(filter, catalogue, unitChoices?.map((u) => u.value)), asked: filter.name !== "" || filter.unit !== "" || filter.role !== "" || filter.status !== "" };
   const said = req.session.peopleSaid ?? lifecycleSaid(req, PEOPLE_HREF);
   if (req.session.peopleSaid !== undefined) delete req.session.peopleSaid;
-  return page(200, view, true, { invite, said, noAuthor, signIn, signInWords: ADMIN_SIGN_IN_WORDS, lifecycleWords: ADMIN_LIFECYCLE_WORDS, action: PEOPLE_HREF });
+  // 025 item 9: Directory and Set here are said only where the provider is Entra ID; with the product's own sign-in every value is set in the service.
+  const entra = (kind?.json as { kind?: unknown } | null)?.kind === "entra";
+  return page(200, entra ? view : withoutEntraTags(view), true, { invite, said, noAuthor, signIn, signInWords: ADMIN_SIGN_IN_WORDS, lifecycleWords: ADMIN_LIFECYCLE_WORDS, action: PEOPLE_HREF, filters });
 }
 
 // ------------------------------------------------------------------------------------------------ the invite (slice AD3d)
@@ -159,11 +197,16 @@ async function offerFor(conduit: Conduit, readRoles = true, rolesReply?: Reply):
 const stopsOffer = (o: SectionOutcome | Offer): o is SectionOutcome => "kind" in o;
 
 /** The form, drawn from the offer and the answers kept, with any errors on their fields. */
-function formPage(status: number, offer: Offer, kept: Answers | undefined, errors: FieldError[]): SectionOutcome {
+async function formPage(conduit: Conduit, status: number, offer: Offer, kept: Answers | undefined, errors: FieldError[]): Promise<SectionOutcome> {
+  // R89: the unit is chosen from the organisation's list; a list that cannot be read draws no form to send.
+  const units = await ask(conduit, v1("admin", "units"));
+  if (units?.status === 401) return ended(units.json);
+  const unitChoices = units?.status === 200 ? unitChoicesOf(units.json, kept?.org_unit ?? "") : undefined;
+  if (unitChoices === undefined) return invitePage(502, { kind: "unread", unread: [ADMIN_INVITE_WORDS.unitsUnread] }, false);
   const form = inviteFormView(offer.inviter, offer.scheme, offer.catalogue, offer.giver, kept);
   if (form === undefined) return invitePage(status === 200 ? 200 : status, { kind: "none", words: ADMIN_INVITE_WORDS.cannotGiveAny(offer.inviter.clearance) }, true, offer.giver);
   const errorOn = Object.fromEntries(errors.map((e) => [e.field, e.words]));
-  return invitePage(status, { kind: "form", ...form, kept: kept ?? null, errors, errorOn, action: PEOPLE_HREF }, true, offer.giver);
+  return invitePage(status, { kind: "form", ...form, kept: kept ?? null, unitChoices, errors, errorOn, action: PEOPLE_HREF }, true, offer.giver);
 }
 
 async function inviteForm(conduit: Conduit): Promise<SectionOutcome> {
@@ -176,7 +219,7 @@ async function inviteForm(conduit: Conduit): Promise<SectionOutcome> {
   if ((kind.json as { kind?: unknown } | null)?.kind !== "keycloak") return { kind: "not-found" };
   const offer = await offerFor(conduit);
   if (stopsOffer(offer)) return offer;
-  return formPage(200, offer, undefined, []);
+  return formPage(conduit, 200, offer, undefined, []);
 }
 
 // ------------------------------------------------------------------------------------------------ a person's page (slice AD3e1)
@@ -218,7 +261,7 @@ interface Kept {
 }
 
 /** A person's page: the roles, the sign-in kind and the offer's four reads after the row, then both forms with anything kept. */
-async function personPage(conduit: Conduit, person: Person, status: number, kept: Kept): Promise<SectionOutcome> {
+async function personPage(conduit: Conduit, fromRead: Person, status: number, kept: Kept): Promise<SectionOutcome> {
   const roles = await ask(conduit, v1("admin", "roles"));
   if (roles?.status === 401) return ended(roles.json);
   if (roles !== undefined && refused(roles)) return { kind: "not-found" };
@@ -228,10 +271,24 @@ async function personPage(conduit: Conduit, person: Person, status: number, kept
   const offer = await offerFor(conduit, false, roles);
   if (stopsOffer(offer)) return offer;
   if (roles?.status !== 200 || kind?.status !== 200) return personUnreadable();
+  // 025 item 9: where a value came from is said only on Entra ID (Default and Not set on any provider).
+  const person = withKindSources(fromRead, (kind.json as { kind?: unknown } | null)?.kind === "entra");
   const fields = accessFieldsOf(kind.json);
   const rolesForm = rolesView(person, roles.json, offer, kept.roles, kept.preset === true);
   if (fields === undefined || rolesForm === undefined) return personUnreadable();
   const accessForm = accessView(person, offer, fields, kept.access);
+  // R89: the unit is chosen from the organisation's list (`GET /v1/admin/units`); a list that cannot be read draws no form to send.
+  const unitsReply = await ask(conduit, v1("admin", "units"));
+  if (unitsReply?.status === 401) return ended(unitsReply.json);
+  const unitChoices = unitsReply?.status === 200 ? unitChoicesOf(unitsReply.json, accessForm?.unit ?? "") : undefined;
+  if (accessForm !== undefined && fields.includes("org_unit") && unitChoices === undefined) return personUnreadable();
+  const offList = accessForm !== undefined && accessForm.unit !== "" && unitChoices !== undefined && !unitChoices.some((u) => u.checked) ? accessForm.unit : null;
+  // R90's "What <name> can reach", in place of any list of cases: an offer, said as unread when it cannot be read.
+  const reachReply = await ask(conduit, v1("admin", "people", person.id, "reach"));
+  if (reachReply?.status === 401) return ended(reachReply.json);
+  const reach = reachReply?.status === 200 ? reachRowsOf(reachReply.json) : undefined;
+  // The route's 404: a person not of this administrator's unit (the access pages review S2), said so, not as unread.
+  const reachNotYours = reachReply?.status === 404;
   // What the page offers besides the forms (slice AD3e2): *Disable…* or *Enable*, and *Remove…* on Keycloak for anyone but a service account.
   const here = `${PEOPLE_HREF}&person=${encodeURIComponent(person.id)}`;
   const lifecycle = {
@@ -241,11 +298,19 @@ async function personPage(conduit: Conduit, person: Person, status: number, kept
     removeHref: !person.system_account && (kind.json as { kind?: unknown } | null)?.kind === "keycloak" ? `${here}&remove=confirm` : null,
     // Slice AD3e3: a new way in, on Keycloak only (on Entra ID a sign-in is reset in Entra ID).
     resetHref: !person.system_account && (kind.json as { kind?: unknown } | null)?.kind === "keycloak" ? `${here}&reset=confirm` : null,
+    // sol2 022: on Entra ID a sign-in is managed there, and the page says so in the Sign-in section.
+    entraSignIn: !person.system_account && (kind.json as { kind?: unknown } | null)?.kind === "entra" ? ADMIN_PERSON_WORDS.entraSignIn(person.name.trim().split(/\s+/)[0] ?? person.name) : null,
     resetWords: ADMIN_SIGN_IN_WORDS.resetLink,
   };
   const errors = kept.errors ?? [];
   const errorOn = Object.fromEntries(errors.map((e) => [e.field, e.words]));
-  return personOutcome(status, person, { kind: "person", person, rolesForm, accessForm, lifecycle, errors, errorOn, form: kept.form ?? null, said: kept.said ?? null }, true, offer.giver);
+  return personOutcome(
+    status,
+    person,
+    { kind: "person", person, rolesForm, accessForm, unitChoices: unitChoices ?? [], offList, reach: reach ?? null, reachNotYours, lifecycle, errors, errorOn, form: kept.form ?? null, said: kept.said ?? null },
+    true,
+    offer.giver,
+  );
 }
 
 async function personGet(req: Request, conduit: Conduit, id: string): Promise<SectionOutcome> {
@@ -305,9 +370,13 @@ async function accessPost(req: Request, conduit: Conduit, body: Record<string, u
   if (kind?.status === 401) return ended(kind.json);
   if (kind !== undefined && refused(kind)) return { kind: "not-found" };
   if (kind?.status !== 200) return personUnreadable();
-  const fields: AccessField[] | undefined = accessFieldsOf(kind.json);
-  if (fields === undefined) return personUnreadable();
-  // No field the deployment sets: there is no access form, so a post to it is no write of this page.
+  const offered: AccessField[] | undefined = accessFieldsOf(kind.json);
+  if (offered === undefined) return personUnreadable();
+  // A value the directory holds is never sent (sol2 022): it is drawn disabled, and a post that names it is ignored.
+  const held = directoryHeld(withKindSources(person, (kind.json as { kind?: unknown } | null)?.kind === "entra"));
+  const fields: AccessField[] = [];
+  for (const f of offered) if (!held.includes(f)) fields.push(f);
+  // No field this person's page lets be set: there is no access form to send, so a post to it is no write of this page.
   if (fields.length === 0) return { kind: "not-found" };
   const answers = { clearance: one(body, "clearance"), org_unit: one(body, "org_unit"), codes: ticked(body, "receivable_handling_codes") };
   const kept: Kept = { access: answers, form: "access" };
@@ -360,7 +429,7 @@ async function peoplePost(req: Request, access: Access): Promise<SectionOutcome>
     if ("failed" in access) return personOutcome(access.failed, undefined, { kind: "message", words: ADMIN_PERSON_WORDS.notDone }, false);
     return body["action"] === "roles" ? rolesPost(req, access.conduit, body, id) : accessPost(req, access.conduit, body, id);
   }
-  if (body["action"] === "disable" || body["action"] === "enable" || body["action"] === "remove" || body["action"] === "author") {
+  if (body["action"] === "disable" || body["action"] === "enable" || body["action"] === "remove") {
     if ("failed" in access) return personOutcome(access.failed, undefined, { kind: "message", words: ADMIN_PERSON_WORDS.notDone }, false);
     return lifecyclePost(req, access.conduit, body);
   }
@@ -384,7 +453,7 @@ async function peoplePost(req: Request, access: Access): Promise<SectionOutcome>
   const missing = missingAnswers(kept);
   if (missing.length > 0) {
     const offer = await offerFor(access.conduit);
-    return stopsOffer(offer) ? offer : formPage(422, offer, kept, missing);
+    return stopsOffer(offer) ? offer : formPage(access.conduit, 422, offer, kept, missing);
   }
   // `InviteInput`, field by field: nothing else of the form goes on.
   const json: Record<string, unknown> = {
@@ -417,13 +486,13 @@ async function peoplePost(req: Request, access: Access): Promise<SectionOutcome>
     return invitePage(502, { kind: "message", words: ADMIN_INVITE_WORDS.notDone }, false);
   }
   const offer = await offerFor(access.conduit);
-  return stopsOffer(offer) ? offer : formPage(reply.status, offer, kept, errors);
+  return stopsOffer(offer) ? offer : formPage(access.conduit, reply.status, offer, kept, errors);
 }
 
 export const people: AdminSection = {
   id: "people",
-  label: "People and roles",
-  group: "People",
+  label: "People",
+  group: "People and access",
   order: 1,
   right: "manage_people",
   get: peopleGet,

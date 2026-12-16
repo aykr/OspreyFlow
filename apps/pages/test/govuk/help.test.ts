@@ -47,7 +47,9 @@ import { createApp } from "../../server/app.js";
 import { loadConfig } from "../../server/config.js";
 import { alertMonitoring } from "../../server/alertMonitoring.js";
 import { help } from "../../server/help.js";
+import { batchFiles } from "../../server/gathered.js";
 import { PAGES } from "../../server/pageList.js";
+import { treesOf } from "../../server/pages.js";
 import type { PageModule } from "../../server/pages.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { main } from "../../server/start.js";
@@ -61,6 +63,10 @@ import { testClock } from "../support/clock.js";
 import { FRAME_READS, asLines } from "../support/frameRead.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { withoutCaseBar } from "../support/caseBar.js";
+import { WELCOME_WORDS } from "../../server/views/welcomeWords.js";
+import { HELP_WORDS } from "../../server/views/helpWords.js";
+import { GUIDE_WALKTHROUGH_LINK } from "../../server/views/guideWalkthroughWords.js";
 
 // The compiled service is checked against `server/types/glassShared.d.ts`, not the package's source (`tsconfig.build.json`); this holds
 // each declaration to the package's own type, so that a shape `roles.ts` changes and the stub still has as it was fails `npm run typecheck`.
@@ -79,6 +85,9 @@ export const STUB_CONFORMS_TO_THE_PACKAGE: [
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CORE = join(PAGES_DIR, "..", "..");
 const read = (...parts: string[]): string => readFileSync(join(...parts), "utf8");
+/** The function rows as the build gathers them (slice L2, `server/gathered.ts`): FUNCTIONS.yaml, then each batch's file of `functions.d/`. */
+const gatheredFunctions = (): string =>
+  [join(PAGES_DIR, "FUNCTIONS.yaml"), ...batchFiles(join(PAGES_DIR, "functions.d"), [".yaml"])].map((file) => read(file)).join("\n");
 
 // ------------------------------------------------------------------------------------------------ the running service
 
@@ -139,9 +148,9 @@ async function govuk() {
   return { server: result.server, who: await signIn(result.server) };
 }
 
-async function defaultTree(env: NodeJS.ProcessEnv = {}) {
-  const { result } = await start(env);
-  if (!result) throw new Error("the default tree did not start");
+async function unset() {
+  const { result } = await start({});
+  if (!result) throw new Error("the service with no tree setting did not start");
   return { server: result.server, who: await signIn(result.server) };
 }
 
@@ -225,7 +234,9 @@ function structureProblems(html: string): string[] {
   if (!nav || !attr(nav[1] as string, "aria-label")) found.push("the page has no named navigation to its sections");
   else {
     const targets = [...(nav[2] as string).matchAll(/<a\b([^>]*)>/g)].map((a) => attr(a[1] as string, "href"));
-    const sections = h.filter((x) => x.level === 2);
+    // The reference's sections, after its navigation (cowork 019, p08: the landing's cards and lists come before it, as the prototype).
+    const after = mainOf(page).slice((nav.index ?? 0) + (nav[0] as string).length);
+    const sections = headings(after).filter((x) => x.level === 2);
     if (sections.length === 0) found.push("the page has no sections");
     for (const s of sections) if (!s.id || !targets.includes(`#${s.id}`)) found.push(`the section ${JSON.stringify(s.text)} has no link in the navigation`);
     for (const t of targets) if (!t || !new RegExp(`\\sid="${t.slice(1)}"`).test(page)) found.push(`the link ${String(t)} goes to no id`);
@@ -283,12 +294,12 @@ describe("the tree's own Help page (the govuk tree)", () => {
     const tables = [...mainOf(res.text).matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/g)];
     expect(tables.length).toBe(2);
     expect([...(tables[1]?.[1] as string).matchAll(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/g)].flatMap((b) => [...(b[1] as string).matchAll(/<tr\b/g)]).length).toBe(Object.keys(RIGHT_WORDS).length);
-    // The React page's section headings are this page's, in the same order.
-    const react = read(CORE, "apps", "workspace", "src", "help", "RolesHelpPage.tsx");
-    const reactHeadings = [...react.matchAll(/<h3 id="help-[a-z]+">([^<]+)<\/h3>/g)].map((m) => m[1]);
-    expect(reactHeadings.length).toBe(5);
+    // The React page's section headings are this page's, in the same order: as the React page had them when 0.7.5 slice D3
+    // deleted it (`RolesHelpPage.tsx`'s five `h3`s).
+    const reactHeadings = ["The places", "Roles", "Your level in a case", "Teams, leads and Authors", "What each right lets you do"];
     // Then (slice WL1, the owner's O-H1 (b)) Welcome's keys, the page's last section.
-    expect(headings(mainOf(res.text)).filter((h) => h.level === 2).map((h) => h.text)).toEqual([...reactHeadings, "Keys worth knowing"]);
+    const reference = mainOf(res.text).slice(mainOf(res.text).indexOf("</nav>"));
+    expect(headings(reference).filter((h) => h.level === 2).map((h) => h.text)).toEqual([...reactHeadings, "Keys worth knowing"]);
   });
 
   it("HP2: a heading, a skip link first, the landmarks, captioned tables, definition lists and links to the sections", async () => {
@@ -296,7 +307,7 @@ describe("the tree's own Help page (the govuk tree)", () => {
     const html = (await getAs(server, who, "/help")).text;
     expect(structureProblems(html)).toEqual([]);
     expect(headings(mainOf(html))[0]).toMatchObject({ level: 1, text: "Help" });
-    expect(/<title>Help · OspreyFlow<\/title>/.test(html)).toBe(true);
+    expect(/<title>Help<\/title>/.test(html)).toBe(true);
     // The places, the levels and (slice WL1) the canvas's keys are definition lists; the roles and the rights are the two tables.
     expect([...mainOf(html).matchAll(/<dl\b/g)].length).toBe(3);
   });
@@ -345,7 +356,8 @@ describe("the tree's own Help page (the govuk tree)", () => {
     // The page asks nothing; the frame's own reads (the places' rights, HM2; the marking scheme, SB2) are the only calls.
     expect(asLines(conduit.calls)).toEqual([...FRAME_READS]);
     // The one form the page has is the layout's sign-out, which posts to the service's own route.
-    const forms = [...strip(page.text).matchAll(/<form\b([^>]*)>/g)].map((f) => [attr(f[1] as string, "method"), attr(f[1] as string, "action")]);
+    // The frame's context bar (its GET search) is the frame's, as the sign-out is: taken out first.
+    const forms = [...strip(withoutCaseBar(page.text)).matchAll(/<form\b([^>]*)>/g)].map((f) => [attr(f[1] as string, "method"), attr(f[1] as string, "action")]);
     expect(forms).toEqual([["post", "/session/sign-out"]]);
     expect(mainOf(page.text)).not.toMatch(/<form\b|<button\b|<input\b/);
     for (const method of ["post", "put", "patch", "delete"] as const) {
@@ -363,12 +375,17 @@ describe("the tree's own Help page (the govuk tree)", () => {
     expect(scriptsOffProblems(res.text)).toEqual([]);
     expect(res.headers["content-security-policy"]).not.toMatch(/unsafe-inline|unsafe-eval/);
     const stops = focusable(res.text);
-    const sections = headings(mainOf(res.text)).filter((h) => h.level === 2);
-    // The guide's link (slice WL1) is the keys section's, after the contents and before the way back.
-    expect(stops.map((s) => s.text)).toEqual(["Skip to main content", "Sign out", "Your account", ...sections.map((s) => s.text), "Read the user guide (PDF)", "Back to Home", ...FOOTER_TEXTS]);
+    const main = mainOf(res.text);
+    const sections = headings(main.slice(main.indexOf("</nav>"))).filter((h) => h.level === 2);
+    // Cowork 019 (p08), the final prototype's landing first: the Welcome page again (FC16, R100) in the lede, the three explainers, the
+    // full guides with the walkthrough; then the reference's contents; the keys section's guide link (slice WL1) and the way back last.
+    const landing = ["Open the welcome page again", ...HELP_WORDS.landing.explainers.map((e) => e.title), ...HELP_WORDS.landing.guides.map((g) => g.text), GUIDE_WALKTHROUGH_LINK.text];
+    expect(stops.map((s) => s.text)).toEqual(["Skip to main content", "Home", "Search", "", "Search", "Your account", "Sign out", ...landing, ...sections.map((s) => s.text), "Read the user guide (PDF)", "Back to Home", ...FOOTER_TEXTS]);
     expect(stops[0]?.href).toBe("#main");
-    expect(stops.at(-3)?.href).toBe("/");
-    expect(stops.slice(3, -4).map((s) => s.href)).toEqual(sections.map((s) => `#${s.id}`));
+    expect(stops.at(-1 - FOOTER_TEXTS.length)?.href).toBe("/");
+    expect(stops[7]?.href).toBe("/start");
+    expect(stops[7 + landing.length - 1]?.href).toBe(GUIDE_WALKTHROUGH_LINK.href);
+    expect(stops.slice(7 + landing.length, -2 - FOOTER_TEXTS.length).map((s) => s.href)).toEqual(sections.map((s) => `#${s.id}`));
   });
 
   it("HP6: the page's own words are British English and its own: nothing roles.ts says is written again in server/ or tree-govuk/", () => {
@@ -411,7 +428,7 @@ const americanSpellings = (text: string): string[] => [...text.matchAll(new RegE
 
 // ------------------------------------------------------------------------------------------------ the switch
 
-describe("OSPREY_PAGES_TREE decides which tree serves every route, `/` included", () => {
+describe("OSPREY_PAGES_TREE: the GOV.UK tree is the only one and serves every route, `/` included", () => {
   it("HP7: govuk serves the Help page and its own Home", async () => {
     const { server, who } = await govuk();
     const home = await getAs(server, who, "/");
@@ -420,7 +437,7 @@ describe("OSPREY_PAGES_TREE decides which tree serves every route, `/` included"
     expect(mainOf(home.text)).not.toContain("<h1>OspreyFlow</h1>");
     expect((await getAs(server, who, "/help")).status).toBe(200);
     expect((await request(server).get("/healthz")).body).toEqual({ status: "ok" });
-    // The service's own pages, drawn in this tree: a refusal is the tree's error template, not the other tree's.
+    // The service's own pages, drawn in this tree: a refusal is the tree's error template.
     const refused = await request(server).get("/session/callback");
     expect(refused.status).toBe(503);
     expect(refused.text).toContain("Sign-in not available");
@@ -430,27 +447,15 @@ describe("OSPREY_PAGES_TREE decides which tree serves every route, `/` included"
     expect(refused.text).toContain('data-tree="govuk"');
   });
 
-  it.each([
-    ["unset", {}],
-    ["default", { OSPREY_PAGES_TREE: "default" }],
-  ])("HP7: %s serves the Default tree: its Home, and no page at /help", async (_name, env) => {
-    const { server, who } = await defaultTree(env);
+  it("HP7: with the setting left out, the GOV.UK tree is served (the Default tree is gone: slice D4)", async () => {
+    const { server, who } = await unset();
     const home = await getAs(server, who, "/");
-    expect(mainOf(home.text)).toContain("<h1>OspreyFlow</h1>");
-    expect(mainOf(home.text)).not.toContain("<h1>Home</h1>");
-    expect(home.text).not.toContain('data-tree="govuk"');
-    for (const signed of [true, false]) {
-      const res = signed ? await getAs(server, who, "/help") : await request(server).get("/help");
-      expect(res.status, `signed in: ${signed}`).toBe(404);
-      expect(textOf(res.text)).not.toContain("Roles, teams and Authors");
-    }
-    // The Default tree's own pages are where they were: a request with no session is sent to sign-in.
-    const studio = await request(server).get("/studio");
-    expect(studio.status).toBe(302);
-    expect(studio.headers["location"]).toBe("/session/sign-in");
+    expect(mainOf(home.text)).toContain("<h1>Home</h1>");
+    expect(home.text).toContain('data-tree="govuk"');
+    expect((await getAs(server, who, "/help")).status).toBe(200);
   });
 
-  it.each(["GOVUK", "gov.uk", "govuk ", " default", "", "react", "both", "default,govuk", "0"])(
+  it.each(["GOVUK", "gov.uk", "govuk ", " default", "default", "", "react", "both", "default,govuk", "0"])(
     "HP7: the value %j is refused at start, in words, and nothing is served",
     async (value) => {
       const { result, heard } = await start({ OSPREY_PAGES_TREE: value });
@@ -459,22 +464,20 @@ describe("OSPREY_PAGES_TREE decides which tree serves every route, `/` included"
       expect(heard.logs.join("\n")).not.toMatch(/listening/);
       const said = heard.errors.join("\n");
       expect(said).toContain("OSPREY_PAGES_TREE");
-      expect(said).toMatch(/default/);
       expect(said).toMatch(/govuk/);
       expect(() => loadConfig({ OSPREY_PAGES_SESSION_SECRET: generateSecret(48), OSPREY_PAGES_TREE: value })).toThrow(/OSPREY_PAGES_TREE/);
     },
   );
 
-  it("HP7: the setting is read in one place, and the trees' pages come from one table of modules, each naming the trees it serves", () => {
+  it("HP7: the setting is read in one place, and the tree's pages come from one table of modules", () => {
     const readers = readdirSync(join(PAGES_DIR, "server"))
       .filter((f) => f.endsWith(".ts") && /\bOSPREY_PAGES_TREE\b/.test(read(PAGES_DIR, "server", f).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")))
       .sort();
     expect(readers).toEqual(["config.ts"]);
-    expect(loadConfig({ OSPREY_PAGES_SESSION_SECRET: generateSecret(48) }).tree).toBe("default");
+    expect(loadConfig({ OSPREY_PAGES_SESSION_SECRET: generateSecret(48) }).tree).toBe("govuk");
     expect(loadConfig({ OSPREY_PAGES_SESSION_SECRET: generateSecret(48), OSPREY_PAGES_TREE: "govuk" }).tree).toBe("govuk");
-    // The table: every page in the GOV.UK tree's route list names that tree, alone or with the Default tree (one module serving
-    // both, as the Studio frame does since slice GS0), and every other page is the Default tree's alone. The pages are read from the
-    // list, not named here, so a page added to the tree edits nothing in this file; HP9 holds the list to the pages that name the tree.
+    // The table: every page is listed in the GOV.UK tree's route list and names that tree (or none, which means it). The pages are
+    // read from the list, not named here, so a page added to the tree edits nothing in this file; HP9 holds the list to the pages.
     expect(help.trees).toEqual(["govuk"]);
     expect(PAGES).toContain(help);
     expect(alertMonitoring.trees).toEqual(["govuk"]);
@@ -483,70 +486,32 @@ describe("OSPREY_PAGES_TREE decides which tree serves every route, `/` included"
     expect(treeTableProblems(PAGES, listed)).toEqual([]);
   });
 
-  it("HP7: the tree table's check is red for a listed page that names the Default tree alone (rule 15)", () => {
+  it("HP7: the tree table's check is red for a page that is not listed (rule 15)", () => {
     const listed = listedRoutes(read(PAGES_DIR, "tree-govuk", "routes.yaml"));
-    // A page with no twin, so that planting it leaves no GOV.UK twin standing for another (slice IS4a's twins are held below).
-    const page = PAGES.find((p) => listed.includes(p.path) && (p.trees ?? []).includes("govuk") && !PAGES.some((o) => o !== p && o.id === p.id));
-    expect(page).toBeDefined();
-    const planted = PAGES.map((p) => (p === page ? { ...p, trees: ["default"] as const } : p));
-    expect(treeTableProblems(planted, listed)).toEqual([`${page?.id} is listed for the GOV.UK tree and names ["default"]`]);
-    // And a page not listed that names the GOV.UK tree (a throw-away one: since slice GS1 every real page is listed).
-    const loose = [...PAGES, { ...help, path: "/_fixture/not-listed", trees: ["default", "govuk"] as const }];
-    expect(treeTableProblems(loose, listed)).toEqual(['help is not listed for the GOV.UK tree and names ["default","govuk"]']);
-    // And a listed Default page whose GOV.UK twin is gone (slice IS4a: a Default page at a listed path is allowed only as the twin
-    // of one that names the GOV.UK tree, the same id and path: `pages.ts`).
-    const twin = PAGES.find((p) => listed.includes(p.path) && (p.trees ?? ["default"]).join() === "default");
-    expect(twin).toBeDefined();
-    const orphaned = PAGES.filter((p) => !(p !== twin && p.id === twin?.id));
-    expect(treeTableProblems(orphaned, listed)).toEqual([`${twin?.id} is listed for the GOV.UK tree and names ["default"]`]);
+    const loose = [...PAGES, { ...help, path: "/_fixture/not-listed" }];
+    expect(treeTableProblems(loose, listed)).toEqual(['help is not listed for the GOV.UK tree and names ["govuk"]']);
   });
 
-  it("HP7: what decides a route's tree is the module's own list: the same Help page, named for both, is served by both (rule 15)", async () => {
-    // The handler answers in words of its own, so that the Default tree (which has no Help template) is not what is being tested.
-    const both: PageModule = { ...help, trees: ["default", "govuk"], handler: (_req, res) => void res.type("text/plain").send("served") };
-    for (const tree of ["default", "govuk"] as const) {
-      const app = createApp({
-        store: new MemorySessionStore({ clock: testClock() }),
-        identityProvider: providerFor("unused-bearer"),
-        sessionSecret: generateSecret(48),
-        pages: [both],
-        tree,
-      });
-      const who = await signIn(app);
-      const res = await request(app).get("/help").set("Cookie", who.cookie);
-      expect([res.status, res.text], tree).toEqual([200, "served"]);
-    }
-    // And a page left to the default says no tree at all: it is the Default tree's, as every page was before there was a switch.
-    const { trees: _named, ...plain } = both;
-    const app = createApp({ store: new MemorySessionStore({ clock: testClock() }), identityProvider: providerFor("unused-bearer"), sessionSecret: generateSecret(48), pages: [plain], tree: "govuk" });
+  it("HP7: a page that names no tree is the GOV.UK tree's, and is served", async () => {
+    const { trees: _named, ...plain } = help;
+    const app = createApp({
+      store: new MemorySessionStore({ clock: testClock() }),
+      identityProvider: providerFor("unused-bearer"),
+      sessionSecret: generateSecret(48),
+      pages: [{ ...plain, handler: (_req, res) => void res.type("text/plain").send("served") }],
+    });
     const who = await signIn(app);
-    expect((await request(app).get("/help").set("Cookie", who.cookie)).status).toBe(404);
+    const res = await request(app).get("/help").set("Cookie", who.cookie);
+    expect([res.status, res.text]).toEqual([200, "served"]);
   });
 
-  it("HP8: a route a tree has no page for answers as it does today: as a path nothing serves, signed in or not", async () => {
+  it("HP8: a route the tree has no page for answers as a path nothing serves, signed in or not", async () => {
     const { server, who } = await govuk();
-    const unknown = async (path: string, signed: boolean) => (signed ? getAs(server, who, path) : request(server).get(path));
-    // The paths of the pages the GOV.UK tree does not serve, read from the list. Since slice GS1 every page names the GOV.UK tree, so
-    // the list is empty and HP7's last case (a page left to the Default tree is 404 on a GOV.UK app) carries this half; the next
-    // Default-only page is tested here with no edit.
-    // A Default module with a GOV.UK twin on the same path (slice IS4a) is a path the tree serves.
-    const served = new Set(PAGES.filter((p) => (p.trees ?? ["default"]).includes("govuk")).map((p) => p.path));
-    const defaultOnly = PAGES.filter((p) => !served.has(p.path)).map((p) => p.path);
-    for (const path of defaultOnly) {
-      for (const signed of [true, false]) {
-        const there = await unknown(path, signed);
-        const nowhere = await unknown("/nothing-is-served-here", signed);
-        expect(there.status, `${path} signed in: ${signed}`).toBe(404);
-        expect(there.status).toBe(nowhere.status);
-        expect(withoutNonce(there.text).replace(/\/studio[^<\s]*/g, "PATH")).toBe(withoutNonce(nowhere.text).replace("/nothing-is-served-here", "PATH"));
-      }
+    for (const signed of [true, false]) {
+      const there = signed ? await getAs(server, who, "/studio/nothing") : await request(server).get("/studio/nothing");
+      const nowhere = signed ? await getAs(server, who, "/nothing-is-served-here") : await request(server).get("/nothing-is-served-here");
+      expect(there.status, `signed in: ${signed}`).toBe(nowhere.status);
     }
-    // The same in the other tree, for the route the Default tree has no page for.
-    const other = await defaultTree();
-    const helpHere = await getAs(other.server, other.who, "/help");
-    const nowhere = await getAs(other.server, other.who, "/nothing-is-served-here");
-    expect(helpHere.status).toBe(nowhere.status);
-    expect(withoutNonce(helpHere.text).replace("/help", "PATH")).toBe(withoutNonce(nowhere.text).replace("/nothing-is-served-here", "PATH"));
   });
 });
 
@@ -559,21 +524,14 @@ function listedRoutes(text: string): string[] {
   return lines.slice(1).map((l) => /^\s+-\s+"?(\/[^"\s]*)"?\s*$/.exec(l)?.[1] ?? `NOT A ROUTE: ${l}`);
 }
 
-/**
- * HP7's table: a listed page's module names `govuk` (alone, or with `default`), or is the Default tree's twin of one that names
- * `govuk` alone (the same id and path: `pages.ts`; the first is the Studio's Pipelines page, slice IS4a); every other page names
- * `default` alone.
- */
+/** HP7's table: every page is listed in the GOV.UK tree's route list and names that tree, the only one (slice D4). */
 function treeTableProblems(pages: readonly PageModule[], listed: readonly string[]): string[] {
   const found: string[] = [];
   for (const page of pages) {
-    const trees = [...(page.trees ?? ["default"])].sort();
-    const twin = pages.some((other) => other.path === page.path && other.id === page.id && (other.trees ?? ["default"]).join() === "govuk");
-    const named = JSON.stringify(trees);
-    const ok = listed.includes(page.path)
-      ? named === '["govuk"]' || (named === '["default","govuk"]' && !twin) || (named === '["default"]' && twin)
-      : named === '["default"]';
-    if (!ok) found.push(`${page.id} is ${listed.includes(page.path) ? "listed" : "not listed"} for the GOV.UK tree and names ${JSON.stringify(page.trees ?? ["default"])}`);
+    const named = JSON.stringify(treesOf(page));
+    if (!listed.includes(page.path) || named !== '["govuk"]') {
+      found.push(`${page.id} is ${listed.includes(page.path) ? "listed" : "not listed"} for the GOV.UK tree and names ${named}`);
+    }
   }
   return found;
 }
@@ -581,11 +539,11 @@ function treeTableProblems(pages: readonly PageModule[], listed: readonly string
 function routeListProblems(listText: string, pages: readonly PageModule[], functionsText: string): string[] {
   const found: string[] = [];
   const listed = listedRoutes(listText);
-  const served = pages.filter((p) => (p.trees ?? ["default"]).includes("govuk")).map((p) => p.path);
+  const served = pages.filter((p) => treesOf(p).includes("govuk")).map((p) => p.path);
   for (const route of listed) if (!served.includes(route)) found.push(`${route} is listed and no page of the tree serves it`);
   for (const route of served) if (!listed.includes(route)) found.push(`${route} is served and not listed`);
   if (new Set(listed).size !== listed.length) found.push("a route is listed twice");
-  for (const page of pages.filter((p) => (p.trees ?? ["default"]).includes("govuk"))) {
+  for (const page of pages.filter((p) => treesOf(p).includes("govuk"))) {
     const row = new RegExp(`- id: ${page.id}\\n(?:    .*\\n)*?    route: "([^"]*)"`).exec(functionsText);
     // A row carries its page's path once its function is complete, and an empty route until then (whether a function is complete
     // is the page's own scenario test's to hold, against its row: `tests/glass_trees/test_govuk_*_scenario.py`).
@@ -596,7 +554,7 @@ function routeListProblems(listText: string, pages: readonly PageModule[], funct
 
 describe("the route list", () => {
   const listText = read(PAGES_DIR, "tree-govuk", "routes.yaml");
-  const functionsText = read(PAGES_DIR, "FUNCTIONS.yaml");
+  const functionsText = gatheredFunctions();
 
   it("HP9: is the paths the govuk tree has pages for, and the rows of FUNCTIONS.yaml that name them carry the same route", () => {
     expect(routeListProblems(listText, PAGES, functionsText)).toEqual([]);
@@ -605,7 +563,7 @@ describe("the route list", () => {
   it("HP9: the route table registers each page under its own id and path, once: the list is one route a page", () => {
     // Each page's own id, path and methods are its own tests' to pin (its scenario test's module check); here, that no two pages of
     // the tree share an id or a path, and that the tree's pages are the list's, one route a page.
-    const govukPages = PAGES.filter((p) => (p.trees ?? ["default"]).includes("govuk"));
+    const govukPages = PAGES.filter((p) => treesOf(p).includes("govuk"));
     const ids = govukPages.map((p) => p.id);
     const paths = govukPages.map((p) => p.path);
     expect(new Set(ids).size, ids.join(", ")).toBe(ids.length);
@@ -692,8 +650,13 @@ describe("each check above is red against the real page or file with one thing c
 
   it("HP10: the route-list check finds a route nothing serves, a page left out, a duplicate and a row that names another route", () => {
     const listText = read(PAGES_DIR, "tree-govuk", "routes.yaml");
-    const functionsText = read(PAGES_DIR, "FUNCTIONS.yaml");
+    const functionsText = gatheredFunctions();
     expect(routeListProblems(listText, PAGES, functionsText)).toEqual([]);
+    // A row kept only in a batch's own file (functions.d/b3-fc11.yaml) is read: the check is red when that file is not gathered.
+    expect(routeListProblems(listText, PAGES, read(PAGES_DIR, "FUNCTIONS.yaml")).join("\n")).toMatch(/row studio-review-submitted of FUNCTIONS.yaml has route undefined/);
+    const batchRowMoved = functionsText.replace(/(- id: studio-review-submitted\n(?:    .*\n)*?    route: )"\/studio\/review-submitted"/, '$1"/studio/review"');
+    expect(batchRowMoved).not.toBe(functionsText);
+    expect(routeListProblems(listText, PAGES, batchRowMoved).join("\n")).toMatch(/row studio-review-submitted of FUNCTIONS.yaml has route "\/studio\/review"/);
     const extra = `${listText.trimEnd()}\n  - /welcome\n`;
     expect(routeListProblems(extra, PAGES, functionsText).join("\n")).toMatch(/\/welcome is listed and no page of the tree serves it/);
     const empty = "routes:\n";
@@ -737,17 +700,35 @@ async function keysHelpPage(): Promise<{ html: string; conduit: FakeConduit; app
 const keysOf = (html: string): string | undefined => /<section aria-labelledby="keys">([\s\S]*?)<\/section>/.exec(html)?.[1];
 
 describe("the canvas's keys on Help", () => {
+  it("HP15: (cowork 019, p08, the final prototype's help) Help opens as a landing page: the guides and who to ask, the welcome page again, three explainer cards, the full guides, then Getting help, before the reference", async () => {
+    const { server, who } = await govuk();
+    const html = (await getAs(server, who, "/help")).text;
+    const main = mainOf(html);
+    const text = textOf(main);
+    expect(text).toMatch(/^Help Guides for each part of the service, and who to ask\. New here\? Open the welcome page again How cases/);
+    const cards = [...main.matchAll(/<li class="app-tile">[\s\S]*?<a class="govuk-link" href="([^"]+)">([^<]+)<\/a>/g)].map((m) => [m[2], m[1]]);
+    expect(cards).toEqual([
+      ["How cases and data work", "/how-this-works#analyst"],
+      ["How data reaches a dataset", "/how-this-works#data"],
+      ["How access works", "/how-this-works#access"],
+    ]);
+    const h2 = headings(main).filter((h) => h.level === 2).map((h) => h.text);
+    expect(h2.slice(0, 5)).toEqual(["How cases and data work", "How data reaches a dataset", "How access works", "Full guides", "Getting help"]);
+    for (const href of ["/v1/guides/user", "/v1/guides/developer", "/v1/guides/administration", GUIDE_WALKTHROUGH_LINK.href]) expect(main).toContain(`href="${href}"`);
+    expect(text).toContain("If something isn't working, or you need a role you don't have, ask your administrator.");
+  });
+
   it("HP11: /help#keys lists the keys in the React Welcome's words, and links the user guide", async () => {
     const { html } = await keysHelpPage();
     const section = keysOf(html) ?? "";
     expect(section).toContain(`<h2 id="keys">${CANVAS_KEYS_HEADING}</h2>`);
-    const pairs = [...section.matchAll(/<dt[^>]*>([\s\S]*?)<\/dt><dd[^>]*>([\s\S]*?)<\/dd>/g)].map((m) => [textOf(m[1] as string), textOf(m[2] as string)]);
-    expect(pairs).toEqual(CANVAS_KEYS.map(([key, what]) => [key.replace(/&/g, "&amp;"), what].map((t) => textOf(t))));
+    const pairs = [...section.matchAll(/<dt[^>]*>([\s\S]*?)<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/g)].map((m) => [textOf(m[1] as string), textOf(m[2] as string)]);
+    // Hand-off 038: Help lists only keys the pages answer; "?" and "T" have no handler, so they are not listed (the workspace's Welcome still names them).
+    const listed = CANVAS_KEYS.filter(([key]) => key !== "?" && key !== "T");
+    expect(pairs).toEqual(listed.map(([key, what]) => [key.replace(/&/g, "&amp;"), what].map((t) => textOf(t))));
+    expect(pairs.map(([key]) => key), "no key without a handler").not.toContain("?");
+    expect(pairs.map(([key]) => key), "no key without a handler").not.toContain("T");
     expect(section).toContain(`<a href="/v1/guides/user">${GUIDE_FOR_PLACE.glass?.words}</a>`);
-    // The React Welcome reads the same table: nothing of it is written again there.
-    const welcome = readFileSync(join(CORE, "apps", "workspace", "src", "welcome", "WorkspaceWelcome.tsx"), "utf8");
-    expect(welcome).toMatch(/const KEYS = CANVAS_KEYS;/);
-    expect(welcome).not.toContain("Expand the focused node by one hop");
   });
 
   it("HP12: access control: Help reads nothing of the Conduit for the section; the frame's own reads are all", async () => {

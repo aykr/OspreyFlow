@@ -5,6 +5,7 @@
     is one line and its reason, with nothing of it in an attribute. Complete without a script. The words are
     `server/views/modelProposalsWords.ts`'s. -#}
 {% extends "studio/frame.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block place %}
 {% if pv.banner %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="proposals-banner-title">
 <div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="proposals-banner-title">{{ pw.bannerTitle }}</h2></div>
@@ -16,24 +17,31 @@
 {% elif pv.kind == "unreadable" %}
 <div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ pv.problem }}</p></div></div>
 {% elif pv.kind == "list" %}
-<section aria-labelledby="proposals-heading">
-<h2 class="govuk-heading-m" id="proposals-heading">{{ pv.heading }}</h2>
+<section aria-labelledby="proposals-caption">
 <p class="govuk-body">{{ pv.intro }}</p>
 {% if pv.problem %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><ul class="govuk-list govuk-error-summary__list"><li>{% if pv.problemHref %}<a href="{{ pv.problemHref }}">{{ pv.problem }}</a>{% else %}{{ pv.problem }}{% endif %}</li></ul></div></div>
 {% endif %}
 {% if pv.empty %}<p class="govuk-body">{{ pw.noProposals }}</p>
 {% endif %}
-{% for card in pv.cards %}<div class="govuk-summary-card"{% if card.anchor %} id="{{ card.anchor }}"{% endif %}>
-<div class="govuk-summary-card__title-wrapper">
-<h3 class="govuk-summary-card__title">{{ card.title }}{% if card.name %} <span class="govuk-caption-m">{{ card.name }}</span>{% endif %}</h3>
-{% if card.status %}<strong class="govuk-tag {{ card.status.tag }}">{{ card.status.words }}</strong>
-{% endif %}{% if card.actions | length %}<ul class="govuk-summary-card__actions">{% for a in card.actions %}<li class="govuk-summary-card__action"><a class="govuk-link" href="{{ a.href }}">{{ a.text }}</a></li>{% endfor %}</ul>
-{% endif %}</div>
-<div class="govuk-summary-card__content">
-{% for line in card.lines %}<p class="govuk-body">{{ line }}</p>
-{% endfor %}{% if card.form %}{% set fm = card.form %}<form method="post" action="/studio/model/proposals" novalidate>
+{% call listTableFrame() %}<table class="govuk-table">
+<caption class="govuk-table__caption govuk-table__caption--m" id="proposals-caption">{{ pw.proposalsCaption }}</caption>
+<thead class="govuk-table__head"><tr class="govuk-table__row">
+<th scope="col" class="govuk-table__header">{{ pw.columns.proposal }}</th>
+<th scope="col" class="govuk-table__header">{{ pw.columns.from }}</th>
+<th scope="col" class="govuk-table__header">{{ pw.columns.impact }}</th>
+<th scope="col" class="govuk-table__header">{{ pw.columns.actions }}</th>
+</tr></thead>
+<tbody class="govuk-table__body">
+{% for card in pv.cards %}{% if not card.anchor %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ card.title }}</th><td class="govuk-table__cell" colspan="3">{% for line in card.lines %}{{ line }} {% endfor %}</td></tr>
+{% else %}<tr class="govuk-table__row" id="{{ card.anchor }}">
+<th scope="row" class="govuk-table__header">{{ card.title }}{% if card.name %} <span class="govuk-caption-m">{{ card.name }}</span>{% endif %}{% if card.status %}<br><strong class="govuk-tag {{ card.status.tag }}">{{ card.status.words }}</strong>{% endif %}{% if card.lines[0] %}<br><span class="govuk-body-s">{{ card.lines[0] }}</span>{% endif %}</th>
+<td class="govuk-table__cell">{{ card.from }}{% if card.lines[1] %}<br>{{ card.lines[1] }}{% endif %}</td>
+<td class="govuk-table__cell">{{ card.impact }}</td>
+<td class="govuk-table__cell">{% for a in card.actions %}<a class="govuk-link" href="{{ a.href }}" aria-label="{{ a.label }}">{{ a.text }}</a>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+</tr>
+{% if card.form %}<tr class="govuk-table__row"><td class="govuk-table__cell" colspan="4">{% set fm = card.form %}<form method="post" action="/studio/model/proposals" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="proposal" value="{{ fm.id }}">
 <input type="hidden" name="decide" value="{{ fm.decision }}">
 <div class="govuk-form-group{% if fm.wrong == 'reason' %} govuk-form-group--error{% endif %}">
@@ -54,11 +62,25 @@
 <button type="submit" class="govuk-button">{{ fm.verb }}</button>
 <a class="govuk-link" href="{{ fm.cancel }}">{{ pw.cancel }}</a>
 </div>
-</form>
-{% endif %}</div>
-</div>
-<!-- /card -->
-{% endfor %}</section>
+</form></td></tr>
+{% endif %}{% endif %}<!-- /card -->
+{% endfor %}</tbody>
+</table>{% endcall %}
+</section>
+{% if pv.versions.kind == "rows" %}{% call listTableFrame() %}<table class="govuk-table">
+<caption class="govuk-table__caption govuk-table__caption--m">{{ pw.versionsCaption }}</caption>
+<thead class="govuk-table__head"><tr class="govuk-table__row">
+<th scope="col" class="govuk-table__header">{{ pw.versionColumns.version }}</th>
+<th scope="col" class="govuk-table__header">{{ pw.versionColumns.madeLive }}</th>
+<th scope="col" class="govuk-table__header">{{ pw.versionColumns.changed }}</th>
+</tr></thead>
+<tbody class="govuk-table__body">
+{% for v in pv.versions.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ v.name }}{% if v.live %} <strong class="govuk-tag govuk-tag--green">Live</strong>{% endif %}</th><td class="govuk-table__cell">{{ v.made }}</td><td class="govuk-table__cell">{{ v.changed }}</td></tr>
+{% else %}<tr class="govuk-table__row"><td class="govuk-table__cell" colspan="3">{{ pw.noVersions }}</td></tr>
+{% endfor %}</tbody>
+</table>{% endcall %}
+{% elif pv.versions.kind == "refused" %}<p class="govuk-body" role="note">{{ pw.versionsRefused }}</p>
+{% endif %}
 {% endif %}
 {% if pv.kind != "none" %}<p class="govuk-body"><a class="govuk-link" href="{{ pv.back }}">{{ pw.back }}</a></p>{% endif %}
 {% endblock %}

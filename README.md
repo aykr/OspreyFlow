@@ -5,7 +5,7 @@ fraud detection, and event monitoring and alerting, developed by Solirius Reply 
 Apache License 2.0.
 
 It ingests structured records and unstructured material (text, audio, imagery), resolves entities across
-sources, persists them in a property graph, and gives an analyst a single workspace in which
+sources, persists them in a property graph, and gives an analyst a single place in which
 network, social-network, pattern, temporal and geospatial analysis are five views of one working
 set rather than five separate tools.
 
@@ -28,10 +28,17 @@ is "coming".
   applied inside the store's own query. Some gaps on the read side are known and are listed in the
   architecture guide.
 - **Security management:** case reads, refusals of access to a case and changes are audited, and
-  report, assessment, pack and feed exports go in a ledger (some other exports do not yet, and a ledger row
+  report, assessment and feed exports go in a ledger (some other exports do not yet, and a ledger row
   for every export is coming). Recording every model call, and every sign-in, is coming.
 - **Analytical accountability:** a judgement is saved with its evidence and a probability band, and what a
   model suggests stays *inferred* until a person confirms it.
+
+## What is new in 0.7.5
+
+- **One front end: server-rendered, GOV.UK-styled pages** on every install, built from shared patterns. Dossiers are how a case's findings are published, and every install is answered in the terminal.
+- **Load data in seven sections:** Domain model, Data sources, Data mappings, Lists, Runs and schedules, Data submissions and Provenance reports. **Do this step for me** is on step 1 (Domain model), and step 2 (Data sources) is a link only; **Build the next pipeline for me** is on the Dataset map, one source at a time, and runs Test but never Load.
+- **A live graph and map** that follow the 0.7.5 design, and **a second person's approval** to close a high-severity alert, with **Sign out** on every page.
+- **A fresh install only.** There is no upgrade from 0.6.x or 0.7.0: back up, uninstall and install 0.7.5 as a new deployment. The release notes in `CHANGELOG.md` say what is known to be left for 0.7.6.
 
 ## What it does
 
@@ -46,7 +53,7 @@ is "coming".
   version arrives. Rules run on each load, before or after it commits, or on a schedule; the data
   engineer chooses each pipeline's checks and sees what a sample would raise. Closing an alert
   takes a reason, and a second person approves a whole-deployment rule or a high-severity close.
-  Alerts go into report packs and alert trends, and their figures reach a monitoring dashboard.
+  Alerts feed alert trends, and their figures are drawn on the case's Figures page.
 - **Connection strength.** How strong a link is drawn rests on its own count and recency, on
   influencers that boost a kind of link (direct contact, or a record or dataset that evidences it),
   and on how rare a shared value is. All of it is worked out over what each viewer may see, shown
@@ -86,7 +93,7 @@ install it.
 Three tiers, with four typed ports (and three narrower ones beside them) between the Conduit and the
 Vault:
 
-- **The Glass** — the analyst workspace: canvas, timeline, map, dossier, query.
+- **The Glass** — what a person uses: server-rendered pages in the GOV.UK style (`apps/pages`), with a live graph, timeline, map, dossier and search. There is no separate browser application: the pages are the front end on every install.
 - **The Conduit** — stateless middleware: API, working-set service, extraction orchestration,
   entity resolution, model routing, access control.
 - **The Vault** — persistence and compute: graph store, columnar analytics engine, graph compute
@@ -102,6 +109,8 @@ not, so replacing one of those is not an adapter's work. The architecture guide'
 which. The guides above describe the architecture each reader needs.
 
 ## Before you install
+
+OspreyFlow installs in three profiles: **Lite** (one computer), **Small** (one server, in your cloud or on your own server) and **Enterprise** (a Kubernetes cluster). The pages are the same in each.
 
 | Mode | What you need |
 | --- | --- |
@@ -127,25 +136,24 @@ Then:
 
 ```
 ospreyflow doctor                      # are the prerequisites in place?
-ospreyflow install --mode lite         # asks a few questions; --gui opens the guided page instead
+ospreyflow install --mode lite         # asks a few questions in the terminal
 ospreyflow open                        # the Glass in your browser
 ```
 
 Every question `install` asks can be answered in a file instead (`--config install.yaml --yes`), so
-a tester or a CI job installs without prompts. The other verbs: `status`, `start` (`--build` to
-rebuild from this checkout), `stop`, `logs`, `demo list` and `demo add`, `backup`, `restore`,
+a tester or a CI job installs without prompts. `install` shows its progress as it goes (Docker's own
+output, and a line as each stage starts and ends with its time); a script or CI job adds `--quiet`
+for none of it. The other verbs: `status`, `start` (`--build` to rebuild from this checkout), `stop`, `logs`, `demo list` and `demo add`, `backup`, `restore`,
 `repair-sign-in` (when nobody can sign in), `apply` (a changed `osprey.yaml`, keeping every secret),
 `models` (the model engines and their keys), `starters`, `deployments`, `switch` and `uninstall`.
 Every operator task is an `ospreyflow`
 verb; `make` targets are for developers working on OspreyFlow itself.
 
-**Command line or guided page.** Use the command line (`ospreyflow install`) where the installing computer must itself run no React either. A GOV.UK install from the command line is headless. The guided page (`ospreyflow install --gui`) also installs a GOV.UK starter; it runs only on the computer doing the installing and leaves nothing in the deployment. The administration guide's sections 1a, 4.1 and 6a say the same.
+**The command line alone.** Every install is answered in the terminal, by flags or from an answers file; there is no install page. A GOV.UK install from the command line is headless. The administration guide's sections 1a, 4.1 and 6a say the same.
 
-**Demo packs** load into cases of their own: three synthetic ones generated here, and two you
-download — PaySim (simulated) and the **Enron email corpus, which is real people's data**: you fetch
-it from Carnegie Mellon University yourself, and `ospreyflow demo add enron --file <file>` checks it,
-says what it is and loads it only once you accept. No install adds it. The administration guide's
-section 11 has the details.
+**Demo packs** load into cases of their own: the synthetic ones generated here, and PaySim
+(simulated), which you download. Every demo is synthetic: no pack holds real people's data. The
+administration guide's section 11 has the details.
 
 **Small** is built from your own machine: `ospreyflow install --mode small --cloud aws` (or
 `azure`) creates the server and the cloud's managed database and storage with OpenTofu, and the
@@ -176,6 +184,12 @@ checking they are signed by this repository's release workflow; any other checko
 source (`install --build` builds on a tag too). Each release's notes are its section of
 `CHANGELOG.md`.
 
+**Maintainer's manifest.** Each release has, beside its `versions.lock`, `maintainer-manifest.md`
+and `maintainer-manifest.csv`: every tracked file at the tag, with its area, language, lines, whether
+it is a test or generated, and which release image carries it, each signed as the lock is. Find them
+on the release's page under Releases on the repository's page. To make it for any tag or commit yourself:
+`python -m scripts.maintainer_manifest --ref <tag> --out <folder>` (administration guide, §14.1).
+
 **Is there a newer release?** Nothing checks on its own: an administrator asks, from the host. Ask:
 
 ```
@@ -186,8 +200,8 @@ Run it whenever you like, or add it to this computer's scheduler (`0 8 * * 1 osp
 --check` in cron, each Monday). A private repository needs `GITHUB_TOKEN` set to a token that can
 read it.
 
-**Updating** depends on how you installed. v0.6.0 itself is installed fresh: no earlier deployment
-is moved to it, and what follows is how a v0.6.0 deployment moves to a later release.
+**Updating** depends on how you installed. v0.7.5 itself is installed fresh: no earlier deployment
+(0.6.x or 0.7.0) is moved to it, and what follows is how a v0.7.5 deployment moves to a later release.
 
 | Your install | Update it with |
 | --- | --- |
@@ -208,14 +222,14 @@ ospreyflow update --from ospreyflow-v1.2.0.tar                         # on the 
 
 ## Where things are
 
-- **`apps/`** — the Glass (`apps/workspace`) and the guided install page (`apps/harness`).
+- **`apps/`** — the Glass, as server-rendered pages (`apps/pages`).
 - **`services/`, `packages/`** — the Conduit, the workers, and the shared schemas, ports and
   adapters.
 - **`harness/`** — what renders, starts, checks, backs up and restores a deployment; the
   `ospreyflow` command (`cli/`) drives it.
 - **`deploy/`** — the Helm chart for Enterprise (`helm/ospreyflow`), the OpenTofu modules that build
   Small's server (`opentofu/small/aws`, `opentofu/small/azure`) and Enterprise's cluster
-  (`opentofu/cluster/aws`, `opentofu/cluster/azure`), and the Superset image.
+  (`opentofu/cluster/aws`, `opentofu/cluster/azure`).
 - **`scripts/`** — the demo packs (`python -m scripts.demo_packs`) and their seeds.
 - **`docs/`** — the three guides, their screenshots, and their PDFs.
 

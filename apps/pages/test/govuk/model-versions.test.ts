@@ -26,8 +26,8 @@ afterEach(async () => {
 });
 
 const ME = "alice-1";
-const MODEL = `/studio/model?case=${CASE_ID}`;
-const VIEW = `/studio/model?case=${CASE_ID}&view=versions`;
+const MODEL = `/studio/model?dataset=${DATASET}`;
+const VIEW = `/studio/model?dataset=${DATASET}&view=versions`;
 const REFUSED = "The domain model is not available to you: it needs rights you do not hold, or the dataset is not one of yours.";
 const UNREADABLE = "The version history could not be read just now. Try again in a few minutes.";
 
@@ -46,13 +46,14 @@ function version(over: Partial<FakeModel>): FakeModel {
     created_by: "bob-2",
     made_live_at: "2026-11-21T10:00:00Z",
     made_live_by: "bob-2",
+    made_live_by_name: "Bob Brown",
     reverted_from: null,
     revision: "rev-1",
     ...over,
   };
 }
 const LIVE = (): FakeModel => version({ extensions: [ext("Supplier"), ext("Depot")], packs: { niem: 2 } });
-const V2 = (): FakeModel => version({ version: 2, state: "previous", packs: { fibo: 1 }, made_live_at: "2026-11-10T10:00:00Z", made_live_by: "carol-3" });
+const V2 = (): FakeModel => version({ version: 2, state: "previous", packs: { fibo: 1 }, made_live_at: "2026-11-10T10:00:00Z", made_live_by: "carol-3", made_live_by_name: "Carol Clarke" });
 const V1 = (): FakeModel => version({ version: 1, state: "previous", extensions: [], made_live_at: "2026-11-01T10:00:00Z", made_live_by: "sys-1" });
 
 async function make(seed: { draft?: FakeModel | null; live?: FakeModel | null; previous?: FakeModel[] } = {}, over: Parameters<typeof person>[0] = {}): Promise<World> {
@@ -65,14 +66,14 @@ async function make(seed: { draft?: FakeModel | null; live?: FakeModel | null; p
 
 const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
 function placeOf(html: string): string {
-  const found = /<div class="studio-place">([\s\S]*?)<\/div>\s*(?:<\/main>|$)/.exec(strip(html));
+  const found = /<div class="studio-place">([\s\S]*?)<\/div>\s*<div class="studio-after">/.exec(strip(html));
   return found ? (found[1] as string) : "";
 }
 const summaryOf = (html: string): string => textOf(/<div class="govuk-error-summary" role="alert">([\s\S]*?)<\/div><\/div>/.exec(html)?.[1] ?? "");
 const bannerOf = (html: string): string => textOf(/<div class="govuk-notification-banner[^"]*"[^>]*>([\s\S]*?)<\/div>\s*<\/div>/.exec(html.slice(html.indexOf("<main")))?.[1] ?? "");
 const reads = (w: World) => w.conduit.calls.filter((c) => c.method === "GET" && c.path.endsWith("/model/versions"));
 const reverts = (w: World) => w.conduit.calls.filter((c) => c.method === "POST" && c.path.endsWith("/model/revert"));
-const revert = (w: World, fields: Record<string, string> = {}, csrf?: string | false) => w.post("/studio/model", { case: CASE_ID, action: "revert", version: "2", ...fields }, csrf);
+const revert = (w: World, fields: Record<string, string> = {}, csrf?: string | false) => w.post("/studio/model", { dataset: DATASET, action: "revert", version: "2", ...fields }, csrf);
 const formsOf = (html: string): string[] => [...html.matchAll(/<form method="post" action="\/studio\/model" class="revert"[\s\S]*?<\/form>/g)].map((m) => m[0]);
 
 interface Table {
@@ -101,17 +102,18 @@ describe("the domain model's version history on the GOV.UK Model page (Scenario 
     expect(link?.[1]?.replace(/&amp;/g, "&")).toBe(VIEW);
     const res = await w.get(VIEW);
     expect(res.status).toBe(200);
-    expect(res.text).toMatch(/<html lang="en-GB" data-tree="govuk">/);
+    expect(res.text).toMatch(/<html lang="en-GB" class="govuk-template" data-tree="govuk" data-brand="govuk">/);
     const table = tableOf(placeOf(res.text));
     expect(table?.caption).toBe("Versions of the domain model, newest first");
     expect(table?.head).toEqual(["Version", "State", "Made live by", "When", "What it holds"]);
     expect(table?.rows.map((r) => r.header)).toEqual(["Version 3", "Version 2", "Version 1"]);
-    expect(table?.rows[0]?.cells.slice(0, 3)).toEqual(["Live", "bob-2", "21 November 2026 at 10:00 UTC"]);
+    expect(table?.rows[0]?.cells.slice(0, 3)).toEqual(["Live", "Bob Brown", "21 November 2026 at 10:00 UTC"]);
     expect(table?.rows[0]?.cells[3]).toBe("Packs: niem 2. Types: Supplier, Depot.");
     expect(table?.rows[1]?.cells[0]).toBe("Previous version");
     expect(table?.rows[2]?.cells[3]).toBe("Packs: none, the POLE core alone. Types: none of its own.");
     expect(textOf(placeOf(res.text))).not.toContain("Version 4");
-    expect(reads(w)).toHaveLength(1);
+    // The Model page, read just before, reads the versions too (its Versions box): two reads in all, one for each page.
+    expect(reads(w)).toHaveLength(2);
   });
 
   it("ML15: Open a draft from this version sends exactly that row's version, and the Model page's banner says what was opened", async () => {
@@ -176,7 +178,8 @@ describe("the domain model's version history on the GOV.UK Model page (Scenario 
     const denied = await make({}, { datasetsDenied: [DATASET] });
     const theirs = await denied.get(VIEW);
     const ghost = await make({}, { cases: [caseRow({ dataset_ids: ["no-such-ds"], datasets: [DATASET_NAME] })], datasetsDenied: ["no-such-ds"] });
-    const nowhere = await ghost.get(VIEW);
+    // (It asks for a dataset its unit's list holds, which the Conduit refuses: one not in the list is the frame's own refusal, R102.)
+    const nowhere = await ghost.get(VIEW.replace(DATASET, "no-such-ds"));
     for (const page of [theirs, nowhere]) {
       expect(textOf(placeOf(page.text))).toContain(REFUSED);
       expect(placeOf(page.text)).not.toMatch(/Version \d|<table/);
@@ -210,14 +213,4 @@ describe("the domain model's version history on the GOV.UK Model page (Scenario 
     expect(summaryOf(failed.text)).toContain("No draft could be opened just now. Nothing was changed. Try again in a few minutes.");
   });
 
-  it("the view is the GOV.UK tree's alone: the Default tree draws the Model page and refuses the action", async () => {
-    const w = await world(person({ id: ME }), [], {});
-    open.push(w);
-    w.conduit.models.set(DATASET, { live: LIVE(), draft: null });
-    const res = await w.get(VIEW);
-    expect(res.text).not.toContain("Version history");
-    expect(reads(w)).toEqual([]);
-    expect((await revert(w)).status).toBe(400);
-    expect(reverts(w)).toEqual([]);
-  });
 });

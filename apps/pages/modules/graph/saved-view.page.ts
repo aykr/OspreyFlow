@@ -19,6 +19,7 @@ import type { OpenedRead } from "../../server/views/savedViewWords.js";
 import { mountGraph } from "./index.js";
 import type { GraphHandle } from "./index.js";
 import { announcement, arrowStep, cycle, latestAnswerWins, linkCount } from "./savedViewLogic.js";
+import { motionMs } from "../reducedMotion.js";
 
 interface PageData {
   page: string;
@@ -120,9 +121,9 @@ function wire(region: HTMLElement, canvas: HTMLElement, handle: GraphHandle, ope
   // Sigma 4's camera has `animate` alone (no zoom helpers): a step of 1.5, as Sigma 3's helpers and the workspace's zoom cluster take,
   // and the fit back to the whole graph at its first framing.
   const ZOOM_STEP = 1.5;
-  const zoomIn = (): void => void camera.animate({ ratio: camera.getBoundedRatio(camera.ratio / ZOOM_STEP) }, { duration: 150 });
-  const zoomOut = (): void => void camera.animate({ ratio: camera.getBoundedRatio(camera.ratio * ZOOM_STEP) }, { duration: 150 });
-  const fit = (): void => void camera.animate({ x: 0.5, y: 0.5, ratio: 1, angle: 0 }, { duration: 150 });
+  const zoomIn = (): void => void camera.animate({ ratio: camera.getBoundedRatio(camera.ratio / ZOOM_STEP) }, { duration: motionMs(150) });
+  const zoomOut = (): void => void camera.animate({ ratio: camera.getBoundedRatio(camera.ratio * ZOOM_STEP) }, { duration: motionMs(150) });
+  const fit = (): void => void camera.animate({ x: 0.5, y: 0.5, ratio: 1, angle: 0 }, { duration: motionMs(150) });
   for (const button of Array.from(region.querySelectorAll<HTMLButtonElement>("button[data-action]"))) {
     const action = button.getAttribute("data-action");
     button.addEventListener("click", () => (action === "zoom-in" ? zoomIn() : action === "zoom-out" ? zoomOut() : fit()));

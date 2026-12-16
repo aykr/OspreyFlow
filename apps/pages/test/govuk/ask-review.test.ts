@@ -11,6 +11,7 @@
  *  - accept said as "confirmed", or the proposal not "accepted, inferred" after it (rule 5)                   -> AC34
  *  - reject calling the accept route, or saying something was added                                           -> AC35
  *  - buttons on a proposal already reviewed                                                                   -> AC36
+ *  - buttons on a proposal already in the dataset, or its state not said (the owner's ruling of 9 December)   -> AC36b
  *  - the 409's body shown, or the state not read again                                                         -> AC37
  *  - another unit's candidate told apart from a missing one (an oracle that it exists)                         -> AC38
  *  - buttons drawn from the right alone, or from the level alone                                               -> AC39
@@ -35,6 +36,7 @@ import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { askConduit, askWorld } from "./askConduit.js";
 import type { AskConduit, AskConduitOptions, World } from "./askConduit.js";
 import { FOOTER_TEXTS } from "../support/footerStops.js";
+import { withoutCaseBar } from "../support/caseBar.js";
 
 const WORLD: World = askWorld();
 const CASE = WORLD.case_id;
@@ -56,6 +58,7 @@ const W = {
   rejected: "Rejected: nothing was added to the case.",
   stateAccepted: "accepted, inferred",
   stateRejected: "rejected",
+  inDataset: "already in the dataset",
   pending: "proposed by the model, not yet reviewed",
   already: "Someone has already reviewed this proposal",
   cannot: "You cannot review the model's proposals in this case",
@@ -112,7 +115,8 @@ const posts = (c: AskConduit): string[] => c.calls.filter((call) => call.method 
 
 // ------------------------------------------------------------------------------------------------ reading a page
 
-const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
+// The case bar is the frame's, as the sign-out is (0.7.5 batch 8): this page's own checks are of its own content.
+const strip = (html: string): string => withoutCaseBar(html).replace(/<!--[\s\S]*?-->/g, "");
 const attr = (tag: string, name: string): string | undefined => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 const unescape = (s: string): string => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(strip(html))?.[1] ?? "";
@@ -135,11 +139,12 @@ function reviewForms(html: string): ReviewForm[] {
     .map(([, attrs, body]) => ({ attrs: attrs as string, body: body as string }))
     .filter((f) => /name="candidate"/.test(f.body))
     .map((f) => ({
-      action: /<button type="submit" class="[^"]*" name="action" value="([a-z]+)">/.exec(f.body)?.[1] ?? "",
+      // The pack's button (0.7.5 slice A1): its attributes in its own order, and the proposal it reviews in its `aria-label`.
+      action: /<button\b(?=[^>]*\stype="submit")(?=[^>]*\sname="action")[^>]*\svalue="([a-z]+)"/.exec(f.body)?.[1] ?? "",
       candidate: /<input type="hidden" name="candidate" value="([^"]*)">/.exec(f.body)?.[1],
       answer: /<input type="hidden" name="answer" value="([^"]*)">/.exec(f.body)?.[1],
-      // As a reader hears it: the visually hidden part follows the words with no space before its colon.
-      button: unescape(textOf(/<button\b[^>]*>([\s\S]*?)<\/button>/.exec(f.body)?.[1] ?? "")).replace(/\s+:/g, ":"),
+      // As a reader hears it: its `aria-label`, the words then the proposal.
+      button: unescape(attr(/<button\b([^>]*)>/.exec(f.body)?.[1] ?? "", "aria-label") ?? textOf(/<button\b[^>]*>([\s\S]*?)<\/button>/.exec(f.body)?.[1] ?? "")).replace(/\s+:/g, ":"),
       csrf: /<input type="hidden" name="_csrf" value="[^"]+">/.test(f.body),
       address: attr(f.attrs, "action"),
     }));
@@ -169,7 +174,9 @@ function confirmedProblems(html: string): string[] {
 }
 
 /** The review's banner, once. */
-const bannerOf = (html: string): string[] => [...mainOf(html).matchAll(/<p role="status">([^<]*)<\/p>/g)].map((m) => unescape(m[1] as string));
+// The pack's success notification since 0.7.5 slice A1 (REQ-028), announced as it arrives.
+const bannerOf = (html: string): string[] =>
+  [...mainOf(html).matchAll(/<div class="govuk-notification-banner govuk-notification-banner--success" role="alert"[\s\S]*?<p class="govuk-notification-banner__heading">\s*([^<]*?)\s*<\/p>/g)].map((m) => unescape(m[1] as string));
 
 /** Every candidate's id: none may be in the page's words, only a review form's hidden field (AC43). */
 const idProblems = (html: string): string[] => {
@@ -192,7 +199,7 @@ describe("reviewing a model's proposal on a case's GOV.UK Ask & Chat page, scrip
     expect(formsProblems(page.text, [{ candidate: PENDING, answer: AT, named: NAMED }])).toEqual([]);
     expect(mainText(page.text)).toContain(W.acceptSays);
     expect(mainText(page.text)).toContain(W.rejectSays);
-    expect(page.text).toContain(`<p id="answer-${AT}">`);
+    expect(page.text).toContain(`<p id="answer-${AT}" tabindex="-1">`);
     w.conduit.calls.splice(0);
     const res = await review(w, "accept");
     expect(res.status).toBe(303);
@@ -237,6 +244,22 @@ describe("reviewing a model's proposal on a case's GOV.UK Ask & Chat page, scrip
     expect(formsProblems(planted(page.text, `<p>${W.stateAccepted}</p>`, `<p>${W.stateAccepted}</p>${form}`), [{ candidate: PENDING, answer: AT, named: NAMED }])).not.toEqual([]);
   });
 
+  it("AC36b: a pending proposal already in the dataset, as the route says for this reader (FC10; the owner's ruling of 9 December), says so and has no buttons", async () => {
+    const world = askWorld();
+    const holding = world.sent.senior.find((a) => a.candidates.some((c) => c["id"] === PENDING));
+    expect(holding).toBeDefined();
+    (holding as Record<string, unknown>)["in_dataset"] = [PENDING];
+    const w = await signedIn({ world });
+    const page = await getAs(w);
+    expect(page.status).toBe(200);
+    expect(reviewForms(page.text)).toEqual([]);
+    expect(mainText(page.text)).toContain(`${NAMED.split(" · ")[1]}`);
+    expect(mainText(page.text)).toContain(W.inDataset);
+    expect(mainText(page.text)).not.toContain(W.pending);
+    // Nothing is left to review in that answer, so its review note is not said either.
+    expect(mainText(page.text)).not.toContain(W.acceptSays);
+  });
+
   it("AC37: reviewed meanwhile (the route's 409): 'Someone has already reviewed this proposal', the state read again, no body shown", async () => {
     const w = await signedIn();
     const stale = await getAs(w);
@@ -266,7 +289,7 @@ describe("reviewing a model's proposal on a case's GOV.UK Ask & Chat page, scrip
       expect(steady(res.text)).toBe(steady(unknown.text));
     }
     // The plant: an oracle that the candidate exists.
-    expect(steady(planted(foreign.text, "That page could not be found.", "You cannot review this."))).not.toBe(steady(unknown.text));
+    expect(steady(planted(foreign.text, "If you typed the web address, check it is correct.", "You cannot review this."))).not.toBe(steady(unknown.text));
   });
 
   it("AC39: a Viewer, or an Editor without extract_files: no buttons; a post by hand is 'You cannot review…' (403), refused by the route too", async () => {
@@ -364,12 +387,16 @@ describe("reviewing a model's proposal on a case's GOV.UK Ask & Chat page, scrip
     // buttons and the question (the view's name, an input, is not walked here). A pin added to, not rewritten.
     const stops = [...strip(page.text).matchAll(/<(a|button|textarea)\b([^>]*)>([\s\S]*?)<\/\1>/g)]
       .filter((m) => attr(m[2] as string, "tabindex") !== "-1" && !(m[1] === "a" && attr(m[2] as string, "href") === undefined))
-      .map((m) => (m[1] === "textarea" ? "textarea" : unescape(textOf(m[3] as string)).replace(/\s+:/g, ":")));
-    const acts = (q: string): string[] => [`Show all on graph for “${q}”`, `Save as a view for “${q}”`];
-    expect(stops).toEqual(["Skip to main content", "The Glass", "Sign out", "Your account", `${W.accept} ${NAMED}`, `${W.reject} ${NAMED}`, ...acts("Who is Vance linked to?"), ...acts("Where is the Kestrel mentioned?"), "textarea", "Check what will be read", "Ask", "Back to the case", "Back to Home", "Accessibility statement", "Cookies"]);
-    // The plant: a review button out of the tab order (of the page's nine buttons: the sign-out, two reviews, four actions, two asks).
-    const out = planted(page.text, 'value="accept">', 'value="accept" tabindex="-1">');
-    expect([...strip(out).matchAll(/<button\b([^>]*)>/g)].filter((m) => attr(m[1] as string, "tabindex") !== "-1")).toHaveLength(8);
+      // A button as a reader hears it: its `aria-label` where the pack's button carries one (0.7.5 slice A1).
+      .map((m) => (m[1] === "textarea" ? "textarea" : unescape(attr(m[2] as string, "aria-label") ?? textOf(m[3] as string)).replace(/\s+:/g, ":")));
+    // FC1 (C-0154, Q1 (a)): *Show all on graph* alone under an answer.
+    const acts = (q: string): string[] => [`Show all on graph for “${q}”`];
+    // 0.7.5 slice A3 (REQ-004): each answer's marker that acts is a link, before its answer's actions.
+    expect(stops).toEqual(["Skip to main content", "Home", "Analyse networks", "Your account", "Sign out", `${W.accept} ${NAMED}`, `${W.reject} ${NAMED}`, "[G-1] VANCE, Callum, associate of, MARCHBANK, Lewis", ...acts("Who is Vance linked to?"), "[S-1] VANCE, Callum", ...acts("Where is the Kestrel mentioned?"), "textarea", "Check what will be read", "Ask", "Back to the case", "Back to Home", "Accessibility statement", "Cookies", "About this service"]);
+    // The plant: a review button out of the tab order (of the page's seven buttons: the sign-out, two reviews, two actions, two asks).
+    // In the pack's button's own shape (0.7.5 slice A1: its value is followed by its class).
+    const out = planted(page.text, 'value="accept"', 'value="accept" tabindex="-1"');
+    expect([...strip(out).matchAll(/<button\b([^>]*)>/g)].filter((m) => attr(m[1] as string, "tabindex") !== "-1")).toHaveLength(6);
   });
 
   it("AC45: the fixture refuses a review as the routes do, in their order: the right, the level, the candidate, then not pending", async () => {

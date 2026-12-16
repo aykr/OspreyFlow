@@ -20,7 +20,23 @@ export interface Report {
   wouldRaise: string[];
   notJudged: string[];
   judged: number;
+  /** Batch 1, slice 12: each item of the first rows read, found, created or held, with its matched value (null: matched on nothing). */
+  rowOutcomes: { row: number; item: string; outcome: "found" | "created" | "held"; value: string | null; madeByRow: number | null }[];
+  /** How many rows they cover, of `rowsRead`; 0 for a report that tells no row. */
+  outcomeRows: number;
 }
+
+/** The row-by-row words (slice 12; the design's §5.5). */
+export const ROW_OUTCOME_WORDS = {
+  caption: (shown: number, read: number) => `Row by row: the first ${shown} of the ${read} rows read`,
+  columns: ["Row", "Matched on", "What the load would do"],
+  found: "Found: the store already holds it",
+  created: "Would be created",
+  // An item an earlier row of the same sample would create: the store does not hold it, so never "found" (the 1b review, M1).
+  madeBy: (row: number) => `Would be created by row ${row} of this sample, and used here`,
+  held: "Held: it is set to use it only, and it is not found",
+  nothing: "Matched on nothing",
+} as const;
 
 const count = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : 0);
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
@@ -54,6 +70,10 @@ export function readReport(value: unknown): Report | undefined {
     wouldRaise,
     notJudged,
     judged: count(r["checks_judged"]),
+    rowOutcomes: (Array.isArray(r["row_outcomes"]) ? (r["row_outcomes"] as Record<string, unknown>[]) : [])
+      .filter((o) => isCount(o?.["row_index"]) && typeof o?.["item"] === "string" && ["found", "created", "held"].includes(String(o?.["outcome"])))
+      .map((o) => ({ row: (o["row_index"] as number) + 1, item: o["item"] as string, outcome: o["outcome"] as "found" | "created" | "held", value: typeof o["value"] === "string" ? o["value"] : null, madeByRow: o["outcome"] === "created" && isCount(o["made_by_row"]) ? o["made_by_row"] + 1 : null })),
+    outcomeRows: count(r["row_outcome_rows"]),
   };
 }
 
@@ -80,18 +100,23 @@ export function refusalOfTest(json: unknown): string | null {
 }
 
 export const VERIFY_WORDS = {
-  title: "Ingest Studio · Test",
-  heading: "Test",
-  intro:
-    "A dry run over the profiled sample. Nothing is written, but an entity set to reference an existing one is looked up in the live graph, at your own clearance. Nothing is deployed until Test passes.",
+  title: "Load data · Test before loading",
+  heading: "Test before loading",
+  // The frozen prototype's `p:verify` (hand-off dfl 001, p60): its intro, its one Pipeline choice and its Test it.
+  intro: "A test reads the source and runs the pipeline without changing the dataset. Nothing loads until the test passes and you confirm.",
+  // What the dry run reads, said under the button (IS5g1's facts, kept: the live graph is read at the person's own clearance).
+  detail:
+    "The test is a dry run over the profiled sample. Nothing is written, but an entity set to reference an existing one is looked up in the live graph, at your own clearance.",
   again: "Running the test again (or reloading this page after it) runs it once more; that is harmless.",
-  run: "Run the test",
-  choose: "Choose a pipeline to test:",
+  pipelineLabel: "Pipeline",
+  chooseProblem: "Choose the pipeline to test.",
+  run: "Test it",
+  resultHeading: (name: string) => `What the test of ${name} found`,
   noPipelines: "No pipeline loads into this dataset yet.",
-  noDataset: "This case loads into no dataset, so it has no pipelines.",
+  noDataset: "No dataset is open, so there are no pipelines to show.",
   rowsRead: (n: number, whole: boolean) => `${n} row(s) read${whole ? " — the whole source." : " — the source has more rows than were verified."}`,
   deduplicated: (n: number) => `${n} deduplicated`,
-  alreadyLoaded: (n: number) => `${n} ${n === 1 ? "row" : "rows"} already loaded into this case, would be skipped`,
+  alreadyLoaded: (n: number) => `${n} ${n === 1 ? "row" : "rows"} already loaded into this dataset, would be skipped`,
   masked:
     "You aren't cleared for this source's handling marking, so every value this run would create is shown shape-masked — a referenced existing node's own values are unaffected, since your clearance already governs whether you can see it at all.",
   entities: "Entities",
@@ -108,7 +133,6 @@ export const VERIFY_WORDS = {
   testWhat: "Testing this pipeline",
   readWhat: "Reading this pipeline",
   failed: "The test",
-  back: "Back to the pipelines",
   testLink: "Test this pipeline",
   // Slice IS5g2: Verify's graph, drawn read-only by the graph module above the tables (`modules/graph/studio-verify.page.ts`).
   graphHeading: "The graph this sample would make",

@@ -1,0 +1,10 @@
+# 0.7.5 group 4 (the owner's word of 13 December 2026): a case's documents list.
+
+functions:
+  - id: case-documents
+    name: "Documents: a case's documents list, newest first"
+    where: "GOV.UK page apps/pages/server/caseDocuments.ts"
+    slice: "G4"
+    scenario: "CD1, CD2, CD3, CD4, CD5, CD6"
+    route: ""
+    status: "planned"

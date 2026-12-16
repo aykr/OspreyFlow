@@ -7,6 +7,7 @@
     `server/views/sourceRegisterWords.ts`'s. -#}
 {% extends "studio/frame.njk" %}
 {% from "studio/rights.njk" import gated %}
+{% from "ui/segmentedChoice.njk" import segmentedChoice %}
 {% from "studio/governance-fields.njk" import governanceFields %}
 {% macro carry(pairs) %}{% for p in pairs %}<input type="hidden" name="{{ p[0] }}" value="{{ p[1] }}">
 {% endfor %}{% endmacro %}
@@ -30,13 +31,13 @@
 <p class="govuk-body">{{ rw.checkIntro }}</p>
 <form method="post" action="/studio/sources" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
 {{ carry(rv.carried) }}<div class="govuk-button-group">{{ gated(rw.registerButton, rv.why, "register", "action", "register") }}
 <a class="govuk-link" href="{{ rv.back }}">{{ rw.back }}</a></div>
 </form>
 {% else %}
 <form method="get" action="/studio/sources" novalidate>
-<input type="hidden" name="case" value="{{ f.caseId }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="register" value="1">
 <input type="hidden" name="step" value="{{ rv.next or rv.step }}">
 {{ carry(rv.carried) }}
@@ -57,11 +58,7 @@
 {% elif rv.readKind == "api" %}{{ field("register-path", "path", rw.path, rv.answers.path, rw.example("/v1/records")) }}
 {% elif rv.readKind == "json" %}{{ field("register-pattern", "pattern", rw.pattern, rv.answers.pattern, rw.example("bookings-*.json")) }}
 {% elif rv.readKind == "s3" %}{{ field("register-folder", "folder", rw.folder, rv.answers.folder, rw.example("visits/2026/")) }}
-<div class="govuk-form-group"><fieldset class="govuk-fieldset"><legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ rw.format }}</legend>
-<div class="govuk-radios govuk-radios--small govuk-radios--inline">
-<div class="govuk-radios__item"><input class="govuk-radios__input" id="register-format-csv" name="format" type="radio" value="csv"{% if rv.answers.format != "parquet" %} checked{% endif %}><label class="govuk-label govuk-radios__label" for="register-format-csv">{{ rw.csv }}</label></div>
-<div class="govuk-radios__item"><input class="govuk-radios__input" id="register-format-parquet" name="format" type="radio" value="parquet"{% if rv.answers.format == "parquet" %} checked{% endif %}><label class="govuk-label govuk-radios__label" for="register-format-parquet">{{ rw.parquet }}</label></div>
-</div></fieldset></div>
+{{ segmentedChoice({ name: "format", id: "register-format", legend: rw.format, items: [{ value: "csv", text: rw.csv, checked: rv.answers.format != "parquet" }, { value: "parquet", text: rw.parquet, checked: rv.answers.format == "parquet" }] }) }}
 <p class="govuk-body-s">{{ rw.s3Note }}</p>
 {% elif rv.readKind == "athena" %}<div class="govuk-form-group"><fieldset class="govuk-fieldset"><legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ rw.athenaRead }}</legend>
 <div class="govuk-radios govuk-radios--small">
@@ -74,7 +71,7 @@
 {% if rv.readKind == "api" or rv.readKind == "json" %}{{ field("register-records-at", "records_at", rw.recordsAt, rv.answers.records_at, rw.example("data.items")) }}{% endif %}
 {% elif rv.step == "governance" %}
 {{ field("register-name", "name", rw.name, rv.answers.name, rv.landsAs) }}
-{{ governanceFields(rv.form, rv.markings, rv.codes, gw) }}
+{{ governanceFields(rv.form, rv.markings, rv.codes, gw, true) }}
 {% endif %}
 <div class="govuk-button-group">{% if rv.next %}<button type="submit" class="govuk-button">{{ rw.next }}</button>{% endif %}
 {% if rv.back %}<a class="govuk-link" href="{{ rv.back }}">{{ rw.back }}</a>{% else %}<a class="govuk-link" href="{{ rv.cancel }}">{{ rw.cancel }}</a>{% endif %}</div>

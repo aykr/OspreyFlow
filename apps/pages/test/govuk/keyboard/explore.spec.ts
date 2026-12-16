@@ -39,6 +39,21 @@ test.describe("the Explore page with scripts", () => {
     });
   });
 
+  test("B2X6: Enter on an item of the ranking shows it in the Inspector; Enter on Close the Inspector goes back (REQ-065, rule 13)", async ({ page }) => {
+    await withExplore(assets, async (base) => {
+      await openPage(page, base, "explore");
+      await page.getByRole("link", { name: "Ashby Packaging · Supplier · 3,201 links" }).focus();
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(`${base}/cases/explore?case=${CASE_ID}&item=n-supplier#inspector`);
+      const inspector = page.getByRole("region", { name: "Inspector" });
+      await expect(inspector).toContainText("Ashby Packaging");
+      await expect(inspector).toContainText("3,201");
+      await inspector.getByRole("link", { name: "Close the Inspector" }).focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("region", { name: "Inspector" })).toHaveCount(0);
+    });
+  });
+
   test("EK3: Enter on a type opens its five most connected; Enter on the way back opens the case", async ({ page }) => {
     await withExplore(assets, async (base) => {
       await openPage(page, base, "explore");
@@ -52,7 +67,9 @@ test.describe("the Explore page with scripts", () => {
       await expect(page.getByText("Most connected 6 to 10 of 3,200.")).toBeVisible();
       await page.getByRole("link", { name: "Back to the case" }).focus();
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Depot deliveries");
+      // The case's page is About this case, its name the caption above the heading (R54).
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("About this case");
+      await expect(page.locator("[data-case-caption]")).toHaveText("Depot deliveries");
     });
   });
 });

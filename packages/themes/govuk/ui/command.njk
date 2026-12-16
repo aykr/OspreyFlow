@@ -1,0 +1,9 @@
+{#- command (UX foundations; uxf 013, p72 Demo packs and p73 Grading scheme): a command the person copies and runs elsewhere, in a box. Parameters: text (the
+    command, said exactly as given: a raw value, REQ-009), label (the words before it, named to a keyboard reader by the box), note (the line under it, e.g.
+    "Select the command and copy it."), id. The box is a `pre` the keyboard can reach (so a person can select it without a mouse) and its long line wraps,
+    never clips. -#}
+{% macro command(p) -%}
+<div class="app-command">{% if p.label %}<p class="app-command__label" id="{{ p.id or 'command' }}-label">{{ p.label }}</p>{% endif %}
+<pre class="app-command__text" data-raw tabindex="0"{% if p.label %} aria-labelledby="{{ p.id or 'command' }}-label"{% endif %}><code>{{ p.text }}</code></pre>
+{% if p.note %}<p class="app-command__note">{{ p.note }}</p>{% endif %}</div>
+{%- endmacro %}

@@ -11,9 +11,10 @@ import type { FakeConduit, Person } from "../support/fakeConduit.js";
 import type { FakeProposal } from "../support/modelProposalsConduit.js";
 import { CASE_ID, DATASET, caseRow } from "../support/studioWorld.js";
 import { openStudio } from "./studioServer.js";
+import { focusThenEnter } from "./focusThenEnter.js";
 
 const ME = "alice-1";
-export const PAGE = `/studio/model/proposals?case=${CASE_ID}`;
+export const PAGE = `/studio/model/proposals?dataset=${DATASET}`;
 export const PROPOSALS_PERSON: Partial<Person> = { id: ME, cases: [caseRow({ domains: [] })], proposals: [] };
 
 export function seedProposals(conduit: FakeConduit): void {
@@ -29,12 +30,11 @@ const decisions = (conduit: FakeConduit) => conduit.calls.filter((c) => c.method
 
 async function openList(page: Page, base: string): Promise<void> {
   await openStudio(page, base, PAGE);
-  await expect(page.getByRole("heading", { name: /^Proposed link types/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Domain model: proposals and versions" })).toBeVisible();
 }
 
 async function enterOn(page: Page, name: string, role: "link" | "button" = "link"): Promise<void> {
-  await page.getByRole(role, { name, exact: true }).focus();
-  await page.keyboard.press("Enter");
+  await focusThenEnter(page, page.getByRole(role, { name, exact: true }));
 }
 
 async function typeReason(page: Page, reason: string): Promise<void> {

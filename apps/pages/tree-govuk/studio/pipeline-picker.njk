@@ -1,0 +1,15 @@
+{#- The pipeline picker (hand-off sol 014): the dataset's pipelines in the shared list table (pattern 4), a row each: name and sentence, state,
+    version, and the page's one action. `rows` are `server/views/pipelinePicker.ts` rows; `words` its words. The name is the row's header and
+    its action link says which pipeline it is for, so a screen reader hears "Test for Calls into events". -#}
+{% from "ui/listTable.njk" import listTable %}
+{% macro pipelinePicker(rows, words) -%}
+{% set cells = [] %}
+{% for p in rows %}{% set parts = pipelineParts(p.name) %}{% set blurb %}{% if parts.blurb %}<br><span class="govuk-hint studio-pipeline-blurb">{{ parts.blurb }}</span>{% endif %}{% endset %}
+{% set _ = cells.push([
+  { html: (parts.title | escape) + blurb },
+  { state: { text: p.status, kind: p.kind } },
+  { text: p.version },
+  { actions: [{ text: words.action, href: p.href, hiddenText: " for " + parts.title }] }
+]) %}{% endfor %}
+{{ listTable({ caption: words.caption, captionHidden: true, head: [{ text: words.columns.pipeline }, { text: words.columns.state }, { text: words.columns.version }, { text: words.columns.action }], rows: cells }) }}
+{%- endmacro %}

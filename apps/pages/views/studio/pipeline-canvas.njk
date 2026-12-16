@@ -1,0 +1,31 @@
+{% from "ui/canvasFrame.njk" import canvasFrame %}
+{#- The pipeline canvas drawn by the server, on the GOV.UK tree (slice IS4g1; spec/09 §1.5, item 2; Scenario PC). Included by
+    `pipelines.njk` above IS4a's list of steps. Plain SVG: each box an SVG link to its drawer (the list's own address), with a title
+    of its kind and name and `tabindex="-1"`, so that the list beside it stays the keyboard's way and the drawing adds no tab stop;
+    each line a path with its arrowhead, said once in the figure's own words. Colours are the stylesheet's classes (the tokens);
+    attributes set position alone. No script, no style attribute, no handler. Every word is `views/pipelineCanvasWords.ts`'s.
+    In the editor (slice IS4g2a) the figure carries the editing module's words and the box to focus (`data-words`, `data-focus`),
+    and each box the editor's own button values that open and remove it (`data-open`, `data-remove`); its link goes to its entry
+    in the editor's list. The module (`modules/pipeline-canvas.ts`) reads these; with scripts off they are inert data. -#}
+{% if pv.canvas == "tooLarge" %}<p>{{ cw.tooLarge }}</p>
+{% elif pv.canvas %}{% set cv = pv.canvas %}<figure class="pipeline-canvas" id="pipeline-drawing" tabindex="-1" aria-labelledby="canvas-caption"{% if cv.editing %} data-editing data-words="{{ cv.editing.words }}"{% if cv.editing.focus %} data-focus="{{ cv.editing.focus }}"{% endif %}{% endif %}>
+<figcaption id="canvas-caption" class="visually-hidden">{{ cw.caption }}</figcaption>
+{% if cv.warning %}<p class="pipeline-canvas__warning">{{ cv.warning.text }}</p>
+{% endif %}{{ canvasFrame({ classes: "pipeline-canvas__zoom", hidden: true }) }}
+<div class="pipeline-canvas__scroll">
+<svg class="pipeline-canvas__drawing" role="group" aria-labelledby="canvas-caption" width="{{ cv.width }}" height="{{ cv.height }}" viewBox="0 0 {{ cv.width }} {{ cv.height }}">
+{% for l in cv.lines %}<path class="pipeline-canvas__line" data-from="{{ l.from }}" data-to="{{ l.to }}"{% if l.unline %} data-unline="{{ l.unline }}"{% endif %} d="{{ l.d }}" fill="none" stroke="currentColor"></path><path class="pipeline-canvas__head" d="{{ l.head }}" fill="currentColor"></path>
+{% endfor %}{% for b in cv.boxes %}<a class="{{ b.classes }}" id="box-{{ b.slug }}" data-key="{{ b.key }}"{% if b.open %} data-open="{{ b.open }}"{% endif %}{% if b.remove %} data-remove="{{ b.remove }}"{% endif %}{% if b.sides %} data-sides{% endif %} href="{{ b.href }}" tabindex="-1" data-head-h="{{ b.headH }}">
+<title>{{ b.title }}</title>
+<rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="4"></rect>
+{#- izi 069: the prototype's box: a title row with a rule under it, then rows (what it is, an item's match, a link's ends, a source's columns). -#}
+<text class="pipeline-canvas__title" x="{{ b.x + 10 }}" y="{{ b.headY }}">{% for h in b.headLines %}<tspan x="{{ b.x + 10 }}"{% if not loop.first %} dy="16"{% endif %}>{{ h }}</tspan>{% endfor %}</text>{% if b.notes.length or b.columns.length %}<line class="pipeline-canvas__rule" x1="{{ b.x }}" x2="{{ b.x + b.w }}" y1="{{ b.ruleY }}" y2="{{ b.ruleY }}"></line>{% endif %}
+{% for n in b.notes %}<text class="pipeline-canvas__note" x="{{ b.x + 10 }}" y="{{ n.y }}">{{ n.text }}</text>
+{% endfor %}{% for c in b.columns %}<text class="pipeline-canvas__column" x="{{ b.x + 10 }}" y="{{ c.y }}">{{ c.text }}</text>{% if c.dot %}<circle class="pipeline-canvas__column-dot" cx="{{ b.x + b.w }}" cy="{{ c.cy }}" r="7"></circle>{% endif %}
+{% endfor %}</a>
+{% endfor %}</svg>
+</div>
+<h2 class="visually-hidden">{{ cw.linesHeading }}</h2>
+<ul class="pipeline-canvas__said visually-hidden">{% for s in cv.said %}<li>{{ s }}</li>{% endfor %}</ul>
+</figure>
+{% endif %}

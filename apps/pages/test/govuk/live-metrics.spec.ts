@@ -43,9 +43,21 @@ const figure = async (page: Page, name: string, column = 3): Promise<number> => 
 async function opened(page: Page, server: LiveServer, timeout = 5_000): Promise<void> {
   await openLive(page, server.base);
   await expect(page.locator(READY)).toHaveCount(1, { timeout });
-  await expect(page.locator("#live-metrics-by option").first()).toBeAttached();
+  await expect(choicesIn(page, "#live-metrics-by").first()).toBeAttached();
 }
 const labelOf = (metric: string): string => RANK_CHOICES.find((c) => c.metric === metric)?.label ?? "";
+/** A list's choices (batch 2, 0.7.5: a select when seven or more, radios when fewer, `modules/graph/choice.ts`). */
+const choicesIn = (page: Page, box: string): Locator => page.locator(`${box} option, ${box} .govuk-radios__label`);
+/** The chosen value of a list, whichever it is drawn as. */
+async function chosenIn(page: Page, box: string): Promise<string> {
+  if ((await page.locator(`${box} select`).count()) > 0) return page.locator(`${box} select`).inputValue();
+  return (await page.locator(`${box} input:checked`).getAttribute("value")) ?? "";
+}
+/** Chooses `value` in a list, whichever it is drawn as. */
+async function chooseIn(page: Page, box: string, value: string): Promise<void> {
+  if ((await page.locator(`${box} select`).count()) > 0) await page.locator(`${box} select`).selectOption(value);
+  else await page.locator(`${box} input[value="${value}"]`).check();
+}
 /** The ranking drawn for these measures (its headers), or a refusal said. */
 async function ranked(page: Page, metric: string, compare: string): Promise<void> {
   const headers = ["Rank", "Item", "Type", "Member of", labelOf(metric), ...(compare === "" ? [] : [labelOf(compare)])];
@@ -56,10 +68,10 @@ async function rankBy(page: Page, metric: string, compare = ""): Promise<void> {
   if ((await fold(page).getAttribute("aria-expanded")) !== "true") {
     await fold(page).click();
     await expect.poll(async () => (await status(page).textContent()) !== "" || (await table(page).count()) === 1).toBe(true);
-    if ((await page.locator("#live-metrics-by").inputValue()) === metric && compare === "") return;
+    if ((await chosenIn(page, "#live-metrics-by")) === metric && compare === "") return;
   }
-  await page.selectOption("#live-metrics-by", metric);
-  await page.selectOption("#live-metrics-compare", compare);
+  await chooseIn(page, "#live-metrics-by", metric);
+  await chooseIn(page, "#live-metrics-compare", compare);
   await page.getByRole("button", { name: "Rank", exact: true }).click();
   await ranked(page, metric, compare);
 }
@@ -97,6 +109,19 @@ test("MT1: the Ranking button opens the section and ranks at once by the first m
   await fold(page).click();
   await expect(rows(page)).toHaveCount(20);
   expect(computeCalls(server)).toEqual(["degree"]);
+}));
+
+test("MT-size: Ranking sizes the items on the canvas by their rank, the top-ranked the largest, and says so; with the figures already read, no new call", run({}, async (page, server) => {
+  const canvas = page.locator("#graph");
+  await expect(canvas).not.toHaveAttribute("data-ranked-items", /.+/);
+  await rankBy(page, "degree");
+  await expect(page.locator("#live-graph-notice")).toContainText("Ranking sizes the items by how central they are.");
+  await expect(canvas).toHaveAttribute("data-ranked-largest", "p-hale");
+  const [least, most] = ((await canvas.getAttribute("data-ranked-sizes")) ?? "").split("-").map(Number);
+  expect(least).toBeLessThan(most as number);
+  expect(computeCalls(server)).toEqual(["degree"]);
+  // A ranking the route refuses leaves the items at their own size.
+  await rankBy(page, "shared_attribute_rarity");
 }));
 
 test("MT2: a value for an id the store does not hold is dropped, and the caption counts the shown alone; items with no figure are counted", run({ metrics: { extraValue: true } }, async (page) => {
@@ -157,7 +182,8 @@ test("MT7: at 20,000 items in view a network measure sends nothing and says why;
 
 test("MT8: a reader with investigate alone is offered strength, rarity and Mentions, and told of the right the others need", run({ reader: "investigator" }, async (page, server) => {
   await fold(page).click();
-  await expect(page.locator("#live-metrics-by option")).toHaveText(["Connection strength", "Shared-attribute rarity", "Mentions"]);
+  // Three measures: radios (REQ-006), each labelled (REQ-021).
+  await expect(page.locator("#live-metrics-by .govuk-radios__label")).toHaveText(["Connection strength", "Shared-attribute rarity", "Mentions"]);
   await expect(page.locator("#live-metrics-right")).toContainText("You need the right to run analyses");
   await expect(table(page).locator("caption")).toHaveText("Ranked 1 to 20 of 20 in view");
   expect(computeCalls(server)).toEqual(["connection-strength"]);
@@ -207,7 +233,7 @@ test("MT9: two readers of different clearance on one browser: each ranking is th
 test("MT10: an item's button focuses and centres it on the canvas, and the live region names it", run({}, async (page) => {
   await rankBy(page, "degree");
   await items(page).filter({ hasText: "Bea Lund" }).click();
-  await expect(page.locator("#live-graph-panel-label")).toHaveText("Bea Lund");
+  await expect(page.locator("#graph")).toHaveAttribute("data-selected-name", "Bea Lund");
   await expect(page.locator("#live-graph-announce")).toHaveText("Bea Lund, Person, 7 links");
   const canvas = page.getByRole("application", { name: "The case's live graph" });
   const box = await canvas.boundingBox();

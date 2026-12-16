@@ -57,11 +57,14 @@ async function rankByKeys(page: Page, typed: string, value: string): Promise<voi
   await page.keyboard.press("Enter");
 }
 
-test("MT15a: Enter on Ranking opens the section loaded, ranked at once, and Enter folds it again", run(async (page) => {
+test("MT15a: Enter on Ranking, in the toolbar, opens the ranking loaded in the side column's Analyse panel, ranked at once, and Enter folds it again", run(async (page) => {
+  // The owner's answer 2 (5 December 2026): Ranking is a display option in the toolbar; its figures are in the Analyse panel (P5: Metrics is one of its tabs).
+  await expect(page.locator(".live-graph__toolbar button[data-action='ranking-fold']")).toHaveCount(1);
   await tabTo(page, fold(page));
   await expect(fold(page)).toHaveAttribute("aria-expanded", "false");
   await page.keyboard.press("Enter");
   await expect(fold(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator('#analyse #live-metrics-body')).toBeVisible();
   await expect(items(page).first()).toHaveText("Hale, Rowan");
   await expect(page.locator("#live-metrics-table caption")).toHaveText("Ranked 1 to 20 of 20 in view");
   await page.keyboard.press("Enter");
@@ -76,7 +79,7 @@ test("MT15b: Tab to an item's button and Enter focuses and centres it on the can
   const ash = items(page).filter({ hasText: "Ash Cole" });
   await tabTo(page, ash);
   await page.keyboard.press("Enter");
-  await expect(page.locator("#live-graph-panel-label")).toHaveText("Ash Cole");
+  await expect(page.locator("#graph")).toHaveAttribute("data-selected-name", "Ash Cole");
   await expect(page.locator("#live-graph-announce")).toHaveText("Ash Cole, Person, 8 links");
   const canvas = page.getByRole("application", { name: "The case's live graph" });
   const box = await canvas.boundingBox();

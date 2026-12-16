@@ -37,6 +37,7 @@ import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { NOT_CREATOR, boardsConduit } from "./boardsConduit.js";
 import type { Assertion, Board, BoardsConduit, BoardsConduitOptions, Call, Item, Reader } from "./boardsConduit.js";
+import { withoutCaseBar } from "../support/caseBar.js";
 
 const ADDED = (label: string): string => `Picture added to ${label}.`;
 const NOT_A_PICTURE = "That file is not a picture: choose a PNG, JPEG, WebP or GIF.";
@@ -95,7 +96,7 @@ interface WorldOptions extends Partial<Omit<BoardsConduitOptions, "readers">> {
 async function world(options: WorldOptions = {}): Promise<World> {
   const token = bearer();
   const { rights, pageUploadMax, ...rest } = options;
-  const reader: Reader = { token, id: ALEX, unit: UNIT, rights: rights ?? ["investigate", "draw_on_boards"], cases: [CASE], clearance: "OFFICIAL-SENSITIVE" };
+  const reader: Reader = { token, id: ALEX, unit: UNIT, rights: rights ?? ["investigate", "submit_data"], cases: [CASE], clearance: "OFFICIAL-SENSITIVE" };
   const conduitOptions: BoardsConduitOptions = { readers: [reader], cases: [{ id: CASE, owning_unit: UNIT }], boards: BOARDS, items: ITEMS, links: [], pictures: { "d-lark": "doc-lark", "d-hid": "doc-secret" }, ...rest };
   const conduit = await boardsConduit(conduitOptions);
   conduits.push(conduit);
@@ -131,7 +132,8 @@ const lines = (calls: readonly Call[]): string[] => calls.map((c) => `${c.method
 const writes = (calls: readonly Call[]): Call[] => calls.filter((c) => c.method !== "GET");
 const base = `/v1/investigations/${CASE}`;
 
-const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
+// The case bar is the frame's, as the sign-out is (0.7.5 batch 8): this page's own checks are of its own content.
+const strip = (html: string): string => withoutCaseBar(html).replace(/<!--[\s\S]*?-->/g, "");
 const unescape = (s: string): string => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(strip(html))?.[1] ?? "";
 const mainText = (html: string): string => unescape(textOf(mainOf(html)));

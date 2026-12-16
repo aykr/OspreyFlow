@@ -48,6 +48,25 @@ export const HELP_WORDS = {
   teams: { id: "help-teams", heading: "Teams, leads and Authors" },
   // The canvas's keys and the user guide (slice WL1, the owner's O-H1 (b)): Welcome's keys as a section of Help, at `/help#keys`.
   keys: { id: "keys", heading: CANVAS_KEYS_HEADING, guide: GUIDE_FOR_PLACE.glass?.words ?? "", guideHref: "/v1/guides/user" },
+  // Cowork 019 (p08): the final prototype's `help` screen opens the page: guides and who to ask, three explainers, the full guides, and
+  // Getting help; the reference (places, roles, levels, teams, rights, keys) follows under its own contents.
+  landing: {
+    lede: "Guides for each part of the service, and who to ask. New here?",
+    welcomeAgain: "Open the welcome page again",
+    explainers: [
+      { title: "How cases and data work", text: "For analysts and reports viewers: your unit's datasets, cases, and adding to the data.", href: "/how-this-works#analyst" },
+      { title: "How data reaches a dataset", text: "For data engineers: loading, markings, and merging what cases send.", href: "/how-this-works#data" },
+      { title: "How access works", text: "For administrators: units, roles, clearance and codes.", href: "/how-this-works#access" },
+    ],
+    guidesHeading: "Full guides",
+    guides: [
+      { text: "User guide (PDF)", href: "/v1/guides/user" },
+      { text: "Developer guide (PDF)", href: "/v1/guides/developer" },
+      { text: "Administration guide (PDF)", href: "/v1/guides/administration" },
+    ],
+    gettingHelpHeading: "Getting help",
+    gettingHelp: "If something isn't working, or you need a role you don't have, ask your administrator.",
+  },
   rights: {
     id: "help-rights",
     heading: "What each right lets you do",
@@ -55,6 +74,9 @@ export const HELP_WORDS = {
     columns: ["Right", "What it lets you do"],
   },
 } as const;
+
+/** Keys the shared list names that no page of this service answers (hand-off 038): the workspace's Welcome has them; Help lists only keys that work. */
+const KEYS_THE_PAGES_DO_NOT_ANSWER: readonly string[] = ["?", "T"];
 
 export interface HelpView {
   keys: { key: string; what: string }[];
@@ -68,7 +90,7 @@ export interface HelpView {
 /** The page's content, read from `roles.ts` each time it is asked for (the words are static: nothing here is a person's). */
 export function helpView(): HelpView {
   return {
-    keys: CANVAS_KEYS.map(([key, what]) => ({ key, what })),
+    keys: CANVAS_KEYS.filter(([key]) => !KEYS_THE_PAGES_DO_NOT_ANSWER.includes(key)).map(([key, what]) => ({ key, what })),
     places: Object.values(PLACE_WORDS).map((place) => ({ name: place.name, says: place.says })),
     roles: Object.values(ROLE_WORDS).map((role) => ({
       name: role.name,

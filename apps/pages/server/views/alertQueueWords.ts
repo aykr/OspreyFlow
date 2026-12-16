@@ -15,16 +15,30 @@
  * queue "could not be read", never a row with a guess in it and never an empty queue (rule 2). The page filters, counts and orders nothing:
  * every row sent is a row drawn, in the order sent.
  */
+import { NOT_FOUND } from "./notFoundWords.js";
 
 export const ALERT_QUEUE_WORDS = {
-  title: "Alert queue",
+  // The walkthrough v0.4, step 1: the page is "Alerts", captioned "Rules and alerts" (group 4, gap row 13).
+  title: "Alerts",
   queueLede: "The alerts the service sends you for this case. This page only shows them.",
   casesLede: "Choose a case to see its alert queue.",
-  columns: ["Alert", "Kind", "State", "When", "Case"],
+  columns: ["Alert", "Kind", "Severity", "State", "When", "Case", "Graph"],
+  /** The journey (group 5): each row offers Show on the graph, the page that says what it brings first; the alert's name says which. */
+  showOnGraph: "Show on the graph",
   captionFor: "Open, claimed and closing alerts in",
   thisCaseLower: "this case",
   thisCase: "This case",
-  empty: "There are no alerts for you to see in this case.",
+  // The walkthrough v0.4, step 1's inset (gap row 13).
+  empty: "No alerts yet.",
+  /** Batch 4, REQ-040: where alerts are set up, with the case. */
+  emptyNext: "Set up what raises alerts",
+  /** Batch 4, REQ-040: a filtered queue with nothing in it. */
+  showAll: "Show every alert",
+  /** Batch 4, REQ-057: "watch" explained where it is first met. Batch 9: said once, here at the top of the place's first page, with "alert
+   * rule" for "rule", and a hotlist taking any value (the walkthrough v0.5, step 1; R53). */
+  raisedBy:
+    // The final prototype's words (Rules and alerts, step 1), a hotlist's value for its number (R53: a hotlist takes any value).
+    "A rule raises an alert when the case's data matches a pattern. A watch checks a pattern on a schedule. A hotlist raises an alert when a value you are watching appears.",
   unreadable: "The alert queue could not be read. Nothing has changed. Try again in a few minutes.",
   noCases: "You do not hold any case yet.",
   casesUnreadable: "The list of your cases could not be read. Try again in a few minutes.",
@@ -34,7 +48,7 @@ export const ALERT_QUEUE_WORDS = {
   suppressed: "suppressed",
   utc: "UTC",
   /** A refusal of any kind is the words of a path nothing serves (rule 7: nothing says what was refused, or why). */
-  notFound: { title: "Page not found", message: "That page could not be found." },
+  notFound: NOT_FOUND,
   unavailable: { title: "The alert queue is not available", message: "The alert queue cannot reach the service just now. Nothing has changed. Try again in a few minutes." },
   /** RM1f: the queue's five filters, in React's words and values (`AlertQueue.tsx`), each the queue route's own parameter. */
   filters: {
@@ -44,7 +58,7 @@ export const ALERT_QUEUE_WORDS = {
     status: { label: "Show which alerts", options: [["active", "Open, claimed and closing"], ["closed", "Closed"], ["all", "All"]] },
     kind: {
       label: "Kind of alert",
-      options: [["all", "Every kind"], ["typology", "Rules"], ["hotlist", "Hotlists"], ["monitor", "Watched patterns"], ["analyst", "Raised by an analyst"], ["drawn_watch", "Drawn items"]],
+      options: [["all", "Every kind"], ["typology", "One kind of item"], ["hotlist", "Hotlists"], ["monitor", "Several items"], ["analyst", "Raised by an analyst"], ["drawn_watch", "Drawn items"]],
     },
     severity: { label: "Severity", options: [["all", "Any"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]] },
     button: "Filter",
@@ -56,7 +70,8 @@ export const ALERT_QUEUE_WORDS = {
   captions: { active: "Open, claimed and closing alerts in", closed: "Closed alerts in", all: "All alerts in" } as Record<string, string>,
   kinds: {
     hotlist: "Hotlist",
-    monitor: "Watched pattern",
+    // R52: a rule over several items (a saved pattern watched), as the tree names it.
+    monitor: "Several items",
     analyst: "Raised by an analyst",
     drawn_watch: "A load met a drawn item",
   },
@@ -98,12 +113,18 @@ export function typologyWords(typology: string | null | undefined): string {
 
 type State = keyof typeof ALERT_QUEUE_WORDS.states;
 
+const SEVERITY_WORDS: Record<string, string> = { high: "High", medium: "Medium", low: "Low" };
+
 /** One row as the page draws it: five cells, each already words, and the address of the alert's own page (slice RM1c). */
 export interface QueueRow {
   alert: string;
   /** `/alerts?alert=<the alert's id>`: the one place the alert's id is written, inside its own link (rule 7). */
   href: string;
+  /** The alert's own page, at the step that says what Show on the graph would bring (nothing is written by following it). */
+  graphHref: string;
   kind: string;
+  /** Prototype step 7: High, Medium or Low, as the route sends the alert's severity. */
+  severity: string;
   state: string;
   when: string;
   whenIso: string;
@@ -152,10 +173,12 @@ function rowOf(item: unknown): QueueRow | undefined {
   const alert = item["alert"];
   if (!isObject(alert)) return undefined;
   const { summary, kind, suppressed } = item;
+  const sev = item["severity"];
+  const severity = typeof sev === "string" && Object.hasOwn(SEVERITY_WORDS, sev) ? SEVERITY_WORDS[sev] : undefined;
   const state = alert["status"];
   const when = whenOf(alert["created_at"]);
   // The route always sends each of these, `assignee_name` as text or null: a missing one (undefined) is a body that is not the route's.
-  if (typeof summary !== "string" || !isKind(kind) || typeof suppressed !== "boolean" || !isState(state) || when === undefined) return undefined;
+  if (typeof summary !== "string" || !isKind(kind) || typeof suppressed !== "boolean" || !isState(state) || when === undefined || severity === undefined) return undefined;
   const holder = item["assignee_name"];
   if (holder !== null && typeof holder !== "string") return undefined;
   // What names the alert: the typology of a typology alert (text or null: the route always sends it) and the rule of an analyst's (text), as the React queue's `alertTitle`.
@@ -169,7 +192,9 @@ function rowOf(item: unknown): QueueRow | undefined {
   return {
     alert: summary,
     href: alertHref(id),
+    graphHref: alertHref(id) + "&show=graph#what-matched",
     kind: kindWords(kind, typology, rule),
+    severity: severity as string,
     state: suppressed ? `${base}, ${ALERT_QUEUE_WORDS.suppressed}` : base,
     when: when.words,
     whenIso: when.iso,
@@ -212,9 +237,10 @@ export function alertHref(id: string): string {
   return `${ALERT_PATH}?alert=${encodeURIComponent(id)}`;
 }
 
-/** A link to a case's queue: the case's id as one encoded piece. */
-export function caseLinks(cases: { id: string; name: string }[]): CaseLink[] {
-  return cases.map((item) => ({ name: item.name, href: `${QUEUE_PATH}?case=${encodeURIComponent(item.id)}` }));
+/** A link to a case's queue: the case's id as one encoded piece, keeping the closed choice made before a case was chosen (the tree's
+ * Closed alerts on the no-case page: hold review M1). */
+export function caseLinks(cases: { id: string; name: string }[], closed = false, mine = false): CaseLink[] {
+  return cases.map((item) => ({ name: item.name, href: `${QUEUE_PATH}?case=${encodeURIComponent(item.id)}${closed ? "&status=closed" : ""}${mine ? "&show=mine" : ""}` }));
 }
 
 // ------------------------------------------------------------------------------------------------ the queue's filters (slice RM1f)

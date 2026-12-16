@@ -37,6 +37,7 @@ from schemas.domain import (
     SUPPRESS_DAYS_MAX,
     Alert,
     AlertExplanation,
+    AlertGraphWithheld,
     AlertMode,
     Edge,
     ExplainedTransaction,
@@ -347,6 +348,11 @@ async def explain_with_evidence(
         if len({e.event_id for e in cited_events}) < len(ids):
             # A cited transaction the reader cannot read: the alert is not theirs to see.
             raise AlertNotFoundError(alert_id)
+        if any(end not in nodes for e in cited_events for end in (e.source_id, e.target_id)):
+            # ADR-010 Amendment 3 decision 9 (SE9m row 10): an end no longer among the alert's
+            # current nodes (a referent corrected to a new revision since the transaction was
+            # stored) would be named by its superseded id: refused whole, as a missing alert.
+            raise AlertNotFoundError(alert_id)
         transactions = sorted(
             (
                 ExplainedTransaction(
@@ -375,6 +381,80 @@ async def explain_with_evidence(
         team=(alert.routed_team or alert.team) if row.audience == "team" else None,
     )
     return explanation, cited_events
+
+
+def summary_without_graph(alert: Alert) -> str:
+    """The finding in words that name no entity: from its rule alone (a typology's name, or what
+    kind of watch matched), never from its stored words, which carry the entities' ids."""
+    if alert.rule_id.startswith("analyst:"):
+        return "Raised by an analyst"
+    if alert.rule_id.startswith("hotlist:"):
+        if alert.mode is AlertMode.NOTIFY_STUB:
+            return "A hotlisted identifier matched data you cannot see."
+        return "A hotlisted identifier appeared"
+    if alert.rule_id.startswith("monitor:"):
+        return "A watched pattern matched"
+    return alert.typology or "Alert"
+
+
+#: The owner's R183 item 6: what a reader without `investigate` is shown in place of a free-text
+#: reason's words (a close's, a proposed close's, a suppression's): that a reason was given, never
+#: what it says, which may name the entities they are not given. Only where there are words.
+REASON_WITHHELD = "A reason was given. You need the right to investigate to read it."
+
+
+def _withheld(reason: str | None) -> str | None:
+    return None if reason is None else REASON_WITHHELD
+
+
+def alert_without_graph(alert: Alert) -> Alert:
+    """The owner's R183 items 5 and 6: an alert as stored, as a reader without `investigate` is
+    given it by every alert route: none of its references to the graph (its referents, links,
+    events and own node), its words (which carry entities' ids) or its citations (which name them),
+    no span its transactions cover, and in place of each free-text reason's words `REASON_WITHHELD`.
+    Its rule, typology, state, severity, team, who holds it and the dates stay."""
+    return alert.model_copy(
+        update={
+            "referent_node_ids": [], "edge_ids": [], "event_ids": [], "alert_node_id": None,
+            "words": None, "citations": [], "window": None,
+            "disposition_reason": _withheld(alert.disposition_reason),
+            "suppress_reason": _withheld(alert.suppress_reason),
+        }  # fmt: skip
+    )
+
+
+def queued_without_graph(row: QueuedAlert) -> QueuedAlert:
+    """A queue's row for a reader without `investigate` (R183 item 5): the alert as
+    `alert_without_graph` gives it, and its summary from its rule alone. No count is added."""
+    return row.model_copy(
+        update={
+            "alert": alert_without_graph(row.alert),
+            "summary": summary_without_graph(row.alert),
+        }
+    )
+
+
+def without_its_graph(explanation: AlertExplanation) -> AlertExplanation:
+    """The owner's ruling of 9 December 2026: a reader without `investigate` (a Rule author, or a
+    custom role holding the queue's rights and not it) is given the alert, its rule and its counts,
+    never the graph: no entity, link or transaction, by id, label or property. So the lists go, and
+    with them the alert's own references (its referents, links, events and node), its words and its
+    citations' (which name entities and listed parties), the span its transactions cover, and a
+    watch alert's *what fired it* and hotlist entry. The counts are the lengths of the lists given
+    to a holder, read as this reader (`AlertGraphWithheld`, rule 3)."""
+    alert = explanation.alert
+    counts = AlertGraphWithheld(
+        entities=sum(1 for n in explanation.nodes if n.id != alert.alert_node_id),
+        links=len(explanation.edges),
+        transactions=len(explanation.transactions),
+    )
+    shown = alert_without_graph(alert)
+    return explanation.model_copy(
+        update={
+            "alert": shown, "summary": summary_without_graph(alert), "nodes": [], "edges": [],
+            "transactions": [], "fired_on": None, "hotlist": None, "graph_withheld": counts,
+        }  # fmt: skip
+    )
 
 
 def _number(value: object) -> float | None:

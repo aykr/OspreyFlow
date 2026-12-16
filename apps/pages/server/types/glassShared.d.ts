@@ -92,7 +92,7 @@ export function utcStampOf(iso: string): string;
 // New case (slice GR1b): the untitled name the page sends in the route's place, and how a dataset is offered in a choice (its name
 // alone; a composite says how many it joins). `test/govuk/cases-new.test.ts` holds both to the package's own types.
 export const UNTITLED_CASE = "Untitled case";
-export function datasetLabel(id: string, name: string): string;
+export function datasetLabel(id: string, name: string, all?: readonly { id: string; name: string }[]): string;
 export const FROM_THE_DATASET: string;
 export function datasetChoiceLabel(dataset: { id: string; name: string; owning_unit: string; kind?: "source" | "composite"; members?: string[] }): string;
 
@@ -680,20 +680,6 @@ export function formsASimpleQuadrilateral(points: readonly { lon: number; lat: n
 
 /** A site plan's own bearing (`packages/glass-shared/src/site/planBearing.ts`, slice GG5e2), for the site plans page's words. */
 export function planBearing(points: readonly { lon: number; lat: number }[]): { bearing: number } | "mirrored" | undefined;
-/*
- * For *Save a smaller view* (`server/viewOverCap.ts`; slice GG2f3): the body `POST …/views` takes, in the route's own names, from
- * `packages/glass-shared/src/views/viewsApi.ts`, so the page sends the filter as the workspace does. `test/govuk/view-over-cap.test.ts`
- * holds the body sent to the fixture's refusals.
- */
-export interface ViewToSave {
-  name: string;
-  nodeIds?: string[];
-  filter?: { entityTypes?: string[]; validFrom?: string; validTo?: string };
-  layout?: Record<string, { x: number; y: number }>;
-  window?: { validFrom: string; validTo: string | null } | null;
-  threshold?: number | null;
-}
-export function viewBody(view: ViewToSave): Record<string, unknown>;
 
 /*
  * For the timeline page (`server/timeline.ts` and `server/views/timelineWords.ts`; slice GG3c): where a case's events are when it holds
@@ -702,37 +688,6 @@ export function viewBody(view: ViewToSave): Record<string, unknown>;
  */
 export type EventsElsewhereParts = { lead: string; cases: { investigation_id: string; name: string; after: string }[] };
 export function eventsElsewhereParts(found: { has_events: boolean; held_by?: { investigation_id: string; name?: string | null }[] } | null): EventsElsewhereParts | null;
-
-/*
- * For the Packs page's alert item (`server/views/packItemWords.ts`; slice GR5a1): the shared package's words for an alert in a pack
- * (`packages/glass-shared/src/reports/packText.ts`), so the page says what the workspace and the print document say. The generated
- * `AlertSnapshot` written out as the page reads it; `test/govuk/packs.test.ts` holds each declaration to the package's own type.
- */
-export type AlertEntitySnapshot = { node_id: string; entity_type: string; name: string; list_entry_on?: string | null; [k: string]: unknown };
-export type AlertSnapshot = {
-  alert_id: string;
-  kind: "typology" | "hotlist" | "monitor" | "analyst" | "drawn_watch";
-  severity: "low" | "medium" | "high";
-  explanation: string;
-  typology?: string | null;
-  hotlist_entry?: string | null;
-  window?: { valid_from: string; valid_to?: string | null; [k: string]: unknown } | null;
-  raised_at: string;
-  entities?: AlertEntitySnapshot[];
-  links?: { edge_id: string; type: string; source_name: string; target_name: string; [k: string]: unknown }[];
-  transactions?: { occurred_at: string; amount?: number | null; source_name: string; target_name: string; [k: string]: unknown }[];
-  status: "open" | "claimed" | "closing" | "closed";
-  outcome?: "true_positive" | "false_positive" | "duplicate" | "no_further_action" | "referred" | null;
-  reason?: string | null;
-  match: "inferred" | "confirmed";
-  node_ids?: string[];
-  [k: string]: unknown;
-};
-export function alertLine(alert: AlertSnapshot): string;
-export function alertStatusSentence(alert: AlertSnapshot): string;
-export function alertMatchSentence(alert: AlertSnapshot): string;
-export function alertEntityWords(entity: AlertEntitySnapshot): string;
-export function alertEvidence(alert: AlertSnapshot): string[];
 
 /*
  * The invite's offer (slice AD3d): `packages/glass-shared/src/admin/roleOffer.ts`, moved out of the React `admin/sections/People.tsx`,
@@ -800,11 +755,24 @@ export interface HomeSummary {
   studio: HomeSummaryFact[];
   admin: HomeSummaryFact[];
   recent: { id: string; name: string; level: string; entities: number | null; created: string }[];
+  services: { name: string; ok: boolean; notice?: string | null }[] | null;
+}
+/** One case's figures, as `loadHome` read them (ruling R18's cards read the alerts and the held rows): `undefined` where the reader
+ * may not read it, "unreadable" where the read failed. */
+export interface HomeCaseFigures {
+  alerts?: { alert: { id: string; status: string; assignee: string | null } }[] | "unreadable";
+  alertCounts?: { open: number; claimed: number; closing: number } | "unreadable";
+  held?: { status: string }[] | "unreadable";
 }
 export interface HomeInputs {
+  me: string;
   now: Date;
-  cases: unknown[] | "unreadable";
+  cases: { id: string; name: string }[] | "unreadable";
+  perCase: Record<string, HomeCaseFigures>;
+  system?: unknown;
 }
+/** Whether an alert is still in its team's queue: open, claimed, or proposed for closing (`homeData.ts`). */
+export function isOpenInQueue(status: string): boolean;
 export function loadHome(args: { apiBaseUrl: string; bearerToken: string; rights: ReadonlySet<string>; me: string; lastCaseId: string | null; now?: Date; fetcher?: typeof fetch }): Promise<HomeInputs>;
 export function summariseHome(input: HomeInputs): HomeSummary;
 export function whenLabel(iso: string, now: Date): string;
@@ -824,7 +792,7 @@ export interface InspectorFact {
 export interface InspectorItem {
   text: string;
   lines: string[];
-  link?: { href: string; words: string; name: string };
+  link?: { href: string; words: string; name: string; go?: string };
   links?: { href: string; words: string; name: string }[];
 }
 export interface InspectorForm {
@@ -847,7 +815,7 @@ export interface InspectorAction {
   limit?: number;
 }
 export interface InspectorPart {
-  id: "details" | "links" | "contacts" | "history" | "events" | "notes" | "risk" | "left-out";
+  id: "details" | "provenance" | "links" | "contacts" | "history" | "events" | "notes" | "risk" | "left-out";
   title: string;
   facts: InspectorFact[];
   says: string[];
@@ -856,8 +824,17 @@ export interface InspectorPart {
   groups: { title: string; says: string[]; items: InspectorItem[]; actions: InspectorAction[] }[];
   forms: InspectorForm[];
 }
+// PV-GRAPH item 5: the row of links under the item's heading, and its marking beside it.
+export interface InspectorJump {
+  kind: "map" | "relationships" | "risk";
+  href: string;
+  words: string;
+  name: string;
+}
 export interface InspectorView {
   heading: string;
+  marking?: string;
+  jumps?: InspectorJump[];
   parts: InspectorPart[];
 }
 export interface InspectorPlace {
@@ -919,11 +896,14 @@ export function linkInspection(input: {
   notes: InspectorAnswer<InspectorNote[]>;
   notesWrite?: NotesWrite;
 }): InspectorView;
+/** G4 GRAPH (d): where an item came from, in plain words (`packages/glass-shared/src/inspector/inspectorView.ts`). */
+export function provenancePlain(state: string): string;
 export function nodeInspection(input: {
   place: InspectorPlace;
   nodeId: string;
   asks: readonly { edgeType: string; limit: number; answer: InspectorAnswer<InspectorContacts> }[];
   risk?: { may: boolean } | { unread: true };
+  jumps?: { map?: string; relationships?: string };
 }): InspectorView;
 export function eventsNounOfPage(page: InspectorEventPage): "emails" | "messages" | "events";
 // Welcome's keys on Help (slice WL1): `packages/glass-shared/src/welcome/statement.ts`, and the guide's words (`packages/glass-shared/src/home/guides.ts`).

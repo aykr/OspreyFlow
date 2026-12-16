@@ -28,8 +28,6 @@
  */
 import { FRAME_READS } from "../support/frameRead.js";
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -178,14 +176,6 @@ const json = (s: PatternBuilderState): string => JSON.stringify(s);
 /** The ask's own form, as the page draws it: the step, the pattern drawn now (and its saved id), and the question. */
 const asking = (q: string, s: PatternBuilderState = createEmptyPattern(), saved?: string): [string, string][] => [["step", "ask"], ["pattern", json(s)], ...(saved ? ([["saved", saved]] as [string, string][]) : []), ["question", q]];
 
-async function closedAddress(): Promise<string> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return `http://127.0.0.1:${port}`;
-}
-void closedAddress;
 
 /** Whether `promise` settles within `ms` (GA1b's own helper). */
 async function within(promise: Promise<unknown>, ms: number): Promise<"pending" | "settled"> {
@@ -235,8 +225,9 @@ const errorsOf = (html: string): string[] => [...(/<div class="govuk-error-summa
 const errorLinks = (html: string): string[] => [...(/<div class="govuk-error-summary"[^>]*>([\s\S]*?)<\/div>/.exec(mainOf(html))?.[1] ?? "").matchAll(/<a href="([^"]*)"/g)].map((m) => m[1] as string);
 const proposedOf = (html: string): string => textOf(/<div class="govuk-inset-text" id="pattern-proposed"[^>]*>([\s\S]*?)<\/div>/.exec(mainOf(html))?.[1] ?? "");
 const typedOf = (html: string): string | undefined => {
-  const input = /<input\b[^>]*\sid="ask-question"[^>]*>/.exec(mainOf(html))?.[0];
-  return input === undefined ? undefined : unescape(attr(input, "value") ?? "");
+  // izi 025 (p20): the question is a textarea with a count, its text the field's value.
+  const area = /<textarea\b[^>]*\sid="ask-question"[^>]*>([\s\S]*?)<\/textarea>/.exec(mainOf(html));
+  return area === null ? undefined : unescape(area[1] ?? "");
 };
 const headings = (html: string): { level: number; text: string; id: string | undefined }[] => [...strip(html).matchAll(/<h([1-6])\b([^>]*)>([\s\S]*?)<\/h\1>/g)].map((m) => ({ level: Number(m[1]), text: textOf(m[3] as string), id: attr(m[2] as string, "id") }));
 
@@ -305,7 +296,8 @@ function scriptsOffProblems(html: string): string[] {
   for (const s of body.matchAll(/<script\b([^>]*)>/g)) if (!/type="application\/json"/.test(s[1] as string)) found.push("a script");
   if (/\son[a-z]+="/.test(body)) found.push("an inline handler");
   if (/\sstyle="/.test(mainOf(html))) found.push("an inline style");
-  if (/\stabindex="/.test(mainOf(html))) found.push("a tab order of its own");
+  // uxf 030: a scroll frame's own tabindex="0" (a table that scrolls is reached by keyboard) is the natural order, not a tab order of the page's own.
+  if (/\stabindex="/.test(mainOf(html).replace(/(<div class="app-(?:list-table|table-region)" role="(?:region|group)") tabindex="0"/g, "$1"))) found.push("a tab order of its own");
   if (/<meta\s+http-equiv="refresh"/i.test(body)) found.push("a page that reloads itself");
   for (const f of mainOf(html).matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g)) {
     if (attr(f[1] as string, "method") === "post" && !/name="_csrf"/.test(f[2] as string)) found.push("a post form without the anti-forgery token");

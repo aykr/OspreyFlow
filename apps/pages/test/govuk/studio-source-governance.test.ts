@@ -14,7 +14,7 @@
  *  - a refused read or write drawn with what it refused; a composite told as "not available"                                         -> SN29
  *  - an edit not checked for its anti-forgery token                                                                                   -> SN30
  */
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { governanceBody, governanceFormOf } from "../../server/views/sourceGovernanceWords.js";
 import { ALL_RIGHTS, CASE_ID, DATASET, person, textOf, world } from "../support/studioWorld.js";
@@ -22,16 +22,6 @@ import type { World } from "../support/studioWorld.js";
 import { seedGovernance } from "./sourceGovernanceConduit.js";
 import { SOURCES, source } from "./studioSourcesConduit.js";
 
-/** React's own `GovernanceFields.tsx`, loaded when the test runs and named by a variable. */
-interface ReactFields {
-  handlingOf(g: Record<string, unknown>): Record<string, unknown>;
-  governanceOf(handling: Record<string, unknown>, legalBasis: string | null | undefined): Record<string, unknown>;
-}
-const REACT_FIELDS = new URL("../../../workspace/src/ingest/sources/GovernanceFields.tsx", import.meta.url).href;
-let reactFields: ReactFields;
-beforeAll(async () => {
-  reactFields = (await import(/* @vite-ignore */ REACT_FIELDS)) as ReactFields;
-});
 
 const RIGHTS = [...ALL_RIGHTS];
 const MARKED = (): Record<string, unknown> =>
@@ -48,9 +38,11 @@ afterEach(async () => {
   while (open.length > 0) await open.pop()?.stop();
 });
 
-const edit = (what: string, id = "src-calls"): string => `/studio/sources?case=${CASE_ID}&source=${id}&edit=${what}`;
-const sourcePage = `/studio/sources?case=${CASE_ID}&source=src-calls`;
-const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\/div>\s*<\/main>/.exec(html)?.[1] ?? html;
+const edit = (what: string, id = "src-calls"): string => `/studio/sources?dataset=${DATASET}&source=${id}&edit=${what}`;
+const sourcePage = `/studio/sources?dataset=${DATASET}&source=src-calls`;
+const linksOf = (html: string): { text: string; href: string }[] =>
+  [...html.matchAll(/<a[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => ({ text: textOf(m[2] as string), href: (m[1] as string).replace(/&amp;/g, "&") }));
+const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\/div>\s*<div class="studio-after">/.exec(html)?.[1] ?? html;
 const summaryOf = (html: string): string => textOf(/<div class="govuk-error-summary__body">([\s\S]*?)<\/div><\/div>/.exec(html)?.[1] ?? "");
 const bannerOf = (html: string): string => textOf(/<div class="govuk-notification-banner__content">([\s\S]*?)<\/div>/.exec(html.slice(html.indexOf("<main")))?.[1] ?? "");
 const writes = (w: World) => w.conduit.calls.filter((c) => c.method === "PATCH" || (c.method === "PUT" && c.path.endsWith("/default-marking")));
@@ -70,7 +62,7 @@ const FORM = {
   refresh_watermark: "",
 };
 const post = (w: World, action: string, fields: Record<string, string>, csrf?: string | false) =>
-  w.post("/studio/sources", { case: CASE_ID, source: "src-calls", action, ...fields }, csrf);
+  w.post("/studio/sources", { dataset: DATASET, source: "src-calls", action, ...fields }, csrf);
 
 describe("A source's governance and default marking by form (Scenario SN)", () => {
   it("SN23: a handling part the form does not show (the per-row marking columns) is sent back as stored, never erased by a save", async () => {
@@ -88,20 +80,7 @@ describe("A source's governance and default marking by form (Scenario SN)", () =
   });
 
   it("SN23: Edit governance sends one PATCH of exactly the form's SourceGovernanceInput; 303; the banner names the pipelines needing attention", async () => {
-    // The page's copies of React's `handlingOf` and `governanceOf`, on the same inputs.
-    for (const handling of [{ classification: "OFFICIAL", handling_code: "HC-1", originator: " a ", owning_unit: "b", units: ["x", "y"] }, { classification: "SECRET" }, {}]) {
-      const g = reactFields.governanceOf(handling, "basis");
-      const mine = governanceFormOf(handling, "basis");
-      expect({ classification: mine.classification, handlingCode: mine.handling_code, originator: mine.originator, owningUnit: mine.owning_unit, units: mine.units, legalBasis: mine.legal_basis }).toEqual({
-        classification: g["classification"],
-        handlingCode: g["handlingCode"],
-        originator: g["originator"],
-        owningUnit: g["owningUnit"],
-        units: g["units"],
-        legalBasis: g["legalBasis"],
-      });
-      expect(governanceBody({ ...FORM, classification: mine.classification, handling_code: mine.handling_code, originator: mine.originator, owning_unit: mine.owning_unit, units: mine.units }).handling).toEqual(reactFields.handlingOf(g));
-    }
+    // (The same inputs were compared with the React workspace's own functions until 0.7.5 slice D3 deleted it.)
 
     const w = await make();
     const form = placeOf((await w.get(edit("governance"))).text);
@@ -152,6 +131,128 @@ describe("A source's governance and default marking by form (Scenario SN)", () =
     expect(writes(w)).toHaveLength(1);
     expect(res.status).toBe(422);
     expect(summaryOf(res.text)).toBe("the marking is above your clearance: a source's rows are never marked higher than the person declaring it may read");
+  });
+
+  it("LM2 (hand-off 075): Markings and handling codes says which source it shows and how to pick another; Change source is a button after that sentence, and Cancel follows the form's own button, not the top", async () => {
+    const w = await make({ clearance: "OFFICIAL-SENSITIVE" });
+    const place = placeOf((await w.get(`/studio/sources?dataset=${DATASET}&source=src-calls&view=markings`)).text);
+    const hint = /<p class="govuk-hint" id="source-leaf-hint">([\s\S]*?)<\/p>/.exec(place);
+    expect(textOf(hint?.[1] ?? "").replace(/\s+\./g, ".")).toBe("Showing Call records 2026. To set another source's marking, choose Change source.");
+    expect(hint?.[1]).toContain("<strong>Call records 2026</strong>");
+    const at = (needle: string, from = 0): number => place.indexOf(needle, from);
+    expect(at("govuk-button--secondary")).toBeGreaterThan(at("source-leaf-hint"));
+    expect(at('role="button"')).toBeLessThan(at("<form"));
+    expect(textOf(place.slice(at("source-leaf-hint"), at("<form")))).toContain("Change source");
+    // Cancel is not at the top: it comes after the form's own Save button, still inside the form.
+    expect(textOf(place.slice(0, at("<form")))).not.toContain("Cancel");
+    expect(at(">Cancel<")).toBeGreaterThan(at("</button>", at("<form")) - 1);
+    expect(at(">Cancel<")).toBeLessThan(at("</form>"));
+    // The source page's own edit forms (no leaf) keep Cancel with no hint of a source list.
+    const edit = placeOf((await w.get(`/studio/sources?dataset=${DATASET}&source=src-calls&edit=governance`)).text);
+    expect(edit).not.toContain("source-leaf-hint");
+    expect(at(">Cancel<", 0)).toBeGreaterThan(0);
+  });
+
+  it("LM1 (R125): Markings and handling codes, a leaf of Pipelines: with a source, its marking and handling code first in the governance form, the leaf open; with none, Choose a source", async () => {
+    const w = await make({ clearance: "OFFICIAL-SENSITIVE" });
+    const leaf = `/studio/sources?dataset=${DATASET}&source=src-calls&view=markings`;
+    const res = await w.get(leaf);
+    expect(res.status).toBe(200);
+    const place = placeOf(res.text);
+    // The form is the source's own governance form: the marking and the handling code first, as the prototype draws them.
+    expect(radiosOf(place, "classification")).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE"]);
+    expect(place.indexOf('name="classification"')).toBeLessThan(place.indexOf('name="handling_code"'));
+    expect(place.indexOf('name="handling_code"')).toBeLessThan(place.indexOf('name="legal_basis"'));
+    // The leaf's own heading, as the prototype draws it (the leaves review's S1, found in the pairs): the page is "Markings and
+    // handling codes", the source named under it, and "Edit governance" is not said, once or twice.
+    expect(textOf(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(res.text)?.[1] ?? "")).toBe("Markings and handling codes");
+    expect(textOf(/<h2 class="govuk-heading-l">([\s\S]*?)<\/h2>/.exec(place)?.[1] ?? "")).toBe("Call records 2026");
+    expect(res.text).not.toContain("Edit governance");
+    // The leaves review's S4: the prototype's own words over the form, now true (ADR-140 Amendment 28).
+    expect(textOf(place)).toContain(
+      "Every item a pipeline loads gets a marking, and handling codes where needed. You can only set what is within your own clearance and codes.",
+    );
+    // The leaves review's S5: a source id the page cannot use is the 404, said directly, with nothing asked of a source.
+    const before = w.conduit.calls.length;
+    const bad = await w.get(`/studio/sources?dataset=${DATASET}&source=..&view=markings`);
+    expect(bad.status).toBe(404);
+    expect(w.conduit.calls.slice(before).filter((c) => /\/sources\/[^/]+/.test(c.path))).toEqual([]);
+    const nav = /<nav[^>]*aria-label="Load data(?:&#39;|')s pages"[^>]*>([\s\S]*?)<\/nav>/.exec(res.text)?.[1] ?? "";
+    expect(textOf(/<strong[^>]*aria-current="page"[^>]*>([\s\S]*?)<\/strong>/.exec(nav)?.[1] ?? "")).toBe("Markings and handling codes");
+    // Change source (hand-off 069): the leaf's first link, to the list of sources for this leaf.
+    expect(linksOf(place)[0]).toEqual({ text: "Change source", href: `/studio/sources?dataset=${DATASET}&view=markings&choose=1` });
+    // With no source in the address the leaf opens on the first source, its form shown at once and no list first.
+    const first = placeOf((await w.get(`/studio/sources?dataset=${DATASET}&view=markings`)).text);
+    expect(textOf(first)).not.toContain("Choose a source");
+    expect(first).toContain('name="classification"');
+    expect(first).toContain('name="handling_code"');
+    expect(textOf(/<h2 class="govuk-heading-l">([\s\S]*?)<\/h2>/.exec(first)?.[1] ?? "")).toBe("Call records 2026");
+    expect(linksOf(first)[0]?.text).toBe("Change source");
+    // The list, by Change source: Choose a source, each linking to this leaf for that source.
+    const chooser = placeOf((await w.get(`/studio/sources?dataset=${DATASET}&view=markings&choose=1`)).text);
+    expect(textOf(chooser)).toContain("Choose a source");
+    expect(chooser).toContain(`href="/studio/sources?dataset=${DATASET}&amp;source=src-calls&amp;view=markings"`);
+  });
+
+  it("LM2 (R125): from the leaf, a marking above the reader's clearance, sent by hand, is refused in the Conduit's words, at the form", async () => {
+    const w = await make({ clearance: "OFFICIAL-SENSITIVE" });
+    await w.get(`/studio/sources?dataset=${DATASET}&source=src-calls&view=markings`);
+    const res = await post(w, "governance", { ...FORM, classification: "SECRET" });
+    expect(res.status).toBe(422);
+    expect(summaryOf(res.text)).toBe("the marking is above your clearance: a source's rows are never marked higher than the person declaring it may read");
+  });
+
+  it("LM6 (R125; the leaves re-check's S1): a save refused from the leaf is said on the leaf, its heading and lede kept", async () => {
+    const w = await make({ clearance: "OFFICIAL-SENSITIVE" });
+    const leaf = placeOf((await w.get(`/studio/sources?dataset=${DATASET}&source=src-calls&view=markings`)).text);
+    // The leaf's form says where it was posted from, so its answer is drawn as the leaf.
+    expect(leaf).toMatch(/<input type="hidden" name="view" value="markings">/);
+    const res = await post(w, "governance", { ...FORM, classification: "SECRET", view: "markings" });
+    expect(res.status).toBe(422);
+    expect(textOf(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(res.text)?.[1] ?? "")).toBe("Markings and handling codes");
+    expect(res.text).not.toContain("Edit governance");
+    expect(textOf(placeOf(res.text))).toContain(
+      "Every item a pipeline loads gets a marking, and handling codes where needed. You can only set what is within your own clearance and codes.",
+    );
+    expect(summaryOf(res.text)).toBe("the marking is above your clearance: a source's rows are never marked higher than the person declaring it may read");
+    // From the edit page (no view posted), the edit page's own heading, as before.
+    const edit = await post(w, "governance", { ...FORM, classification: "SECRET" });
+    expect(textOf(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(edit.text)?.[1] ?? "")).toBe("Edit governance");
+  });
+
+  it("LM3 (ADR-140 Amendment 28, C-2237): the form offers the open codes, the restricted codes the reader receives and the one the source keeps; a restricted code sent by hand is refused in the Conduit's words", async () => {
+    const codesOf = (html: string): string[] =>
+      [...(/<select[^>]*name="handling_code"[^>]*>([\s\S]*?)<\/select>/.exec(html)?.[1] ?? "").matchAll(/<option value="([^"]+)"/g)].map((m) => m[1] as string);
+    // No code of their own: HC-1, open, is offered; HC-2, restricted, is not.
+    const none = await make({ clearance: "SECRET" });
+    expect(codesOf(placeOf((await none.get(`/studio/sources?dataset=${DATASET}&source=src-calls&view=markings`)).text))).toEqual(["HC-1"]);
+    // A source keeping HC-2, the same reader: the open HC-1 as well as the kept HC-2 (an open code needs no receiving).
+    const keeps = await make({ clearance: "SECRET", sources: [source({ handling: { ...(MARKED()["handling"] as Record<string, unknown>), handling_code: "HC-2" }, legal_basis: "Synthetic test basis" })] });
+    expect(codesOf(placeOf((await keeps.get(`/studio/sources?dataset=${DATASET}&source=src-calls&view=markings`)).text))).toEqual(["HC-1", "HC-2"]);
+    // Receiving HC-2: both.
+    const held = await make({ clearance: "SECRET", receivableCodes: ["HC-2"] });
+    expect(codesOf(placeOf((await held.get(edit("governance"))).text))).toEqual(["HC-1", "HC-2"]);
+    // HC-2 sent by hand by the reader who may not receive it: refused, said at the form.
+    const res = await post(none, "governance", { ...FORM, handling_code: "HC-2" });
+    expect(res.status).toBe(422);
+    expect(summaryOf(res.text)).toBe("the handling code HC-2 is restricted to those who receive it, in the rows' own unit, and you may not read rows given it: a source's rows are never given a code the person declaring it could not read");
+  });
+
+  it("LM4 (the conductor's ruling Q1): a source with no handling code is saved with no code by a reader who may receive none", async () => {
+    const codeless = source({ handling: { classification: "OFFICIAL-SENSITIVE", originator: "Harbour team", owning_unit: "unit-1", units: ["unit-1"] }, legal_basis: "Synthetic test basis" });
+    const w = await world(person({ rights: RIGHTS, sources: [codeless], clearance: "SECRET" }), [], { tree: "govuk" });
+    seedGovernance(w.me, { needsAttention: [] });
+    open.push(w);
+    const res = await post(w, "governance", { ...FORM, handling_code: "" });
+    expect(res.status, summaryOf(res.text)).toBe(303);
+    expect(writes(w)).toHaveLength(1);
+  });
+
+  it("LM5 (the conductor's ruling S-R1): a source's code left out of the form is refused in the Conduit's words: never a way to drop a code", async () => {
+    const w = await make({ clearance: "SECRET" });
+    const res = await post(w, "governance", { ...FORM, handling_code: "" });
+    expect(res.status).toBe(422);
+    expect(summaryOf(res.text)).toBe("the handling code is left out, which would remove the source's code HC-1: an edit never removes a handling code");
   });
 
   it("SN26: the default marking set, then cleared: a PUT of exactly {default_marking} each time, null to clear", async () => {
@@ -214,7 +315,7 @@ describe("A source's governance and default marking by form (Scenario SN)", () =
       expect(plain(elsewhere.text), what).toBe(plain(nowhere.text));
       expect(textOf(placeOf(nowhere.text))).toBe("Reading the sources is not available to you: it needs rights you do not hold, or the dataset is not one of yours.");
     }
-    const forged = await w.post("/studio/sources", { case: CASE_ID, source: "src-none", action: "governance", ...FORM });
+    const forged = await w.post("/studio/sources", { dataset: DATASET, source: "src-none", action: "governance", ...FORM });
     expect(forged.status).toBe(404);
     expect(textOf(placeOf(forged.text))).toBe("Changing this source is not available to you: it needs rights you do not hold, or the dataset is not one of yours.");
     const denied = await make({ datasetsDenied: [DATASET] });

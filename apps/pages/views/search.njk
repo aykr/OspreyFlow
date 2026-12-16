@@ -1,0 +1,142 @@
+{#- The case's search panel (slice GG3a; scenario SP), read-only, drawn on the server and complete without a script. Moved from
+    `tree-govuk/` to the pack's components in 0.7.5 (batch 3).
+
+    The panel is PL8's frame with scripts off: the side frame in its normal state, the one `search` slot open, its header and its body,
+    and no control (the owner's ruling of 24 November 2026). The `data-panel-*` hooks are the ones PL8's attach function reads
+    (`packages/glass-shared/src/layout/panelFrameAttach.ts`); `data-id` names the panel (ADR-152 decision 3). No frame is mounted
+    here. PL8 has no `search` panel yet (its side panels are `panelOrder.ts`'s four), so its fold, move and resize would do nothing for
+    this slot; whether `search` becomes one of them is open (scenario SP). There is no inline style.
+
+    The form is a GET to this page, so a search has an address; it holds no page number, so a changed search starts at the first page.
+    No field has a length limit: a query too long is refused by the Conduit in words, never cut by the browser. A refused search is said
+    in the pack's error summary above the form, each line a link to the part of the form it is about, which shows its own message. The
+    results are the pack's table with a caption, column headers and a row header for each result holding its name; that a result is
+    limited is said above the table. Nothing here counts, sorts or leaves a result out: the page draws what it is given, in the order
+    given. The words are `server/views/searchWords.ts`'s.
+
+    FE5 (R97; the final prototype's search screen): How are these connected? Each result's first cell is its Choose box (`ui/choose.njk`),
+    the name still the row's header; the boxes join the GET form `search-connect` by their `form` attribute, since a row's name cell
+    holds the add's own POST form and forms do not nest. That form keeps the search's fields, hidden, and its secondary button sends
+    them with what is chosen (`server/searchConnect.ts`). -#}
+{% extends "layout.njk" %}
+{#- Cowork 019 (p24), the final prototype's search screen: the window's width, so the filters do not squeeze the results. -#}
+{% set frameWidth = "full" %}
+{% from "ui/button.njk" import button %}
+{% from "ui/checkboxes.njk" import checkboxes %}
+{% from "ui/choose.njk" import choose %}
+{% from "ui/dateInput.njk" import dateInput %}
+{% from "ui/emptyState.njk" import emptyState %}
+{% from "ui/errorMessage.njk" import errorMessage %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/inset.njk" import inset %}
+{% from "ui/notification.njk" import notification %}
+{% from "ui/problem.njk" import problem %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/details.njk" import details %}
+{% from "ui/filtersPanel.njk" import filtersPanel %}
+{% from "ui/table.njk" import table %}
+{% block content %}
+<div data-panel-frame="side" data-panel-mode="normal">
+<section data-panel-slot="search" data-id="search" data-folded="false" aria-labelledby="search-heading">
+<div data-panel-header="search">
+<h1 id="search-heading">{{ words.title }}</h1>
+</div>
+<div data-panel-body="search">
+{#- REQ-028 and REQ-069: what an add from a hit did, said once at the top of the results it came from (in the page, over nothing),
+    by the hit's own name; an add taken is a success, announced as it arrives, with the link that opens the case's graph. -#}
+{#- One that could not be added is set apart as inset text, announced by its status: the pack's information banner is a landmark
+    of the same name as the layout's own, which a page may not repeat. -#}
+{% if seedSaid and seedSaid.added %}{% set saidHtml %}<p>{{ seedSaid.words }}</p><p><a href="{{ seedSaid.graph.href }}">{{ seedSaid.graph.text }}</a></p>{% endset %}
+{{ notification({ kind: "success", title: seedSaid.title, html: saidHtml }) }}
+{% elif seedSaid %}{% set saidHtml %}<p role="status"><strong>{{ seedSaid.title }}.</strong> {{ seedSaid.words }}</p>{% endset %}
+{{ inset({ html: saidHtml }) }}
+{% endif %}
+{% if view.kind == "ended" %}
+<p role="alert">{{ ended }}</p>
+{% elif view.kind == "needsRight" %}
+{#- REQ-044: the right in words and whom to ask; no form, since no search can be run without it. -#}
+{{ problem({ happened: view.happened, todo: view.todo }) }}
+{% else %}
+{% if view.kind == "refused" %}
+{% set summary = [] %}{% for error in view.errors %}{% set summary = (summary.push({ text: error.message, href: "#" + error.field }), summary) %}{% endfor %}
+{{ errorSummary({ title: words.problem, errors: summary }) }}
+{% elif connectError %}
+{{ errorSummary({ title: words.problem, errors: [connectError] }) }}
+{% endif %}
+{#- The governing prototype (6 December 2026): the words are the frame's Search's, which holds them here (`nav-search.njk`); the page
+    says where to search again, and has no words box of its own. -#}
+<p class="app-measure" data-search-again>{% if form.q %}{{ words.againFor(form.q) }}{% else %}{{ words.againNone }}{% endif %}</p>
+<nav class="app-sub-tabs" aria-label="{{ words.tabsLabel }}" data-search-tabs><ul class="app-sub-tabs__list">
+<li class="app-sub-tabs__item app-sub-tabs__item--current"><strong aria-current="page">{{ words.tabHere }}</strong></li>
+<li class="app-sub-tabs__item"><a href="{{ across }}">{{ words.tabAcross }}</a></li>
+</ul></nav>
+{#- Over both columns, as the prototype: How are these connected?, then how many and where from. -#}
+{% if view.kind == "results" %}
+{% if connect and not view.nothing %}<form method="get" action="/cases/search" id="{{ connect.form }}" class="search-connect">
+{% for kept in connect.keep %}<input type="hidden" name="{{ kept[0] }}" value="{{ kept[1] }}">{% endfor %}
+{{ button({ text: connect.words.button, kind: "secondary", name: "connect", value: "1" }) }}{% if connectError %}{{ errorMessage({ id: connect.errorId, text: connectError.text }) }}{% else %}<p class="search-connect__hint">{{ connect.words.hint }}</p>{% endif %}
+</form>
+{% endif %}{% if view.limited %}<p class="search-limited app-measure">{{ view.limited }}</p>
+{% endif %}<p class="app-measure" data-search-summary><b>{{ view.count }}</b>{{ view.summaryRest }}</p>
+{% if view.dated %}<p class="app-measure">{{ view.dated }}</p>
+{% endif %}{% endif %}
+<div class="search-layout">
+<div class="search-layout__side">
+{#- The filters, beside the results: a GET form of their own that keeps the words, so applying them searches the same words again. -#}
+{% set searchFiltersHtml %}<form method="get" action="/cases/search" class="search-filters">
+<input type="hidden" name="case" value="{{ form.caseId }}">
+<input type="hidden" name="q" value="{{ form.q }}">
+{% if form.types.length %}
+{% set typeItems = [] %}{% for option in form.types %}{% set typeItems = (typeItems.push({ value: option.value, text: option.label, checked: option.checked }), typeItems) %}{% endfor %}
+{{ checkboxes({ name: "type", id: "search-type", legend: words.filters, small: true, items: typeItems, error: form.errors["search-type"] }) }}
+{% endif %}
+{% set whereItems = [] %}{% for option in form.where %}{% set whereItems = (whereItems.push({ value: option.value, text: option.label, checked: option.checked }), whereItems) %}{% endfor %}
+{{ radios({ name: "where", id: "search-where", legend: words.whereFrom, items: whereItems }) }}
+{% set moreHtml %}{% if form.datasets.length %}
+{% set datasetItems = [] %}{% for option in form.datasets %}{% set datasetItems = (datasetItems.push({ value: option.value, text: option.label, checked: option.checked }), datasetItems) %}{% endfor %}
+{{ checkboxes({ name: "dataset", id: "search-datasets", legend: words.datasets, items: datasetItems, error: form.errors["search-datasets"] }) }}
+{% endif %}
+{{ dateInput({ id: "search-from", namePrefix: "from", legend: words.from, hint: words.dateHint, day: form.from.day, month: form.from.month, year: form.from.year, error: form.errors["search-from-day"] }) }}
+{{ dateInput({ id: "search-to", namePrefix: "to", legend: words.to, hint: words.dateHint, day: form.to.day, month: form.to.month, year: form.to.year, error: form.errors["search-to-day"] }) }}{% endset %}
+{{ details({ summary: words.moreFilters, html: moreHtml, open: form.moreOpen }) }}
+{{ button({ text: words.filter }) }}
+</form>{% endset %}{#- uxf 016: the filters beside the results are the pattern's fold, open from the first line, so they stay in the side column as the prototype shows. -#}
+{{ filtersPanel({ summary: words.filterPanel, html: searchFiltersHtml, open: true }) }}
+</div>
+<div class="search-layout__results">
+{% if view.kind == "unreadable" %}
+<p role="alert">{{ words.unreadable }}</p>
+{% elif view.kind == "results" %}
+{% if view.nothing %}{{ emptyState({ text: view.nothing, next: { text: words.again, href: view.again } }) }}
+{% else %}
+{% set head = [{ text: connect.words.column, hidden: true }] if connect else [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}{% set head = (head.push({ text: words.actionColumn, hidden: true }), head) %}
+{% for group in groups %}
+<h2 data-result-group="{{ group.type }}">{{ group.type }}</h2>
+{% set rows = [] %}
+{% for row in group.rows %}
+{% set nameCell %}<a href="{{ caseHref }}&amp;node={{ row.node | urlencode }}">{{ row.name }}</a>{% endset %}
+{% set datasetsCell %}{% if row.datasets.length %}{{ row.datasets | join(", ") }}{% else %}{{ words.noDatasets }}{% endif %}{% endset %}
+{% set graphCell %}{% if row.added %}<span class="search-tag">{{ row.onGraph }}</span>{% else %}{{ row.onGraph }}{% endif %}{% endset %}
+{% set actionCell %}{% if row.held %}<a href="{{ caseHref }}&amp;node={{ row.node | urlencode }}" aria-label="{{ words.showLabel(row.name) }}">{{ words.show }}</a>{% elif view.add %}<form method="post" action="{{ view.add.action }}" class="search-add"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="node" value="{{ row.node }}">{{ button({ text: seed.addLink, kind: "secondary", attributes: { "aria-label": seed.addLabel(row.name) } }) }}</form>{% endif %}{% if pagePaths and pagePaths.has("/cases/dossier") %}<p><a href="/cases/dossier?case={{ form.caseId | urlencode }}&amp;node={{ row.node | urlencode }}" aria-label="{{ words.dossier(row.name) }}">{{ words.documents }}</a></p>{% endif %}{% endset %}
+{% set cells = [{ html: nameCell }, { text: row.why }, { html: datasetsCell }, { text: row.marking }, { html: graphCell }, { html: actionCell }] %}
+{% if connect %}{% set chooseCell %}{{ choose({ name: "choose", value: row.node, id: "choose-" + row.index, label: connect.words.choose(row.name), form: connect.form, describedBy: connect.errorId if connectError else none, checked: row.node in connect.chosen }) }}{% endset %}{% set cells = [{ html: chooseCell }].concat(cells) %}{% endif %}
+{% set rows = (rows.push(cells), rows) %}
+{% endfor %}
+{{ table({ caption: words.groupCaption(group.type, view.caption), captionHidden: true, head: head, rows: rows, firstCellIsHeader: true, rowHeaderAt: 1 if connect else none }) }}
+{% endfor %}
+{% endif %}{% if view.previous or view.next %}<nav aria-label="{{ words.pages }}">
+<p>{{ view.page }}</p>
+{% if view.previous %}<p><a href="{{ view.previous }}" rel="prev">{{ words.previous }}</a></p>
+{% endif %}{% if view.next %}<p><a href="{{ view.next }}" rel="next">{{ words.next }}</a></p>
+{% endif %}</nav>
+{% endif %}
+{% endif %}
+</div>
+</div>
+{% endif %}
+</div>
+</section>
+</div>
+<p><a href="{{ caseHref }}">{{ words.toCase }}</a></p>
+<p><a href="/">{{ words.back }}</a></p>
+{% endblock %}

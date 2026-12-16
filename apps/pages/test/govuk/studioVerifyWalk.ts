@@ -45,13 +45,13 @@ async function tabTo(page: Page, name: string): Promise<void> {
   expect(seen).toBe(name);
 }
 
-/** From Deploy's draft, Test this pipeline followed, then Run the test by Enter: the tables read. */
+/** From Deploy's draft, Test this pipeline followed, then Test it by Enter: the tables read. */
 export async function runTheTest(page: Page, base: string, conduit: FakeConduit): Promise<void> {
-  await openStudio(page, base, `/studio/publish?case=${CASE_ID}&pipeline=r1`);
+  await openStudio(page, base, `/studio/publish?dataset=${DATASET}&pipeline=r1`);
   await tabTo(page, "a: Test this pipeline");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(`${base}/studio/verify?case=${CASE_ID}&pipeline=r1`);
-  await tabTo(page, "button: Run the test");
+  await expect(page).toHaveURL(`${base}/studio/verify?dataset=${DATASET}&pipeline=r1`);
+  await tabTo(page, "button: Test it");
   await page.keyboard.press("Enter");
   await expect(page.getByText("120 row(s) read — the whole source. · 4 deduplicated")).toBeVisible();
   await expect(page.getByRole("table", { name: "Entities" })).toContainText("Person");
@@ -59,10 +59,10 @@ export async function runTheTest(page: Page, base: string, conduit: FakeConduit)
   expect(conduit.calls.filter((c) => c.method === "POST" && c.path.endsWith("/r1/verify"))).toHaveLength(1);
 }
 
-/** The would-be alerts read beside the rejections, after Run the test. */
+/** The would-be alerts read beside the rejections, after Test it. */
 export async function readTheWouldBeAlerts(page: Page, base: string, conduit: FakeConduit): Promise<void> {
-  await openStudio(page, base, `/studio/verify?case=${CASE_ID}&pipeline=r1`);
-  await tabTo(page, "button: Run the test");
+  await openStudio(page, base, `/studio/verify?dataset=${DATASET}&pipeline=r1`);
+  await tabTo(page, "button: Test it");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("table", { name: "Rejected rows, by cause" })).toContainText("a date it could not read");
   await expect(page.locator(".studio-would-raise")).toContainText("Repeated caller · medium severity · A caller (Person) would load with an alert");

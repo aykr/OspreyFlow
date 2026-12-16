@@ -7,6 +7,8 @@
 // shares a selected item's contacts by one link type, only when that ask is pressed (question 5 (a)). **The latest selection wins**
 // (decision 3): a new selection aborts the reads of the one before, and an answer that comes back for a selection no longer shown is
 // dropped, never drawn over the new one. Nothing is kept between selections, so an answer is never served to another selection.
+import { provenanceHref } from "../../server/views/itemProvenanceWords.js";
+import { SELECTION_WORDS } from "./liveSelection.js";
 import {
   CONTACTS_FIRST,
   INSPECTOR_WORDS,
@@ -32,12 +34,25 @@ import type {
   InspectorItem,
   InspectorLinkDetails,
   InspectorNodeDetails,
+  InspectorPart,
   InspectorPlace,
   InspectorView,
 } from "@ospreyflow/glass-shared";
 
 /** The registry ids the inspector offers on the live page (rule 13), each proved in `test/govuk/keyboard/inspector.spec.ts`. */
-export const OFFERED_INSPECTOR_ACTIONS = ["a-part-opens-and-folds-by-keyboard", "opening-change-this-link-opens-the-form", "lower-a-links-handling-with-a-confirmation-by-keyboard", "score-a-neighbourhoods-risk-by-keyboard"] as const;
+export const OFFERED_INSPECTOR_ACTIONS = [
+  "a-part-opens-and-folds-by-keyboard",
+  "opening-change-this-link-opens-the-form",
+  "lower-a-links-handling-with-a-confirmation-by-keyboard",
+  "score-a-neighbourhoods-risk-by-keyboard",
+  // FE4 (R97): the item's Expand and its Provenance, beside it.
+  "expand-a-node-from-the-inspector-by-keyboard",
+  "open-an-items-provenance-from-the-inspector-by-keyboard",
+  // PV-GRAPH item 5: Links in this case, and the row's Relationships and Show on the map.
+  "choose-a-linked-item-from-the-inspector-by-keyboard",
+  "open-an-items-relationships-from-the-inspector-by-keyboard",
+  "show-an-item-on-the-map-from-the-inspector-by-keyboard",
+] as const;
 export const OFFERED_LINK_EVENTS_ACTIONS = ["events-list-newest-first-and-show-more-by-keyboard"] as const;
 /** GG3d2: a link's notes, as server forms the module also draws, and a link's change. */
 export const OFFERED_LINK_NOTES_ACTIONS = ["ctrl-enter-adds-a-note", "add-note-button-by-keyboard", "edit-own-note-and-save-by-keyboard", "delete-own-note-by-keyboard-after-confirming", "cancel-a-delete-by-keyboard"] as const;
@@ -51,7 +66,6 @@ export const NOT_OFFERED_INSPECTOR_ACTIONS: Readonly<Record<string, string>> = {
   "ask-who-shares-contacts-and-add-a-pair-by-keyboard": "GG2f1",
   "set-an-entitys-own-picture-by-keyboard": "GG4f1",
   "remove-an-entitys-own-picture-by-keyboard": "GG4f1",
-  "expand-a-node-from-the-inspector-by-keyboard": "GG2f1",
   "explain-a-links-strength-by-keyboard": "GG4i1",
   "read-a-links-raw-sum-under-rarity-plus-adds-by-keyboard": "GG4i1",
 };
@@ -112,6 +126,21 @@ export interface InspectorOptions {
   said?: HTMLElement | null;
   /** GG3d2: the change is done; the page selects the new link once its replace delta is in the store. */
   relink?: (newId: string) => void;
+  /** FE4 (R97): whether the item open may be expanded here, and expanding it, as the selection bar's Expand does. */
+  expand?: { offered(nodeId: string): boolean; run(nodeId: string): void };
+  /** PV-GRAPH item 5: the addresses of Show on the map and Relationships for the item open, which the page makes. */
+  jumps?: (nodeId: string, details: InspectorNodeDetails) => { map?: string; relationships?: string };
+  /** PV-GRAPH item 5: select an item named in Links in this case, as choosing it on the canvas does. */
+  go?: (nodeId: string) => void;
+}
+
+/** FE4 (R97; the final prototype's graph screen): the item's Expand, green, and its Provenance, grey, beside it. FC4 (C-2135):
+ * Provenance is the address of the item's Provenance page, a link styled as a secondary button. */
+export interface InspectorLead {
+  expand?: () => void;
+  provenance?: string;
+  /** PV-GRAPH item 5: a link's other end, named in Links in this case, selected on the graph in place of a new page. */
+  go?: (nodeId: string) => void;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -121,11 +150,54 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   return made;
 };
 
-/** Draws a view into the box, in the template's structure; each action a button that calls `act`. Each part keeps the open or folded
- * state the reader gave it while the same selection is shown. */
-export function drawInspection(box: HTMLElement, view: InspectorView | null, act: (action: InspectorAction) => void, folded: ReadonlySet<string> = new Set(), csrf = ""): void {
+/** Draws a view into the box, in the template's structure; each action a button that calls `act`. Each fold keeps the open state the
+ * reader gave it while the same selection is shown (closed at first). */
+export function drawInspection(box: HTMLElement, view: InspectorView | null, act: (action: InspectorAction) => void, opened: ReadonlySet<string> = new Set(), csrf = "", lead: InspectorLead = {}): void {
   const heading = el("p", "govuk-body inspector__heading", view ? view.heading : INSPECTOR_WORDS.nothing);
   heading.id = "inspector-heading";
+  const leadRow: HTMLElement[] = [];
+  const jumpRow: HTMLElement[] = [];
+  if (view && (lead.expand || lead.provenance)) {
+    const p = el("p", "inspector__lead");
+    const button = (kind: "expand" | "provenance", words: string, className: string, run: () => void): HTMLButtonElement => {
+      const b = el("button", className, words);
+      b.type = "button";
+      b.setAttribute("data-inspector-lead", kind);
+      b.addEventListener("click", run);
+      return b;
+    };
+    if (lead.expand) p.append(button("expand", SELECTION_WORDS.expand, "govuk-button", lead.expand));
+    if (lead.expand && lead.provenance) p.append(document.createTextNode(" "));
+    if (lead.provenance) {
+      const a = el("a", "govuk-button govuk-button--secondary", INSPECTOR_WORDS.provenance);
+      a.href = lead.provenance;
+      a.setAttribute("data-inspector-lead", "provenance");
+      p.append(a);
+    }
+    leadRow.push(p);
+  }
+  // PV-GRAPH item 5: the item's marking beside its heading, and the row of links after Expand and Provenance, as the template draws them.
+  // N3 (0.7.5): the heading and its marking on one line.
+  const title = el("div", "inspector__title");
+  title.append(heading);
+  if (view?.marking) {
+    const p = el("p", "inspector__marking");
+    p.append(el("strong", "govuk-tag govuk-tag--grey", view.marking));
+    title.append(p);
+  }
+  if (view?.jumps && view.jumps.length > 0) {
+    const ul = el("ul", "govuk-list inspector__jumps");
+    for (const jump of view.jumps) {
+      const li = el("li");
+      const a = el("a", "govuk-link", jump.words);
+      a.href = jump.href;
+      a.setAttribute("aria-label", jump.name);
+      a.setAttribute("data-inspector-jump", jump.kind);
+      li.append(a);
+      ul.append(li);
+    }
+    jumpRow.push(ul);
+  }
   const items = (list: readonly InspectorItem[]): HTMLElement[] => {
     if (list.length === 0) return [];
     const ul = el("ul", "govuk-list inspector__items");
@@ -136,6 +208,17 @@ export function drawInspection(box: HTMLElement, view: InspectorView | null, act
         const a = el("a", "govuk-link", item.link.words);
         a.href = item.link.href;
         a.setAttribute("aria-label", item.link.name);
+        const go = item.link.go;
+        if (go !== undefined) {
+          a.setAttribute("data-inspector-go", "");
+          if (lead.go) {
+            const select = lead.go;
+            a.addEventListener("click", (event) => {
+              event.preventDefault();
+              select(go);
+            });
+          }
+        }
         li.append(document.createTextNode(" "), a);
       }
       for (const more of item.links ?? []) {
@@ -161,14 +244,10 @@ export function drawInspection(box: HTMLElement, view: InspectorView | null, act
     });
     return [p];
   };
-  const parts = (view?.parts ?? []).map((part) => {
-    const details = el("details", "govuk-details inspector__part");
-    details.setAttribute("data-part", part.id);
-    details.open = !folded.has(part.id);
-    const summary = el("summary", "govuk-details__summary");
-    summary.append(el("span", "govuk-details__summary-text", part.title));
-    const body = el("div", "govuk-details__text");
-    body.append(...part.says.map((line) => el("p", "govuk-body inspector__says", line)));
+  // N3 (0.7.5): Details and Links in this case are always open (a plain list; a sub-heading over a list); every other part is a fold, closed
+  // at first (open only where it holds a form, or where the reader opened it for this selection).
+  const bodyOf = (part: InspectorPart): HTMLElement[] => {
+    const out: HTMLElement[] = part.says.map((line) => el("p", "govuk-body inspector__says", line));
     if (part.facts.length > 0) {
       const dl = el("dl", "govuk-summary-list inspector__facts");
       for (const fact of part.facts) {
@@ -176,21 +255,41 @@ export function drawInspection(box: HTMLElement, view: InspectorView | null, act
         row.append(el("dt", "govuk-summary-list__key", fact.term), el("dd", "govuk-summary-list__value", fact.value));
         dl.append(row);
       }
-      body.append(dl);
+      out.push(dl);
     }
-    body.append(...items(part.items));
+    out.push(...items(part.items));
     for (const group of part.groups) {
       const g = el("div", "inspector__group");
       g.append(el("h3", "govuk-heading-s", group.title), ...group.says.map((line) => el("p", "govuk-body inspector__says", line)), ...items(group.items), ...actions(group.actions));
-      body.append(g);
+      out.push(g);
     }
-    body.append(...actions(part.actions));
+    out.push(...actions(part.actions));
     // GG3d2: the notes' server forms, as the template draws them, with the page's token.
-    for (const form of part.forms) body.append(noteForm(form, csrf));
+    for (const form of part.forms) out.push(noteForm(form, csrf));
+    return out;
+  };
+  const isOpenPart = (part: InspectorPart): boolean => part.id === "details" || part.id === "links";
+  const openParts = (view?.parts ?? []).filter(isOpenPart).map((part) => {
+    const section = el("div", "inspector__part inspector__part--open");
+    section.setAttribute("data-part", part.id);
+    section.append(el("h3", part.id === "details" ? "govuk-heading-s inspector__part-title inspector__part-title--quiet" : "govuk-heading-s inspector__part-title", part.title));
+    section.append(...bodyOf(part));
+    return section;
+  });
+  const folds = (view?.parts ?? []).filter((part) => !isOpenPart(part)).map((part) => {
+    const details = el("details", "govuk-details inspector__part");
+    details.setAttribute("data-part", part.id);
+    details.open = part.forms.length > 0 || opened.has(part.id);
+    const summary = el("summary", "govuk-details__summary");
+    summary.append(el("span", "govuk-details__summary-text", part.title));
+    const body = el("div", "govuk-details__text");
+    body.append(...bodyOf(part));
     details.append(summary, body);
     return details;
   });
-  box.replaceChildren(heading, ...parts);
+  box.replaceChildren(...(view ? [title] : [heading]), ...openParts, ...leadRow, ...jumpRow, ...folds);
+  // F07: marked while nothing is selected, so the side column gives the Inspector only the height of what it says.
+  box.toggleAttribute("data-inspector-empty", view === null);
 }
 
 /** A note's server form, in the template's structure (`tree-govuk/inspector.njk`'s `inspectorForm`). */
@@ -296,12 +395,12 @@ export function attachInspector(options: InspectorOptions): { select(selected: S
   let notes: InspectorAnswer<unknown> = { kind: "waiting" };
   let asks: ContactsAsk[] = [];
   let focusAfter: string | null = null;
-  const folded = new Set<string>();
+  const opened = new Set<string>();
   box.addEventListener("toggle", (event) => {
     const part = (event.target as HTMLElement | null)?.getAttribute?.("data-part");
     if (!part) return;
-    if ((event.target as HTMLDetailsElement).open) folded.delete(part);
-    else folded.add(part);
+    if ((event.target as HTMLDetailsElement).open) opened.add(part);
+    else opened.delete(part);
   }, true);
 
   const view = (): InspectorView | null => {
@@ -319,20 +418,31 @@ export function attachInspector(options: InspectorOptions): { select(selected: S
         notesWrite: { may: writing.may },
         changeOffered: writing.may && current.edge !== undefined && changeable(current.edge),
       });
-    return nodeInspection({ place, nodeId: current.id, details: current.details, contactTypes: contactTypes(current.details.type, edgeTypes), types: edgeTypes, asks, risk: writing.risk });
+    const jumps = options.jumps?.(current.id, current.details);
+    return nodeInspection({ place, nodeId: current.id, details: current.details, contactTypes: contactTypes(current.details.type, edgeTypes), types: edgeTypes, asks, risk: writing.risk, ...(jumps ? { jumps } : {}) });
+  };
+  /** FE4 (R97): the item's lead row: Expand where the page offers it, and Provenance (FC4, C-2135: its page) for every item. */
+  const leadOf = (next: InspectorView | null): InspectorLead => {
+    if (current.kind !== "node" || next === null) return {};
+    const nodeId = current.id;
+    return {
+      ...(options.go ? { go: options.go } : {}),
+      ...(options.expand?.offered(nodeId) ? { expand: () => options.expand?.run(nodeId) } : {}),
+      provenance: provenanceHref(caseId, nodeId),
+    };
   };
   let drawn = "";
   const draw = (): void => {
     const focusedWords = focusAfter;
     const next = view();
     // A change to the store that leaves the panel's words as they were redraws nothing, so a reader's place in the panel is kept.
-    const said = JSON.stringify(next);
+    const said = JSON.stringify(next) + (current.kind === "node" && options.expand?.offered(current.id) ? "+expand" : "");
     if (said === drawn && focusedWords === null) return;
     drawn = said;
     // Where the reader is in the panel, found again in the new drawing: the same part, the same kind of control, the same words.
     const at = box.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
     const was = at ? { part: at.closest("[data-part]")?.getAttribute("data-part") ?? "", tag: at.tagName, words: at.textContent ?? "" } : null;
-    drawInspection(box, next, act, folded, csrf);
+    drawInspection(box, next, act, opened, csrf, leadOf(next));
     if (was && focusedWords === null) {
       const within = was.part ? `[data-part="${was.part}"] ` : "";
       const same = Array.from(box.querySelectorAll<HTMLElement>(within + was.tag)).find((e) => e.textContent === was.words);
@@ -418,7 +528,7 @@ export function attachInspector(options: InspectorOptions): { select(selected: S
       generation += 1;
       controller?.abort();
       controller = null;
-      folded.clear();
+      opened.clear();
       history = { kind: "waiting" };
       events = { kind: "waiting" };
       notes = { kind: "waiting" };

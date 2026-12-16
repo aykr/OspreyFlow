@@ -91,6 +91,7 @@ from schemas.ingest import (
     RejectionRecord,
     RowElements,
     UnmatchedRow,
+    VerifyRowOutcome,
 )
 from schemas.merge import aggregate_edge_writes, edge_write_key, merge_interval
 
@@ -441,6 +442,31 @@ async def _use_it_only_miss(
             reason=use_it_only_reason(entity, properties),
         )
     return None
+
+
+def _held_outcome(
+    staged_row: StagedRow, item: str, recipe: Recipe, ontology: OntologySchema
+) -> VerifyRowOutcome:
+    """Slice 12: the "use it only" item a row would be held for, with the value it was looked
+    for by."""
+    for staged_entity in staged_row.entities:
+        if staged_entity.ref != item:
+            continue
+        resolved = _staged_entity_to_resolved(staged_entity, recipe)
+        entity = resolved.entity
+        value: str | None = None
+        if resolved.properties is not None:
+            own_text = (
+                resolved.content["value"] if holds_own_text(entity) and resolved.content else None
+            )
+            key = _match_key(
+                entity, _coerced_properties(entity, resolved.properties, ontology, own_text)
+            )
+            value = None if key is None else str(key[2])
+        return VerifyRowOutcome(
+            row_index=staged_row.row_index, item=item, type=entity.type, outcome="held", value=value
+        )
+    return VerifyRowOutcome(row_index=staged_row.row_index, item=item, outcome="held")
 
 
 def _held_by_item(unmatched: Sequence[UnmatchedRow]) -> dict[str, int]:
@@ -1028,6 +1054,12 @@ class _RunState:
     #: load resolves to one node without depending on read-your-own-write
     #: visibility from a query issued inside the same open transaction.
     local_index: dict[tuple[str, str, str], NodeId] = field(default_factory=dict)
+    #: ADR-010 Amendment 3 decision 5: each node this run created or matched, by id, with its
+    #: handling as the graph store holds it once the run's own node writes are made: the write's
+    #: for a node it created, the stored node's own for one it matched (the run writes nothing onto
+    #: a matched node). An event's ends are read from here; an end not in it is `None`, not known,
+    #: and its event is read by no one (decision 3), never given the link's marking in its place.
+    end_handlings: dict[NodeId, Handling] = field(default_factory=dict)
     #: ADR-094: a row whose entity was loaded but whose file was not found; said in the report.
     content_rejections: list[RejectionRecord] = field(default_factory=list)
     #: Documents already written this load, so one file held twice is written once.
@@ -1663,6 +1695,7 @@ async def _write_entity(
         )
         if existing is not None:
             state.local_index[match_key] = existing.id
+            state.end_handlings[existing.id] = existing.handling
             state.nodes_referenced += 1
             _note_referenced(state, existing.id)
             state.node_types[existing.id] = entity.type
@@ -1692,6 +1725,8 @@ async def _write_entity(
         recipe_version=state.recipe.version,
     )
     (node_id,) = await state.graph.upsert_nodes([write], state.tx)
+    # A fresh id, so nothing stored to join with: the node holds the write's handling.
+    state.end_handlings[node_id] = handling
     state.created_node_ids.append(node_id)
     state.created_node_lookup.add(node_id)
     state.node_types[node_id] = entity.type
@@ -1908,6 +1943,13 @@ async def _count_hidden_merges(state: _RunState) -> None:
     state.edges_created += sum(1 for edge_id in state.merged_link_ids if edge_id not in readable)
 
 
+def _end_handling(state: _RunState, node_id: NodeId) -> Handling | None:
+    """An event's end's handling as stored (ADR-010 Amendment 3 decision 5), from the run's own
+    record of the node (created, matched or found by "use it only"); else `None`, not known, so
+    the event is read by no one."""
+    return state.end_handlings.get(node_id)
+
+
 async def _write_edge(
     resolved: _ResolvedEdge,
     refs: Mapping[str, NodeId],
@@ -1997,6 +2039,8 @@ async def _write_edge(
             properties=event_properties,
             investigation_scope=state.investigation_scope,
             handling=handling,
+            source_handling=_end_handling(state, source_id),
+            target_handling=_end_handling(state, target_id),
             # ADR-127 decision 6: so a revert can retract this event with its load.
             load_id=state.load_id,
         )
@@ -2174,6 +2218,10 @@ def _as_str(value: object) -> str | None:
 # below re-derives or loosens it.
 
 
+#: Batch 1 of 0.7.5, slice 12: how many of the sample's first rows Test tells item by item.
+ROW_OUTCOME_ROWS = 10
+
+
 @dataclass
 class DryRunEntityCount:
     created: int = 0
@@ -2209,6 +2257,10 @@ class DryRunResult:
     #: IS4f: the rows a load would hold because a "use it only" item is not found, by item. Test
     #: holds nothing; it says what the load would.
     would_hold: dict[str, int] = field(default_factory=dict)
+    #: Slice 12: each item of the first `ROW_OUTCOME_ROWS` rows, found, created or held, and the
+    #: rows they cover.
+    row_outcomes: list[VerifyRowOutcome] = field(default_factory=list)
+    row_outcome_rows: int = 0
 
 
 @dataclass
@@ -2235,6 +2287,12 @@ class _DryRunState:
     fuzzy: Any = None
     #: IS4f: the rows a load would hold because a "use it only" item is not found, by item.
     would_hold: dict[str, int] = field(default_factory=dict)
+    #: Slice 12: the value the last entity was matched on, as `_dry_run_entity` keyed it.
+    last_match: str | None = None
+    #: The row that would create each node the sample makes, so a later row's hit on it is told
+    #: "made by row n", never "found" (the 1b review, M1): `local_index` holds the store's found
+    #: nodes and the sample's own made ones alike.
+    made_by: dict[NodeId, int] = field(default_factory=dict)
 
 
 def _fuzzy_problems(recipe: Recipe) -> None:
@@ -2313,6 +2371,7 @@ async def _dry_run_entity(
     own_text = resolved.content["value"] if holds_own_text(entity) and resolved.content else None
     properties = _coerced_properties(entity, resolved.properties, state.ontology, own_text)
     match_key = _match_key(entity, properties)
+    state.last_match = None if match_key is None else str(match_key[2])
     counts = state.entities_by_type.setdefault(entity.type, DryRunEntityCount())
 
     if match_key is not None:
@@ -2512,6 +2571,8 @@ async def dry_run_recipe(
         row_refs=row_refs,
         fuzzy=_fuzzy_plan(recipe, sample),
     )
+    row_outcomes: list[VerifyRowOutcome] = []
+    row_outcome_rows = 0
     for staged_row in staged_rows:
         miss = await _use_it_only_miss(
             staged_row,
@@ -2522,8 +2583,13 @@ async def dry_run_recipe(
             local_index=state.local_index,
             found=lambda node: state.nodes.__setitem__(node.id, node),
         )
+        told = staged_row.row_index < ROW_OUTCOME_ROWS
+        if told:
+            row_outcome_rows += 1
         if miss is not None:
             state.would_hold[miss.item] = state.would_hold.get(miss.item, 0) + 1
+            if told:
+                row_outcomes.append(_held_outcome(staged_row, miss.item, recipe, ontology))
             continue
         refs: dict[str, NodeId] = {}
         handlings: dict[str, Handling] = {}
@@ -2534,11 +2600,29 @@ async def dry_run_recipe(
                     recipe.defaults.handling, _row_override(resolved_entity, resolved_entity.entity)
                 )
             )
+            made_before = len(state.created_node_ids)
             node_id = await _dry_run_entity(
                 resolved_entity, row_index=staged_row.row_index, state=state
             )
             if node_id is not None:
                 refs[staged_entity.ref] = node_id
+                made_here = len(state.created_node_ids) > made_before
+                if made_here:
+                    state.made_by[node_id] = staged_row.row_index
+                if told:
+                    # Created here; created by an earlier row of the sample (the store does not hold
+                    # it either); or found.
+                    made_by_row = None if made_here else state.made_by.get(node_id)
+                    row_outcomes.append(
+                        VerifyRowOutcome(
+                            row_index=staged_row.row_index,
+                            item=staged_entity.ref,
+                            type=resolved_entity.entity.type,
+                            outcome="created" if made_here or made_by_row is not None else "found",
+                            value=state.last_match,
+                            made_by_row=made_by_row,
+                        )
+                    )
         for staged_edge in staged_row.edges:
             resolved_edge = _staged_edge_to_resolved(staged_edge)
             _dry_run_edge(resolved_edge, refs, row_index=staged_row.row_index, state=state)
@@ -2562,6 +2646,8 @@ async def dry_run_recipe(
         rows_deduplicated=rows_deduplicated,
         rows_already_loaded=resolved.rows_already_loaded,
         would_hold=state.would_hold,
+        row_outcomes=row_outcomes,
+        row_outcome_rows=row_outcome_rows,
         entities_by_type=state.entities_by_type,
         edges_by_type=state.edges_by_type,
         rejections=rejections,
@@ -2688,7 +2774,7 @@ async def run_recipe(
         materialized_rows,
         ceiling if ceiling is not None else DeploymentCeiling.from_env(),
     )
-    storage = storage or ObjectStorageConfig.from_env()
+    storage = storage or ObjectStorageConfig.from_env(profile="background")
     # A staged run (`staged_run.run_staged_recipe`) passes its own raw staging (its sources' rows
     # and the lists it read), run here, after the refusals above, as a plain run's is; the rows
     # here are the table Map reads, never raw.
@@ -2759,6 +2845,9 @@ async def run_recipe(
             principal=principal,
             ontology=ontology,
             local_index=state.local_index,
+            # ADR-010 Amendment 3 decision 5: a node found here is met again from the index, so its
+            # stored handling is kept now, for the events that name it.
+            found=lambda node: state.end_handlings.__setitem__(node.id, node.handling),
         )
         if miss is not None:
             state.unmatched.append(miss)
@@ -2831,36 +2920,43 @@ async def run_recipe(
     await _count_hidden_merges(state)
     # A held row, by a rule or by a "use it only" miss, wrote nothing, so it keeps no key.
     not_written = skip_row_indices | {u.row_index for u in state.unmatched}
-    report = LoadReport(
-        load_id=load_id,
-        recipe_id=recipe.id,
-        recipe_version=recipe.version,
-        rows_read=rows_read,
-        rows_deduplicated=rows_deduplicated,
-        rows_already_loaded=resolved.rows_already_loaded,
-        row_key_fingerprint=recipe_fingerprint(recipe),
-        # The groups this load wrote: not a held row (`skip_row_indices`), not a rejected one, not
-        # one already loaded; each key once.
-        kept_row_keys=list(
-            dict.fromkeys(
-                r.row_key
-                for r in loaded_rows
-                if r.row_key is not None and r.row_index not in not_written
-            )
-        ),
-        kept_row_elements=_kept_row_elements(state, loaded_rows, not_written),
-        nodes_created=state.nodes_created,
-        nodes_referenced=state.nodes_referenced,
-        edges_created=state.edges_created,
-        rejections=[*rejections, *state.content_rejections],
-        created_node_ids=state.created_node_ids,
-        referenced_node_ids=state.referenced_node_ids,
-        touched_edge_ids=state.touched_edge_ids,
-        created_edge_ids=state.created_edge_ids,
-        merged_edge_ids=state.merged_edge_ids,
-        merged_node_ids=state.merged_node_ids,
-        markings=distinct_markings(resolved.markings, state.markings.values()),
-        held_by_item=_held_by_item(state.unmatched),
-        unmatched=state.unmatched,
-    )
+
+    def build_report() -> LoadReport:
+        return LoadReport(
+            load_id=load_id,
+            recipe_id=recipe.id,
+            recipe_version=recipe.version,
+            rows_read=rows_read,
+            rows_deduplicated=rows_deduplicated,
+            rows_already_loaded=resolved.rows_already_loaded,
+            row_key_fingerprint=recipe_fingerprint(recipe),
+            # The groups this load wrote: not a held row (`skip_row_indices`), not a rejected one,
+            # not one already loaded; each key once.
+            kept_row_keys=list(
+                dict.fromkeys(
+                    r.row_key
+                    for r in loaded_rows
+                    if r.row_key is not None and r.row_index not in not_written
+                )
+            ),
+            kept_row_elements=_kept_row_elements(state, loaded_rows, not_written),
+            nodes_created=state.nodes_created,
+            nodes_referenced=state.nodes_referenced,
+            edges_created=state.edges_created,
+            rejections=[*rejections, *state.content_rejections],
+            created_node_ids=state.created_node_ids,
+            referenced_node_ids=state.referenced_node_ids,
+            touched_edge_ids=state.touched_edge_ids,
+            created_edge_ids=state.created_edge_ids,
+            merged_edge_ids=state.merged_edge_ids,
+            merged_node_ids=state.merged_node_ids,
+            markings=distinct_markings(resolved.markings, state.markings.values()),
+            held_by_item=_held_by_item(state.unmatched),
+            unmatched=state.unmatched,
+        )
+
+    # Owner ruling R245: built off the loop. Over a large file the kept keys and their row elements
+    # (`_kept_row_elements`, about 100,000 models for R5) hold the loop for seconds, after the last
+    # write and before the commit, where only the keep-alive holds the transaction's session open.
+    report = await asyncio.to_thread(build_report)
     return report, events

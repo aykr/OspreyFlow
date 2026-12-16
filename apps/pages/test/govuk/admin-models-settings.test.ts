@@ -24,6 +24,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_MODELS_WORDS } from "../../server/views/adminModelsWords.js";
 import { FRAME_READS } from "../support/frameRead.js";
 import { textOf } from "../support/studioWorld.js";
+import { rightRefusalProblems } from "../batch5/support/refusal.js";
 import { TEST_CONNECTED, refusedBy } from "./adminModelsConduit.js";
 import type { ModelsConduit } from "./adminModelsConduit.js";
 import { NOWHERE, SECTION, calls, formsOf, getAs, inputNamed, mainOf, modelsWorld, notFoundProblems, postAs, strip, writes } from "./adminModelsWorld.js";
@@ -45,6 +46,8 @@ const bodyOf = (w: Awaited<ReturnType<typeof world>>, method: string, url: strin
 const checkedRadio = (html: string, name: string): string | undefined => /value="([^"]*)"/.exec(formsOf(html).flatMap((f) => f.inputs).find((i) => i.includes(`name="${name}"`) && /\bchecked\b/.test(i)) ?? "")?.[1];
 
 describe("Admin › Models, defaults, limits, removing and testing (the govuk tree)", () => {
+  // 0.7.5 batch 5 (slice A11; REQ-044): a refusal for want of a right now names the right (rightRefusalProblems); "the 404 page" in this
+  // title stays true only for an item the person may not see, a write the section has not, or a refusal that is not the right's.
   it("MO32: the defaults and limits forms read the view first, as the person; a refusal is the 404 page", async () => {
     const w = await world();
     for (const path of [DEFAULTS, LIMITS_ALPHA]) {
@@ -65,7 +68,7 @@ describe("Admin › Models, defaults, limits, removing and testing (the govuk tr
     const refused = await world({ rights: ["administer_system"] });
     for (const path of [DEFAULTS, LIMITS_ALPHA, `${ALPHA}&action=remove-engine`]) {
       refused.conduit.calls.splice(0);
-      expect(notFoundProblems(await getAs(refused, path), await getAs(refused, NOWHERE)), path).toEqual([]);
+      expect(rightRefusalProblems(await getAs(refused, path), "manage_models"), path).toEqual([]);
       expect(calls(refused.conduit), path).toEqual(["GET /v1/admin/models"]);
     }
     for (const path of [`${SECTION}&defaults=yes`, `${SECTION}&engine=pr-unknown&limits=1`, `${ALPHA}&limits=1&edit=1`, TEST_ALPHA]) {
@@ -85,7 +88,10 @@ describe("Admin › Models, defaults, limits, removing and testing (the govuk tr
     expect(bodyOf(w, "PUT", "/v1/admin/models/defaults")).toEqual({ defaults: { extraction: "pr-beta" } });
     const section = await getAs(w, SECTION);
     expect(textOf(mainOf(section.text))).toContain(ADMIN_MODELS_WORDS.defaultsSaved);
-    expect(textOf(mainOf(section.text))).toContain("Extraction and Ask: Provider Beta");
+    // Provider Beta has no key, so the router sends extraction here: Each job's model says so beside the setting (Amendment 18).
+    expect(textOf(mainOf(section.text))).toContain(
+      "Extraction from documents: local-extractor-synthetic on this service (set to Provider Beta, which has no key, so it runs here)",
+    );
     // A choice the form did not offer (an engine that takes no such job, or none) is refused on the page, and nothing is sent.
     const r = await world();
     const bad = await postAs(r, DEFAULTS, { default_extraction: "pr-unknown", default_vision: "local", default_transcription: "local" });
@@ -170,7 +176,7 @@ describe("Admin › Models, defaults, limits, removing and testing (the govuk tr
     const text = textOf(mainOf(res.text));
     expect(text).toContain(ADMIN_MODELS_WORDS.connected);
     expect(text).toContain(TEST_CONNECTED);
-    expect(mainOf(res.text)).toMatch(/<strong class="tag[^"]*">Connected<\/strong>/);
+    expect(mainOf(res.text)).toMatch(/<strong class="govuk-tag[^"]*">\s*Connected\s*<\/strong>/);
     const b = await world();
     const none = await postAs(b, `${BETA}&action=test`, {});
     expect(none.status).toBe(200);
@@ -203,6 +209,8 @@ describe("Admin › Models, defaults, limits, removing and testing (the govuk tr
     }
   });
 
+  // 0.7.5 batch 5 (slice A11; REQ-044): a refusal for want of a right now names the right (rightRefusalProblems); "the 404 page" in this
+  // title stays true only for an item the person may not see, a write the section has not, or a refusal that is not the right's.
   it("MO40: every write by a person without the right: the 404 page, nothing sent", async () => {
     for (const [path, fields] of [
       [DEFAULTS, { default_extraction: "local", default_vision: "local", default_transcription: "local" }],
@@ -211,7 +219,7 @@ describe("Admin › Models, defaults, limits, removing and testing (the govuk tr
       [TEST_ALPHA, {}],
     ] as const) {
       const w = await world({ rights: ["administer_system"] });
-      expect(notFoundProblems(await postAs(w, path, fields), await getAs(w, NOWHERE)), path).toEqual([]);
+      expect(rightRefusalProblems(await postAs(w, path, fields), "manage_models"), path).toEqual([]);
       expect(writes(w.conduit), path).toEqual([]);
       expect(calls(w.conduit), path).toEqual(["GET /v1/admin/models"]);
     }

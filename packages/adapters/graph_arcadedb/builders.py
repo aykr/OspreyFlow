@@ -315,6 +315,57 @@ def _local_date_time(moment: datetime) -> str:
     return f'java.time.LocalDateTime.parse("{utc_naive.isoformat(timespec="milliseconds")}")'
 
 
+#: The name `render_reaching_gremlin`'s record ids are bound under.
+REACH_RECORDS_PARAM = "rids"
+#: `expand`'s seed ids, bound (cowork 008, 13 December 2026). Written into the text, every new set
+#: of ids was a new Groovy script for ArcadeDB to compile (80 s once on `sweep`), past the Conduit's
+#: 30 s read, and the live graph's stream died on its first sync. Bound, the three scripts compile
+#: once per reader and depth.
+EXPAND_SEEDS_PARAM = "seeds"
+
+
+def render_reach_step_gremlin(
+    access: AccessFilter,
+    principal: Principal,
+    *,
+    target_type: str,
+    last: bool,
+    any_record: bool,
+) -> str:
+    """One step of `GraphPort.reaching` (R254) for one chunk: from the vertices bound as
+    `REACH_RECORDS_PARAM` (the chunk's subjects, then each step's distinct frontier), every link and
+    the node across it. One row per (from, to): the record ids of both, the near node's `id` (on
+    the first step, the subject's), the far node's label and its `id`. The access step is on the
+    node stepped from, the link and the node reached, so a hidden node is neither an answer nor a
+    bridge to one. On the `last` step only nodes of `target_type` are kept: what lies beyond is
+    never needed.
+
+    **Why one step at a time.** A single walk per subject (`repeat(...).until(...)`) followed
+    every path, so a subject next to a hub crossed all of the hub's links once per subject:
+    measured on ArcadeDB 26.10.1, a chunk of 500 numbers beside three hubs each joined to 1,500
+    numbers took 38 s. Stepping the chunk's distinct frontier crosses each node's links once a step,
+    whatever the number of subjects that reached it; which subject reached what is kept by the
+    adapter.
+
+    **No id is written into the text** (the cause of Test's 144 s on `sweep`, C-2730: each
+    per-subject script was new to ArcadeDB's Groovy engine and compiled afresh). The text depends
+    only on the reader, `target_type` and `last`, so a judgement compiles two scripts. With no
+    record id (every id asked absent, or a frontier gone empty) the query is still sent, as
+    `render_get_nodes_gremlin`'s is, so the round trips never depend on what the reader may see:
+    never `g.V([])`, which is every vertex."""
+    has_access = access.gremlin_has_step(principal)
+    label = groovy_string_literal(physical_type_name(target_type))
+    source = f"g.V({REACH_RECORDS_PARAM})" if any_record else "g.V().limit(0)"
+    only = f".hasLabel({label})" if last else ""
+    return (
+        f"{source}.{has_access}.as('u')"
+        f".bothE().{has_access}.otherV(){only}.{has_access}"
+        ".project('u','w','v','l','i')"
+        ".by(select('u').id()).by(select('u').values('id')).by(id()).by(label()).by(values('id'))"
+        ".dedup()"
+    )
+
+
 def render_edges_among_gremlin(
     record_ids: Sequence[str],
     access: AccessFilter,
@@ -530,22 +581,19 @@ class ExpandBuilder:
         vertices, so `expand` fetches them separately and the adapter
         unions the two result sets."""
         has_access = access.gremlin_has_step(principal)
-        seeds = groovy_string_list_literal(self.request.node_ids)
-        return f'g.V().has("id",within({seeds})).{has_access}.elementMap()'
+        return f'g.V().has("id",within({EXPAND_SEEDS_PARAM})).{has_access}.elementMap()'
 
     def render_nodes_gremlin(self, access: AccessFilter, principal: Principal) -> str:
         has_access = access.gremlin_has_step(principal)
-        seeds = groovy_string_list_literal(self.request.node_ids)
         return (
-            f'g.V().has("id",within({seeds})).{has_access}'
+            f'g.V().has("id",within({EXPAND_SEEDS_PARAM})).{has_access}'
             f".{self._repeat_clause(access, principal)}.dedup().elementMap()"
         )
 
     def render_edges_gremlin(self, access: AccessFilter, principal: Principal) -> str:
         has_access = access.gremlin_has_step(principal)
-        seeds = groovy_string_list_literal(self.request.node_ids)
         return (
-            f'g.V().has("id",within({seeds})).{has_access}'
+            f'g.V().has("id",within({EXPAND_SEEDS_PARAM})).{has_access}'
             f".{self._repeat_clause(access, principal)}.select('e').dedup().elementMap()"
         )
 
@@ -1145,6 +1193,17 @@ def _audit_field(name: str, missing: str) -> str:
         f'coalesce(unfold().values("audit").select("{name}").is(neq(null)).limit(1),'
         f"constant({missing}))"
     )
+
+
+def render_items_by_load_gremlin(
+    access: AccessFilter, principal: Principal, dataset_id: str
+) -> str:
+    """`GraphPort.dataset_items_by_load` (FC15): the dataset's live nodes the reader may read, the
+    access step with the dataset asked as the reader's datasets (as `dataset_footprints` reads a
+    dataset), grouped by load in the store; nothing but each load's key and its count leaves it.
+    What no load wrote is the empty key."""
+    reader = principal.model_copy(update={"datasets": [dataset_id]})
+    return f"g.V().{access.gremlin_has_step(reader)}.group().by({_LOAD_KEY}).by(count())"
 
 
 def render_recent_loads_gremlin(access: AccessFilter, principal: Principal) -> tuple[str, str]:

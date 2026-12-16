@@ -453,9 +453,6 @@ class StudioRecipeDraft(BaseModel):
     #: as this person, never as the system.
     schedule_owner: PrincipalId | None = None
     schedule_set_at: datetime | None = None
-    #: The case the schedule was set in: whose rules judge each scheduled load, and whose datasets
-    #: the owner reads it through (`scope_to_case`), as a *Run now* there would be.
-    schedule_case: str | None = None
     #: ADR-110 decisions 3 and 8: paused by a person, or by three refused runs in a row, and why.
     schedule_paused: bool = False
     schedule_paused_reason: str | None = None
@@ -759,6 +756,24 @@ class RowTemplate(BaseModel):
     edges: list[RecipeEdge] = Field(default_factory=list)
 
 
+class StoreCommands(BaseModel):
+    """The write commands a graph adapter sends to load one row of a row template (ADR-003
+    Amendment 2 point 1): every value a named parameter, never a value from a row; `language` the
+    language the adapter really sends. Read-only: no route accepts one (point 2)."""
+
+    language: str
+    text: str
+
+
+class StoreCommandsView(BaseModel):
+    """`GET /v1/datasets/{id}/pipelines/{pipeline}/store-commands`'s answer: the commands, or
+    `described` false where the store's adapter cannot describe its writes (point 6)."""
+
+    described: bool
+    language: str | None = None
+    text: str | None = None
+
+
 # --- Map (09_INGEST_STUDIO.md §4) -----------------------------------------
 
 
@@ -784,6 +799,10 @@ class RowTemplateUpdateInput(BaseModel):
 
     row_template: RowTemplate
     unmapped_fields: list[UnmappedField] = Field(default_factory=list)
+    #: ADR-140 Amendment 23a: set only by the Studio's *Build the next pipeline for me*, so the
+    #: audit entry of the save says the person made these bindings by that action. The one
+    #: value; any other is refused. A save by hand sends none.
+    applied_via: Literal["build_next_pipeline"] | None = None
 
 
 class MapSampleRow(BaseModel):
@@ -866,7 +885,7 @@ class SchedulePreview(BaseModel):
 
 
 class RunRecipeInput(BaseModel):
-    """Body of `POST /v1/investigations/{id}/ingest/recipes/{id}/run` —
+    """Body of `POST /v1/datasets/{id}/ingest/recipes/{id}/run` —
     §8: "Loader: run a published recipe against a file", not necessarily
     the one Connect recorded. `source_location` is optional: omitted, the
     run repeats against the recipe's own recorded location (a plain
@@ -1502,6 +1521,25 @@ class VerifyEntityCount(BaseModel):
     referenced: int = 0
 
 
+class VerifyRowOutcome(BaseModel):
+    """One item of one row of Test's sample, as the load would meet it (batch 1 of 0.7.5, slice 12;
+    the design of 16 November, §5.5): `found` the store already holds it, as the person testing may
+    read the store; `created` the load would make it; `held` the row would be held, this item being
+    "use it only" and not found. A node the person may not read is not found, exactly as one that is
+    not there (rule 3). `value` is the value it is matched on, shape-masked for a reader who may not
+    clear the row; `None` for an item matched on nothing. `made_by_row`: for a `created` item an
+    earlier row of the same sample (or this row) already made, that row's index: the load creates it
+    once, there, and this row uses it; the store does not hold it, so it is never `found` (batch 1b
+    review, M1)."""
+
+    row_index: int
+    item: str
+    type: str | None = None
+    outcome: Literal["found", "created", "held"]
+    value: str | None = None
+    made_by_row: int | None = None
+
+
 class VerifyEdgeCount(BaseModel):
     """An edge has no `match_on`/`on_match` of its own (`RecipeEdge` never
     declares one) — every edge the dry run resolves is "created" in the
@@ -1542,6 +1580,11 @@ class VerifyReport(BaseModel):
     #: only" is not found, as the person testing reads the graph, by the item's `ref`. Test holds
     #: nothing: these are what a load would hold.
     would_hold: dict[str, int] = Field(default_factory=dict)
+    #: Batch 1 of 0.7.5, slice 12: each item of the first `row_outcome_rows` rows of the sample,
+    #: found, created or held, in row order. Never every row of a large sample, and never cut short
+    #: without saying so: `row_outcome_rows` is how many rows it covers, beside `rows_read`.
+    row_outcomes: list[VerifyRowOutcome] = Field(default_factory=list)
+    row_outcome_rows: int = 0
     #: §3's own sample-size rule ("10,000 rows or the whole file, whichever
     #: is smaller"), restated here the same way `SourceProfile` states it —
     #: `False` means the source has more rows than this dry run covered.

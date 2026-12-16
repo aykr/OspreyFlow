@@ -5,11 +5,13 @@
 //
 // The stylesheet is `packages/design`'s own files, bundled: `tokens.css` and `primitives.css` (which imports `scale.css`
 // and `panelType.css`), the same two the workspace imports; `panelFrame.css`, the pages' panel frame (slice PL8b), which
-// the pages alone take; and the faces `packages/design/fonts.json` names for the Default tree. None of their rules is
-// copied into this folder. The GOV.UK brand's rules (`[data-brand="govuk"]`) are left
-// out of the Default tree's stylesheet, and with them the one place `tokens.css` names the GOV.UK face: that face is the
-// GOV.UK tree's, with two conditions of its own (ADR-152 Amendment 2), and the Default tree never loads or serves it. Which
-// face, and where its files are self-hosted, is read from `fonts.json` (the entries that carry a condition), never written here.
+// the pages alone take; and the faces `packages/design/fonts.json` names with no condition. None of their rules is copied
+// into this folder. Since 0.7.5 (slice D4) the GOV.UK tree is the only tree, and its frame puts `data-brand="govuk"` on
+// `<html>`: the brand's rules (`[data-brand="govuk"]`) are kept, so every token resolves to GOV.UK's light palette and Arial
+// (group 4 FRAME, the design-gap table's row 1). Left out is the one rule that names the GOV.UK face, the brand's
+// `[data-govuk-typeface="on"]`: that face has two conditions of its own (ADR-152 Amendment 2, invariant I9), and only the
+// identity's own stylesheet (`apps/pages/scripts/identity.mjs`, a switch-on build) ever names it. Which face, and where its files are
+// self-hosted, is read from `fonts.json` (the entries that carry a condition), never written here.
 //
 // A module is a `.ts` file directly in `modules/`. It is bundled to one ES module (no splitting), lowered to ES2018 (decision
 // 2), minified, with no source map. It may import `packages/glass-shared` (plain TypeScript): the workspace link in
@@ -46,13 +48,14 @@ export const ALLOWED_DRAWING = [];
  * package name: the first segment of the import path, or the first two for a scoped package (`@sigma/layer-maplibre`), so that
  * allowing one `@sigma/*` package lets in no other (`drawingAllowed`). `graph` is the Sigma 4 module (slice GG2a: the owner's
  * ruling 4(a), "only what the module imports"): its own bundle is served only by `apps/pages/test/perf/`, and its page entries
- * (`*.page.ts`, slice GG2b) are the production build's. `map` draws the graph over the map (slice GG5f): Sigma 4, bound to
- * MapLibre by `@sigma/layer-maplibre`, the one binding `spec/02` names. `graph` also takes `@sigma/node-image`, by name and never
+ * (`*.page.ts`, slice GG2b) are the production build's. `map` is MapLibre alone: since 0.7.5 batch 7 (R29) the map library owns
+ * the case map's camera and draws its places and links as its own layers, so GG5f's Sigma and `@sigma/layer-maplibre` are no longer
+ * imported there, and so no longer allowed (the same "only what the module imports"). `graph` also takes `@sigma/node-image`, by name and never
  * the rest of `@sigma/*`, for an item's own picture and a type's icon drawn inside a node (slice GG2h1; ADR-152 decision 9's
  * amendment, applied on the branch by the owner's ruling of 30 November 2026), at the version the React workspace resolves; and
  * `@sigma/export-image`, the live graph page's chart capture (slice AE3), imported by its page entry alone.
  */
-export const DRAWING_MODULES = { graph: ["sigma", "@sigma/node-image", "@sigma/export-image"], map: ["maplibre-gl", "sigma", "@sigma/layer-maplibre"] };
+export const DRAWING_MODULES = { graph: ["sigma", "@sigma/node-image", "@sigma/export-image"], map: ["maplibre-gl"] };
 /**
  * A drawing module's worker: a file of the library's own, written beside the module unchanged, under a content-hashed `.js` name
  * (the asset handler serves no `.mjs`), so that the page names it on its own origin (`worker-src 'self'`). `map` is MapLibre's
@@ -112,14 +115,15 @@ export function identityPattern(list) {
 }
 
 const GOVUK_IDENTITY = identityPattern(FONT_LIST);
-const GOVUK_BRAND = /\[\s*data-brand\s*=\s*["']?govuk["']?\s*\]/i;
+/** The selector of the brand's conditional face rule (`tokens.css`: `[data-brand="govuk"][data-govuk-typeface="on"]`). */
+const GOVUK_FACE_RULE = /\[\s*data-govuk-typeface\b/i;
 
 /** The Default tree's faces: every `fonts.json` entry that is an `@fontsource` package and carries no condition of its own. */
 export function defaultFaces(list) {
   return list.fonts.filter((entry) => !("only_when" in entry) && !("only_on" in entry) && entry.source.startsWith("@fontsource/"));
 }
 
-// ------------------------------------------------------------------------------------- leaving the GOV.UK brand out
+// ------------------------------------------------------------------------------- leaving the GOV.UK identity's face out
 
 function blankComments(css) {
   let out = "";
@@ -181,7 +185,7 @@ function closing(css, open) {
 
 const GROUPING = /^@(media|supports|layer|container|document)\b/i;
 
-function dropGovuk(css) {
+function dropFaceRule(css) {
   let out = "";
   let i = 0;
   while (i < css.length) {
@@ -202,19 +206,19 @@ function dropGovuk(css) {
         out += `${prelude}{${body}}\n`;
         continue;
       }
-      const inner = dropGovuk(body);
+      const inner = dropFaceRule(body);
       if (inner.trim() !== "") out += `${prelude}{${inner}}\n`;
       continue;
     }
-    const kept = splitTop(prelude, ",").filter((selector) => !GOVUK_BRAND.test(selector));
+    const kept = splitTop(prelude, ",").filter((selector) => !GOVUK_FACE_RULE.test(selector));
     if (kept.length > 0) out += `${kept.map((s) => s.trim()).join(", ")}{${body}}\n`;
   }
   return out;
 }
 
-/** The Default tree's view of one of `packages/design`'s stylesheets: the same rules, less the GOV.UK brand's. */
-export function withoutGovukBrand(css) {
-  return dropGovuk(blankComments(css));
+/** The pages' view of one of `packages/design`'s stylesheets: the same rules, less the GOV.UK identity's conditional face rule. */
+export function withoutIdentityFace(css) {
+  return dropFaceRule(blankComments(css));
 }
 
 // ------------------------------------------------------------------------------------------------ the build's own rules
@@ -248,8 +252,8 @@ function rulesPlugin(allowedDrawing = ALLOWED_DRAWING) {
       });
       b.onLoad({ filter: /\.css$/, namespace: "file" }, (args) => {
         let text = readFileSync(args.path, "utf8");
-        // Only the design package's own files are the Default tree's to filter; any other stylesheet is taken whole, and refused if it names the other tree's face.
-        if (args.path.startsWith(`${DESIGN}/`)) text = withoutGovukBrand(text);
+        // Only the design package's own files are filtered; any other stylesheet is taken whole, and refused if it names the identity's face.
+        if (args.path.startsWith(`${DESIGN}/`)) text = withoutIdentityFace(text);
         refuseIdentity(text, relative(CORE, args.path));
         return { contents: text, loader: "css", resolveDir: dirname(args.path) };
       });

@@ -31,10 +31,10 @@ import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import { identifier } from "./plainName.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
+import { answerRefusal } from "./rulesRefused.js";
 import { RULE_WORDS, readAudit, readRules, readSchedule, readVersions, ruleView } from "./views/ruleWords.js";
 import { RULES_PATH, RULES_WORDS, rulesHref } from "./views/rulesWords.js";
 import { refusalWords } from "./views/studioWords.js";
-import { heldHref } from "./heldRows.js";
 
 interface Settings {
   forward: ForwardSettings | undefined;
@@ -85,12 +85,20 @@ async function open(req: Request, res: Response, settings: Settings): Promise<Co
   }
 }
 
+const RULES_BACK = "Back to all alert rules";
+/** What raises alerts in the case a call is to (every call here is under `/v1/investigations/{case}/`), or Home. */
+function rulesOfCall(call: Call): string {
+  const parts = call.path.split("/");
+  return parts[2] === "investigations" && parts[3] ? RULES_PATH + "?case=" + parts[3] : "/";
+}
+
 /** A read the page draws from: its body, or `undefined` once the page's own answer is sent (a refusal, an ending, a failure). */
 async function readOrAnswer(conduit: Conduit, call: Call, res: Response, settings: Settings, what: string): Promise<Reply | undefined> {
   const reply = await ask(conduit, call);
   if (reply === undefined || reply.status >= 500) return void unreadable(res, settings, what);
   if (reply.status === 401) return void draw(res, 401, { kind: "ended", ended: refusalWords(401, undefined, "") });
-  if (reply.status >= 400) return void notFound(res);
+  // Batch 4, REQ-044: a refusal about the person is named; any other is the page of a path nothing serves (rule 3).
+  if (reply.status >= 400) return void answerRefusal(res, reply.status, reply.json, { text: RULES_BACK, href: rulesOfCall(call) });
   if (reply.status !== 200) return void unreadable(res, settings, what);
   return reply;
 }
@@ -133,8 +141,6 @@ export async function ruleGet(req: Request, res: Response, caseId: string): Prom
   const mine = cases?.status === 200 && Array.isArray(cases.json) ? (cases.json as unknown[]).find((c) => typeof c === "object" && c !== null && (c as Record<string, unknown>)["id"] === caseId) : undefined;
   const level = typeof mine === "object" && mine !== null ? (mine as Record<string, unknown>)["level"] : undefined;
   const mayAudit = Array.isArray(held) && held.includes("read_rule_audit") && (level === "author" || held.includes("administer_system"));
-  // RM6: the way to Held rows, where React's place offers its tab (an Editor or an Author; the route needs `read_held_rows` too).
-  const mayHeld = Array.isArray(held) && held.includes("read_held_rows") && (level === "editor" || level === "author");
 
   const versionsReply = await readOrAnswer(conduit, { path: v1("investigations", caseId, "rules", ruleId, "versions") }, res, settings, "the rule");
   if (versionsReply === undefined) return;
@@ -176,10 +182,15 @@ export async function ruleGet(req: Request, res: Response, caseId: string): Prom
     files: view.hasFiles ? KINDS.map((kind) => ({ text: RULE_WORDS.download(kind), href: ruleHref(caseId, ruleId, `&export=${kind}`) })) : undefined,
     alertsHref: `/alert-queue?case=${encodeURIComponent(caseId)}`,
     changesHref: mayAudit ? changesHref(caseId) : undefined,
-    heldHref: mayHeld ? heldHref(caseId) : undefined,
     rulesHref: rulesHref(caseId),
+    // RULE-ED (R113): a rule with a draft waiting leads to it, where it is previewed, tested and deployed by whoever may.
+    draftHref: hasDraft(versionsReply.json) ? `${rulesHref(caseId)}&draft=${encodeURIComponent(ruleId)}` : undefined,
   });
 }
+
+/** Whether the rule's versions (`GET …/rules/{id}/versions`, read and checked above) hold a draft. */
+const hasDraft = (versions: unknown): boolean =>
+  Array.isArray(versions) && versions.some((v) => typeof v === "object" && v !== null && (v as Record<string, unknown>)["status"] === "draft");
 
 /** `GET /rules?case=…&changes=1[&offset=…]`: the case's rule audit, a page at a time, with its total and the way on. */
 export async function changesGet(req: Request, res: Response, caseId: string): Promise<void> {

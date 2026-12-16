@@ -41,6 +41,8 @@ import { FRAME_READS } from "../support/frameRead.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
+import { bannerWords, buttonsIn, choicesOf, errorSummaryOf, fieldOf, legendOf, rowsIn } from "../batch5/support/read.js";
+import { rightRefusalProblems } from "../batch5/support/refusal.js";
 import { FAKE_DASHBOARD_SECRET, MANAGE_DASHBOARDS, dashboardsConduit } from "./adminDashboardsConduit.js";
 import type { DashboardWorld, DashboardsConduit, DashboardsConduitOptions } from "./adminDashboardsConduit.js";
 
@@ -81,7 +83,7 @@ interface World {
 async function world(options: Partial<Omit<DashboardsConduitOptions, "readers" | "dashboards">> & { rights?: string[]; clearance?: string } = {}): Promise<World> {
   const token = bearer();
   const { rights, clearance, ...rest } = options;
-  const conduit = await dashboardsConduit({ readers: [{ token, rights: rights ?? [MANAGE_DASHBOARDS], clearance: clearance ?? "SECRET" }], dashboards: WORLD, ...rest });
+  const conduit = await dashboardsConduit({ readers: [{ token, rights: rights ?? [MANAGE_DASHBOARDS], clearance: clearance ?? "SECRET", unit: "North unit" }], dashboards: WORLD, ...rest });
   conduits.push(conduit);
   const logs: string[] = [];
   const store = new MemorySessionStore({ clock: testClock() });
@@ -111,46 +113,47 @@ async function isNotFound(w: World, res: { status: number; text: string }): Prom
   const nowhere = await getAs(w, NOWHERE);
   return res.status === 404 && steady(res.text) === steady(nowhere.text);
 }
-const rowsOf = (html: string): string[][] =>
-  [...(/<tbody>([\s\S]*?)<\/tbody>/.exec(mainOf(html))?.[1] ?? "").matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((r) =>
-    [...(r[1] as string).matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => textOf(c[1] as string)),
-  );
-const navLabels = (html: string): string[] => [...(/<nav class="admin-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "").matchAll(/<a href="[^"]*"[^>]*>([^<]+)<\/a>/g)].map((m) => m[1] as string);
+// 0.7.5 batch 5: the table, the banner, the fields and the buttons are read as facts from the pack's markup (`test/batch5/support/read.ts`).
+const rowsOf = (html: string): string[][] => rowsIn(html);
+// The sections offered: the Admin index's cards (the 6 December prototype), since a section page lists none.
+const navLabels = (html: string): string[] => [...html.matchAll(/<h3 class="app-card__title"><a href="[^"]*"[^>]*>([^<]+)<\/a><\/h3>/g)].map((m) => m[1] as string);
 const register = (w: World, fields: Record<string, string> = {}) => post(w, { action: "register", name: "Supplier figures", clearance: "OFFICIAL", unit: "North unit", ...fields });
 const REMOVE_ORDERS = `${LIST}&remove=osprey-dashboard-orders`;
 
 describe("Admin › Dashboard identities (the govuk tree)", () => {
-  it("DI1: the table: every identity in the order sent, its account to give a case's Author, what it reads at, its figures' freshness in React's words, and a Remove link", async () => {
+  it("DI1: the table: every identity in the order sent, its account, what it reads at, the cases it reads (another unit's not said), its figures' freshness, Choose cases and a Remove link", async () => {
     const w = await world();
     const res = await getAs(w, LIST);
     expect(res.status).toBe(200);
-    expect(textOf(/<h1>([\s\S]*?)<\/h1>/.exec(res.text)?.[1] ?? "")).toBe("Admin: Dashboard identities");
+    // The Admin frame's heading: the page's own name, no "Admin: " (the 6 December prototype).
+    expect(textOf(/<h1>([\s\S]*?)<\/h1>/.exec(res.text)?.[1] ?? "")).toBe("Dashboards");
     expect(rowsOf(res.text)).toEqual([
-      ["osprey-dashboard-orders", "svc-orders-0001", "OFFICIAL · North unit", "Pulled 2026-11-28 09:15 UTC · 2 cases", "Remove osprey-dashboard-orders"],
-      ["osprey-dashboard-deliveries", "svc-deliveries-0002", "OFFICIAL-SENSITIVE · South unit", "Failing since 2026-11-27 07:30 UTC: the feed was refused (403); last good pull 2026-11-20 08:00 UTC", "Remove osprey-dashboard-deliveries"],
+      ["osprey-dashboard-orders", "svc-orders-0001", "OFFICIAL · North unit", "None yet", "Pulled 2026-11-28 09:15 UTC · 2 cases", "Choose cases for osprey-dashboard-orders Remove osprey-dashboard-orders"],
+      ["osprey-dashboard-deliveries", "svc-deliveries-0002", "OFFICIAL-SENSITIVE · South unit", "Another unit's", "Failing since 2026-11-27 07:30 UTC: the feed was refused (403); last good pull 2026-11-20 08:00 UTC", ""],
     ]);
-    expect(mainOf(res.text)).toContain("<td><code>svc-orders-0001</code></td>");
+    expect(mainOf(res.text)).toContain("<code>svc-orders-0001</code>");
     expect(mainOf(res.text)).toContain(`<a href="/admin?section=dashboards&amp;remove=osprey-dashboard-orders">Remove osprey-dashboard-orders</a>`);
     expect(asked(w.conduit)).toEqual(["GET /v1/admin/dashboards", "GET /v1/me/rights", ...FRAME_READS]);
-    expect(navLabels(res.text)).toContain("Dashboard identities");
+    expect(navLabels((await getAs(w, "/admin")).text)).toContain("Dashboards");
   });
 
-  it("DI2: access control, the list: a person without the right gets the 404 page, the sign-in kind is never asked, and Dashboard identities is never offered", async () => {
+  // 0.7.5 batch 5 (slice A11; REQ-044): a refusal for want of a right names the right, where it was the 404 page.
+  it("DI2: access control, the list: a person without the right is told the right, the sign-in kind is never asked, and Dashboard identities is never offered", async () => {
     const w = await world({ rights: ["administer_system"] });
-    expect(await isNotFound(w, await getAs(w, LIST))).toBe(true);
+    expect(rightRefusalProblems(await getAs(w, LIST), MANAGE_DASHBOARDS)).toEqual([]);
     expect(asked(w.conduit)).toEqual(["GET /v1/admin/dashboards"]);
-    expect(navLabels((await getAs(w, "/admin")).text)).not.toContain("Dashboard identities");
+    expect(navLabels((await getAs(w, "/admin")).text)).not.toContain("Dashboards");
   });
 
-  it("DI3: access control, the register form's reads: the sign-in kind decides first; for a person the Conduit refuses it, the form is the 404 page and the scheme is never asked", async () => {
+  it("DI3: access control, the register form's reads: the sign-in kind decides first; for a person the Conduit refuses it, the right is named and the scheme is never asked", async () => {
     const w = await world({ rights: ["administer_system"] });
-    expect(await isNotFound(w, await getAs(w, NEW))).toBe(true);
+    expect(rightRefusalProblems(await getAs(w, NEW), MANAGE_DASHBOARDS)).toEqual([]);
     expect(asked(w.conduit)).toEqual(["GET /v1/admin/dashboards/sign-in"]);
     const holder = await world();
     const res = await getAs(holder, NEW);
     expect(res.status).toBe(200);
     expect(asked(holder.conduit)).toEqual(["GET /v1/admin/dashboards/sign-in", "GET /v1/handling-scheme", "GET /v1/me/rights", ...FRAME_READS]);
-    expect([...mainOf(res.text).matchAll(/<input type="radio" id="clearance-\d+" name="clearance" value="([^"]+)"/g)].map((m) => m[1])).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"]);
+    expect(choicesOf(res.text, "clearance").map((c) => c.value)).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"]);
   });
 
   it("DI4: register on Keycloak (A-O-A9 (a)): one POST with exactly {name, clearance, org_unit}; the answer is its own 200 with the secret once; it is in no session, address, log line, hidden field or later page", async () => {
@@ -177,7 +180,7 @@ describe("Admin › Dashboard identities (the govuk tree)", () => {
   it("DI5: on Entra ID the form asks the application id and sends it; no secret is answered, so the list says React's Entra words once; on Keycloak there is no such field", async () => {
     expect(mainOf((await getAs(await world(), NEW)).text)).not.toContain(W.applicationId);
     const w = await world({ kind: "entra" });
-    expect(mainOf((await getAs(w, NEW)).text)).toContain(`<label for="application_id">${W.applicationId}</label>`);
+    expect(fieldOf((await getAs(w, NEW)).text, "application_id")?.label).toBe(W.applicationId);
     w.conduit.calls.splice(0);
     const app = "0a1b2c3d-0000-4000-8000-00000000abcd";
     const res = await register(w, { application_id: app });
@@ -195,10 +198,12 @@ describe("Admin › Dashboard identities (the govuk tree)", () => {
     expect(writes(w.conduit)).toEqual([]);
   });
 
-  it("DI6: above one's own clearance, a name held, the provider's refusal and the mart unreachable are each the Conduit's or React's words, the answers kept, never a code or a secret", async () => {
+  it("DI6: above one's own clearance, outside one's own unit, a name held, the provider's refusal and the mart unreachable are each the Conduit's or React's words, the answers kept, never a code or a secret", async () => {
     const cases: [Partial<DashboardsConduitOptions> & { clearance?: string }, Record<string, string>, string, string][] = [
       [{ clearance: "OFFICIAL" }, { clearance: "SECRET" }, W.aboveClearance("SECRET"), "dashboard_above_your_clearance"],
       [{}, { name: "Orders" }, W.exists, "dashboard_exists"],
+      // The conductor, 6 December 2026: only one of the administrator's own units (rule 3).
+      [{}, { unit: "South unit" }, "You can register a dashboard only for your own unit (South unit asked).", "dashboard_outside_your_unit"],
       [{ idp_refuses: true }, {}, "The identity provider did not register the dashboard (500).", "identity_provider_refused"],
       [{ mart_unreachable: true }, {}, "The reporting mart could not be reached, so osprey-dashboard-supplier-figures was not registered. Nothing was changed: register it again when the mart is back.", "reporting_mart_unreachable"],
     ];
@@ -206,11 +211,11 @@ describe("Admin › Dashboard identities (the govuk tree)", () => {
       const w = await world(options);
       const res = await register(w, fields);
       expect(res.status, code).toBeGreaterThanOrEqual(400);
-      expect(mainOf(res.text), code).toMatch(/<div class="error-summary" role="alert" tabindex="-1"><h2>There is a problem<\/h2>/);
+      expect(errorSummaryOf(res.text)?.title, code).toBe("There is a problem");
       expect(textOf(mainOf(res.text)), code).toContain(words);
       expect(res.text, code).not.toContain(code);
       expect(res.text, code).not.toContain(FAKE_DASHBOARD_SECRET);
-      expect(mainOf(res.text), code).toContain('value="North unit"');
+      expect(mainOf(res.text), code).toContain(`value="${fields["unit"] ?? "North unit"}"`);
     }
   });
 
@@ -225,7 +230,7 @@ describe("Admin › Dashboard identities (the govuk tree)", () => {
     expect(res.headers["location"]).toBe(LIST);
     expect(writes(w.conduit)).toEqual(["DELETE /v1/admin/dashboards/osprey-dashboard-orders"]);
     const after = await getAs(w, LIST);
-    expect(mainOf(after.text)).toContain(`<div class="notification-banner" role="status"><p>${W.removed("osprey-dashboard-orders")}</p></div>`);
+    expect(bannerWords(after.text)).toEqual([W.removed("osprey-dashboard-orders")]);
     expect(rowsOf(after.text).map((r) => r[0])).toEqual(["osprey-dashboard-deliveries"]);
     const stuck = await world({ mart_unreachable: true });
     const refused = await post(stuck, { action: "remove", dashboard: "osprey-dashboard-orders" });
@@ -234,10 +239,10 @@ describe("Admin › Dashboard identities (the govuk tree)", () => {
     expect(refused.text).not.toContain("reporting_mart_unreachable");
   });
 
-  it("DI8: access control, the writes: a register or a remove by a person without the right is the 404 page and nothing is sent; so is a remove of an identity the list does not hold, or an action the section has not", async () => {
+  it("DI8: access control, the writes: a register or a remove by a person without the right names the right and nothing is sent; a remove of an identity the list does not hold, or an action the section has not, is the 404 page", async () => {
     const w = await world({ rights: ["administer_system"] });
     for (const res of [await register(w), await post(w, { action: "remove", dashboard: "osprey-dashboard-orders" }), await getAs(w, REMOVE_ORDERS)]) {
-      expect(await isNotFound(w, res)).toBe(true);
+      expect(rightRefusalProblems(res, MANAGE_DASHBOARDS)).toEqual([]);
     }
     expect(writes(w.conduit)).toEqual([]);
     const holder = await world();
@@ -260,10 +265,13 @@ describe("Admin › Dashboard identities (the govuk tree)", () => {
     const functions = readFileSync(join(PAGES_DIR, "FUNCTIONS.yaml"), "utf8");
     const row = /\n  - id: admin\n([\s\S]*?)\n  - id: /.exec(functions)?.[1] ?? "";
     expect(/\n    route: "([^"]*)"/.exec(row)?.[1]).toBe("/admin");
-    const place = JSON.parse(readFileSync(join(PAGES_DIR, "..", "workspace", "src", "admin", "sections.json"), "utf8")) as { groups: { sections: { id: string; coming?: string }[] }[] };
+    const place = JSON.parse(readFileSync(join(PAGES_DIR, "test", "react-record", "admin-sections.json"), "utf8")) as { groups: { sections: { id: string; coming?: string }[] }[] };
     const built = place.groups.flatMap((g) => g.sections).filter((s) => s.coming === undefined).map((s) => s.id);
     // Themes (slice AD4b) is the GOV.UK tree's own section, with no React twin (T-5 (a)): the one section here that the place does not hold.
-    expect([...SECTIONS.map((s) => s.id)].filter((id) => id !== "themes").sort()).toEqual([...built].sort());
+    // Menu (0.7.5 lane B2, FC13; R101, which retired Places and views), Organisation and units (R89) and Cases (R90) are the GOV.UK
+    // tree's own, with no React twin, as Themes is. Sign-in and access (0.7.5, sol2 019) is the same.
+    const govukOnly = ["themes", "menu", "units", "cases", "sign-in-access"];
+    expect([...SECTIONS.map((s) => s.id)].filter((id) => !govukOnly.includes(id)).sort()).toEqual([...built].sort());
     expect(SECTIONS.map((s) => s.id)).toContain("themes");
   });
 
@@ -272,10 +280,11 @@ describe("Admin › Dashboard identities (the govuk tree)", () => {
     for (const path of [LIST, NEW, REMOVE_ORDERS]) expect(mainOf((await getAs(w, path)).text), path).not.toMatch(/<script|\son[a-z]+=|\sstyle=/i);
     expect(mainOf((await register(w)).text)).not.toMatch(/<script|\son[a-z]+=|\sstyle=|<input/i);
     const form = mainOf((await getAs(w, NEW)).text);
-    expect(form).toMatch(/<fieldset id="clearance">\n<legend>Reads at clearance<\/legend>/);
-    for (const label of [W.name, W.unit]) expect(form).toContain(`>${label}</label>`);
-    expect(form).toMatch(/<button type="submit" class="btn">Register<\/button>/);
+    const served = (await getAs(w, NEW)).text;
+    expect(legendOf(served, "clearance")).toBe("Reads at clearance");
+    expect([fieldOf(served, "name")?.label, fieldOf(served, "unit")?.label]).toEqual([W.name, W.unit]);
+    expect(buttonsIn(served)).toEqual([{ words: "Register", kind: "main" }]);
     expect(form).not.toMatch(/type="password"/);
-    expect(mainOf((await getAs(w, REMOVE_ORDERS)).text)).toMatch(/<button type="submit" class="btn btn--warning">Remove osprey-dashboard-orders<\/button>/);
+    expect(buttonsIn((await getAs(w, REMOVE_ORDERS)).text)).toEqual([{ words: "Remove osprey-dashboard-orders", kind: "warning" }]);
   });
 });

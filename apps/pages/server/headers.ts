@@ -1,7 +1,7 @@
 /**
  * The security policy on every response (ADR-152 decision 8). Scripts and styles from the page's own
  * address or this response's nonce; nothing from another address; no `unsafe-inline`, no
- * `unsafe-eval`, no exception for a framed Superset. No HSTS: the front proxy ends TLS and owns it.
+ * `unsafe-eval`, no frame opened for anyone (ADR-156). No HSTS: the front proxy ends TLS and owns it.
  */
 import { randomBytes } from "node:crypto";
 import type { RequestHandler, Response } from "express";

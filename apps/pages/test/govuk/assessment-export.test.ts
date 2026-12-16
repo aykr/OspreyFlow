@@ -32,6 +32,7 @@ import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { ASSESSMENT_WORDS } from "../../server/views/assessmentWords.js";
+import { RIGHT_NEEDED_WORDS } from "../../server/views/rightNeededWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
@@ -57,8 +58,9 @@ export const EXPORT_STUB_CONFORMS_TO_THE_PACKAGE: [
 const PATH = "/cases/assessment";
 const NOWHERE = "/nothing-is-served-here";
 const CASE = assessmentWorld().case_id;
-const VIEW = "v-orders";
-const WITH_VIEW = `${PATH}?case=${CASE}&view=${VIEW}`;
+// C-0413 (FC1): the export's selection is the case's graph now, read from the members route; the page has one address.
+const THE_PAGE = `${PATH}?case=${CASE}`;
+const MEMBERS = `/v1/investigations/${CASE}/working-set/members`;
 const EXPORT_PATH = `/v1/investigations/${CASE}/export`;
 
 const conduits: AssessmentConduit[] = [];
@@ -113,7 +115,7 @@ const postAs = (w: Signed, path: string, fields: [string, string][], csrf: strin
     res.on("end", () => done(null, text));
   });
 };
-const exportAs = (w: Signed, kind: string, extra: [string, string][] = []) => postAs(w, WITH_VIEW, [["action", "export"], ["kind", kind], ...extra]);
+const exportAs = (w: Signed, kind: string, extra: [string, string][] = []) => postAs(w, THE_PAGE, [["action", "export"], ["kind", kind], ...extra]);
 const exportsOf = (calls: Call[]): Call[] => calls.filter((c) => c.method === "POST" && c.url === EXPORT_PATH);
 /** The answer's text: the file's bytes, or the page. */
 const bytesOf = (res: { body: unknown; text?: string }): string => (typeof res.body === "string" ? res.body : (res.text ?? ""));
@@ -186,13 +188,13 @@ function blockedProblems(res: { status: number; headers: Record<string, string>;
 }
 
 describe("the assessment page's export (scenario AS, AE2)", () => {
-  it("AS20: access control, two exporters of the same view: each file holds what the view route sent that exporter, with their own mark and manifest", async () => {
+  it("AS20: access control, two exporters of the same case graph: each file holds what the members route sent that exporter, with their own mark and manifest", async () => {
     const senior = await signedIn({ as: "senior" });
     const junior = await signedIn({ as: "junior" });
     const high = await exportAs(senior, "subgraph");
     const low = await exportAs(junior, "subgraph");
-    expect(fileProblems(high, "subgraph", ["n-supplier", "n-order", "n-delivery"])).toEqual([]);
-    expect(fileProblems(low, "subgraph", ["n-supplier", "n-order"])).toEqual([]);
+    expect(fileProblems(high, "subgraph", ["n-delivery", "n-order", "n-supplier"])).toEqual([]);
+    expect(fileProblems(low, "subgraph", ["n-order", "n-supplier"])).toEqual([]);
     const highFile = JSON.parse(bytesOf(high)) as { mark: Real.ExportMark; manifest: Real.ExportManifest };
     const lowFile = JSON.parse(bytesOf(low)) as { mark: Real.ExportMark; manifest: Real.ExportManifest };
     expect(highFile.mark.handling_level).toBe("SECRET");
@@ -202,23 +204,23 @@ describe("the assessment page's export (scenario AS, AE2)", () => {
     expect(lowFile.manifest).toEqual({ policy: "disclose", withheld: true });
     expect(bytesOf(low)).not.toContain("Delivery 88");
     // Planted: the file built once per view and served to both.
-    expect(fileProblems(high, "subgraph", ["n-supplier", "n-order"])).not.toEqual([]);
+    expect(fileProblems(high, "subgraph", ["n-order", "n-supplier"])).not.toEqual([]);
   });
 
   it("AS21: access control, no right or below the editor gate: no export offered; a forged post asks the route, which refuses", async () => {
     const reader = await signedIn({ as: "reader" });
-    const page = await getAs(reader, WITH_VIEW);
+    const page = await getAs(reader, THE_PAGE);
     expect(page.status).toBe(200);
     expect(page.text).not.toContain('name="kind"');
     expect(page.text).not.toContain(ASSESSMENT_WORDS.exportHeading + "</h2>");
     reader.conduit.calls.splice(0);
     const forged = await exportAs(reader, "subgraph");
     expect(exportsOf(reader.conduit.calls)).toHaveLength(1);
-    const unknown = await getAs(reader, NOWHERE);
-    expect(forged.status).toBe(404);
-    expect(textOf(bytesOf(forged))).toBe(textOf(unknown.text));
+    // Since 0.7.5 (REQ-044, slice A1) the route's 403 right_required names the right, a 403, never "Page not found".
+    expect(forged.status).toBe(403);
+    expect(textOf(bytesOf(forged))).toContain(RIGHT_NEEDED_WORDS.happened("export", ASSESSMENT_WORDS.rightDoing.export));
     const viewer = await signedIn({ as: "viewer" });
-    expect((await getAs(viewer, WITH_VIEW)).text).toContain('name="kind"');
+    expect((await getAs(viewer, THE_PAGE)).text).toContain('name="kind"');
     const refused = await exportAs(viewer, "subgraph");
     expect(refused.status).toBe(403);
     expect(textOf(bytesOf(refused))).toContain("Only an editor of this case can export.");
@@ -228,14 +230,14 @@ describe("the assessment page's export (scenario AS, AE2)", () => {
     expect(exportsOf(reader.conduit.calls.filter((c) => c.method !== "POST"))).toHaveLength(0);
   });
 
-  it("AS22: access control, handling as sent: each item carries the view route's handling byte for byte", async () => {
+  it("AS22: access control, handling as sent: each item carries the members route's handling byte for byte (C-0413)", async () => {
     const w = await signedIn();
     await exportAs(w, "subgraph");
-    const view = (await asTheRoute(w, `/v1/investigations/${CASE}/views/${VIEW}`)) as { nodes: Record<string, unknown>[]; edges: Record<string, unknown>[] };
+    const view = (await asTheRoute(w, MEMBERS)) as { nodes: Record<string, unknown>[]; edges: Record<string, unknown>[] };
     expect(view.edges).toHaveLength(1);
     const call = exportsOf(w.conduit.calls)[0];
     expect(handlingProblems(call, view)).toEqual([]);
-    expect((call?.body as { items: { label: string }[] }).items.map((i) => i.label)).toEqual(["Organisation: Northgate Supplies Ltd", "Order: Order 4471", "Delivery: Delivery 88", "SUPPLIED edge"]);
+    expect((call?.body as { items: { label: string }[] }).items.map((i) => i.label)).toEqual(["Delivery: Delivery 88", "Order: Order 4471", "Organisation: Northgate Supplies Ltd", "SUPPLIED edge"]);
     // Planted: a link's handling lowered, and one dropped.
     const lowered = { ...call!, body: JSON.parse(JSON.stringify(call!.body).replace('"classification":"OFFICIAL","handling_code":"H1","action_code":null,"sanitisation_code":null,"originator":"unit-supply","owning_unit":"unit-supply","review_date":null,"legal_basis":null},"label":"SUPPLIED edge"', '"classification":"OFFICIAL","handling_code":"H0","action_code":null,"sanitisation_code":null,"originator":"unit-supply","owning_unit":"unit-supply","review_date":null,"legal_basis":null},"label":"SUPPLIED edge"')) as unknown };
     expect(JSON.stringify(lowered.body)).not.toBe(JSON.stringify(call!.body));
@@ -249,7 +251,7 @@ describe("the assessment page's export (scenario AS, AE2)", () => {
     const res = await exportAs(w, "subgraph");
     expect(fileProblems(res, "subgraph")).toEqual([]);
     expect(callProblems(w.conduit.calls, ["artefact_kind", "items", "judgement_ids", "resolution_threshold"], [])).toEqual([]);
-    const view = (await asTheRoute(w, `/v1/investigations/${CASE}/views/${VIEW}`)) as { nodes: Record<string, unknown>[]; edges: Record<string, unknown>[] };
+    const view = (await asTheRoute(w, MEMBERS)) as { nodes: Record<string, unknown>[]; edges: Record<string, unknown>[] };
     const sent = JSON.parse(bytesOf(res)) as { mark: Real.ExportMark; manifest: Real.ExportManifest };
     const expected = serialiseSubgraphArtefact(
       buildSubgraphArtefact(view.nodes.map((n) => ({ id: n["id"] as string, data: n })), view.edges.map((e) => ({ id: e["id"] as string, data: e })), sent.mark, sent.manifest),
@@ -262,7 +264,7 @@ describe("the assessment page's export (scenario AS, AE2)", () => {
     expect(bytesOf(res).replace('"type": "Order"', '"label": "Order: Order 4471"')).not.toBe(expected);
   });
 
-  it("AS24: export the report: every judgement sent in the call; the file the shared builder's, its citations named from the view", async () => {
+  it("AS24: export the report: every judgement sent in the call; the file the shared builder's, its citations named from the case's graph", async () => {
     const w = await signedIn();
     const res = await exportAs(w, "report");
     expect(fileProblems(res, "report")).toEqual([]);
@@ -270,7 +272,7 @@ describe("the assessment page's export (scenario AS, AE2)", () => {
     expect(callProblems(w.conduit.calls, ["artefact_kind", "items", "judgement_ids", "resolution_threshold"], shown)).toEqual([]);
     const html = bytesOf(res);
     const route = async (what: string) => (await asTheRoute(w, `/v1/investigations/${CASE}/${what}`)) as Record<string, never[]>;
-    const view = (await asTheRoute(w, `/v1/investigations/${CASE}/views/${VIEW}`)) as { nodes: { id: string; type: string; properties: { name: string } }[] };
+    const view = (await asTheRoute(w, MEMBERS)) as { nodes: { id: string; type: string; properties: { name: string } }[] };
     const labels = new Map(view.nodes.map((n) => [n.id, `${n.type}: ${n.properties.name}`]));
     const expected = buildReportArtefact({
       caseName: caseLabel({ name: "Northgate supply", created_at: "2026-11-02T09:00:00Z" }),
@@ -298,8 +300,8 @@ describe("the assessment page's export (scenario AS, AE2)", () => {
     expect(res.headers["location"]).toBeUndefined();
     expect(w.conduit.ledger).toHaveLength(1);
     expect(w.conduit.ledger[0]).toEqual({ principal_id: "acct-senior", artefact_kind: "subgraph", item_count: 4, justification_given: false, originator_reference_given: false });
-    await getAs(w, WITH_VIEW);
-    await getAs(w, `${WITH_VIEW}&action=export&kind=subgraph`);
+    await getAs(w, THE_PAGE);
+    await getAs(w, `${THE_PAGE}&action=export&kind=subgraph`);
     expect(w.conduit.ledger).toHaveLength(1);
     expect(exportsOf(w.conduit.calls)).toHaveLength(1);
     const blocked = await signedIn({ gateHides: ["n-order"] });
@@ -313,7 +315,9 @@ describe("the assessment page's export (scenario AS, AE2)", () => {
     const w = await signedIn({ gateHides: ["n-order"] });
     const res = await exportAs(w, "subgraph");
     expect(blockedProblems(res, [ASSESSMENT_WORDS.blockedHard, "Order: Order 4471 — access denied"], false, false)).toEqual([]);
-    expect(bytesOf(res)).toContain('<a href="#export"');
+    // Since 0.7.5 (slice A1) a block is said above the page with what to do, not as a summary line linked to a heading (REQ-008).
+    expect(bytesOf(res)).not.toContain('<a href="#export"');
+    expect(textOf(bytesOf(res))).toContain(ASSESSMENT_WORDS.formProblemTodo);
     // A report citing a judgement whose evidence the exporter may no longer see: "evidence not verifiable", never overridable.
     const report = await signedIn({ gateHides: ["n-order-old"] });
     const refused = await exportAs(report, "report");
@@ -346,7 +350,9 @@ describe("the assessment page's export (scenario AS, AE2)", () => {
     const res = await exportAs(w, "subgraph");
     expect(blockedProblems(res, ["Order: Order 4471 — consult originator"], false, true)).toEqual([]);
     const forged = await exportAs(w, "subgraph", [["justification", "Because"], ["originator_reference", "REF-1"]]);
-    expect(forged.status).toBe(404);
+    // Since 0.7.5 (REQ-044, slice A1) the route's 403 right_required names the right.
+    expect(forged.status).toBe(403);
+    expect(textOf(bytesOf(forged))).toContain(RIGHT_NEEDED_WORDS.happened("export_override", ASSESSMENT_WORDS.rightDoing.export_override));
     expect(w.conduit.ledger).toEqual([]);
     // Planted: the fields drawn for every reader.
     expect(blockedProblems({ ...res, body: bytesOf(res).replace("</main>", '<textarea name="justification"></textarea></main>') }, ["Order: Order 4471 — consult originator"], false, true)).not.toEqual([]);
@@ -371,14 +377,15 @@ describe("the assessment page's export (scenario AS, AE2)", () => {
     w.conduit.calls.splice(0);
     const fine = await exportAs(w, "subgraph", [["justification", "x".repeat(2000)], ["originator_reference", "R".repeat(200)]]);
     expect(fine.status).toBe(200);
-    // No kind, or no view: said, nothing sent.
+    // No kind: said, nothing sent. A view named (C-0413): the page of a path nothing serves, nothing asked.
     w.conduit.calls.splice(0);
-    const noKind = await postAs(w, WITH_VIEW, [["action", "export"]]);
+    const noKind = await postAs(w, THE_PAGE, [["action", "export"]]);
     expect(noKind.status).toBe(422);
     expect(textOf(bytesOf(noKind))).toContain(ASSESSMENT_WORDS.chooseKind);
-    const noView = await postAs(w, `${PATH}?case=${CASE}`, [["action", "export"], ["kind", "subgraph"]]);
-    expect(noView.status).toBe(422);
-    expect(textOf(bytesOf(noView))).toContain(ASSESSMENT_WORDS.exportNoView);
+    w.conduit.calls.splice(0);
+    const aView = await postAs(w, `${PATH}?case=${CASE}&view=v-orders`, [["action", "export"], ["kind", "subgraph"]]);
+    expect(aView.status).toBe(404);
+    expect(w.conduit.calls).toEqual([]);
     expect(exportsOf(w.conduit.calls)).toEqual([]);
     // Planted: the call made.
     expect(exportsOf([{ method: "POST", url: EXPORT_PATH, headers: {} }])).not.toEqual([]);
@@ -399,7 +406,7 @@ describe("the assessment page's export (scenario AS, AE2)", () => {
       }
       return found;
     };
-    const later = await getAs(w, WITH_VIEW);
+    const later = await getAs(w, THE_PAGE);
     expect(problems(sessions, w.logged, later.text)).toEqual([]);
     // Planted: the file cached in the session for a second download.
     expect(problems(`${sessions}${html}`, w.logged, later.text)).not.toEqual([]);
@@ -407,9 +414,9 @@ describe("the assessment page's export (scenario AS, AE2)", () => {
 
   it("AS31: an export without its anti-forgery token is refused before the page's handler, and nothing is sent", async () => {
     const w = await signedIn();
-    const none = await postAs(w, WITH_VIEW, [["action", "export"], ["kind", "subgraph"]], null);
+    const none = await postAs(w, THE_PAGE, [["action", "export"], ["kind", "subgraph"]], null);
     expect(none.status).toBe(403);
-    const wrong = await postAs(w, WITH_VIEW, [["action", "export"], ["kind", "report"]], "not-the-token");
+    const wrong = await postAs(w, THE_PAGE, [["action", "export"], ["kind", "report"]], "not-the-token");
     expect(wrong.status).toBe(403);
     expect(w.conduit.calls).toEqual([]);
     expect(w.conduit.ledger).toEqual([]);
@@ -417,14 +424,15 @@ describe("the assessment page's export (scenario AS, AE2)", () => {
 
   it("AS32: the export is plain HTML: radios and a button in a form, the override's fields labelled, no script needed", async () => {
     const w = await signedIn({ consult: ["n-order"] });
-    const page = await getAs(w, WITH_VIEW);
-    expect(page.text).toContain('<legend class="govuk-fieldset__legend govuk-fieldset__legend--s">What to export</legend>');
-    expect(page.text).toContain('for="export-kind-1">A subgraph (JSON)</label>');
-    expect(page.text).toContain('for="export-kind-2">The assessment as a report (HTML)</label>');
+    const page = await getAs(w, THE_PAGE);
+    // The pack's radios, text area, text field and button (0.7.5 batch 3, slice A1): the first choice named by the group's id.
+    expect(page.text).toMatch(/<legend class="govuk-fieldset__legend[^"]*">\s*What to export\s*<\/legend>/);
+    expect(page.text).toMatch(/for="export-kind">\s*A subgraph \(JSON\)\s*<\/label>/);
+    expect(page.text).toMatch(/for="export-kind-2">\s*The assessment as a report \(HTML\)\s*<\/label>/);
     const blocked = bytesOf(await exportAs(w, "subgraph"));
-    expect(blocked).toContain('<label class="govuk-label" for="export-justification">Justification</label>');
-    expect(blocked).toContain('<label class="govuk-label" for="export-reference">Originator reference</label>');
-    expect(blocked).toContain(`<button type="submit" class="btn btn--primary">${ASSESSMENT_WORDS.overrideButton}</button>`);
+    expect(blocked).toMatch(/<label class="govuk-label" for="export-justification">\s*Justification\s*<\/label>/);
+    expect(blocked).toMatch(/<label class="govuk-label" for="export-reference">\s*Originator reference\s*<\/label>/);
+    expect(blocked).toMatch(new RegExp(`<button\\b[^>]*class="govuk-button"[^>]*>\\s*${ASSESSMENT_WORDS.overrideButton}\\s*</button>`));
     expect(blocked).not.toMatch(/<script(?![^>]*application\/json)/);
   });
 });

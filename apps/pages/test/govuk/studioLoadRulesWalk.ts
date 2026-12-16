@@ -13,7 +13,7 @@ import { RULES, seedLoadRules } from "./loadRulesConduit.js";
 import { focusedName } from "./studioDatasetMapWalk.js";
 import { openStudio } from "./studioServer.js";
 
-export const PATH = `/studio/load-rules?case=${CASE_ID}`;
+export const PATH = `/studio/load-rules?dataset=${DATASET}`;
 
 export const LOAD_RULES_PERSON: Partial<Person> = {
   cases: [caseRow({ domains: [] })],
@@ -36,14 +36,15 @@ async function tabTo(page: Page, name: string): Promise<void> {
 }
 
 /**
- * From the pipelines, open the first by keyboard; set the first rule to hold with an arrow key, leave the after-commit rule off with
- * Space, and save with Enter. Exactly that is sent, and the banner says one rule is attached.
+ * From the settings list (the prototype's `p:rules`; hand-off dfl 001, p58), open the first rule's Change by keyboard; set it to hold
+ * with an arrow key, leave the after-commit rule off with Space, and save with Enter. Exactly that is sent, and the list comes back
+ * with the banner saying one rule is attached, and the rule's new setting.
  */
 export async function attachLeaveOffHoldAndSave(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   await openStudio(page, base, PATH);
-  await tabTo(page, "a: Calls into events");
+  await tabTo(page, "a: Change Repeated caller");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(`${base}${PATH}&pipeline=r1`);
+  await expect(page).toHaveURL(`${base}${PATH}&pipeline=r1&view=change#rule-rule-dupe`);
   await expect(page.getByRole("table", { name: "Rules this pipeline may be checked by" })).toBeVisible();
   // The first rule's hit: Tab lands on its checked radio, and an arrow key moves the choice to the hold.
   await tabTo(page, "input: Apply Repeated caller");
@@ -64,6 +65,7 @@ export async function attachLeaveOffHoldAndSave(page: Page, base: string, condui
   await expect(page.locator("main .govuk-notification-banner__content")).toHaveText(
     "Saved: 1 rule(s) attached to this pipeline. Run Test to see the alerts its sample would raise.",
   );
+  await expect(page.locator("#load-rules-list")).toContainText("Judges these loads before each load commits: a hit holds the rows for review.");
   const saved = conduit.calls.filter((c) => c.method === "PUT" && c.path.endsWith("/checks"));
   expect(saved.map((c) => JSON.parse(c.body) as unknown)).toEqual([{ checks: [{ rule_id: "rule-dupe", on_hit: "hold" }] }]);
 }

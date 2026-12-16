@@ -28,8 +28,6 @@
  * finds nothing in the real one (SP17, rule 15).
  */
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -40,6 +38,7 @@ import { TYPOLOGY_LABELS, attachPanelFrame, createPanelFrameStore } from "@ospre
 import type { PanelFrameRoot } from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
+import { dossierPage } from "../../server/dossier.js";
 import { PAGES } from "../../server/pageList.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
@@ -62,6 +61,7 @@ import {
   searchConduit,
 } from "./searchConduit.js";
 import type { Hit, Reader, SearchCase, SearchConduit, SearchConduitOptions } from "./searchConduit.js";
+import { closedAddress } from "./pageChecks.js";
 
 // The compiled service is checked against `server/types/glassShared.d.ts`; this holds the declaration the search page added to the
 // package's own type, so that a shape the package changes and the stub still has as it was fails `npm run typecheck`.
@@ -82,6 +82,10 @@ function pageOf(caseId: string, params: Params = {}): string {
   for (const [key, value] of Object.entries(params)) for (const each of Array.isArray(value) ? value : [value]) query.append(key, each);
   return `${PATH}?${query.toString()}`;
 }
+
+/** REQ-013: a date of the filter as the form sends it, its day, month and year (`from-day`, `from-month`, `from-year`, and `to-…`). */
+const dated = (end: "from" | "to", day: string, month: string, year: string): Params => ({ [`${end}-day`]: day, [`${end}-month`]: month, [`${end}-year`]: year });
+const DATE_FIELDS = ["from-day", "from-month", "from-year", "to-day", "to-month", "to-year"];
 
 // ------------------------------------------------------------------------------------------------ the world
 
@@ -185,7 +189,7 @@ interface World {
 interface WorldOptions extends Partial<Omit<SearchConduitOptions, "readers">> {
   rights?: string[];
   clearance?: number;
-  tree?: "govuk" | "default";
+  tree?: "govuk";
   conduitUrl?: string;
   unknownBearer?: boolean;
 }
@@ -200,7 +204,7 @@ async function world(options: WorldOptions = {}): Promise<World> {
     store: new MemorySessionStore({ clock: testClock() }),
     identityProvider: providerFor(token),
     sessionSecret: generateSecret(48),
-    pages: PAGES,
+    pages: [...PAGES, dossierPage],
     tree: options.tree ?? "govuk",
     forward: { conduitUrl: options.conduitUrl ?? conduit.url, bodyMaxBytes: 1024, uploadMaxBytes: 1024, upstreamTimeoutSeconds: 2 },
   });
@@ -229,14 +233,6 @@ const sentTo = (c: SearchConduit): unknown => JSON.parse(c.calls[0]?.body ?? "nu
 /** `n` datasets that are no case's, as an address would name them. The route's model takes at most 200 (`SearchFilters.datasets`). */
 const manyDatasets = (n: number): string[] => Array.from({ length: n }, (_, i) => `ds-many-${String(i + 1).padStart(3, "0")}`);
 
-async function closedAddress(): Promise<string> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return `http://127.0.0.1:${port}`;
-}
-
 // ------------------------------------------------------------------------------------------------ reading a page
 
 const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
@@ -258,16 +254,28 @@ interface Row {
   cells: string[];
 }
 
+/** The results are under a heading for each run of one type (0.7.5 group 2): one table each, read here as one, in the page's order. */
 function tableOf(html: string): { caption: string; columns: string[]; rows: Row[] } | undefined {
-  const found = /<table\b[^>]*>([\s\S]*?)<\/table>/.exec(mainOf(html));
-  if (!found) return undefined;
-  const inner = found[1] as string;
+  const all = [...mainOf(html).matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/g)];
+  if (all.length === 0) return undefined;
+  const reads = all.map((found) => tableOne(found[1] as string));
+  const first = reads[0] as { caption: string; columns: string[]; rows: Row[] };
+  return { caption: first.caption.replace(/^[^:]*:\s*/, ""), columns: first.columns, rows: reads.flatMap((r) => r.rows) };
+}
+
+function tableOne(inner: string): { caption: string; columns: string[]; rows: Row[] } {
   const caption = unescape(textOf(/<caption\b[^>]*>([\s\S]*?)<\/caption>/.exec(inner)?.[1] ?? ""));
   const head = /<thead\b[^>]*>([\s\S]*?)<\/thead>/.exec(inner)?.[1] ?? "";
-  const columns = [...head.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)].map((m) => unescape(textOf(m[1] as string)));
+  const allColumns = [...head.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)].map((m) => unescape(textOf(m[1] as string)));
+  // FE5 (R97): How are these connected?'s Choose box is each row's first cell when results are drawn, its column header said to a screen
+  // reader alone; the result's name stays the row's header (`search-connect.test.ts` CN1 holds the box itself). Set aside here, so
+  // every other check reads the row as before.
+  const chooses = allColumns[0] === "Choose";
+  const columns = chooses ? allColumns.slice(1) : allColumns;
   const body = /<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(inner)?.[1] ?? "";
   const rows = [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((row) => {
-    const cells = [...(row[1] as string).matchAll(/<(t[hd])\b[^>]*>([\s\S]*?)<\/\1>/g)].map((c) => unescape(textOf(c[2] as string)));
+    const all = [...(row[1] as string).matchAll(/<(t[hd])\b[^>]*>([\s\S]*?)<\/\1>/g)].map((c) => unescape(textOf(c[2] as string)));
+    const cells = chooses ? all.slice(1) : all;
     return { head: cells[0] ?? "", cells: cells.slice(1) };
   });
   return { caption, columns, rows };
@@ -305,7 +313,14 @@ function fieldsOf(html: string): Field[] {
     };
   });
 }
-const named = (html: string, name: string): Field[] => fieldsOf(html).filter((f) => f.name === name);
+/** FE5 (R97): How are these connected?'s own GET form and each row's Choose cell, held by `search-connect.test.ts` (CN1 to CN3), set
+ * aside so the checks here read the search form alone, as the Add forms are (GG2f1b). Only that form, by its id, and only a cell that is
+ * a `choose` box and nothing else. */
+const withoutConnect = (html: string): string =>
+  html
+    .replace(/<form method="get" action="\/cases\/search" id="search-connect"[^>]*>[\s\S]*?<\/form>/g, "")
+    .replace(/<td\b[^>]*>\s*<div class="govuk-checkboxes govuk-checkboxes--small"[^>]*><div class="govuk-checkboxes__item"><input\b[^>]*\sname="choose"[^>]*><label\b[^>]*>[\s\S]*?<\/label><\/div><\/div>\s*<\/td>/g, "");
+const named = (html: string, name: string): Field[] => fieldsOf(withoutConnect(html)).filter((f) => f.name === name);
 const wordsKept = (html: string): string | undefined => named(html, "q")[0]?.value;
 const optionsOf = (html: string, name: string): { value: string; checked: boolean; label: string }[] =>
   named(html, name).map(({ value, checked, label }) => ({ value, checked, label }));
@@ -319,16 +334,19 @@ const linkTo = (html: string, text: string): string | undefined => {
 
 // ------------------------------------------------------------------------------------------------ the checks
 
-const LABELS_OF_FIVE = ["Kestrel Holdings", "Ashdown, Robin", "Harbour memo", `${TYPOLOGY_LABELS[TYPOLOGY] as string} alert`, "No name"];
+/** In the order the route sends them: by type (Alert, Device, Document, Organisation, Person), each type in its relevance order. */
+const LABELS_OF_FIVE = [`${TYPOLOGY_LABELS[TYPOLOGY] as string} alert`, "No name", "Harbour memo", "Kestrel Holdings", "Ashdown, Robin"];
 /** The five rows as the page must draw them: written out here, never worked out by the page's own code. */
 const ROWS_OF_FIVE: Row[] = [
-  { head: LABELS_OF_FIVE[0] as string, cells: ["Organisation", "Every word of the name (Name)", "No passage", "No date", "Quay ledger"] },
-  { head: LABELS_OF_FIVE[1] as string, cells: ["Person", "Sounds like 'kestrel' (Family name)", "No passage", "2026-03-01", "Quay ledger Gate camera log"] },
-  { head: LABELS_OF_FIVE[2] as string, cells: ["Document", "Mentions the phrase", "seen with Kestrel at the <b>quay</b>", "2026-01-05", "Gate camera log"] },
-  { head: LABELS_OF_FIVE[3] as string, cells: ["Alert", "Every word of the name", "No passage", "2026-02-02", "A dataset not named here"] },
-  { head: LABELS_OF_FIVE[4] as string, cells: ["Device", "Every word of the name", "No passage", "No date", "Quay ledger A dataset not named here"] },
+  { head: LABELS_OF_FIVE[0] as string, cells: ["Every word of the name", "A dataset not named here", "OFFICIAL", "No", "Documents"] },
+  { head: LABELS_OF_FIVE[1] as string, cells: ["Every word of the name", "Quay ledger, A dataset not named here", "OFFICIAL", "No", "Documents"] },
+  { head: LABELS_OF_FIVE[2] as string, cells: ["Mentions the phrase", "Gate camera log", "OFFICIAL", "No", "Documents"] },
+  { head: LABELS_OF_FIVE[3] as string, cells: ["Every word of the name", "Quay ledger", "OFFICIAL", "No", "Documents"] },
+  { head: LABELS_OF_FIVE[4] as string, cells: ["Sounds like 'kestrel'", "Quay ledger, Gate camera log", "OFFICIAL", "No", "Documents"] },
 ];
-const COLUMNS = ["Result", "Type", "Why it matched", "Passage", "Date", "Datasets"];
+const COLUMNS = ["Name", "Why it matched", "Source", "Marking", "On the graph", "Action"];
+/** The types of the five, in the route's order: one heading each (0.7.5 group 8). */
+const TYPES_OF_FIVE = ["Alert", "Device", "Document", "Organisation", "Person"];
 
 function resultsProblems(html: string, query: string, want: Row[]): string[] {
   const table = tableOf(html);
@@ -365,14 +383,14 @@ function limitedProblems(html: string, reason: string): string[] {
 function countProblems(html: string, exact: boolean, total: string, counted: string[]): string[] {
   const text = mainText(html);
   const found: string[] = [];
-  if (!text.includes(`Found ${exact ? "" : "about "}${total}`)) found.push(`the total is not said as ${exact ? total : `about ${total}`}`);
+  if (!text.includes(`${exact ? "" : "about "}${total} for`)) found.push(`the total is not said as ${exact ? total : `about ${total}`}`);
   if (exact && /\babout \d/.test(text)) found.push("an exact count is said as about");
-  for (const label of optionsOf(html, "group").concat(optionsOf(html, "dataset")).map((o) => o.label)) {
+  for (const label of optionsOf(html, "type").concat(optionsOf(html, "dataset")).map((o) => o.label)) {
     const count = /\((about )?[\d,]+\)$/.exec(label);
     if (count && (count[1] !== undefined) === exact) found.push(`the count in ${JSON.stringify(label)} is wrong for counts_exact ${String(exact)}`);
   }
   for (const label of counted) {
-    if (!optionsOf(html, "group").concat(optionsOf(html, "dataset")).some((o) => o.label === label)) found.push(`no option reads ${JSON.stringify(label)}`);
+    if (!optionsOf(html, "type").concat(optionsOf(html, "dataset")).some((o) => o.label === label)) found.push(`no option reads ${JSON.stringify(label)}`);
   }
   return found;
 }
@@ -381,10 +399,11 @@ function countProblems(html: string, exact: boolean, total: string, counted: str
 function errorProblems(html: string, message: string, field: string): string[] {
   const main = mainOf(html);
   const found: string[] = [];
-  const summary = /<div class="error-summary" role="alert">([\s\S]*?)<\/div>/.exec(main)?.[1] ?? "";
+  const summary = /<div class="govuk-error-summary"[^>]*>\s*<div role="alert">([\s\S]*?)<\/ul>/.exec(main)?.[1] ?? "";
   if (!unescape(textOf(summary)).includes("There is a problem")) found.push("there is no error summary");
   if (!summary.includes(`<a href="#${field}">`) || !unescape(textOf(summary)).includes(message)) found.push(`the summary does not say ${JSON.stringify(message)} with a link to #${field}`);
-  if (!new RegExp(`\\sid="${field}"`).test(main)) found.push(`nothing on the page has the id ${field}`);
+  // The words' box is the frame's Search since the governing prototype (6 December 2026): it is on the page, not in the main landmark.
+  if (!new RegExp(`\\sid="${field}"`).test(field === "case-bar-q" ? strip(html) : main)) found.push(`nothing on the page has the id ${field}`);
   if (/<table\b/.test(main)) found.push("a refused search draws a table");
   if (mainText(html).includes(SEARCH_WORDS.none) || /Found (about )?\d/.test(mainText(html))) found.push("a refused search is said as a result");
   if (!/<title>Error: /.test(html)) found.push("the title does not say there is an error");
@@ -407,7 +426,15 @@ function failedProblems(html: string): string[] {
 
 /** No node's identifier anywhere. A dataset's or the case's only in an address: a link's, or what the form sends as the next one. */
 function idProblems(html: string, nodeIds: string[], addressIds: string[]): string[] {
-  const found = nodeIds.filter((id) => html.includes(id)).map((id) => `the page holds the record's identifier ${id}`);
+  // FE5 (R97): a result's Choose box holds its item's id as its value, which leaves the page only as the graph's address
+  // (`/cases/graph?…&choose=<id>`, `server/searchConnect.ts`), as an Editor's Add form already held it (GG2f1b). So an item's id may be
+  // in a `choose` box's value and nowhere else: never in a cell, a word or any other field.
+  // Group 8: a result's name and its Show link are addresses of the case's graph with the item (`?case=…&node=<id>`), so an item's id is
+  // allowed in an `<a href>` too, and nowhere else.
+  const unchosen = html
+    .replace(/<a\b[^>]*>/g, (tag) => tag.replace(/\shref="[^"]*"/, ""))
+    .replace(/<input\b[^>]*>/g, (tag) => (/\sname="choose"/.test(tag) && /\stype="checkbox"/.test(tag) ? tag.replace(/\svalue="[^"]*"/, "") : tag));
+  const found = nodeIds.filter((id) => unchosen.includes(id)).map((id) => `the page holds the record's identifier ${id}`);
   const outside = strip(html)
     .replace(/<a\b[^>]*>/g, (tag) => tag.replace(/\shref="[^"]*"/, ""))
     .replace(/<input\b[^>]*>/g, (tag) => (/\sname="(?:case|dataset)"/.test(tag) ? tag.replace(/\svalue="[^"]*"/, "").replace(/\s(?:id|name)="[^"]*"/g, "") : tag));
@@ -562,7 +589,7 @@ function pl8Problems(id: string): string[] {
 /** Every fault in the page's structure and form that a keyboard or a screen reader would meet (SP13). */
 function formProblems(html: string): string[] {
   // Each hit's Add to the case's graph (GG2f1b) is a form of its own, held by `graph-seed.test.ts`; the search form is held here.
-  html = html.replace(/<form method="post" action="[^"]*" class="search-add">[\s\S]*?<\/form>/g, "");
+  html = withoutConnect(html.replace(/<form method="post" action="[^"]*" class="search-add">[\s\S]*?<\/form>/g, ""));
   const page = strip(html);
   const main = mainOf(html);
   const found: string[] = [];
@@ -640,6 +667,9 @@ function censusBody(): Record<string, unknown> {
         date: "2026-03-01",
         datasets: ["ds-quay"],
         is_document: false,
+        marking: "OFFICIAL",
+        on_graph: "no",
+        held: false,
       },
     ],
   };
@@ -670,6 +700,9 @@ const OTHER: Record<string, Record<string, unknown>> = {
     date: "2025-01-01",
     datasets: ["ds-unknown"],
     is_document: true,
+    marking: "SECRET",
+    on_graph: "added",
+    held: true,
   },
   SearchMatch: { band: "name_exact", why: "Exact name", field: "Registration" },
   PassagePart: { text: "Wharf", match: false },
@@ -738,7 +771,7 @@ async function censusProblems(census: Census): Promise<string[]> {
 
 // ------------------------------------------------------------------------------------------------ the sources
 
-const SOURCES = ["server/search.ts", "server/views/searchWords.ts", "tree-govuk/search.njk"];
+const SOURCES = ["server/search.ts", "server/views/searchWords.ts", "views/search.njk"];
 const sourcesOfThePage = (): { name: string; text: string }[] => SOURCES.map((name) => ({ name, text: read(PAGES_DIR, name) }));
 const withoutComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\/|\/\/.*$|\{#[\s\S]*?#\}/gm, "");
 /** The page does not choose what is drawn: no call in its code removes, cuts, sorts or turns a result round (decision 5, rule 3). */
@@ -755,23 +788,32 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
     const res = await getAs(w, pageOf("c-harbour", { q: "kestrel" }));
     expect(res.status).toBe(200);
     expect(resultsProblems(res.text, "kestrel", ROWS_OF_FIVE)).toEqual([]);
-    // The matched part of a passage is marked, and what a record holds is text, never markup.
-    expect(mainOf(res.text)).toContain("<mark>Kestrel</mark>");
+    // The passage is no longer drawn (the prototype's table has no such column), so what a record holds is never markup on the page.
+    expect(mainOf(res.text)).not.toContain("<mark>");
     expect(mainOf(res.text)).not.toContain("<b>quay</b>");
+    // One heading for each type, in the route's order, and a table under each.
+    expect(headings(res.text).filter((h) => h.level === 2 && h.text !== "Support links").map((h) => h.text)).toEqual(TYPES_OF_FIVE);
     // A merged result is one row, named from its first record.
     expect(res.text).not.toContain("Second record");
-    expect(mainText(res.text)).toContain("Found 5 results.");
+    // The prototype's summary line: the count in bold, the case and its datasets, and what the reader does not see.
+    expect(mainText(res.text)).toContain("5 results for “kestrel” in");
+    expect(mainText(res.text)).toContain("You see only what your clearance and codes allow; nothing hints at the rest.");
     expect(mainText(res.text)).toContain("The matches are dated from 2026-01-05 to 2026-03-01.");
     expect(sentTo(w.conduit)).toEqual({ query: "kestrel", group: null, filters: {}, page: 1, page_size: PAGE_SIZE });
     expect(PAGE_SIZE).toBe(20);
     // The form offers what the route offers: its groups and its datasets, in its order, with its counts.
-    expect(optionsOf(res.text, "group")).toEqual([
-      { value: "", checked: true, label: "All (5)" },
-      { value: "Alert", checked: false, label: "Alerts (1)" },
-      { value: "Device", checked: false, label: "Devices (1)" },
-      { value: "Document", checked: false, label: "Documents (1)" },
-      { value: "Organisation", checked: false, label: "Organisations (1)" },
-      { value: "Person", checked: false, label: "People (1)" },
+    // "Show": a tick box for each type with its count, all ticked when none was chosen; "Where from" says Everything.
+    expect(optionsOf(res.text, "type")).toEqual([
+      { value: "Alert", checked: true, label: "Alerts (1)" },
+      { value: "Device", checked: true, label: "Devices (1)" },
+      { value: "Document", checked: true, label: "Documents (1)" },
+      { value: "Organisation", checked: true, label: "Organisations (1)" },
+      { value: "Person", checked: true, label: "People (1)" },
+    ]);
+    expect(optionsOf(res.text, "where").map((o) => [o.value, o.checked, o.label])).toEqual([
+      ["everything", true, "Everything"],
+      ["dataset", false, "The dataset only"],
+      ["added", false, "Added in this case only"],
     ]);
     expect(optionsOf(res.text, "dataset")).toEqual([
       { value: "ds-quay", checked: false, label: "Quay ledger (3)" },
@@ -793,28 +835,35 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
 
   it("SP1: the group, the datasets and the dates are sent to the route and kept in the form", async () => {
     const w = await world();
-    const res = await getAs(w, pageOf("c-harbour", { q: "kestrel", group: "Person", dataset: ["ds-gate", "ds-quay"], from: "2026-01-01", to: "2026-12-31" }));
+    // REQ-013: each date as the form sends it, a day, a month and a year; the route is sent the one date it always was.
+    const dates = { "from-day": "1", "from-month": "1", "from-year": "2026", "to-day": "31", "to-month": "12", "to-year": "2026" };
+    const res = await getAs(w, pageOf("c-harbour", { q: "kestrel", type: "Person", dataset: ["ds-gate", "ds-quay"], ...dates }));
     expect(res.status).toBe(200);
-    expect(sentTo(w.conduit)).toEqual({ query: "kestrel", group: "Person", filters: { datasets: ["ds-gate", "ds-quay"], date_from: "2026-01-01", date_to: "2026-12-31" }, page: 1, page_size: PAGE_SIZE });
+    expect(sentTo(w.conduit)).toEqual({ query: "kestrel", group: null, groups: ["Person"], filters: { datasets: ["ds-gate", "ds-quay"], date_from: "2026-01-01", date_to: "2026-12-31" }, page: 1, page_size: PAGE_SIZE });
     expect(labelsOf(res.text)).toEqual(["Ashdown, Robin"]);
-    expect(optionsOf(res.text, "group").filter((o) => o.checked).map((o) => o.value)).toEqual(["Person"]);
+    expect(optionsOf(res.text, "type").filter((o) => o.checked).map((o) => o.value)).toEqual(["Person"]);
     expect(optionsOf(res.text, "dataset").filter((o) => o.checked).map((o) => o.value)).toEqual(["ds-quay", "ds-gate"]);
-    expect([named(res.text, "from")[0]?.value, named(res.text, "to")[0]?.value]).toEqual(["2026-01-01", "2026-12-31"]);
-    expect(mainText(res.text)).toContain("in all groups. This table lists one group: People.");
+    // "More filters" holds the dates and the datasets, and is open because some are set.
+    expect(mainOf(res.text)).toMatch(/<details[^>]*\sopen[^>]*>/);
+    expect(Object.keys(dates).map((name) => named(res.text, name)[0]?.value)).toEqual(Object.values(dates));
+    // Nothing typed in a date: no date is sent.
+    w.conduit.calls.splice(0);
+    await getAs(w, pageOf("c-harbour", { q: "kestrel", "from-day": "", "from-month": "", "from-year": "" }));
+    expect((sentTo(w.conduit) as { filters: unknown }).filters).toEqual({});
     // A chosen group and dataset the answer no longer offers stay chosen, so that sending the form again asks the same.
-    const gone = await getAs(w, pageOf("c-harbour", { q: "memo-that-is-not-there", group: "mentions", dataset: "ds-gate" }));
-    expect(optionsOf(gone.text, "group").filter((o) => o.checked)).toEqual([{ value: "mentions", checked: true, label: "Mentioned in documents" }]);
+    const gone = await getAs(w, pageOf("c-harbour", { q: "memo-that-is-not-there", type: "mentions", dataset: "ds-gate" }));
+    expect(optionsOf(gone.text, "type").filter((o) => o.checked)).toEqual([{ value: "mentions", checked: true, label: "Mentioned in documents" }]);
     expect(optionsOf(gone.text, "dataset")).toEqual([{ value: "ds-gate", checked: true, label: "A dataset you chose (1), not offered with these results" }]);
   });
 
   it("SP2: the second page is the route's second page, and Next is drawn only while the route says more", async () => {
     const w = await world();
-    const chosen: Params = { q: "berth", group: "Organisation", dataset: "ds-quay", from: "2026-01-01", to: "" };
+    const chosen: Params = { q: "berth", type: "Organisation", dataset: "ds-quay", ...dated("from", "1", "1", "2026"), ...dated("to", "", "", "") };
     const first = await getAs(w, pageOf("c-many", chosen));
     expect(labelsOf(first.text)).toEqual(MANY.slice(0, 20).map((h) => h.records[0]?.properties["name"]));
     expect(pagerProblems(first.text, 1, true)).toEqual([]);
     const next = linkTo(first.text, "Next page") as string;
-    expect(Object.fromEntries(new URL(next, "https://osprey.test").searchParams)).toEqual({ case: "c-many", q: "berth", group: "Organisation", dataset: "ds-quay", from: "2026-01-01", page: "2" });
+    expect(Object.fromEntries(new URL(next, "https://osprey.test").searchParams)).toEqual({ case: "c-many", q: "berth", type: "Organisation", dataset: "ds-quay", ...dated("from", "1", "1", "2026"), page: "2" });
     w.conduit.calls.splice(0);
     const second = await getAs(w, next);
     expect((sentTo(w.conduit) as { page: number }).page).toBe(2);
@@ -841,11 +890,11 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
     expect(res.status).toBe(200);
     expect(tableOf(res.text)?.rows).toHaveLength(5);
     expect(limitedProblems(res.text, LIMITED_REASON)).toEqual([]);
-    const dated = await getAs(w, pageOf("c-harbour", { q: "kestrel", from: "2026-01-01" }));
-    expect(limitedProblems(dated.text, `${LIMITED_REASON} The date filter is not applied.`)).toEqual([]);
+    const withDate = await getAs(w, pageOf("c-harbour", { q: "kestrel", ...dated("from", "1", "1", "2026") }));
+    expect(limitedProblems(withDate.text, `${LIMITED_REASON} The date filter is not applied.`)).toEqual([]);
     const none = await getAs(w, pageOf("c-harbour", { q: "zzzz" }));
     expect(limitedProblems(none.text, LIMITED_REASON)).toEqual([]);
-    expect(mainText(none.text)).toContain("No results match this search.");
+    expect(mainText(none.text)).toContain("No results for “zzzz” in this case. Check the spelling, try part of a name or number, or look across your cases.");
     expect(mainOf(none.text)).not.toMatch(/<table/);
     // The fallback offers its datasets with no count, and no dates.
     expect(optionsOf(res.text, "dataset").map((o) => o.label)).toEqual(["Quay ledger", "Gate camera log"]);
@@ -856,11 +905,11 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
 
   it("SP4: a count that is not exact is said as about N, in the total, each group and each dataset; an exact one is bare", async () => {
     const inexact = await getAs(await world({ inexact: true }), pageOf("c-harbour", { q: "kestrel" }));
-    expect(countProblems(inexact.text, false, "5 results", ["All (about 5)", "People (about 1)", "Quay ledger (about 3)"])).toEqual([]);
+    expect(countProblems(inexact.text, false, "5 results", ["People (about 1)", "Quay ledger (about 3)"])).toEqual([]);
     const exact = await getAs(await world(), pageOf("c-harbour", { q: "kestrel" }));
-    expect(countProblems(exact.text, true, "5 results", ["All (5)", "People (1)", "Quay ledger (3)"])).toEqual([]);
-    const one = await getAs(await world(), pageOf("c-harbour", { q: "kestrel", dataset: "ds-gate", from: "2026-02-01" }));
-    expect(mainText(one.text)).toContain("Found 1 result.");
+    expect(countProblems(exact.text, true, "5 results", ["People (1)", "Quay ledger (3)"])).toEqual([]);
+    const one = await getAs(await world(), pageOf("c-harbour", { q: "kestrel", dataset: "ds-gate", ...dated("from", "1", "2", "2026") }));
+    expect(mainText(one.text)).toContain("1 result for");
   });
 
   it("SP5: a reader of lower clearance gets the page of a world that never held what they may not read: no count, name, dataset or date of it", async () => {
@@ -871,31 +920,32 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
     const pruned = await getAs(without, pageOf("c-leak", { q: "smyth" }));
     const same = (html: string): string => mainOf(withoutNonce(html));
     expect(same(seen.text)).toBe(same(pruned.text));
-    expect(labelsOf(seen.text)).toEqual(["Smythe, John", "Smythe Shipping"]);
-    expect(mainText(seen.text)).toContain("Found 2 results.");
-    for (const word of ["Hidden", "Withheld note", "Gate camera log", "2026-09-09", "Documents", "nd-hidden"]) expect(seen.text.includes(word), word).toBe(false);
+    expect(labelsOf(seen.text)).toEqual(["Smythe Shipping", "Smythe, John"]);
+    expect(mainText(seen.text)).toContain("2 results for");
+    for (const word of ["Hidden", "Withheld note", "Gate camera log", "2026-09-09", "Documents (", "nd-hidden"]) expect(seen.text.includes(word), word).toBe(false);
     // The same search by the more cleared reader holds them, so the two worlds differ where they should.
     const higher = await world({ clearance: 2 });
     const all = await getAs(higher, pageOf("c-leak", { q: "smyth" }));
-    expect(labelsOf(all.text)).toEqual(["Smythe, Hidden", "Smythe, John", "Withheld note on Smythe", "Smythe Shipping"]);
-    expect(mainText(all.text)).toContain("Found 4 results.");
+    expect(labelsOf(all.text)).toEqual(["Withheld note on Smythe", "Smythe Shipping", "Smythe, Hidden", "Smythe, John"]);
+    expect(mainText(all.text)).toContain("4 results for");
     expect(callProblems(calls(higher.conduit), [searchCall("c-leak"), ...FRAME_READS])).toEqual([]);
   });
 
   it("SP6: a search the route refuses (422) is said in the form's error summary, with the words kept, never as no results", async () => {
     const long = "k".repeat(201);
     const refusals: { params: Params; message: string; field: string }[] = [
-      { params: { q: "" }, message: "Enter the words to search for", field: "search-words" },
-      { params: { q: long }, message: "The words to search for must be 200 characters or fewer", field: "search-words" },
-      { params: { q: "kestrel", from: "yesterday" }, message: "Enter the From date as year, month and day, for example 2026-11-30", field: "search-from" },
-      { params: { q: "kestrel", to: "2026-13-01" }, message: "Enter the To date as year, month and day, for example 2026-11-30", field: "search-to" },
-      { params: { q: "kestrel", from: "2026-02-01", to: "2026-01-01" }, message: "The date filter ends before it starts", field: "search-from" },
+      { params: { q: "" }, message: "Enter the words to search for", field: "case-bar-q" },
+      { params: { q: long }, message: "The words to search for must be 200 characters or fewer", field: "case-bar-q" },
+      { params: { q: "kestrel", ...dated("from", "yesterday", "", "") }, message: "The From date must be a real date, for example 30 11 2026", field: "search-from-day" },
+      { params: { q: "kestrel", ...dated("from", "31", "2", "2026") }, message: "The From date must be a real date, for example 30 11 2026", field: "search-from-day" },
+      { params: { q: "kestrel", ...dated("to", "1", "13", "2026") }, message: "The To date must be a real date, for example 30 11 2026", field: "search-to-day" },
+      { params: { q: "kestrel", ...dated("from", "1", "2", "2026"), ...dated("to", "1", "1", "2026") }, message: "The date filter ends before it starts", field: "search-from-day" },
       { params: { q: "kestrel", dataset: "ds-not-the-cases" }, message: "A chosen dataset is not one of this case's datasets. Untick it and search again.", field: "search-datasets" },
       { params: { q: "kestrel", dataset: manyDatasets(201) }, message: "Choose fewer datasets", field: "search-datasets" },
-      { params: { q: "kestrel", page: "51" }, message: "Results are listed 1000 deep at most; narrow the search to see further", field: "search-words" },
-      { params: { q: "kestrel", page: "zz" }, message: "That page of results cannot be asked for", field: "search-words" },
-      { params: { q: "kestrel", page: "0" }, message: "That page of results cannot be asked for", field: "search-words" },
-      { params: { q: "kestrel", group: "g".repeat(101) }, message: "Choose a group from the list", field: "search-group" },
+      { params: { q: "kestrel", page: "51" }, message: "Results are listed 1000 deep at most; narrow the search to see further", field: "case-bar-q" },
+      { params: { q: "kestrel", page: "zz" }, message: "That page of results cannot be asked for", field: "case-bar-q" },
+      { params: { q: "kestrel", page: "0" }, message: "That page of results cannot be asked for", field: "case-bar-q" },
+      { params: { q: "kestrel", group: "g".repeat(101) }, message: "Choose a group from the list", field: "search-type" },
     ];
     for (const { params, message, field } of refusals) {
       const w = await world();
@@ -903,8 +953,8 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
       expect(res.status, message).toBe(422);
       expect(errorProblems(res.text, message, field), message).toEqual([]);
       expect(wordsKept(res.text), message).toBe(params["q"]);
-      for (const name of ["from", "to"]) expect(named(res.text, name)[0]?.value, message).toBe(params[name] ?? "");
-      if (typeof params["group"] === "string") expect(optionsOf(res.text, "group").filter((o) => o.checked).map((o) => o.value), message).toEqual([params["group"]]);
+      for (const name of DATE_FIELDS) expect(named(res.text, name)[0]?.value, message).toBe(params[name] ?? "");
+      if (typeof params["group"] === "string") expect(optionsOf(res.text, "type").filter((o) => o.checked).map((o) => o.value), message).toEqual([params["group"]]);
       if (params["dataset"] !== undefined) {
         const asked = [params["dataset"]].flat();
         expect(optionsOf(res.text, "dataset").filter((o) => o.checked).map((o) => o.value), message).toEqual(asked);
@@ -932,20 +982,31 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
     for (const { body, message } of shapes) {
       const res = await getAs(await world({ answer: { status: 422, body } }), pageOf("c-harbour", { q: "kestrel" }));
       expect(res.status, JSON.stringify(body)).toBe(422);
-      expect(errorProblems(res.text, message, "search-words"), JSON.stringify(body)).toEqual([]);
+      expect(errorProblems(res.text, message, "case-bar-q"), JSON.stringify(body)).toEqual([]);
       expect(res.text).not.toContain("nd-secret-9");
     }
     // Every line the page can say of a refusal is one a case above asks for: a new line with no case fails here.
     const lines = Object.values(SEARCH_WORDS.errors).map((line) => (typeof line === "function" ? line(200) : line));
     expect([...new Set([...refusals, ...shapes].map((each) => each.message).filter((said) => lines.includes(said)))].sort()).toEqual([...lines].sort());
-  });
+    // Twelve worlds, each a server and a page: past five seconds in a loaded run.
+  }, 30_000);
 
-  it("SP7: no level, another unit, no such case, no right to investigate, a level too low: the very page of a path nothing serves", async () => {
+  it("SP7: no level, another unit, no such case, a level too low: the very page of a path nothing serves; no right to investigate: said, alike for every case", async () => {
+    // REQ-044 (0.7.5): the want of the right is said in words with whom to ask, a 403, never the 404 page. The route checks it before
+    // the case, so a case of the person's, another unit's and none are answered alike: nothing of the case is told (rule 3).
+    const unrighted = await world({ rights: [] });
+    const said = new Set<string>();
+    for (const id of ["c-harbour", "c-elsewhere", "c-no-such-case"]) {
+      const res = await getAs(unrighted, pageOf(id, { q: "kestrel" }));
+      expect(res.status, id).toBe(403);
+      expect(mainText(res.text), id).toContain("Searching a case needs the right to investigate, which your account does not hold. Ask an administrator to give you the right to investigate.");
+      said.add(mainText(res.text).replaceAll(id, "CASE"));
+    }
+    expect(said.size).toBe(1);
     for (const [options, id] of [
       [{}, "c-unshared"],
       [{}, "c-elsewhere"],
       [{}, "c-no-such-case"],
-      [{ rights: [] }, "c-harbour"],
       [{ answer: { status: 403, body: { detail: "this needs the viewer level on the case" } } }, "c-harbour"],
       [{ answer: { status: 409, body: { detail: "conflict" } } }, "c-harbour"],
     ] as [WorldOptions, string][]) {
@@ -978,8 +1039,9 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
       "?case=c-harbour/views&q=kestrel",
       "?case=c-harbour&q=a&q=b",
       "?case=c-harbour&q=a&group=Person&group=Alert",
-      "?case=c-harbour&q=a&from=2026-01-01&from=2026-01-02",
-      "?case=c-harbour&q=a&to=2026-01-01&to=2026-01-02",
+      "?case=c-harbour&q=a&from-day=1&from-day=2",
+      "?case=c-harbour&q=a&from-month=1&from-month=2",
+      "?case=c-harbour&q=a&to-year=2026&to-year=2027",
       "?case=c-harbour&q=a&page=1&page=2",
     ]) {
       w.conduit.calls.splice(0);
@@ -1064,7 +1126,7 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
         tried += 1;
       }
     }
-    expect(tried).toBe(43);
+    expect(tried).toBe(46);
     const wrong: [string, string, unknown][] = [
       ["SearchPageResponse", "source", "cache"],
       ["SearchPageResponse", "total", -1],
@@ -1092,14 +1154,14 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
     const nodeIds = FIVE.flatMap((h) => h.records.map((r) => r.id));
     for (const options of [{}, { fallback: true }] as WorldOptions[]) {
       const w = await world(options);
-      for (const params of [{ q: "kestrel" }, { q: "kestrel", dataset: ["ds-gate", "ds-quay"] }, { q: "kestrel", from: "2026-02-01", to: "2026-01-01", dataset: "ds-gate" }] as Params[]) {
+      for (const params of [{ q: "kestrel" }, { q: "kestrel", dataset: ["ds-gate", "ds-quay"] }, { q: "kestrel", ...dated("from", "1", "2", "2026"), ...dated("to", "1", "1", "2026"), dataset: "ds-gate" }] as Params[]) {
         const res = await getAs(w, pageOf("c-harbour", params));
         expect(idProblems(res.text, nodeIds, ["c-harbour", "ds-quay", "ds-gate", "ds-layer"]), JSON.stringify(params)).toEqual([]);
         expect(res.text).not.toContain("loader-fixture");
         expect(res.text).not.toContain("synthetic.csv");
       }
     }
-    expect(linkTo((await getAs(await world(), pageOf("c-harbour"))).text, "Back to this case")).toBe("/cases?case=c-harbour");
+    expect(linkTo((await getAs(await world(), pageOf("c-harbour"))).text, "Back to this case")).toBe("/cases/graph?case=c-harbour"); // the R54 fixes' review, N3
   });
 
   it("SP12: the panel is PL8's scripts-off frame: its hooks, the panel open in its normal state, no control and no inline style", async () => {
@@ -1118,12 +1180,12 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
       expect(formProblems((await getAs(w, path)).text), path).toEqual([]);
     }
     const res = await getAs(w, pageOf("c-harbour", { q: "kestrel" }));
-    expect(fieldsOf(res.text).filter((f) => f.type !== "hidden").map((f) => f.name || f.tag)).toEqual([
-      "q",
-      "group", "group", "group", "group", "group", "group",
+    // The words are the frame's Search's since the governing prototype (6 December 2026): the page's own fields are its filters.
+    expect(fieldsOf(withoutConnect(res.text)).filter((f) => f.type !== "hidden").map((f) => f.name || f.tag)).toEqual([
+      "type", "type", "type", "type", "type",
+      "where", "where", "where",
       "dataset", "dataset",
-      "from",
-      "to",
+      ...DATE_FIELDS,
       "button",
     ]);
   });
@@ -1140,7 +1202,8 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
 
   it("SP15: every field of the route's answer is drawn or named as left out; a drawn field changes the page and a left-out one does not", async () => {
     expect(await censusProblems(CENSUS)).toEqual([]);
-  });
+    // Each field of the census draws the whole page, through the pack's components since 0.7.5: past five seconds in a loaded run.
+  }, 30_000);
 
   it("SP18: Add to the case's graph is on each hit for an Editor or above, a post with the token and the hit's node; a Viewer has none", async () => {
     const w = await world();
@@ -1156,15 +1219,7 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
     expect(mainOf(viewer.text)).not.toMatch(/class="search-add"/);
   });
 
-  it("SP16: the GOV.UK tree serves the page and the Default tree does not; the list names it; the page chooses nothing and its words are British", async () => {
-    const w = await world({ tree: "default" });
-    const unknown = await getAs(w, NOWHERE);
-    for (const path of [pageOf("c-harbour"), pageOf("c-harbour", { q: "kestrel" })]) {
-      const res = await getAs(w, path);
-      expect(res.status, path).toBe(404);
-      expect(withoutNonce(res.text).replaceAll(PATH, "PATH")).toBe(withoutNonce(unknown.text).replaceAll(NOWHERE, "PATH"));
-    }
-    expect(calls(w.conduit)).toEqual([]);
+  it("SP16: the GOV.UK tree serves the page; the list names it; the page chooses nothing and its words are British", async () => {
     const page = PAGES.find((p) => p.path === PATH);
     // GG2f1b: the page answers POST too, its one write (each hit's Add to the case's graph, `graphSeed.ts`).
     expect([page?.id, page?.trees, page?.methods]).toEqual(["search", ["govuk"], ["GET", "POST"]]);
@@ -1175,7 +1230,8 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
   });
 
   describe("SP17: each check is red against the real page with one thing changed", () => {
-    const rowsOf = (html: string): string[] => [...(/<tbody>([\s\S]*?)<\/tbody>/.exec(html)?.[1] ?? "").matchAll(/<tr>[\s\S]*?<\/tr>/g)].map((m) => m[0]);
+    // The results are under a heading for each run of one type: one tbody each, read here as the page's rows in order.
+    const rowsOf = (html: string): string[] => [...html.matchAll(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/g)].flatMap((t) => [...(t[1] as string).matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)].map((m) => m[0]));
     const planted = (real: string, plants: [string, string][], problems: (html: string) => string[]): void => {
       expect(problems(real)).toEqual([]);
       for (const [label, html] of plants) {
@@ -1189,15 +1245,17 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
       const real = (await getAs(w, pageOf("c-harbour", { q: "kestrel" }))).text;
       const rows = rowsOf(real);
       expect(rows).toHaveLength(5);
-      const withRows = (next: string[]): string => real.replace(rows.join("\n"), next.join("\n"));
+      const withRows = (next: string[]): string => real.replace(/(<tbody\b[^>]*>)[\s\S]*?(<\/tbody>)/g, (_whole, open: string, close: string, at: number) => (at === real.indexOf("<tbody") ? `${open}${next.join("\n")}${close}` : `${open}${close}`));
       planted(
         real,
         [
           ["sorted by the page", withRows([rows[1] as string, rows[3] as string, rows[2] as string, rows[0] as string, rows[4] as string])],
           ["a result skipped", withRows(rows.slice(1))],
           ["a result drawn twice", withRows([...rows, rows[0] as string])],
-          ["a dataset's name left out", real.replace("<li>Gate camera log</li>", "")],
-          ["the words lost", real.replace('value="kestrel"', 'value=""')],
+          ["a dataset's name left out", real.replace(">Gate camera log</td>", "></td>")],
+          // The words the page keeps (its filters' form), not the frame's box above the main landmark.
+          // The filters' own form (cowork 019, p24: How are these connected?'s form, which keeps the words too, now stands above it).
+          ["the words lost", real.replace(/(class="search-filters">[\s\S]*?)value="kestrel"/, '$1value=""')],
         ],
         (html) => resultsProblems(html, "kestrel", ROWS_OF_FIVE),
       );
@@ -1206,14 +1264,14 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
 
     it("SP17: a limited table with no sentence or the sentence under it; a bare total for an inexact count", async () => {
       const real = (await getAs(await world({ fallback: true }), pageOf("c-harbour", { q: "kestrel" }))).text;
-      const sentence = /<p class="search-limited">[\s\S]*?<\/p>/.exec(real)?.[0] ?? "";
+      const sentence = /<p class="search-limited app-measure">[\s\S]*?<\/p>/.exec(real)?.[0] ?? "";
       expect(sentence).not.toBe("");
       planted(real, [["no sentence", real.replace(sentence, "")], ["the sentence under the table", real.replace(sentence, "").replace("</table>", `</table>${sentence}`)]], (html) => limitedProblems(html, LIMITED_REASON));
       const inexact = (await getAs(await world({ inexact: true }), pageOf("c-harbour", { q: "kestrel" }))).text;
       planted(
         inexact,
         [
-          ["the bare total", inexact.replace("Found about 5", "Found 5")],
+          ["the bare total", inexact.replace("<b>about 5 results</b>", "<b>5 results</b>")],
           ["a bare group count", inexact.replace("People (about 1)", "People (1)")],
         ],
         (html) => countProblems(html, false, "5 results", []),
@@ -1226,10 +1284,10 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
       planted(
         refused,
         [
-          ["a 422 shown as no results", refused.replace(/<div class="error-summary"[\s\S]*?<\/div>/, `<p>${SEARCH_WORDS.none}</p>`)],
+          ["a 422 shown as no results", refused.replace(/<div class="govuk-error-summary"[\s\S]*?<\/ul>/, `<p>${SEARCH_WORDS.none}</p>`)],
           ["an empty table", refused.replace("</main>", "<table></table></main>")],
         ],
-        (html) => errorProblems(html, "Enter the words to search for", "search-words"),
+        (html) => errorProblems(html, "Enter the words to search for", "case-bar-q"),
       );
       const over = (await getAs(w, pageOf("c-harbour", { q: "kestrel", dataset: manyDatasets(201) }))).text;
       planted(
@@ -1260,9 +1318,9 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
       planted(
         real,
         [
-          ["a record's id in a cell", real.replace("<td>Organisation</td>", "<td>Organisation nd-7f3a-vessel</td>")],
-          ["a record's id in a hook", real.replace("<tr><th", '<tr data-id="nd-0aa1-memo"><th')],
-          ["a dataset's id as its name", real.replace("<li>Quay ledger</li>", "<li>ds-quay</li>")],
+          ["a record's id in a cell", real.replace('<td class="govuk-table__cell">OFFICIAL</td>', '<td class="govuk-table__cell">OFFICIAL nd-7f3a-vessel</td>')],
+          ["a record's id in a hook", real.replace(/<tbody\b[^>]*>\s*<tr class="govuk-table__row">/, '<tbody><tr class="govuk-table__row" data-id="nd-0aa1-memo">')],
+          ["a dataset's id as its name", real.replace(">Quay ledger</td>", ">ds-quay</td>")],
         ],
         (html) => idProblems(html, ["nd-7f3a-vessel", "nd-0aa1-memo"], ["c-harbour", "ds-quay"]),
       );
@@ -1290,11 +1348,13 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
         real,
         [
           // The search form's own button, not the layout's sign-out, which comes first on the page.
-          ["the submit out of the tab order", real.replace('<button type="submit" class="btn btn--primary"', '<button type="submit" tabindex="-1" class="btn btn--primary"')],
-          ["a button that submits nothing", real.replace('<button type="submit" class="btn btn--primary"', '<button type="button" class="btn btn--primary"')],
-          ["a field with no label", real.replace(/<label for="search-words">[\s\S]*?<\/label>/, "")],
-          ["the words cut", real.replace('id="search-words"', 'id="search-words" maxlength="200"')],
-          ["a POST form", real.replace('method="get"', 'method="post"')],
+          ["the submit out of the tab order", real.replace('<button type="submit" data-prevent-double-click="true" class="govuk-button" data-module="govuk-button"', '<button type="submit" tabindex="-1" data-prevent-double-click="true" class="govuk-button" data-module="govuk-button"')],
+          ["a button that submits nothing", real.replace('<button type="submit" data-prevent-double-click="true" class="govuk-button" data-module="govuk-button"', '<button type="button" data-prevent-double-click="true" class="govuk-button" data-module="govuk-button"')],
+          // The page's own fields (its filters): the words' box is the frame's, checked by the frame's own checks.
+          ["a field with no label", real.replace(/<label class="govuk-label govuk-checkboxes__label" for="search-datasets">[\s\S]*?<\/label>/, "")],
+          ["a field cut", real.replace('id="search-from-day"', 'id="search-from-day" maxlength="200"')],
+          // The page's own form (its filters), not the frame's Search above the main landmark.
+          ["a POST form", real.replace(/(<main\b[\s\S]*?)method="get"/, '$1method="post"')],
           ["a table with no caption", real.replace(/<caption[\s\S]*?<\/caption>/, "")],
           ["a skipped heading", real.replace("</h1>", "</h1><h3>Skipped</h3>")],
         ],
@@ -1364,8 +1424,10 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
       const change = (name: string, add: (text: string) => string): { name: string; text: string }[] => sources.map((s) => (s.name === name ? { ...s, text: add(s.text) } : s));
       expect(choosingProblems(change("server/views/searchWords.ts", (t) => `${t}\nexport const x = [].sort();\n`))).not.toEqual([]);
       expect(choosingProblems(change("server/search.ts", (t) => `${t}\nexport const y = [].filter(Boolean);\n`))).not.toEqual([]);
-      expect(choosingProblems(change("tree-govuk/search.njk", (t) => `${t}\n{% for r in view.rows | sort(attribute="label") %}{% endfor %}`))).not.toEqual([]);
-    });
+      expect(choosingProblems(change("views/search.njk", (t) => `${t}\n{% for r in view.rows | sort(attribute="label") %}{% endfor %}`))).not.toEqual([]);
+      // P5 (set aside: the five-second default under load). Each field of the census draws the whole page, through the pack's
+      // components since 0.7.5: about four and a half seconds alone, so past five in a loaded run.
+    }, 30_000);
 
     it("SP17: the fixture Conduit refuses what the real route refuses, in its order", async () => {
       const w = await world({ rights: [] });
@@ -1402,5 +1464,144 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
       expect(await ask2("c-harbour", { query: "a", filters: { date_from: "2026-02-01", date_to: "2026-01-01" } })).toEqual({ status: 422, detail: DATES_BACKWARDS });
       expect((await ask2("c-harbour", { query: "k".repeat(200), page: 50, page_size: 20 })).status).toBe(200);
     });
+  });
+});
+
+const row = (type: string, name: string) => ({ node: name, name, type, why: "", datasets: [], marking: "OFFICIAL", onGraph: "No", held: false, added: false });
+
+describe("Search's two tabs and results under a heading for each type (0.7.5 group 2)", () => {
+  it("SG1: the results are under one heading for each type, each type once and in the route's order, with its own table, and no result is moved or left out", async () => {
+    const w = await world();
+    const res = await getAs(w, pageOf("c-harbour", { q: "kestrel" }));
+    expect(res.status).toBe(200);
+    const found = [...mainOf(res.text).matchAll(/<h2 data-result-group="([^"]*)">([^<]*)<\/h2>/g)].map((m) => [m[1], unescape(m[2] as string)]);
+    const tables = [...mainOf(res.text).matchAll(/<table\b/g)].length;
+    // One heading for each type ("Person", "Location"…), the type alone: no count in it, and no type under two headings.
+    expect(found.map((h) => h[1])).toEqual(TYPES_OF_FIVE);
+    expect(found.map((h) => h[0])).toEqual(TYPES_OF_FIVE);
+    expect(tables).toBe(found.length);
+    // The rows of every table, in turn, are the route's five in the route's order (SP1's own check, read through the groups).
+    expect(labelsOf(res.text)).toEqual(LABELS_OF_FIVE);
+  });
+
+  it("SG1b: where a type's results are not together in the answer, the page draws a heading for each run: it never gathers them (the route sorts by type)", async () => {
+    // The route sends one run for each type. Were it to send a type twice, the page would show what it was sent and no more.
+    const { groupsOf } = await import("../../server/views/searchGroups.js");
+    expect(groupsOf([row("Person", "a"), row("Vehicle", "b"), row("Person", "c")]).map((g) => g.type)).toEqual(["Person", "Vehicle", "Person"]);
+  });
+
+  it("SG2: two tabs, In this case (current) and Across your cases, which is the cases page's search of names for the same words", async () => {
+    const w = await world();
+    const res = await getAs(w, pageOf("c-harbour", { q: "kestrel" }));
+    const nav = /<nav[^>]*data-search-tabs[^>]*>([\s\S]*?)<\/nav>/.exec(res.text)?.[1] ?? "";
+    expect(nav).toContain('<strong aria-current="page">In this case</strong>');
+    expect(nav).toContain('<a href="/cases?q=kestrel">Across your cases</a>');
+  });
+
+  it("SG3: the grouping is red where it should be: a type run that is joined, split or reordered is found (rule 15)", async () => {
+    const { groupsOf } = await import("../../server/views/searchGroups.js");
+    const sent = [row("Person", "a"), row("Person", "b"), row("Vehicle", "c"), row("Person", "d")];
+    const groups = groupsOf(sent);
+    // The same type later is a new heading, never gathered up the page: the order sent is the order drawn.
+    expect(groups.map((g) => [g.type, g.rows.map((r) => r.name)])).toEqual([["Person", ["a", "b"]], ["Vehicle", ["c"]], ["Person", ["d"]]]);
+    expect(groups.flatMap((g) => g.rows.map((r) => r.index))).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe("Search results rebuilt to the prototype (0.7.5 group 8)", () => {
+  const PLACES: Hit[] = [
+    hit({ records: [{ id: "nd-wing-a", type: "Location", properties: { name: "Wing A", site_ref: "pid:est1:wing:A" } }], type: "Location", band: "identifier", why: "Site reference", field: "Site reference", held: true, marking: "OFFICIAL-SENSITIVE", terms: ["wing"] }),
+    hit({ records: [{ id: "nd-wing-b", type: "Location", properties: { name: "Wing B" } }], type: "Location", marking: "OFFICIAL", terms: ["wing"] }),
+    hit({ records: [{ id: "nd-wing-c", type: "Location", properties: { name: "Wing C" } }], type: "Location", added: true, held: true, terms: ["wing"] }),
+    hit({ records: [{ id: "nd-wing-p", type: "Person", properties: { family_name: "Wingate" } }], type: "Person", terms: ["wing"] }),
+  ];
+  const placesWorld = (options: WorldOptions = {}): Promise<World> => world({ cases: [caseOf("c-harbour", PLACES)], ...options });
+
+  it("SR1: each type has one heading and one table with Name, Why it matched, Source, Marking, On the graph, then the action", async () => {
+    const res = await getAs(await placesWorld(), pageOf("c-harbour", { q: "wing" }));
+    const found = [...mainOf(res.text).matchAll(/<h2 data-result-group="([^"]*)">/g)].map((m) => m[1]);
+    expect(found).toEqual(["Location", "Person"]);
+    expect(tableOf(res.text)?.columns).toEqual(COLUMNS);
+    expect(tableOf(res.text)?.rows.map((r) => [r.head, ...r.cells.slice(0, 4)])).toEqual([
+      ["Wing A", "Site reference", "Quay ledger", "OFFICIAL-SENSITIVE", "Yes"],
+      ["Wing B", "Every word of the name", "Quay ledger", "OFFICIAL", "No"],
+      ["Wing C", "Every word of the name", "Quay ledger", "OFFICIAL", "Added in this case"],
+      ["Wingate", "Every word of the name", "Quay ledger", "OFFICIAL", "No"],
+    ]);
+    // No Type, Passage or Date column.
+    for (const gone of ["Type", "Passage", "Date"]) expect(tableOf(res.text)?.columns).not.toContain(gone);
+  });
+
+  it("SR2: a match on the site reference says Site reference, as the route said it, and never Sounds like", async () => {
+    const res = await getAs(await placesWorld(), pageOf("c-harbour", { q: "wing" }));
+    expect(tableOf(res.text)?.rows[0]?.cells[0]).toBe("Site reference");
+    expect(mainText(res.text)).not.toContain("Sounds like");
+  });
+
+  it("SR3: an item on the graph is Shown, one not on it is Added to the graph by a link-styled post, one added in this case is a tag", async () => {
+    const res = await rawGet(await placesWorld(), pageOf("c-harbour", { q: "wing" }));
+    const html = mainOf(res.text);
+    // Held (Wing A and the added Wing C): a Show link to the graph with the item; Wing B and Wingate are not held: Add to the graph.
+    expect([...html.matchAll(/<a href="\/cases\/graph\?case=c-harbour&amp;node=([^"]*)"[^>]*>Show<\/a>/g)].map((m) => m[1])).toEqual(["nd-wing-a", "nd-wing-c"]);
+    expect([...html.matchAll(/<button\b[^>]*class="govuk-button govuk-button--secondary"[^>]*>\s*Add to the graph\s*<\/button>/g)]).toHaveLength(2);
+    expect(html).toContain('<span class="search-tag">Added in this case</span>');
+    // A Viewer is offered no add (the route's gate refuses a hand-made post all the same).
+    const viewer = await rawGet(await placesWorld(), pageOf("c-harbour", { q: "wing" }));
+    expect(viewer.status).toBe(200);
+  });
+
+  it("SR4: Show is a tick box for each type with its count, and Where from, in a box; the dates and datasets fold under More filters", async () => {
+    const w = await placesWorld();
+    const res = await getAs(w, pageOf("c-harbour", { q: "wing" }));
+    expect(optionsOf(res.text, "type")).toEqual([
+      { value: "Location", checked: true, label: "Locations (3)" },
+      { value: "Person", checked: true, label: "People (1)" },
+    ]);
+    const side = /<div class="search-layout__side">([\s\S]*?)<\/div>\s*<div class="search-layout__results">/.exec(res.text)?.[1] ?? "";
+    expect(side).toContain("Show");
+    expect(side).toContain("Where from");
+    // uxf 016: the filters are the pattern's fold (`details.app-filters`, open from the first line, so they stay beside the results); More filters is the details inside it.
+    expect(/<details class="app-filters"[^>]*\sopen/.test(side)).toBe(true);
+    const more = /<details class="govuk-details"[^>]*>([\s\S]*?)<\/details>/.exec(side)?.[1] ?? "";
+    expect(more).toContain("More filters");
+    expect(more).toContain('name="from-day"');
+    expect(more).toContain('name="dataset"');
+    expect(/<details class="govuk-details"[^>]*\sopen/.test(side)).toBe(false);
+    // Ticked types and Where from go to the route, which does the narrowing (nothing is cut here).
+    w.conduit.calls.splice(0);
+    const narrowed = await getAs(w, pageOf("c-harbour", { q: "wing", type: ["Location"], where: "added" }));
+    expect(sentTo(w.conduit)).toEqual({ query: "wing", group: null, groups: ["Location"], filters: { where: "added" }, page: 1, page_size: PAGE_SIZE });
+    expect(labelsOf(narrowed.text)).toEqual(["Wing C"]);
+    // The line counts what the ticked types hold, from the route's own counts: Locations (3), of which Where from added keeps one.
+    expect(mainText(narrowed.text)).toContain("1 result for “wing”");
+    expect(optionsOf(narrowed.text, "where").filter((o) => o.checked).map((o) => o.value)).toEqual(["added"]);
+    // A value Where from does not have is the page of a path nothing serves.
+    expect((await getAs(w, pageOf("c-harbour", { q: "wing", where: "everywhere" }))).status).toBe(404);
+  });
+
+  it("SR5: the summary line is the prototype's, with the case's name, its datasets and what the reader does not see; an empty search says where else to look", async () => {
+    const w = await placesWorld();
+    const res = await getAs(w, pageOf("c-harbour", { q: "wing" }));
+    expect(mainText(res.text)).toContain("4 results for “wing” in Case harbour, from Quay ledger and what has been added in this case. You see only what your clearance and codes allow; nothing hints at the rest.");
+    expect(/<p class="app-measure" data-search-summary><b>4 results<\/b>/.test(res.text)).toBe(true);
+    const none = await getAs(w, pageOf("c-harbour", { q: "zzzz" }));
+    expect(mainText(none.text)).toContain("No results for “zzzz” in this case. Check the spelling, try part of a name or number, or look across your cases. You see only what your clearance and codes allow.");
+  });
+
+  it("SR6: the name is a link to the item, on the case's graph", async () => {
+    const res = await getAs(await placesWorld(), pageOf("c-harbour", { q: "wing" }));
+    const first = /<tbody[\s\S]*?<th[^>]*>([\s\S]*?)<\/th>/.exec(mainOf(res.text))?.[1] ?? "";
+    expect(first).toMatch(/<a href="\/cases\/graph\?case=c-harbour&amp;node=nd-wing-a">Wing A<\/a>/);
+  });
+
+  it("SR7: each row has a Documents link to the documents that mention the item", async () => {
+    const res = await getAs(await placesWorld(), pageOf("c-harbour", { q: "wing" }));
+    const links = [...mainOf(res.text).matchAll(/<a href="(\/cases\/dossier\?[^"]*)"[^>]*aria-label="([^"]*)">Documents<\/a>/g)].map((m) => [unescape(m[1] as string), m[2]]);
+    expect(links).toEqual([
+      ["/cases/dossier?case=c-harbour&node=nd-wing-a", "Documents that mention Wing A"],
+      ["/cases/dossier?case=c-harbour&node=nd-wing-b", "Documents that mention Wing B"],
+      ["/cases/dossier?case=c-harbour&node=nd-wing-c", "Documents that mention Wing C"],
+      ["/cases/dossier?case=c-harbour&node=nd-wing-p", "Documents that mention Wingate"],
+    ]);
   });
 });

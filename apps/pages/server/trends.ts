@@ -5,11 +5,12 @@
  *   GET  /reports/trends?case={case id}[&done=deleted]           the case's saved trends, each a link
  *   GET  /reports/trends?case={case id}&trend={trend id}         one trend's figures: a plain SVG chart and the table of the same figures
  *   GET  /reports/trends?case={case id}&trend={trend id}&delete=1  Delete's confirmation (Q1 (a))
- *   POST /reports/trends?case={case id}                          action=delete (`DELETE …/trends/{id}`) or action=add (`POST …/packs/{pack}/items`)
+ *   POST /reports/trends?case={case id}                          action=delete (`DELETE …/trends/{id}`) or action=cite (FC7, R98: `POST …/results`, then
+ *                                                                `POST …/dossiers/{d}/results`)
  *
  * Its own row, `reports-trends` (one id is one page), whose route stays empty until GR4d2 (building a trend) makes the function whole.
  * Every read is as the person (`conduit.ts`) and the page adds no access rule (decision 5): the list and the figures ask `run_analysis` and
- * a Viewer's level, and any refusal of them is the unknown path's page, with none of the Conduit's words. Delete and Add to pack are drawn
+ * a Viewer's level, and any refusal of them is the unknown path's page, with none of the Conduit's words. Delete and Cite in a dossier are drawn
  * by `/v1/me/rights` (`run_analysis`, `record_assessment`: Q2 (a)), not a gate: each route asks its own right and an Editor's level, and its
  * 403 for the level is the page's own sentence. A trend past the analytics' bounds (409 `limit_exceeded`) is said in words with the limit,
  * with no chart and no table (rule 2). The Reports places' navigation (GR3c) is drawn above.
@@ -24,9 +25,10 @@ import type { PageModule } from "./pages.js";
 import { identifier } from "./plainName.js";
 import type { Place } from "./views/alertMonitoringWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
-import { placesFor, rightsOf } from "./views/reportsNav.js";
+import { RIGHT_HELP, placesFor, rightsOf } from "./views/reportsNav.js";
+import { RIGHT_NEEDED_WORDS, rightNeeded, rightRequired } from "./views/rightNeededWords.js";
 import { refusalWords } from "./views/studioWords.js";
-import { BUILD_WORDS, TRENDS_WORDS, readFigures, readLimit, readOptions, readPacks, readSaved } from "./views/trendsWords.js";
+import { BUILD_WORDS, TRENDS_WORDS, readDossiers, readFigures, readLimit, readOptions, readSaved } from "./views/trendsWords.js";
 import type { TrendOptionsView } from "./views/trendsWords.js";
 
 interface Settings {
@@ -43,6 +45,18 @@ function draw(res: Response, status: number, view: Record<string, unknown>): voi
 }
 
 const notFound = (res: Response): void => void res.status(404).render("error", { ...NOT_FOUND });
+
+/**
+ * A refusal for want of a right, said with the right named and to ask an administrator (0.7.5 batch 4, REQ-044): every trend route asks
+ * `run_analysis`, and adding to a pack `record_assessment`, in its decorator before the case (`services/api/app.py`), so the refusal is true
+ * of the person whatever the case and says nothing of a case or a trend (rule 3).
+ */
+function refusedForTheRight(res: Response, reply: Reply): boolean {
+  const right = rightRequired(reply.status, reply.json);
+  if (right === undefined) return false;
+  res.status(403).render("trends", { title: RIGHT_NEEDED_WORDS.title, page: "trends", words: TRENDS_WORDS, build: BUILD_WORDS, view: { kind: "right", title: RIGHT_NEEDED_WORDS.title, needed: rightNeeded(right, right === "run_analysis" ? TRENDS_WORDS.rightDoing : TRENDS_WORDS.addDoing, RIGHT_HELP) } });
+  return true;
+}
 const unreadable = (res: Response, status = 502): void => draw(res, status, { kind: "unreadable" });
 
 async function ask(conduit: Conduit, call: Call): Promise<Reply | undefined> {
@@ -74,11 +88,19 @@ async function needed(conduit: Conduit, res: Response, path: string): Promise<Re
   const reply = await ask(conduit, { path });
   if (reply === undefined || reply.status >= 500) return void unreadable(res);
   if (reply.status === 401) return void draw(res, 401, { kind: "ended", ended: refusalWords(401, undefined, "") });
+  if (refusedForTheRight(res, reply)) return undefined;
   if (reply.status >= 400 && reply.status !== 409) return void notFound(res);
   return reply;
 }
 
-async function rightsAndPlaces(req: Request, conduit: Conduit, caseId: string): Promise<{ rights: ReadonlySet<string> | undefined; places: Place[] }> {
+/** Whether the person holds the Editor level (or Author) on the case, from their own case list (as `sitePlans.ts` asks it). */
+async function isEditorOf(conduit: Conduit, caseId: string): Promise<boolean> {
+  const listed = await ask(conduit, { path: v1("investigations") });
+  if (listed?.status !== 200 || !Array.isArray(listed.json)) return false;
+  return (listed.json as Record<string, unknown>[]).some((row) => row["id"] === caseId && (row["level"] === "editor" || row["level"] === "author"));
+}
+
+async function rightsAndPlaces(req: Request, conduit: Conduit, caseId: string): Promise<{ rights: ReadonlySet<string> | undefined; places: Place }> {
   const reply = await ask(conduit, { path: v1("me", "rights") });
   const rights = reply?.status === 200 ? rightsOf(reply.json) : undefined;
   return { rights, places: placesFor(servedPaths(req), rights, caseId, "trends") };
@@ -99,7 +121,8 @@ async function listGet(req: Request, res: Response, conduit: Conduit, caseId: st
   });
 }
 
-/** One trend: the list (its title, and whether it is outside the case's domains), then its figures, then the packs for Add to pack. */
+/** One trend: the list (its title, and whether it is outside the case's domains), then its figures, then the case's dossiers for Cite in a
+ * dossier (FC7, R98: Add to pack is gone). */
 async function trendGet(req: Request, res: Response, conduit: Conduit, caseId: string, trendId: string, status = 200, more: Record<string, unknown> = {}): Promise<void> {
   const listed = await needed(conduit, res, v1("investigations", caseId, "trends"));
   if (listed === undefined) return;
@@ -118,19 +141,22 @@ async function trendGet(req: Request, res: Response, conduit: Conduit, caseId: s
   const trend = figures.status === 200 ? readFigures(trendId, figures.json) : undefined;
   if (trend === undefined) return unreadable(res);
   if (req.query["delete"] === "1") return draw(res, 200, { kind: "confirm", ...base, title: trend.title, confirm: TRENDS_WORDS.confirmDelete(trend.title) });
-  let packs: { id: string; title: string }[] | undefined;
-  if (rights?.has("record_assessment") === true) {
-    const reply = await ask(conduit, { path: v1("investigations", caseId, "packs") });
-    packs = reply?.status === 200 ? readPacks(reply.json) : undefined;
+  // The F2/C4 review's S3: Delete and Cite are offered as the routes allow them, to an Editor (or Author) of the case who holds
+  // the right, never by the right alone (a Viewer may hold `run_analysis` and `record_assessment`).
+  const editor = await isEditorOf(conduit, caseId);
+  let dossiers: { id: string; title: string }[] | undefined;
+  if (editor && rights?.has("record_assessment") === true) {
+    const reply = await ask(conduit, { path: v1("investigations", caseId, "dossiers") });
+    dossiers = reply?.status === 200 ? readDossiers(reply.json) : undefined;
   }
   draw(res, status, {
     kind: "trend",
     ...base,
     trend,
-    canDelete: rights?.has("run_analysis") === true,
+    canDelete: editor && rights?.has("run_analysis") === true,
     deleteHref: trendHref(caseId, trendId, "&delete=1"),
-    packs: packs?.map((p, n) => ({ ...p, checked: n === 0 })),
-    packsHref: `/packs?case=${encodeURIComponent(caseId)}`,
+    dossiers: dossiers?.map((d, n) => ({ ...d, checked: n === 0 })),
+    dossiersHref: `/cases/dossiers?case=${encodeURIComponent(caseId)}`,
   });
 }
 
@@ -200,30 +226,47 @@ function offeredOf(build: Build, options: TrendOptionsView): { numbers: string[]
   return { numbers, groups, filterFields: shared("category") };
 }
 
-function stepOneErrors(build: Build): string[] {
+/** A problem of the builder and the field it is about, by that field's id (0.7.5 batch 4, REQ-008: in the summary, linked to the field,
+ * and said at the field). */
+interface BuildError {
+  field: string;
+  text: string;
+}
+
+function stepOneErrors(build: Build): BuildError[] {
   const E = BUILD_WORDS.errors;
-  const errors: string[] = [];
-  if (build.title === "") errors.push(E.title);
-  else if (build.title.length > 120) errors.push(E.titleLong);
-  if (build.source !== "events" && build.source !== "alerts") errors.push(E.source);
-  if (build.source === "events" && build.types.length === 0) errors.push(E.types);
-  if (build.types.length > 12) errors.push(E.typesMany);
+  const errors: BuildError[] = [];
+  if (build.title === "") errors.push({ field: "trend-title", text: E.title });
+  else if (build.title.length > 120) errors.push({ field: "trend-title", text: E.titleLong });
+  if (build.source !== "events" && build.source !== "alerts") errors.push({ field: "source", text: E.source });
+  if (build.source === "events" && build.types.length === 0) errors.push({ field: "types", text: E.types });
+  if (build.types.length > 12) errors.push({ field: "types", text: E.typesMany });
   return errors;
 }
 
-function stepTwoErrors(build: Build, offered: ReturnType<typeof offeredOf>): string[] {
+/** The row (1 to five) of the first filter that `bad` finds, as its field's id. */
+const filterRow = (build: Build, prefix: string, bad: (f: Build["filters"][number]) => boolean): string => `${prefix}-${Math.max(0, build.filters.findIndex(bad)) + 1}`;
+
+function stepTwoErrors(build: Build, offered: ReturnType<typeof offeredOf>): BuildError[] {
   const E = BUILD_WORDS.errors;
   const errors = stepOneErrors(build);
-  if (!/^[0-9]{1,3}$/.test(build.weeks) || Number(build.weeks) < 1 || Number(build.weeks) > 104) errors.push(E.weeks);
-  if (build.measure !== "count" && !(build.measure === "sum" && build.source === "events")) errors.push(E.measure);
-  if (build.measure === "sum" && !offered.numbers.includes(build.measureField)) errors.push(E.measureField);
-  if (build.groupBy !== "" && !offered.groups.includes(build.groupBy)) errors.push(E.groupBy);
-  if (build.interval !== "week" && build.interval !== "month") errors.push(E.measure);
-  if (build.filters.length > FILTER_ROWS) errors.push(E.filtersMany);
-  if (build.filters.some((f) => !offered.filterFields.includes(f.field))) errors.push(E.filterField);
-  if (build.filters.some((f) => f.value.trim() === "")) errors.push(E.filterValue);
-  if (build.filters.some((f) => f.value.length > 200)) errors.push(E.filterLong);
-  return [...new Set(errors)];
+  if (!/^[0-9]{1,3}$/.test(build.weeks) || Number(build.weeks) < 1 || Number(build.weeks) > 104) errors.push({ field: "trend-weeks", text: E.weeks });
+  if (build.measure !== "count" && !(build.measure === "sum" && build.source === "events")) errors.push({ field: "measure", text: E.measure });
+  if (build.measure === "sum" && !offered.numbers.includes(build.measureField)) errors.push({ field: "measure-field", text: E.measureField });
+  if (build.groupBy !== "" && !offered.groups.includes(build.groupBy)) errors.push({ field: "group-by", text: E.groupBy });
+  if (build.interval !== "week" && build.interval !== "month") errors.push({ field: "interval", text: E.measure });
+  if (build.filters.length > FILTER_ROWS) errors.push({ field: "filter-field-1", text: E.filtersMany });
+  if (build.filters.some((f) => !offered.filterFields.includes(f.field))) errors.push({ field: filterRow(build, "filter-field", (f) => !offered.filterFields.includes(f.field)), text: E.filterField });
+  if (build.filters.some((f) => f.value.trim() === "")) errors.push({ field: filterRow(build, "filter-value", (f) => f.value.trim() === ""), text: E.filterValue });
+  if (build.filters.some((f) => f.value.length > 200)) errors.push({ field: filterRow(build, "filter-value", (f) => f.value.length > 200), text: E.filterLong });
+  return errors.filter((e, i) => errors.findIndex((o) => o.field === e.field && o.text === e.text) === i);
+}
+
+/** The view's summary (each problem linked to its field) and each field's own message (the first said of it). */
+function errorsView(errors: BuildError[]): { errors: { text: string; href?: string }[]; errorAt: Record<string, string> } {
+  const errorAt: Record<string, string> = {};
+  for (const e of errors) if (e.field !== "") errorAt[e.field] ??= e.text;
+  return { errors: errors.map((e) => (e.field === "" ? { text: e.text } : { text: e.text, href: `#${e.field}` })), errorAt };
 }
 
 /** The `TrendDefinitionInput` the form describes, every field in the schema's own names. */
@@ -287,7 +330,7 @@ async function builderGet(req: Request, res: Response, conduit: Conduit, caseId:
   const build = buildOf(req.query);
   if (req.query["next"] !== "1") return drawBuild(res, 200, caseId, 1, build, options);
   const errors = stepOneErrors(build);
-  if (errors.length > 0) return drawBuild(res, 400, caseId, 1, build, options, { errors });
+  if (errors.length > 0) return drawBuild(res, 400, caseId, 1, build, options, errorsView(errors));
   drawBuild(res, 200, caseId, 2, build, options);
 }
 
@@ -305,7 +348,7 @@ async function builderPost(req: Request, res: Response, caseId: string, action: 
   if (options === undefined) return;
   const build = buildOf(req.body);
   const errors = stepTwoErrors(build, offeredOf(build, options));
-  if (errors.length > 0) return drawBuild(res, 400, caseId, 2, build, options, { errors });
+  if (errors.length > 0) return drawBuild(res, 400, caseId, 2, build, options, errorsView(errors));
   const sent = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "trends", ...(action === "preview" ? ["preview"] : [])), json: definitionOf(build) });
   if (sent === undefined || sent.status >= 500) return unreadable(res);
   if (sent.status === 401) return draw(res, 401, { kind: "ended", ended: refusalWords(401, undefined, "") });
@@ -324,7 +367,12 @@ async function builderPost(req: Request, res: Response, caseId: string, action: 
     if (limit === undefined) return unreadable(res);
     return drawBuild(res, 409, caseId, 2, build, options, { limit: TRENDS_WORDS.limit(build.title, limit.kind, limit.wouldBe, limit.cap), limitWay: BUILD_WORDS.limitWay });
   }
-  if (sent.status === 422 && body["error"] === "trend_refused") return drawBuild(res, 422, caseId, 2, build, options, { errors: [refusedWords(body["detail"], build, options)] });
+  // The route's refusal of what is counted is about the trend as a whole (the event types chosen at the first step, which this step
+  // carries hidden): in the summary, linked to no field, as no field here could say it.
+  if (sent.status === 422 && body["error"] === "trend_refused") {
+    return drawBuild(res, 422, caseId, 2, build, options, errorsView([{ field: "", text: refusedWords(body["detail"], build, options) }]));
+  }
+  if (refusedForTheRight(res, sent)) return;
   const detail = body["detail"];
   const rightRefused = typeof detail === "object" && detail !== null && (detail as Record<string, unknown>)["error"] === "right_required";
   if (action === "save" && sent.status === 403 && !rightRefused) return draw(res, 403, { kind: "level", toList: listHref(caseId), level: BUILD_WORDS.level });
@@ -355,21 +403,38 @@ async function trendsPost(req: Request, res: Response): Promise<void> {
   const action = fieldOf(req.body, "action");
   if (caseId !== undefined && (action === "preview" || action === "save")) return builderPost(req, res, caseId, action);
   const trendId = identifier(fieldOf(req.body, "trend"));
-  const packId = action === "add" ? identifier(fieldOf(req.body, "pack")) : undefined;
-  if (caseId === undefined || trendId === undefined || (action !== "delete" && action !== "add") || (action === "add" && packId === undefined)) return notFound(res);
+  // FC7 (R98): Cite in a dossier, in place of Add to pack. The trend is saved as a result, its figures counted by the Conduit as the
+  // person (`POST …/results`), and that result cited in the chosen dossier (`POST …/dossiers/{d}/results`). Two calls, in that order: a
+  // save that is not cited stays a saved result of the case, which the Dossiers page lists; nothing is lost.
+  const dossierId = action === "cite" ? identifier(fieldOf(req.body, "dossier")) : undefined;
+  const side = fieldOf(req.body, "side");
+  if (caseId === undefined || trendId === undefined || (action !== "delete" && action !== "cite")) return notFound(res);
+  if (action === "cite" && (dossierId === undefined || (side !== "for" && side !== "against"))) return notFound(res);
   const conduit = await open(req, res);
   if (conduit === undefined) return;
-  const sent =
+  let sent =
     action === "delete"
       ? await ask(conduit, { method: "DELETE", path: v1("investigations", caseId, "trends", trendId) })
-      : await ask(conduit, { method: "POST", path: v1("investigations", caseId, "packs", packId as string, "items"), json: { kind: "trend", trend_id: trendId } });
+      : await ask(conduit, { method: "POST", path: v1("investigations", caseId, "results"), json: { kind: "trend", trend_id: trendId } });
+  if (action === "cite" && sent !== undefined && sent.status === 201) {
+    const resultId = typeof sent.json === "object" && sent.json !== null ? (sent.json as Record<string, unknown>)["id"] : undefined;
+    if (typeof resultId !== "string") return unreadable(res);
+    sent = await ask(conduit, {
+      method: "POST",
+      path: v1("investigations", caseId, "dossiers", dossierId as string, "results"),
+      json: { result_id: resultId, side, comment: "" },
+    });
+    if (sent !== undefined && sent.status === 201) {
+      req.session.dossiersDone = { caseId, done: "resultCited" };
+      return res.redirect(303, `/cases/dossiers?case=${encodeURIComponent(caseId)}&dossier=${encodeURIComponent(dossierId as string)}`);
+    }
+  }
   if (sent === undefined || sent.status >= 500) return unreadable(res);
   if (sent.status === 401) return draw(res, 401, { kind: "ended", ended: refusalWords(401, undefined, "") });
   if (action === "delete" && sent.status === 204) return res.redirect(303, listHref(caseId, "&done=deleted"));
-  if (action === "add" && (sent.status === 200 || sent.status === 201)) {
-    return res.redirect(303, `/packs?case=${encodeURIComponent(caseId)}&pack=${encodeURIComponent(packId as string)}`);
-  }
-  // A right not held is the unknown path's page; the level not enough (the case's own 403, which names no right) the page's sentence.
+  // A right not held is said with the right named (0.7.5 batch 4, REQ-044); the level not enough (the case's own 403, which names no
+  // right) the page's sentence.
+  if (refusedForTheRight(res, sent)) return;
   const detail = typeof sent.json === "object" && sent.json !== null ? (sent.json as Record<string, unknown>)["detail"] : undefined;
   const rightRefused = typeof detail === "object" && detail !== null && (detail as Record<string, unknown>)["error"] === "right_required";
   if (sent.status === 403 && !rightRefused) return draw(res, 403, { kind: "level", toList: listHref(caseId), level: action === "delete" ? TRENDS_WORDS.levelDelete : TRENDS_WORDS.levelAdd });

@@ -87,6 +87,7 @@ from .dataset_scope import reach_clause
 from .hotlists import BOOTSTRAP_SQL as _HOTLISTS_BOOTSTRAP_SQL
 from .hotlists import take_bootstrap_lock
 from .schedule_notices import NOTICE_RULE_PREFIX
+from .typology_rules import private_rule_sql
 
 DisclosurePolicy = Literal["strict", "notify"]
 
@@ -304,6 +305,29 @@ _AUDIENCE_SQL = (
 )
 
 
+#: The audit action of the start step that moves a private rule's old alerts to its owner
+#: (`AlertStore.move_private_rule_alerts_to_owner`).
+PRIVATE_RULE_ALERTS_MOVED = "private_rule_alerts_moved_to_owner"
+#: Who writes that entry: the platform itself, naming no case, so Admin › Audit shows it to no unit
+#: (`audit.recorded_unit`: `system:system`), and the private rule's id reaches no one's reading.
+_START_STEP = Principal(id="conduit-start", clearance="", org_unit="system")
+#: Report 1843 (the owner's ruling, option (a); rule 3): each alert a private rule
+#: (`private_rule_sql`; Report 1843's case is one private by its `just_me` column) raised as the
+#: case's before R's fix (`87fa3b6d0`), rewritten as the fixed writer writes a new one
+#: (`sentence_rules.sentence_alert_fields`): `monitor:sentence:<rule>`, no typology, no team,
+#: routed to no team, its owner's; its severity as the queue read it. Every unqualified name
+#: below is the alert row's: the rules' table is read only in subqueries (both have `status`).
+_MOVE_PRIVATE_RULE_ALERTS_SQL = (
+    "UPDATE alerts SET rule_id = 'monitor:sentence:' || substr(rule_id, 10), "
+    "owner_id = (SELECT r.owner_id FROM typology_rules r "
+    "WHERE 'typology:' || r.id = alerts.rule_id), "
+    f"severity = {_SEVERITY_SQL}, typology = NULL, team = NULL, routed_team = NULL "
+    "WHERE rule_id IN (SELECT 'typology:' || r.id FROM typology_rules r "
+    f"WHERE {private_rule_sql('r')}) "
+    "RETURNING id, substr(rule_id, 18) AS rule, alert_node_id"
+)
+
+
 def reader_teams(principal: Principal) -> list[str]:
     """The teams the reader is in on this request: each custom role (`role:<id>`) their token
     carries (ADR-145 Amendment 5 point 5), read from the principal every time and never kept, so
@@ -328,6 +352,11 @@ def _routed_sql(teams: str, authored: str) -> str:
 AnswersFor = Callable[[Principal], Awaitable[Sequence[str]]]
 #: ADR-146 decision 2: the queue's filters (*Older than N days* is a number beside them).
 QueueShow = Literal["mine", "team", "unassigned", "all"]
+
+
+#: A watch's alert in the case it is filed under (the owner, 13 December 2026), or in any when it
+#: has none.
+_IN_ITS_CASE = "(investigation_id = {case} OR investigation_id IS NULL)"
 
 
 def queue_scope(
@@ -368,8 +397,13 @@ def queue_scope(
         f"OR (rule_id LIKE 'analyst:dataset:%' AND (investigation_id = {case} "
         f"OR dataset_id = ANY({datasets}::text[]))) "
         f"OR (rule_id LIKE 'drawn_watch:%' AND investigation_id = {case} AND owner_id = {me}) "
-        f"OR ({watch} AND owner_id = {me}) "
-        f"OR ({watch} AND team = {unit} AND {_SHARED_SQL})){reach}"
+        # The owner, 13 December 2026: a hotlist's or monitor's alert is filed under its case and
+        # read in that case alone, by its owner or, shared, their team; never through another case.
+        # One with no case at all (a watch made outside any case whose dataset has no home case)
+        # is read as before, by its owner wherever they are.
+        f"OR ({watch} AND {_IN_ITS_CASE.format(case=case)} AND owner_id = {me}) "
+        f"OR ({watch} AND {_IN_ITS_CASE.format(case=case)} AND team = {unit} AND {_SHARED_SQL})"
+        f"){reach}"
     )
     return sql, [
         investigation_id,
@@ -754,6 +788,42 @@ class AlertStore:
     async def close(self) -> None:
         await self._lock_pool.close()
         await self._pool.close()
+
+    async def move_private_rule_alerts_to_owner(self, audit: AuditWriter) -> dict[str, list[str]]:
+        """Report 1843, option (a) (rule 3, existing data): the alerts a rule private by its
+        `just_me` column raised as its case's before R's fix (`87fa3b6d0`) are moved to its owner
+        alone, as the fixed writer writes a new one (`_MOVE_PRIVATE_RULE_ALERTS_SQL`), so no other
+        member of the case reads them. Run by the Conduit at every start, before the alert facts are
+        published again, so the trends count them as moved. Each rule's alerts and its one audit
+        entry (the rule's id and the alerts' ids, nothing else) commit together, under the start-up
+        lock, so replicas starting together take turns. A second start finds nothing to move and
+        writes nothing, no entry either (as `DossierStore.fold_judgements`). Returns the alerts
+        moved, by rule."""
+        moved: dict[str, list[str]] = {}
+        async with self._pool.acquire() as conn, conn.transaction():
+            await take_bootstrap_lock(conn)
+            if await conn.fetchval("SELECT to_regclass('typology_rules')") is None:
+                return moved
+            rows = await conn.fetch(_MOVE_PRIVATE_RULE_ALERTS_SQL)
+            for row in rows:
+                moved.setdefault(row["rule"], []).append(row["id"])
+            for rule_id, alert_ids in sorted(moved.items()):
+                await audit.record(
+                    principal=_START_STEP,
+                    action=PRIVATE_RULE_ALERTS_MOVED,
+                    resolved_query={"rule_id": rule_id, "alert_ids": sorted(alert_ids)},
+                    result_cardinality=len(alert_ids),
+                    conn=conn,
+                )
+        with_nodes = sorted(row["id"] for row in rows if row["alert_node_id"] is not None)
+        if with_nodes:
+            # Not expected: a column-private rule has written no `Alert` node since 10 November
+            # (`sentence_rules.writes_no_alert_node`). Said, by id alone; the graph is not touched.
+            _log.warning("moved alerts that carry an Alert node in the graph: %s", with_nodes)
+        if moved:
+            _log.info("moved %d old alerts of %d private rules to their owners",
+                      sum(map(len, moved.values())), len(moved))  # fmt: skip
+        return moved
 
     async def publish_facts(self, alert_ids: Sequence[str]) -> None:
         """Keeps these alerts, as they now are, for alert trends. A failure is logged, not raised:
@@ -2538,6 +2608,7 @@ async def record_match(
     investigation_id: str | None = None,
     dataset_id: str | None = None,
     team: str | None = None,
+    severity: AlertSeverity | None = None,
 ) -> Alert | None:
     """The disclosure mechanism itself — `06_DECISIONS.md` ADR-038. `triggering_node_ids` is
     whatever node(s) the match is actually about (a hotlisted identifier's own node, a saved
@@ -2578,6 +2649,9 @@ async def record_match(
             created_at=datetime.now(UTC),
             dataset_id=dataset_id,
             team=team,
+            # Stored as raised (the owner, 13 December 2026): a hotlist's alert carries its kind's
+            # default, so every read of the row, not only the queue's query, has its severity.
+            severity=severity,
         )
         await alert_store.save(alert, handlings=rests_on)
         return alert

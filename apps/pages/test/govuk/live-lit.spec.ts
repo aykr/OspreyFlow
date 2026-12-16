@@ -1,5 +1,5 @@
 // What is lit on the live graph, from the timeline's window (slice GG3h; scenario GW112 to GW118): the page opened with `&from=…&to=…`
-// asks one first-seen read for the case and the window, as the person, and draws quiet what no lit link touches; Select what is lit
+// asks one first-seen read for the case and the window, as the person, and draws quiet what no lit link touches; Select what is shown
 // replaces the selection with the lit items the store holds, Undo gives the earlier one back once, a late answer is dropped and said.
 // Against the real page service and forwarder, the fixture stream and the expansion fixture's first-seen route, which refuses as the
 // route does and answers the links first seen in the window. Synthetic throughout (rule 9).
@@ -60,7 +60,7 @@ function run(body: (page: Page, server: LiveServer) => Promise<void>, path = WIN
 }
 
 async function pressSelectLit(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Select what is lit" }).focus();
+  await page.getByRole("button", { name: "Select what is shown" }).focus();
   await page.keyboard.press("Enter");
 }
 
@@ -74,17 +74,18 @@ test.describe("what is lit on the live graph", () => {
     await expect(page.locator("#live-graph-lit")).toHaveText("Lit: first seen from 3 March 2026 to 9 March 2026.");
   }));
 
-  test("GW113: Select what is lit selects the lit items the graph holds, never the answer's own; Save as a view sends exactly those", run(async (page, server) => {
+  test("GW113: Select what is shown selects the lit items the graph holds, never the answer's own; Remove from the case sends exactly those (FC1, R96)", run(async (page, server) => {
     await expect(canvasOf(page)).toHaveAttribute("data-lit-items", "3");
     await pressSelectLit(page);
     await expect(selected(page)).toHaveText("3 selected");
-    await page.locator("#live-graph-selection").getByRole("button", { name: "Save as a view" }).focus();
+    await page.locator("#live-graph-selection").getByRole("button", { name: "Remove from the case" }).focus();
     await page.keyboard.press("Enter");
-    await page.keyboard.press("Enter");
-    await expect(page.locator("#live-graph-save-status")).toContainText("Saved as a view");
-    const saved = server.caseCalls.filter((c) => c.method === "POST" && c.url.endsWith("/views")).map((c) => (JSON.parse(c.body) as { node_ids: string[] }).node_ids);
-    expect(saved).toEqual([[`${ID}s`, `${ID}o1`, `${ID}o2`]]);
-    expect(JSON.stringify(saved)).not.toContain("ghost");
+    const deletes = () => server.writes.filter((w) => w.method === "DELETE" && w.path.endsWith("/nodes"));
+    await expect.poll(() => deletes().length).toBe(1);
+    const removed = deletes().map((w) => (w.body as { node_ids: string[] }).node_ids);
+    expect(removed).toEqual([[`${ID}s`, `${ID}o1`, `${ID}o2`]]);
+    expect(JSON.stringify(removed)).not.toContain("ghost");
+    expect([...server.writes.map((w) => w.path), ...server.caseCalls.filter((c) => c.method === "POST").map((c) => c.url)].filter((path) => path.includes("/views"))).toEqual([]);
   }));
 
   test("GW114: Undo gives the earlier selection back, once; a second Undo is not offered", run(async (page) => {
@@ -92,7 +93,10 @@ test.describe("what is lit on the live graph", () => {
     await expect(selected(page)).toHaveText("1 selected");
     await pressSelectLit(page);
     await expect(selected(page)).toHaveText("3 selected");
+    // 0.7.5 N2: Undo is in the selection bar's More, a native disclosure opened by Enter on its summary.
     const undo = page.locator("#live-graph-selection").getByRole("button", { name: "Undo select what is lit" });
+    await page.locator("#live-graph-selection summary", { hasText: "More" }).focus();
+    await page.keyboard.press("Enter");
     await undo.focus();
     await page.keyboard.press("Enter");
     await expect(selected(page)).toHaveText("1 selected");
@@ -127,16 +131,23 @@ test.describe("what is lit on the live graph", () => {
     `/cases/graph?case=${CASE}&from=2026-01-01&to=2026-01-02`,
   ));
 
-  test("GW117: a window not two plain dates, both or neither, is the one 404 and opens nothing; no internal id is said", async ({ page }) => {
+  // Batch 8 (R50 D): the window is typed on the graph page itself now, so a wrong one is said at its field (a 400, REQ-008) and lights
+  // nothing; an address that names a date twice is still malformed, the one 404, and opens nothing.
+  test("GW117: a window not two plain dates, both or neither, is said at its field and lights nothing; a date named twice is the one 404; no internal id is said", async ({ page }) => {
     await withLive(
       assets,
       async (server) => {
         await page.goto(`${server.base}/session/sign-in`);
-        for (const query of ["&from=2026-03-03", "&from=2026-03-09&to=2026-03-03", "&from=3%20March&to=2026-03-09", "&from=2026-03-03&from=2026-03-04&to=2026-03-09"]) {
+        for (const query of ["&from=2026-03-03", "&from=2026-03-09&to=2026-03-03", "&from=3%20March&to=2026-03-09"]) {
           const answer = await page.goto(`${server.base}/cases/graph?case=${CASE}${query}`);
-          expect(answer?.status(), query).toBe(404);
+          expect(answer?.status(), query).toBe(400);
+          await expect(page.locator(".govuk-error-summary a"), query).toHaveAttribute("href", /^#graph-timeline-(from|to)$/);
+          await expect(page.locator("#live-graph-lit"), query).toBeHidden();
         }
-        expect(server.streams).toHaveLength(0);
+        const streamsBefore = server.streams.length;
+        const twice = await page.goto(`${server.base}/cases/graph?case=${CASE}&from=2026-03-03&from=2026-03-04&to=2026-03-09`);
+        expect(twice?.status()).toBe(404);
+        expect(server.streams).toHaveLength(streamsBefore);
         await page.goto(`${server.base}${WINDOW}`);
         await expect(page.locator(READY)).toHaveCount(1);
         for (const box of ["#live-graph-lit", "#live-graph-notice", "#live-graph-announce"]) expect(await page.locator(box).innerText()).not.toContain(ID);
@@ -146,7 +157,7 @@ test.describe("what is lit on the live graph", () => {
   });
 
   test("GW118: the three ids are offered on the page, and none is still listed as not offered", () => {
-    expect([...LIT_LIVE_ACTIONS]).toEqual(["select-what-is-lit-then-save-as-a-view-by-keyboard", "undo-select-what-is-lit-by-keyboard", "undo-select-what-is-lit-from-the-selections-menu"]);
+    expect([...LIT_LIVE_ACTIONS]).toEqual(["select-what-is-lit-then-remove-from-the-case-by-keyboard", "undo-select-what-is-lit-by-keyboard", "undo-select-what-is-lit-from-the-selections-menu"]);
     for (const id of LIT_LIVE_ACTIONS) {
       expect(CANVAS_ACTIONS).toContain(id);
       expect(OFFERED_LIVE_ACTIONS).toContain(id);

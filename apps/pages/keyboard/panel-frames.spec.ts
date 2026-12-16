@@ -1,6 +1,6 @@
 // The pages' panel frame, mounted on a page, by keyboard alone (slice PL8b; `CLAUDE.md` rule 13; ADR-152 decisions 3, 7 and 8;
 // spec/02_GLASS_FRONTEND.md, "The ten panel actions"). One case per id of `PANEL_FRAME_ACTIONS` with scripts and one with
-// scripts switched off, in each of the two trees, then the frame-scroll case (the owner's ruling of 24 November 2026) and the
+// scripts switched off, in the GOV.UK tree (the one tree since 0.7.5, slice D4), then the frame-scroll case (the owner's ruling of 24 November 2026) and the
 // cases the brief's answers name: a page with no frame, a page that passes no timeline and no Details, and a browser whose
 // shared storage names panels the Glass does not know.
 //
@@ -109,7 +109,7 @@ const fixturePage = (id: string, path: string, view: string, frame?: unknown): P
   id,
   path,
   methods: ["GET"],
-  trees: ["default", "govuk"],
+  trees: ["govuk"],
   handler: (_req, res) => {
     res.render(view, { frame });
   },
@@ -124,7 +124,7 @@ const FIXTURE_PAGES: readonly PageModule[] = [
 
 // ------------------------------------------------------------------------------------------------------------- the server
 
-const TREES: readonly PagesTree[] = ["default", "govuk"];
+const TREES: readonly PagesTree[] = ["govuk"];
 const servers = new Map<PagesTree, { base: string; stop(): Promise<void> }>();
 let scratch = "";
 
@@ -216,8 +216,11 @@ const slot = (page: Page, id: string) => page.locator(`[data-panel-slot="${id}"]
 const body = (page: Page, id: string) => page.locator(`[data-panel-body="${id}"]`);
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const sash = (page: Page, name: string) => page.getByRole("separator", { name, exact: true });
-/** A panel's *Arrange* menu: a native `details`, so its summary is the control. */
-const arrange = (page: Page, lower: string) => page.locator(`summary[aria-label="Arrange the ${lower}"]`);
+/** The column's one *Arrange* menu (0.7.5 P5): a native `details`, so its summary is the control; it holds every panel's moves. The summary
+ * reads "Arrange", as the prototype's panels do (`prototype_0606/INVENTORY.md`: "a: Arrange"), and its accessible name is "Arrange the
+ * column" (`data-label-arrange` and `data-name-arrange` in `tree-govuk/panel-frame.njk`; `live-frame.test.ts` holds the pair), so it is found by
+ * that name, as the other specs find it. Looking for "Arrange the column" as visible text never matched since P5. */
+const arrange = (page: Page) => page.locator("summary[aria-label='Arrange the column']");
 
 const slotOrder = (page: Page) => page.locator("[data-panel-slot]").evaluateAll((els) => els.map((el) => el.getAttribute("data-panel-slot")));
 
@@ -298,7 +301,7 @@ function covered(tree: PagesTree, scripts: "on" | "off", id: (typeof PANEL_FRAME
   registerCovered(`PANEL_FRAME_ACTIONS (${tree} tree, scripts ${scripts})`, id);
 }
 
-const BUTTON_CLASS: Record<PagesTree, RegExp> = { default: /(^| )btn( |$)/, govuk: /(^| )govuk-button( |$)/ };
+const BUTTON_CLASS: Record<PagesTree, RegExp> = { govuk: /(^| )govuk-button( |$)/ };
 
 // ------------------------------------------------------------------------------------------------------------ with scripts
 
@@ -333,8 +336,16 @@ for (const tree of TREES) {
       await expect(page.getByLabel("Query", { exact: true })).toHaveValue("person where family_name = Volkov");
       await page.keyboard.press("Enter");
       await expect(side(page)).toHaveAttribute("data-panel-mode", "collapsed");
-      // This tab only: nothing is stored, and a reload opens the panel.
-      expect(await storedKeys(page)).toEqual([]);
+      // ADR-082 Amendment 1 (the owner, 5 December 2026): Hide is remembered in this browser, so a reload opens the panel hidden; Show is
+      // remembered too, and a reload then opens it at its width.
+      expect(await storedKeys(page)).toEqual(["ospreyflow.side-panel-hidden"]);
+      expect(await page.evaluate(() => localStorage.getItem("ospreyflow.side-panel-hidden"))).toBe("true");
+      await page.reload();
+      await expect(side(page)).toHaveAttribute("data-panel-mode", "collapsed");
+      await button(page, "Show the side panel").focus();
+      await page.keyboard.press("Enter");
+      await expect(side(page)).toHaveAttribute("data-panel-mode", "normal");
+      expect(await page.evaluate(() => localStorage.getItem("ospreyflow.side-panel-hidden"))).toBe("false");
       await page.reload();
       await expect(side(page)).toHaveAttribute("data-panel-mode", "normal");
       expect(await widthOf(side(page))).toBe(340);
@@ -403,7 +414,7 @@ for (const tree of TREES) {
       await open(page, tree);
       expect(await slotOrder(page)).toEqual(DEFAULT_ORDER);
       await expect(button(page, "Move up the metrics")).toHaveCount(0); // in the menu, which is shut
-      await press(page, arrange(page, "metrics"));
+      await press(page, arrange(page));
       await expect(button(page, "Move up the metrics")).toBeVisible();
       await press(page, button(page, "Move up the metrics"));
       await expect.poll(() => slotOrder(page)).toEqual(["metrics", "inspector", "query-builder", "connections"]);
@@ -439,11 +450,14 @@ for (const tree of TREES) {
       await expect.poll(() => slotOrder(page)).toEqual(["inspector", "query-builder", "metrics", "connections"]);
       await expect(name).toBeFocused();
       await expect(button(page, "Move up the query builder")).toHaveCount(0);
-      // The header's other control moves it too: the keys belong to the header.
-      await tabTo(page, arrange(page, "query builder"));
+      // The Arrange control is the column's, not a header's: the keys belong to a header, so Alt+Down on it moves nothing.
+      await tabTo(page, arrange(page));
+      await page.keyboard.press("Alt+ArrowDown");
+      expect(await slotOrder(page)).toEqual(["inspector", "query-builder", "metrics", "connections"]);
+      await tabTo(page, name);
       await page.keyboard.press("Alt+ArrowDown");
       await expect.poll(() => slotOrder(page)).toEqual(DEFAULT_ORDER);
-      await expect(arrange(page, "query builder")).toBeFocused();
+      await expect(name).toBeFocused();
       await page.keyboard.press("Alt+ArrowDown");
       await expect.poll(() => slotOrder(page)).toEqual(["inspector", "metrics", "connections", "query-builder"]);
       expect(await stored(page, ORDER_KEY)).toEqual(["inspector", "metrics", "connections", "query-builder"]);
@@ -733,12 +747,16 @@ for (const tree of TREES) {
       expect((await state(body(page, "inspector"))).atEnd, "the panel scrolled to its end").toBe(true);
       expect(await scrolled(), "the page did not move").toBe(0);
 
-      // So does the timeline's.
+      // So does the timeline's. It is brought into the window first: under the frame's bars (G4's frame) it begins below an
+      // 800px window's fold, where a wheel reaches nothing of the frame and scrolls the page. Where the page then stands, the
+      // wheel leaves it.
       await press(page, button(page, "Show the timeline"));
       await top();
+      await timelineBody(page).scrollIntoViewIfNeeded();
+      const standing = await scrolled();
       await wheelOver(timelineBody(page), 40);
       expect((await state(timelineBody(page))).atEnd, "the timeline scrolled to its end").toBe(true);
-      expect(await scrolled(), "the page did not move").toBe(0);
+      expect(await scrolled(), "the page did not move").toBe(standing);
 
       // A part that does not scroll still scrolls the page: a panel with little in it, and the canvas.
       await press(page, button(page, "Metrics"));

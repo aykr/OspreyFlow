@@ -10,9 +10,10 @@
  * never by their id (rule 7), which travels in a radio's value only.
  */
 import { ADMINISTRATION_RIGHTS, ROLES, groupsFor, rightName, rightSays } from "@ospreyflow/glass-shared";
+import { placeNamesOnThePages } from "./adminWords.js";
 
 export const ADMIN_ROLES_WORDS = {
-  title: "Admin: Roles",
+  title: "Admin: Roles and rights",
   intro:
     "A role is a set of rights: what a person may do, never what they may see. Built-in roles are copied, never edited. No role both proposes and approves the same kind of decision, and you cannot give an administration right you do not hold.",
   builtIn: "Built-in roles",
@@ -23,6 +24,11 @@ export const ADMIN_ROLES_WORDS = {
   newRole: "New role",
   preset: (gives: string[]): string => `A preset: gives ${gives.join(", ")} together`,
   copyLink: (label: string): string => `Copy ${label} into a new role`,
+  /** Cowork 019 (p78): a built-in role's copy link says "Copy", the rest said to a screen reader, so the column stays narrow. */
+  copyShort: "Copy",
+  copyRest: (label: string): string => `${label} into a new role`,
+  /** Cowork 019 (p78): a built-in role's rights counted, the list folded under the count (the prototype's roles show short counts). */
+  rightsCount: (n: number): string => `${n} ${n === 1 ? "right" : "rights"}`,
   editLink: (name: string): string => `Edit ${name}`,
   versionsLink: (name: string): string => `Versions of ${name}`,
   version: (n: number): string => `v${n}`,
@@ -245,7 +251,8 @@ export interface Box {
 export function formGroups(catalogue: Catalogue, chosen: readonly string[], giver: ReadonlySet<string>): { label: string; boxes: Box[] }[] {
   const all = [...new Set(catalogue.builtIn.flatMap((r) => r.rights))].sort();
   return groupsFor(all).map((g) => ({
-    label: g.label,
+    // 0.7.5 batch 5: the group's place said by its task name (REQ-050).
+    label: placeNamesOnThePages(g.label),
     boxes: g.rights.map((right) => {
       const may = mayGive(right, giver);
       return { value: right, label: rightName(right), says: rightSays(right), checked: may && chosen.includes(right), withheld: may ? null : ADMIN_ROLES_WORDS.cannotGive(rightName(right)) };

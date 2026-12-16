@@ -31,6 +31,8 @@ export interface EntityTypeLike {
   identifiers?: string[];
   properties?: { name: string; type: string; sensitivity?: string | null }[];
   icon_by_value?: IconByValueRule | null;
+  /** The type's default icon, a glyph's name (`EntityTypeDef.icon`). */
+  icon?: string | null;
 }
 
 /** The browser storage these use: `localStorage`, or nothing where the page has none. */

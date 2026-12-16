@@ -140,7 +140,7 @@ def monitor_matcher(state: Any) -> Callable[[Monitor, Principal], Awaitable[list
         return await match_monitor_guarded(
             monitor, owner, graph=state.graph, monitor_store=state.monitors_store,
             pattern_store=state.patterns_store, alert_store=state.alerts_store, audit=state.audit,
-            valkey=state.valkey, investigation_id=None,
+            valkey=state.valkey, investigation_id=monitor.investigation_id,
         )  # fmt: skip
 
     return match

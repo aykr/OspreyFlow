@@ -86,6 +86,7 @@ from services.ingest.pipeline import (
     SUPPORTED_EXTRACT_LIBRARIES,
     SUPPORTED_EXTRACT_MEDIA,
     SUPPORTED_GEOCODERS,
+    WITHDRAWN_EXTRACT_LIBRARIES,
 )
 from services.ingest.recipe_rules import RecipeRuleError
 from services.ingest.reference_list_import import lists_for_run
@@ -100,7 +101,14 @@ from services.ingest.watermark import RefreshRead
 
 from conduit_common.identity import new_node_id
 from knowledge_adapters import REGISTRY
-from ontology.handling import HandlingScheme, sources_in_full, without_legal_basis
+from ontology.errors import HandlingSchemeError
+from ontology.handling import (
+    HandlingScheme,
+    is_restricted,
+    merge_handling,
+    sources_in_full,
+    without_legal_basis,
+)
 from ports.analytics import AnalyticsPort
 from ports.graph import GraphPort
 from ports.media import MediaStore
@@ -128,16 +136,20 @@ OnlineGeocode = Callable[[str], Awaitable[tuple[float, float] | None]]
 
 def recogniser_for_deployment(stanza: RecognisePort) -> RecogniserFor:
     """The deployment's recogniser lookup: `stanza` is the ner sidecar the Conduit already runs
-    (ADR-098); `spacy` and `transformers` load in process, lazily and once — their model weights
-    are venv-pinned (ruling Q3), so an import that fails means the deployment was built without
-    the `extraction` extra, and the stage refuses in words rather than the route failing."""
+    (ADR-098); `spacy` loads in process, lazily and once — its model weights are venv-pinned (ruling
+    Q3), so an import that fails means the deployment was built without the `extraction` extra, and
+    the stage refuses in words rather than the route failing. `transformers` does not load at all
+    (R273: W8b is out of 0.7.5; the adapter stays in the tree for 0.7.6)."""
     cache: dict[str, RecognisePort | None] = {"stanza": stanza}
 
     def get(name: str) -> RecognisePort | None:
         if name not in cache:
             # The adapters import their libraries lazily, so it is the library that is looked for;
             # importing the adapter alone succeeded without it and the stage then crashed.
-            if name in ("spacy", "transformers") and importlib.util.find_spec(name) is None:
+            if name == "transformers":
+                cache[name] = None
+                return None
+            if name == "spacy" and importlib.util.find_spec(name) is None:
                 cache[name] = None
                 return None
             try:
@@ -145,12 +157,6 @@ def recogniser_for_deployment(stanza: RecognisePort) -> RecogniserFor:
                     from adapters.recognise_spacy.adapter import RecogniseSpacyAdapter
 
                     cache[name] = RecogniseSpacyAdapter()
-                elif name == "transformers":
-                    from adapters.recognise_transformers.adapter import (
-                        RecogniseTransformersAdapter,
-                    )
-
-                    cache[name] = RecogniseTransformersAdapter()
                 else:
                     cache[name] = None
             except ImportError:
@@ -242,6 +248,24 @@ async def _created_nodes_of_type(
     return nodes, withheld
 
 
+def queues_above(document: Handling, override: Handling, scheme: HandlingScheme) -> bool:
+    """Whether findings queued at `override` under a Document marked `document` would be marked
+    above it (the recheck of 5 December 2026): a higher classification or a narrower handling
+    code (what `merge_handling` would raise), or a restricted code kept for another unit or
+    originator. The review queue lets a reader of the Document to its findings, so a finding must
+    never be marked above it there. Action and sanitisation codes do not decide who reads."""
+    raised = merge_handling(document, override, scheme)
+    if (raised.classification, raised.handling_code) != (
+        document.classification,
+        document.handling_code,
+    ):
+        return True
+    return is_restricted(override.handling_code, scheme) and (
+        override.owning_unit,
+        override.originator,
+    ) != (document.owning_unit, document.originator)
+
+
 async def _run_extract_stage(
     node: PipelineNode,
     *,
@@ -253,6 +277,7 @@ async def _run_extract_stage(
     recogniser_for: RecogniserFor,
     candidates: ExtractionCandidateStore | None,
     media: MediaStore | None,
+    scheme: HandlingScheme,
 ) -> tuple[ExtractStageReport, list[str]]:
     """One extract node's run. Returns the stage report and the node ids written `inferred`
     (empty for `review_queue` output)."""
@@ -266,6 +291,9 @@ async def _run_extract_stage(
         report.refusals.append(
             f"this runner extracts from text documents only; '{media_kind}' media comes later"
         )
+        return report, written_ids
+    if library in WITHDRAWN_EXTRACT_LIBRARIES:
+        report.refusals.append(WITHDRAWN_EXTRACT_LIBRARIES[library])
         return report, written_ids
     if library not in SUPPORTED_EXTRACT_LIBRARIES:
         report.refusals.append(
@@ -324,6 +352,28 @@ async def _run_extract_stage(
         # Amendment 2).
         marked = without_legal_basis(document.handling)
         handling = override if override is not None else marked
+        try:
+            above = (
+                output == "review_queue"
+                and override is not None
+                and queues_above(marked, override, scheme)
+            )
+        except HandlingSchemeError:
+            # A code the scheme does not define cannot be judged against the document's, so it
+            # is not queued either.
+            above = True
+        if above:
+            # The recheck of 5 December 2026: a reader of the Document is let through to its
+            # findings in the review queue, so none is queued marked above it. A raising override
+            # stays allowed for `inferred_graph`, where the adapter's own access reads each node.
+            report.refusals.append(
+                f"document '{document.properties.get('title', document.id)}': the handling "
+                "override is above the document's own marking, and findings for the review queue "
+                "are kept at or below their document's marking, so none were queued from it. "
+                "Write them to the graph (output inferred_graph), where the override applies, or "
+                "give an override no higher than the document's"
+            )
+            continue
         # Rule 3, ADR-127 Amendment 26: what the stage read is at the document's marking and what
         # it wrote at `handling` (the override where there is one): the counts include both.
         report.markings = distinct_markings(report.markings, [marked, handling])
@@ -737,7 +787,7 @@ async def run_published_pipeline(
                 withdraw_dropped=withdraw_dropped,
                 refresh=refresh,
                 models=target_models,
-                storage=staging_storage or ObjectStorageConfig.from_env(),
+                storage=staging_storage or ObjectStorageConfig.from_env(profile="background"),
                 meter=staging_meter,
                 list_store=list_store,
                 source_store=source_store,
@@ -787,6 +837,7 @@ async def run_published_pipeline(
                 recogniser_for=recogniser_for,
                 candidates=candidates,
                 media=media,
+                scheme=scheme,
             )
             report.extracts.append(extract_stage)
             report.created_node_ids.extend(written)

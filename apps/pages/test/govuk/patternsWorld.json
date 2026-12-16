@@ -35,9 +35,9 @@
    "unit": "northgate-unit",
    "clearance": "OFFICIAL",
    "roles": [
-    "reports_viewer"
+    "rule_author"
    ],
-   "level": "editor"
+   "level": null
   },
   "unshared": {
    "id": "acct-unshared",
@@ -721,6 +721,7 @@
      "level": "editor",
      "created_at": "2026-11-01T09:00:00Z",
      "created_by": "acct-analyst",
+     "created_by_name": null,
      "domains": [],
      "tab_hidden": false,
      "datasets": [],
@@ -734,6 +735,7 @@
      "level": "editor",
      "created_at": "2026-11-01T09:00:00Z",
      "created_by": "acct-analyst",
+     "created_by_name": null,
      "domains": [],
      "tab_hidden": false,
      "datasets": [],
@@ -747,25 +749,14 @@
      "level": "viewer",
      "created_at": "2026-11-01T09:00:00Z",
      "created_by": "acct-analyst",
+     "created_by_name": null,
      "domains": [],
      "tab_hidden": false,
      "datasets": [],
      "dataset_ids": []
     }
    ],
-   "no-right": [
-    {
-     "id": "c-northgate",
-     "name": "Northgate deliveries",
-     "level": "editor",
-     "created_at": "2026-11-01T09:00:00Z",
-     "created_by": "acct-analyst",
-     "domains": [],
-     "tab_hidden": false,
-     "datasets": [],
-     "dataset_ids": []
-    }
-   ],
+   "no-right": [],
    "unshared": [],
    "elsewhere": [],
    "engineer": [
@@ -775,6 +766,7 @@
      "level": "editor",
      "created_at": "2026-11-01T09:00:00Z",
      "created_by": "acct-analyst",
+     "created_by_name": null,
      "domains": [],
      "tab_hidden": false,
      "datasets": [],
@@ -2315,13 +2307,16 @@
       "type": "Endpoint",
       "match": {
        "band": "identifier",
-       "why": "Exact identifier",
+       "why": "Identifier",
        "field": null
       },
       "passage": [],
       "date": null,
       "datasets": [],
-      "is_document": false
+      "is_document": false,
+      "marking": "OFFICIAL",
+      "on_graph": "no",
+      "held": false
      },
      {
       "node_ids": [
@@ -2330,13 +2325,16 @@
       "type": "Endpoint",
       "match": {
        "band": "identifier",
-       "why": "Exact identifier",
+       "why": "Identifier",
        "field": null
       },
       "passage": [],
       "date": null,
       "datasets": [],
-      "is_document": false
+      "is_document": false,
+      "marking": "OFFICIAL",
+      "on_graph": "no",
+      "held": false
      }
     ]
    },
@@ -2476,13 +2474,16 @@
       "type": "Endpoint",
       "match": {
        "band": "identifier",
-       "why": "Exact identifier",
+       "why": "Identifier",
        "field": null
       },
       "passage": [],
       "date": null,
       "datasets": [],
-      "is_document": false
+      "is_document": false,
+      "marking": "OFFICIAL",
+      "on_graph": "no",
+      "held": false
      },
      {
       "node_ids": [
@@ -2491,13 +2492,16 @@
       "type": "Endpoint",
       "match": {
        "band": "identifier",
-       "why": "Exact identifier",
+       "why": "Identifier",
        "field": null
       },
       "passage": [],
       "date": null,
       "datasets": [],
-      "is_document": false
+      "is_document": false,
+      "marking": "OFFICIAL",
+      "on_graph": "no",
+      "held": false
      }
     ]
    },
@@ -2637,13 +2641,16 @@
       "type": "Endpoint",
       "match": {
        "band": "identifier",
-       "why": "Exact identifier",
+       "why": "Identifier",
        "field": null
       },
       "passage": [],
       "date": null,
       "datasets": [],
-      "is_document": false
+      "is_document": false,
+      "marking": "OFFICIAL",
+      "on_graph": "no",
+      "held": false
      },
      {
       "node_ids": [
@@ -2652,13 +2659,16 @@
       "type": "Endpoint",
       "match": {
        "band": "identifier",
-       "why": "Exact identifier",
+       "why": "Identifier",
        "field": null
       },
       "passage": [],
       "date": null,
       "datasets": [],
-      "is_document": false
+      "is_document": false,
+      "marking": "OFFICIAL",
+      "on_graph": "no",
+      "held": false
      }
     ]
    },
@@ -2763,13 +2773,16 @@
       "type": "Endpoint",
       "match": {
        "band": "identifier",
-       "why": "Exact identifier",
+       "why": "Identifier",
        "field": null
       },
       "passage": [],
       "date": null,
       "datasets": [],
-      "is_document": false
+      "is_document": false,
+      "marking": "SECRET",
+      "on_graph": "no",
+      "held": false
      }
     ]
    },
@@ -2857,13 +2870,16 @@
       "type": "Endpoint",
       "match": {
        "band": "identifier",
-       "why": "Exact identifier",
+       "why": "Name",
        "field": "Name"
       },
       "passage": [],
       "date": null,
       "datasets": [],
-      "is_document": false
+      "is_document": false,
+      "marking": "OFFICIAL",
+      "on_graph": "no",
+      "held": false
      }
     ]
    },
@@ -2950,13 +2966,16 @@
       "type": "Endpoint",
       "match": {
        "band": "identifier",
-       "why": "Exact identifier",
+       "why": "Name",
        "field": "Name"
       },
       "passage": [],
       "date": null,
       "datasets": [],
-      "is_document": false
+      "is_document": false,
+      "marking": "OFFICIAL",
+      "on_graph": "no",
+      "held": false
      }
     ]
    }
@@ -4398,7 +4417,6 @@
      "cap": 3,
      "would_be": 4,
      "options": [
-      "save_as_view",
       "filter",
       "promote_to_batch"
      ]

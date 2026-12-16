@@ -18,6 +18,8 @@
  * on the same inputs as the shared one, so a copy that drifts is red.
  */
 
+import type { PlaceTree } from "./rulesAndAlertsNav.js";
+
 export const PERIODS = [4, 12, 26, 52] as const;
 export const DEFAULT_PERIOD = 12;
 
@@ -111,7 +113,10 @@ export function groupName(label: string, typology: string): string {
 // -------------------------------------------------------------------------------------------------- the page's own words
 
 export const ALERT_MONITORING_WORDS = {
-  title: "Alert monitoring",
+  title: "Figures",
+  /** What the person was doing, for a refusal for want of the right (REQ-044, the owner's ruling R25). */
+  rightDoing: "see this case's figures",
+  feedRightDoing: "download this case's figures",
   counted: "Counted for you: an alert concerning anything you cannot see is in no figure here.",
   period: "Period",
   periodLink: (weeks: number): string => `Last ${weeks} weeks`,
@@ -120,6 +125,9 @@ export const ALERT_MONITORING_WORDS = {
   countedOn: (day: string): string => `Counted on ${day}.`,
   noAlerts: "No alerts were raised in this period.",
   noClosed: "No alerts were closed in this period.",
+  // 0.7.5 batch 4: REQ-040's next steps.
+  nothingNext: "See this case's alert rules",
+  noClosedNext: "Work the alert queue",
   tableFollows: "The same figures are in the table below.",
   bars: {
     week: {
@@ -203,9 +211,10 @@ export const ALERT_MONITORING_WORDS = {
     caption: "Records by POLE class",
     columns: ["POLE class", "Records"],
     title: "Bar chart: records by POLE class",
-    desc: "One bar for each POLE class, and one for the types this ontology does not know; the longest bar is the class with most records.",
+    // REQ-058 (0.7.5 batch 4): "domain model", the screens' word, where React's card said "ontology".
+    desc: "One bar for each POLE class, and one for the types this domain model does not know; the longest bar is the class with most records.",
     classes: { person: "Person", object: "Object", location: "Location", event: "Event", organisation: "Organisation" } as Record<string, string>,
-    other: "Other (not in this ontology)",
+    other: "Other (not in this domain model)",
     typesCaption: "Records by type",
     typesColumns: ["Type", "POLE class", "Records"],
     links: (n: number): string => `Links: ${formatNumber(n)}`,
@@ -213,12 +222,13 @@ export const ALERT_MONITORING_WORDS = {
     none: "No records are counted for you in this case.",
   },
   download: "Download the figures (CSV)",
-  places: "Reports",
   // GR3d: the rule filter (React's `AlertMonitoringBoard.tsx`), opened from an alert, and the *Alerts* panel's newest (`AlertsPanel.tsx`).
-  filter: { label: "Rule", every: "Every rule", show: "Show", everyRule: " (every rule)" },
+  filter: { label: "Rule", every: "Every rule", show: "Show", everyRule: " (every rule)", summary: "Choose the rule and the period" },
   from: { says: "Opened from an alert", back: "← Back to the alert" },
   newest: {
     heading: "Newest",
+    /** The journey (group 5): the row's own way to the graph, by the page that says what it brings first. */
+    showOnGraph: "Show on the graph",
     rest: "See every alert in the queue",
     unread: "The newest alerts could not be read just now.",
     age: (days: number): string => (days < 1 ? "today" : days === 1 ? "1 day old" : `${days} days old`),
@@ -466,11 +476,8 @@ export interface Figure {
   newest?: NewestView | undefined;
 }
 
-/** One of the Reports places, drawn by `views/reportsNav.ts`: a link, or the place the person is on. */
-export interface Place {
-  text: string;
-  href: string | null;
-}
+/** Rules and alerts' tree on a Reports page (`views/reportsNav.ts`, batch 9): drawn by the pack's side navigation; `null` for none. */
+export type Place = PlaceTree | null;
 
 export interface Period {
   weeks: number;
@@ -490,6 +497,8 @@ export interface FilterView {
   weeks: number;
   from: string | null;
   options: { value: string; text: string; selected: boolean }[];
+  /** A rule is chosen, or the period was asked for: the filters panel opens by itself. */
+  applied: boolean;
 }
 
 /** The newest few: the route's rows, a refusal said as nothing (React's `null`), or a read that failed. */
@@ -504,14 +513,15 @@ export interface NewestRow {
 }
 
 export interface NewestView {
-  rows: { href: string; words: string; age: string }[];
+  /** `href` `null`: an alert the reader cannot open, drawn as words (hold review S3). */
+  rows: { href: string | null; graph: string | null; words: string; age: string }[];
   rest: string | null;
   unread: string | null;
 }
 
 export type MonitoringView =
-  | { kind: "figures"; headline: string; countedOn: string | null; periods: Period[]; nothing: string | null; figures: Figure[]; download: string | null; places: Place[]; filter: FilterView; from: string | null }
-  | { kind: "limit"; sentence: string; periods: Period[]; places: Place[] };
+  | { kind: "figures"; headline: string; countedOn: string | null; periods: Period[]; nothing: string | null; figures: Figure[]; download: string | null; places: Place; filter: FilterView; from: string | null }
+  | { kind: "limit"; sentence: string; periods: Period[]; places: Place };
 
 /** `/reports?case=…&weeks=…&format=csv`: the page's own address for the CSV, which it reads of the feed route as the person (GR3c). */
 export const downloadHref = (caseId: string, weeks: number): string => `${periodHref(caseId, weeks)}&format=csv`;
@@ -580,13 +590,14 @@ export function newestRowsOf(body: unknown, strict: (body: unknown) => unknown[]
 
 export const NEWEST_FEW = 5;
 
-function newestView(newest: Newest, chosen: RuleGroup | null, caseId: string, now: string): NewestView {
+function newestView(newest: Newest, chosen: RuleGroup | null, caseId: string, now: string, opens = true): NewestView {
   const words = ALERT_MONITORING_WORDS.newest;
   if (newest.kind === "refused") return { rows: [], rest: null, unread: null };
   if (newest.kind === "unread") return { rows: [], rest: null, unread: words.unread };
   const rows = newest.rows.filter((r) => chosen === null || r.group.key === chosen.key).slice(0, NEWEST_FEW);
   const age = (createdAt: string): string => words.age(Math.floor((Date.parse(now) - Date.parse(createdAt)) / 86_400_000));
-  return { rows: rows.map((r) => ({ href: alertHref(r.id), words: r.words, age: age(r.createdAt) })), rest: queueHref(caseId), unread: null };
+  // A reader the alert pages refuse is shown the alerts as words, and no way to a queue they cannot open (hold review S3).
+  return { rows: rows.map((r) => ({ href: opens ? alertHref(r.id) : null, graph: opens ? alertHref(r.id) + "&show=graph#what-matched" : null, words: r.words, age: age(r.createdAt) })), rest: opens ? queueHref(caseId) : null, unread: null };
 }
 
 /** A period asked for: one of the four, or the default. */
@@ -660,15 +671,18 @@ function poleFigure(pole: Pole): Figure {
 /** The report as a page: sections in the React board's order, each figure the sum of rows the route sent. */
 export interface Extras {
   download: boolean;
-  places: Place[];
+  places: Place;
   /** The rule group asked for (`rule=<label>:<typology>`); one the reader's figures do not hold is every rule. */
   rule?: string | undefined;
   /** The alert the page was opened from, a plain name already checked. */
   from?: string | null;
   newest?: Newest;
+  /** Whether the reader can open an alert and the queue (the Rules and alerts gate: `navSections.ts` `pageOpens`); `false` draws the newest
+   * alerts as words and no way to the queue (hold review S3). Left out: as before, links. */
+  opensAlerts?: boolean;
 }
 
-export function monitoringView(report: Report, caseId: string, extras: Extras = { download: false, places: [] }): MonitoringView {
+export function monitoringView(report: Report, caseId: string, extras: Extras = { download: false, places: null }): MonitoringView {
   const words = ALERT_MONITORING_WORDS;
   // The filter chooses among the rows the reader was sent and decides nothing about access (rule 3): the route was asked as before.
   const chosen = chosenGroup(report, extras.rule);
@@ -686,6 +700,7 @@ export function monitoringView(report: Report, caseId: string, extras: Extras = 
     caseId,
     weeks: report.weeks,
     from,
+    applied: chosen !== null || from !== null,
     options: [{ value: "", text: words.filter.every, selected: chosen === null }, ...ruleGroups.map((g) => ({ value: g.key, text: groupName(g.label, g.typology), selected: g.key === chosen?.key }))],
   };
   // The period bounds what was RAISED in it and nothing else: the route counts a closure by when it was decided and the team view over
@@ -733,7 +748,7 @@ export function monitoringView(report: Report, caseId: string, extras: Extras = 
       empty: null,
       says: words.open.says(openTotal),
       // GR3d: the newest few of the group, from the queue's own rows, and always the way to the rest.
-      newest: extras.newest === undefined ? undefined : newestView(extras.newest, chosen, caseId, report.generatedAt),
+      newest: extras.newest === undefined ? undefined : newestView(extras.newest, chosen, caseId, report.generatedAt, extras.opensAlerts !== false),
     },
     ...(nothing === null ? [figureOf(words.bars.week, week, words.noAlerts), figureOf(words.bars.rule, byRule, words.noAlerts)] : []),
     // Closures and the time to close carry no rule group the board could filter by: drawn whole, and said to be, under a rule.
@@ -783,7 +798,7 @@ export function monitoringView(report: Report, caseId: string, extras: Extras = 
  * shorter period; the customers' bound does not (it counts every verifying document the reader can see, with no date), so for it the page
  * offers no link that would answer the same and says so.
  */
-export function limitView(limit: Limit, caseId: string, current: number, places: Place[] = []): MonitoringView {
+export function limitView(limit: Limit, caseId: string, current: number, places: Place = null): MonitoringView {
   const words = ALERT_MONITORING_WORDS.limit;
   const sentence = words.would(limit.wouldBe, limit.what, limit.cap);
   if (limit.what === "customers") return { kind: "limit", sentence: `${sentence} ${words.notByPeriod}`, periods: [], places };

@@ -45,9 +45,9 @@
    "unit": "keyboard-unit",
    "clearance": "OFFICIAL",
    "roles": [
-    "reports_viewer"
+    "rule_author"
    ],
-   "level": "editor"
+   "level": null
   },
   "unshared": {
    "id": "acct-unshared",
@@ -576,12 +576,11 @@
    "analyst": {
     "rights": [
      "add_ingest_files",
+     "add_site_plans",
      "ask_model",
      "confirm_inferred",
      "create_case",
-     "decide_held_rows",
      "deploy_rules",
-     "draw_on_boards",
      "edit_graph",
      "export",
      "export_override",
@@ -589,32 +588,36 @@
      "investigate",
      "keep_watches",
      "manage_strength_influencers",
-     "promote_to_dataset",
-     "propose_link_type",
      "propose_types",
      "read_alert_queue",
      "read_data_feeds",
-     "read_held_rows",
      "read_reports",
      "read_rule_audit",
      "record_assessment",
      "remove_case",
      "resolve_entities",
      "run_analysis",
-     "share_case",
+     "submit_data",
      "trace_ownership",
-     "triage_alerts"
+     "triage_alerts",
+     "verify_submitted",
+     "work_cases"
+    ],
+    "place_order": [
+     "glass",
+     "ingest",
+     "rules",
+     "admin"
     ]
    },
    "cleared": {
     "rights": [
      "add_ingest_files",
+     "add_site_plans",
      "ask_model",
      "confirm_inferred",
      "create_case",
-     "decide_held_rows",
      "deploy_rules",
-     "draw_on_boards",
      "edit_graph",
      "export",
      "export_override",
@@ -622,32 +625,36 @@
      "investigate",
      "keep_watches",
      "manage_strength_influencers",
-     "promote_to_dataset",
-     "propose_link_type",
      "propose_types",
      "read_alert_queue",
      "read_data_feeds",
-     "read_held_rows",
      "read_reports",
      "read_rule_audit",
      "record_assessment",
      "remove_case",
      "resolve_entities",
      "run_analysis",
-     "share_case",
+     "submit_data",
      "trace_ownership",
-     "triage_alerts"
+     "triage_alerts",
+     "verify_submitted",
+     "work_cases"
+    ],
+    "place_order": [
+     "glass",
+     "ingest",
+     "rules",
+     "admin"
     ]
    },
    "viewer": {
     "rights": [
      "add_ingest_files",
+     "add_site_plans",
      "ask_model",
      "confirm_inferred",
      "create_case",
-     "decide_held_rows",
      "deploy_rules",
-     "draw_on_boards",
      "edit_graph",
      "export",
      "export_override",
@@ -655,45 +662,60 @@
      "investigate",
      "keep_watches",
      "manage_strength_influencers",
-     "promote_to_dataset",
-     "propose_link_type",
      "propose_types",
      "read_alert_queue",
      "read_data_feeds",
-     "read_held_rows",
      "read_reports",
      "read_rule_audit",
      "record_assessment",
      "remove_case",
      "resolve_entities",
      "run_analysis",
-     "share_case",
+     "submit_data",
      "trace_ownership",
-     "triage_alerts"
+     "triage_alerts",
+     "verify_submitted",
+     "work_cases"
+    ],
+    "place_order": [
+     "glass",
+     "ingest",
+     "rules",
+     "admin"
     ]
    },
    "investigator": {
     "rights": [
      "investigate"
+    ],
+    "place_order": [
+     "glass",
+     "ingest",
+     "rules",
+     "admin"
     ]
    },
    "no-right": {
     "rights": [
+     "author_rules",
      "read_alert_queue",
-     "read_data_feeds",
-     "read_report_feed",
-     "read_reports"
+     "triage_alerts"
+    ],
+    "place_order": [
+     "glass",
+     "ingest",
+     "rules",
+     "admin"
     ]
    },
    "unshared": {
     "rights": [
      "add_ingest_files",
+     "add_site_plans",
      "ask_model",
      "confirm_inferred",
      "create_case",
-     "decide_held_rows",
      "deploy_rules",
-     "draw_on_boards",
      "edit_graph",
      "export",
      "export_override",
@@ -701,32 +723,36 @@
      "investigate",
      "keep_watches",
      "manage_strength_influencers",
-     "promote_to_dataset",
-     "propose_link_type",
      "propose_types",
      "read_alert_queue",
      "read_data_feeds",
-     "read_held_rows",
      "read_reports",
      "read_rule_audit",
      "record_assessment",
      "remove_case",
      "resolve_entities",
      "run_analysis",
-     "share_case",
+     "submit_data",
      "trace_ownership",
-     "triage_alerts"
+     "triage_alerts",
+     "verify_submitted",
+     "work_cases"
+    ],
+    "place_order": [
+     "glass",
+     "ingest",
+     "rules",
+     "admin"
     ]
    },
    "elsewhere": {
     "rights": [
      "add_ingest_files",
+     "add_site_plans",
      "ask_model",
      "confirm_inferred",
      "create_case",
-     "decide_held_rows",
      "deploy_rules",
-     "draw_on_boards",
      "edit_graph",
      "export",
      "export_override",
@@ -734,21 +760,26 @@
      "investigate",
      "keep_watches",
      "manage_strength_influencers",
-     "promote_to_dataset",
-     "propose_link_type",
      "propose_types",
      "read_alert_queue",
      "read_data_feeds",
-     "read_held_rows",
      "read_reports",
      "read_rule_audit",
      "record_assessment",
      "remove_case",
      "resolve_entities",
      "run_analysis",
-     "share_case",
+     "submit_data",
      "trace_ownership",
-     "triage_alerts"
+     "triage_alerts",
+     "verify_submitted",
+     "work_cases"
+    ],
+    "place_order": [
+     "glass",
+     "ingest",
+     "rules",
+     "admin"
     ]
    }
   },

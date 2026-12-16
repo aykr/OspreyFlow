@@ -4,12 +4,14 @@
  * is needed: the Help page asks it nothing, so the service is started with no address for one.
  */
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { BrowserContext, Page } from "@playwright/test";
 
+// @ts-expect-error -- the pack's build step is a plain ES module with no declaration of its own (as `kit/contrast.ts` imports it).
+import { packStylesheet } from "../../../../packages/themes/govuk/pack.mjs";
 import { buildAssets } from "../../scripts/assets.mjs";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { main } from "../../server/start.js";
@@ -26,6 +28,16 @@ export async function buildScratchAssets(): Promise<Assets> {
   const dir = mkdtempSync(join(tmpdir(), "ospreyflow-pages-govuk-assets-"));
   const built = await buildAssets({ outDir: dir });
   return { dir, manifest: built.manifest };
+}
+
+/** As `buildScratchAssets`, with the GOV.UK pack's stylesheet joined in as `apps/pages/scripts/build.mjs` joins it (the pinned rows, the frame's
+ * own rules): for a walk that measures the page's layout as a deployment draws it (the Preview's graph gaps, 6 December 2026). */
+export async function buildPackedAssets(): Promise<Assets> {
+  const dir = mkdtempSync(join(tmpdir(), "ospreyflow-pages-govuk-packed-"));
+  const packCss = join(dir, "pack.css");
+  writeFileSync(packCss, packStylesheet());
+  const built = await buildAssets({ outDir: join(dir, "assets"), extraStylesheets: [packCss] });
+  return { dir: join(dir, "assets"), manifest: built.manifest };
 }
 
 export interface Govuk {
@@ -78,10 +90,20 @@ async function focusedName(page: Page): Promise<string> {
 /** Tab through the whole page once, and say what each stop was, until focus leaves the page's last stop. */
 export async function tabOrder(page: Page): Promise<string[]> {
   const seen: string[] = [];
-  for (let i = 0; i < 40; i += 1) {
+  // 80: a case page's stops with the case bar's (R50 B, R54) are more than 40.
+  const walkToken = `walk-${Date.now()}-${Math.random()}`;
+  for (let i = 0; i < 80; i += 1) {
     await page.keyboard.press("Tab");
     const name = await focusedName(page);
-    if (name === "(page)" || seen.includes(name)) break;
+    // The element itself, not its name, says the walk has come round: the breadcrumb's place shares the navigation's name.
+    const again = await page.evaluate((token) => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el || el === document.body) return true;
+      if (el.getAttribute("data-tab-walked") === token) return true;
+      el.setAttribute("data-tab-walked", token);
+      return false;
+    }, walkToken);
+    if (name === "(page)" || again) break;
     seen.push(name);
   }
   return seen;
@@ -90,7 +112,18 @@ export async function tabOrder(page: Page): Promise<string[]> {
 /** The stops of the Help page, in the page's own order: the skip link, the layout's sign-out, a link to each section, the way back. */
 export const HELP_TAB_ORDER: string[] = [
   "a: Skip to main content",
-  "button: Sign out", "a: Your account",
+  "a: Home",
+  "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out",
+  // The Help page's own links (hand-off 091; the 15 December prototype's Help): the welcome page reopened, the three plain explainers,
+  // the guides and the walkthrough, then the contents.
+  "a: Open the welcome page again",
+  "a: How cases and data work",
+  "a: How data reaches a dataset",
+  "a: How access works",
+  "a: User guide (PDF)",
+  "a: Developer guide (PDF)",
+  "a: Administration guide (PDF)",
+  "a: Walkthrough: the Prison Intelligence demo",
   "a: The places",
   "a: Roles",
   "a: Your level in a case",
@@ -98,6 +131,9 @@ export const HELP_TAB_ORDER: string[] = [
   "a: What each right lets you do",
   // Welcome's keys (slice WL1): the contents' link to them, then the user guide's link in their section.
   "a: Keys worth knowing",
+  // Two tables are scroll regions, so each is a stop (a keyboard reader scrolls them).
+  "div: The built-in roles, what each is for and the places it opens",
+  "div: Each right, and what it lets a person do",
   "a: Read the user guide (PDF)",
   "a: Back to Home",
   ...FOOTER_TAB_STOPS,

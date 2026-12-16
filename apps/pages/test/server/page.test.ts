@@ -70,7 +70,7 @@ describe("GET /", () => {
     expect(res.text).not.toMatch(/javascript:/i);
     expect(res.text).not.toMatch(/\sstyle\s*=/i);
     expect(res.text).not.toMatch(/<link\b[^>]*(?:href="https?:|href="\/\/)/i);
-    expect(res.text).toMatch(/<form method="post" action="\/session\/sign-out">/);
+    expect(res.text).toMatch(/<form [^>]*method="post" action="\/session\/sign-out">/);
     expect(res.text).toMatch(/<button type="submit"[^>]*>Sign out<\/button>/);
   });
 });
@@ -156,7 +156,7 @@ describe("an unknown path", () => {
     const { app } = build();
     const res = await request(app).get("/no-such-page<script>");
     expect(res.status).toBe(404);
-    expect(res.text).toMatch(/could not be found/i);
+    expect(res.text).toMatch(/If you typed the web address, check it is correct/);
     expect(res.text).not.toContain("<script>");
     expect(res.text).not.toMatch(/at .*\.(ts|js):\d+/);
   });

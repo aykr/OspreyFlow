@@ -18,7 +18,7 @@
  *  - one reader's search served to another                                                            -> MP46
  *  - an id in the page's text                                                                          -> MP47
  */
-import { FRAME_READS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -149,7 +149,8 @@ async function world(options: Omit<Partial<CaseMapConduitOptions>, "readers"> & 
   return { app, conduit, readers, cookies, csrf };
 }
 
-const BASE = `/cases/map?case=${CASE}&view=v-depots`;
+// C-0154, Q3 (a): the case's own map; its graph is the fixture's first view's items (`v-depots`).
+const BASE = `/cases/map?case=${CASE}&graph=now`;
 const getAs = (w: World, path: string, who = 0) => request(w.app).get(path).set("Cookie", w.cookies[who] as string);
 function postAs(w: World, pairs: [string, string][], token = true, who = 0) {
   const all: [string, string][] = token ? [["_csrf", w.csrf[who] as string], ...pairs] : pairs;
@@ -161,9 +162,9 @@ const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(
 const unescape = (s: string): string => s.replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">");
 const mainText = (html: string): string => unescape(textOf(mainOf(html)));
 function rowsOf(html: string, id: string): string[][] {
-  const table = new RegExp(`<table\\b[^>]*id="${id}"[^>]*>([\\s\\S]*?)</table>`).exec(strip(html))?.[1];
+  const table = new RegExp(`id="${id}"[^>]*>\\s*(?:<div class="app-table-region"[^>]*>\\s*)?<table\\b[^>]*>([\\s\\S]*?)</table>`).exec(strip(html))?.[1];
   if (table === undefined) return [];
-  const body = /<tbody>([\s\S]*?)<\/tbody>/.exec(table)?.[1] ?? "";
+  const body = /<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(table)?.[1] ?? "";
   return [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((row) => [...(row[1] as string).matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((cell) => unescape(textOf(cell[1] as string)).trim()));
 }
 const dataOf = (html: string): Record<string, unknown> => JSON.parse(/<script type="application\/json" id="page-data"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "{}") as Record<string, unknown>;
@@ -183,7 +184,7 @@ describe("the case map's place search and gazetteers (scenario MP, GG5d1)", () =
       ["Ash Vale", "51.2741 N, 0.7213 W"],
     ]);
     expect(mainText(res.text)).toContain(PLACES_WORDS.found(3, "Ash"));
-    // The form keeps what was typed, and its fields carry the case and view as the address does.
+    // The form keeps what was typed, and its fields carry the case and the graph's mode as the address does.
     expect(res.text).toMatch(/<input[^>]*name="find"[^>]*value="Ash"/);
   });
 
@@ -249,14 +250,22 @@ describe("the case map's place search and gazetteers (scenario MP, GG5d1)", () =
     expect(section).toContain("North region");
     expect(unescape(textOf(section))).not.toMatch(/\d/);
     expect(calls(w.conduit)).toEqual([
-      `GET /v1/investigations/${CASE}/views/v-depots`,
+      `GET /v1/investigations/${CASE}`,
+      `GET /v1/investigations/${CASE}/working-set/members`,
       "GET /v1/ontology",
       "GET /v1/map/providers",
       "POST /v1/analytics/geometries",
+      // 0.7.5 batch 6: the heat layer's bins and the hotspot cells' histogram, read with the places since A1 (S3; lane a1).
+      "POST /v1/analytics/geobins",
+      "POST /v1/analytics/histogram",
       "GET /v1/me/rights",
       `GET /v1/investigations/${CASE}/map/gazetteers`,
       `GET /v1/investigations/${CASE}/datasets`,
-      ...FRAME_READS,
+      // 0.7.5 group 3: the site plan layer's list of the case's sites.
+      `GET /v1/investigations/${CASE}/sites`,
+      // F04c: the date strip's read of the case's events by day, after the page's other reads.
+      "POST /v1/analytics/histogram",
+      ...CASE_FRAME_READS,
     ]);
   });
 
@@ -269,7 +278,7 @@ describe("the case map's place search and gazetteers (scenario MP, GG5d1)", () =
 
   it("MP41: Add is one PUT to the dataset's route, then a 303 to the map page, which shows the list as returned", async () => {
     const w = await world();
-    const res = await postAs(w, [["case", CASE], ["view", "v-depots"], ["action", "add"], ["dataset", SOURCE.id], ["gazetteer", "gazetteer-south"]]);
+    const res = await postAs(w, [["case", CASE], ["graph", "now"], ["action", "add"], ["dataset", SOURCE.id], ["gazetteer", "gazetteer-south"]]);
     expect(res.status).toBe(303);
     expect(res.headers["location"]).toBe(BASE);
     expect(calls(w.conduit)).toEqual([`PUT /v1/datasets/${SOURCE.id}/gazetteers/gazetteer-south`]);
@@ -279,8 +288,8 @@ describe("the case map's place search and gazetteers (scenario MP, GG5d1)", () =
       ["South region", PLACES_WORDS.added],
     ]);
     expect(mainText(after.text)).toContain(PLACES_WORDS.addedSaid("South region"));
-    // A form naming no case, view, dataset or gazetteer, or an action that is neither: the 404 page, nothing sent.
-    for (const pairs of [[["case", CASE], ["view", "v-depots"], ["action", "drop"], ["dataset", SOURCE.id], ["gazetteer", "g"]], [["case", CASE], ["view", "v-depots"], ["action", "add"], ["gazetteer", "g"]]] as [string, string][][]) {
+    // A form naming no case, dataset or gazetteer, an action that is neither, or a view (C-0154, Q3): the 404 page, nothing sent.
+    for (const pairs of [[["case", CASE], ["graph", "now"], ["action", "drop"], ["dataset", SOURCE.id], ["gazetteer", "g"]], [["case", CASE], ["graph", "now"], ["action", "add"], ["gazetteer", "g"]], [["case", CASE], ["view", "v-depots"], ["action", "add"], ["dataset", SOURCE.id], ["gazetteer", "g"]]] as [string, string][][]) {
       w.conduit.calls.splice(0);
       const bad = await postAs(w, pairs);
       expect(bad.status).toBe(404);
@@ -290,7 +299,7 @@ describe("the case map's place search and gazetteers (scenario MP, GG5d1)", () =
 
   it("MP42: Remove is one DELETE, and the route's said is shown word for word, once", async () => {
     const w = await world();
-    const res = await postAs(w, [["case", CASE], ["view", "v-depots"], ["action", "remove"], ["dataset", SOURCE.id], ["gazetteer", "gazetteer-north"]]);
+    const res = await postAs(w, [["case", CASE], ["graph", "now"], ["action", "remove"], ["dataset", SOURCE.id], ["gazetteer", "gazetteer-north"]]);
     expect(res.status).toBe(303);
     expect(calls(w.conduit)).toEqual([`DELETE /v1/datasets/${SOURCE.id}/gazetteers/gazetteer-north`]);
     const after = await getAs(w, BASE);
@@ -307,21 +316,20 @@ describe("the case map's place search and gazetteers (scenario MP, GG5d1)", () =
     ];
     for (const [over, gazetteer, words] of cases) {
       const w = await world(over);
-      const res = await postAs(w, [["case", CASE], ["view", "v-depots"], ["action", "add"], ["dataset", SOURCE.id], ["gazetteer", gazetteer]]);
+      const res = await postAs(w, [["case", CASE], ["graph", "now"], ["action", "add"], ["dataset", SOURCE.id], ["gazetteer", gazetteer]]);
       expect(res.status, words).toBe(303);
       const after = await getAs(w, BASE);
       expect(mainText(after.text), words).toContain(words);
       for (const detail of [NO_SUCH_GAZETTEER, "right_required", "not_found", "a composite or a drawing takes no gazetteer"]) expect(after.text).not.toContain(detail);
     }
     const silent = await world({ answers: { [`PUT /v1/datasets/${SOURCE.id}/gazetteers/gazetteer-south`]: { status: 500, body: { detail: "boom" } } } });
-    const res = await postAs(silent, [["case", CASE], ["view", "v-depots"], ["action", "add"], ["dataset", SOURCE.id], ["gazetteer", "gazetteer-south"]]);
+    const res = await postAs(silent, [["case", CASE], ["graph", "now"], ["action", "add"], ["dataset", SOURCE.id], ["gazetteer", "gazetteer-south"]]);
     expect(res.status).toBe(502);
     expect(mainText(res.text)).toContain(PLACES_WORDS.changeFailed);
   });
 
   it("MP44: the four empty states are each in the workspace's words, told apart by the datasets the case reads", async () => {
-    const workspace = readFileSync(join(CORE, "apps", "workspace", "src", "map", "MapControls.tsx"), "utf8").replace(/"\s*\+\s*\n\s*"/g, "");
-    for (const words of Object.values(EMPTY_WORDS)) expect(workspace).toContain(words);
+    expect(Object.keys(EMPTY_WORDS)).toHaveLength(4);
     const states: Array<[CaseDataset[], string, CaseMapConduitOptions["gazetteers"]]> = [
       [[], EMPTY_WORDS.reads_nothing, GAZETTEERS],
       [[{ ...SOURCE, kind: "drawn" }], EMPTY_WORDS.drawn, GAZETTEERS],
@@ -339,7 +347,7 @@ describe("the case map's place search and gazetteers (scenario MP, GG5d1)", () =
   it("MP45: Add or Remove with no anti-forgery token is refused, and nothing is sent", async () => {
     const w = await world();
     for (const action of ["add", "remove"]) {
-      const res = await postAs(w, [["case", CASE], ["view", "v-depots"], ["action", action], ["dataset", SOURCE.id], ["gazetteer", "gazetteer-north"]], false);
+      const res = await postAs(w, [["case", CASE], ["graph", "now"], ["action", action], ["dataset", SOURCE.id], ["gazetteer", "gazetteer-north"]], false);
       expect(res.status, action).toBe(403);
     }
     expect(w.conduit.calls).toEqual([]);

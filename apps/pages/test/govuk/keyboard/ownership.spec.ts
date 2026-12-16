@@ -7,7 +7,9 @@
 // the real routes refuse.
 import { expect, test } from "@playwright/test";
 
-import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
+import { buildScratchAssets, viaProxy } from "../helpServer.js";
+// Told apart by the element, not its words: the case bar's words box and the find form's are both "input: " (0.7.5 batch 8).
+import { patternTabOrder as tabOrder } from "../patternsServer.js";
 import type { Assets } from "../helpServer.js";
 import { CASE_ID, ENTITY_TAB_ORDER, FIND_TAB_ORDER, FOUND_TAB_ORDER, openCasePage, withOwnership } from "../ownershipServer.js";
 
@@ -28,13 +30,13 @@ test.describe("the Ownership page with scripts", () => {
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/ownership\\?case=${CASE_ID}$`));
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ownership");
       expect(await tabOrder(page)).toEqual(FIND_TAB_ORDER);
-      await page.getByLabel("Organisation, account or person").focus();
+      await page.getByLabel("Name to look up").focus();
       await page.keyboard.type("Aegean");
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/ownership\\?case=${CASE_ID}&q=Aegean$`));
       await expect(page.getByRole("heading", { name: "Matching entities" })).toBeVisible();
       await expect(page.getByRole("link", { name: "Aegean Fiduciary Trust" })).toBeVisible();
-      await expect(page.getByLabel("Organisation, account or person")).toHaveValue("Aegean");
+      await expect(page.getByLabel("Name to look up")).toHaveValue("Aegean");
       expect(await tabOrder(page)).toEqual(FOUND_TAB_ORDER);
     });
   });
@@ -73,8 +75,9 @@ test.describe("the Ownership page with scripts", () => {
       await expect(page).toHaveURL(/#threshold$/);
       await page.getByRole("link", { name: "Back to the case" }).focus();
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?case=${CASE_ID}$`));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Harbour watch");
+      // The way back opens the case's graph (the R54 fixes' review, N3).
+      await expect(page).toHaveURL(new RegExp(`^${base}/cases/graph\\?case=${CASE_ID}$`));
+      await expect(page.getByRole("heading", { level: 2, name: "Live graph: Harbour watch", exact: true })).toBeVisible();
     });
   });
 });

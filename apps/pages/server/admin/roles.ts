@@ -132,12 +132,14 @@ function catalogueView(req: Request, catalogue: Catalogue): SectionOutcome {
       label: r.label,
       preset: r.gives.length > 0 ? ADMIN_ROLES_WORDS.preset(r.gives.map(roleLabel)) : null,
       rights: rightsInWords(r.rights),
-      copy: { href: copyHref(r.id), words: ADMIN_ROLES_WORDS.copyLink(r.label) },
+      rightsCount: ADMIN_ROLES_WORDS.rightsCount(r.rights.length),
+      copy: { href: copyHref(r.id), words: ADMIN_ROLES_WORDS.copyLink(r.label), rest: ADMIN_ROLES_WORDS.copyRest(r.label) },
     })),
     custom: catalogue.custom.map((r) => ({
       name: r.name,
       version: ADMIN_ROLES_WORDS.version(r.version),
       rights: rightsInWords(r.rights),
+      rightsCount: ADMIN_ROLES_WORDS.rightsCount(r.rights.length),
       holders: ADMIN_ROLES_WORDS.holders(r.holders),
       links: [
         { href: `${ROLES_HREF}&role=${encodeURIComponent(r.id)}&edit=1`, words: ADMIN_ROLES_WORDS.editLink(r.name) },
@@ -401,8 +403,8 @@ async function rolesPost(req: Request, access: Access): Promise<SectionOutcome> 
 
 export const roles: AdminSection = {
   id: "roles",
-  label: "Roles",
-  group: "People",
+  label: "Roles and rights",
+  group: "People and access",
   order: 2,
   right: "manage_people",
   get: rolesGet,

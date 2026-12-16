@@ -11,9 +11,10 @@ import { CANVAS_ACTIONS } from "@ospreyflow/glass-shared";
 import { NOT_OFFERED_LIVE_ACTIONS, OFFERED_LIVE_ACTIONS } from "../../modules/graph/liveActions.js";
 import { limitOf } from "./expandConduit.js";
 import type { ExpandWorld, Level, Recorded } from "./expandConduit.js";
+import { expectGraphIsTheCasesNotFound } from "./graphNotFound.js";
 import { buildScratchAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
-import { CASE, READY, edgeOf, nodeOf, openLive, withLive } from "./liveGraphServer.js";
+import { CASE, READY, edgeOf, moreTool, nodeOf, openLive, openMore, withLive } from "./liveGraphServer.js";
 import type { LiveServer } from "./liveGraphServer.js";
 
 let assets: Assets;
@@ -77,7 +78,7 @@ function run(world: ExpandWorld, body: (page: Page, server: LiveServer) => Promi
 /** The focus on the canvas, on its first item (Hale, Rowan). */
 async function onFirst(page: Page): Promise<void> {
   await canvasOf(page).focus();
-  await expect(page.locator("#live-graph-panel-label")).toHaveText("Hale, Rowan");
+  await expect(page.locator("#graph")).toHaveAttribute("data-selected-name", "Hale, Rowan");
 }
 
 test.describe("expanding the live graph", () => {
@@ -163,7 +164,8 @@ test.describe("expanding the live graph", () => {
     await expect(p).toContainText("Too many for the canvas: 63,210 nodes against a limit of 50,000.");
     await expect(p).toContainText("Nothing has been added.");
     await expect(p.getByRole("group", { name: "Expand by one relationship instead" })).toBeVisible();
-    await expect(p.getByRole("link", { name: "Save a smaller view…" })).toHaveAttribute("href", `/cases?case=${CASE}#saved-views`);
+    // R146: no saved views in 0.7.5, so no smaller view is offered.
+    await expect(p.getByRole("link", { name: "Save a smaller view…" })).toHaveCount(0);
     await expect(p.getByRole("button", { name: "Run as a batch job" })).toBeVisible();
     await expect(p.getByRole("button", { name: "Cancel" })).toBeVisible();
     await page.waitForTimeout(300);
@@ -200,7 +202,9 @@ test.describe("expanding the live graph", () => {
   }));
 
   test("GW35: Show links among past the cap is the same refusal, nothing added; an expansion's view_full is said", run({ around: { a: { OWNS: 1 } }, linksAmong: { cap: 250_000, wouldBe: 250_900 }, linksOnExpand: "view_full" }, async (page, server) => {
-    const button = page.getByRole("button", { name: "Show links among the view" });
+    const button = moreTool(page, "links-among");
+    await openMore(page);
+    await expect(button).toHaveText("Show links among the view");
     await button.focus();
     await page.keyboard.press("Enter");
     await expect(prompt(page)).toContainText("Showing the links among the view was refused.");
@@ -215,7 +219,10 @@ test.describe("expanding the live graph", () => {
   }));
 
   test("GW36: a Viewer sees the menu's counts and no action; a hand-made post's 403 is said in the page's words", run({ around: { a: { OWNS: 3 } } }, async (page, server) => {
-    await expect(page.getByRole("button", { name: "Show links among the view" })).toBeHidden();
+    // Hidden with the toolbar's More open: not offered at all, not merely folded.
+    await openMore(page);
+    await expect(moreTool(page, "links-among")).toBeHidden();
+    await expect(moreTool(page, "grid")).toBeVisible();
     await onFirst(page);
     await page.keyboard.press("\\");
     await expect(menu(page)).toBeVisible();
@@ -328,32 +335,62 @@ test.describe("expanding the live graph", () => {
     expect(server.writes.every((w) => w.bearer !== "")).toBe(true);
   }));
 
-  test("GW41: a reader without the right to investigate: every working-set route refuses 403 right_required before the case's gate, and nothing is drawn or sent", async ({ page }) => {
+  test("GW41: a reader without the right to investigate gets the case's 404 page (R151); every working-set route refuses 403 right_required before the case's gate, and nothing is drawn or sent", async ({ page }) => {
+    await withLive(
+      assets,
+      async (server) => {
+        // R151 (superseding the module's own naming of the right, the R54 fixes' review N2, for this reader): the case's 404 page.
+        await expectGraphIsTheCasesNotFound(page, server);
+        expect(server.writes.filter((w) => /\/(expand|expand\/preview|links-among)$/.test(w.path))).toEqual([]);
+        // Each working-set route still refuses the reader 403 right_required, asked by hand as the module's own calls would ask it.
+        for (const [route, body] of WORKING_SET_ROUTES) expect(await askByHand(page, `/v1/investigations/${CASE}/${route}`, body), route).toEqual(REFUSED_FOR_THE_RIGHT);
+        await expect(drawn(page)).toHaveCount(0);
+        expect(server.streams).toHaveLength(0);
+      },
+      { snapshots: [LINE], level: "editor", rights: [], world: { around: { a: { OWNS: 1 } } } },
+    );
+  });
+
+  test("GW41: the right taken away after the page was read: every working-set route refuses 403 right_required before the case's gate, and nothing is drawn", async ({ page }) => {
     await withLive(
       assets,
       async (server) => {
         await openLive(page, server.base);
         await expect(canvasOf(page)).toHaveAttribute("data-level", "editor");
-        await onFirst(page);
-        await page.keyboard.press("Enter");
-        // The preview is refused, so its size is not known: asked first, nothing sent.
-        await expect(prompt(page)).toContainText("The size of this expansion could not be counted.");
-        const refused = server.writes.filter((w) => w.path.endsWith("/expand/preview"));
-        expect(refused.length).toBeGreaterThan(0);
-        expect(server.writes.filter((w) => w.path.endsWith("/expand"))).toEqual([]);
-        await prompt(page).getByRole("button", { name: "Add all of them" }).focus();
-        await page.keyboard.press("Enter");
-        await expect(prompt(page)).toContainText("You need the Editor level on this case to change its graph.");
+        await expect(drawn(page)).toHaveAttribute("data-drawn-items", "6");
+        for (const [route, body] of WORKING_SET_ROUTES) expect(await askByHand(page, `/v1/investigations/${CASE}/${route}`, body), route).toEqual(REFUSED_FOR_THE_RIGHT);
+        await page.waitForTimeout(300);
         await expect(drawn(page)).toHaveAttribute("data-drawn-items", "6");
       },
-      { snapshots: [LINE], level: "editor", rights: [], world: { around: { a: { OWNS: 1 } } } },
+      // The pages' own read of the rights says investigate (read when the page was drawn); the working-set routes no longer grant it.
+      { snapshots: [LINE], level: "editor", rightsByReader: [["investigate"]], rights: [], world: { around: { a: { OWNS: 1 } } } },
     );
   });
 });
 
+/** The working-set routes the module calls, each with a body it sends (GW41). */
+const WORKING_SET_ROUTES: [string, unknown][] = [
+  ["expand/preview", { request: { node_ids: ["a"], depth: 1 } }],
+  ["expand", { request: { node_ids: ["a"], depth: 1 } }],
+  ["links-among", { node_ids: null }],
+];
+const REFUSED_FOR_THE_RIGHT = { status: 403, body: { detail: { error: "right_required", right: "investigate" } } };
+
+/** A POST from the page, as the module's own calls make it (the session's CSRF token from the page's meta). */
+function askByHand(page: Page, path: string, body: unknown): Promise<{ status: number; body: unknown }> {
+  return page.evaluate(
+    async ({ path, body }) => {
+      const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? "";
+      const answer = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify(body) });
+      return { status: answer.status, body: (await answer.json()) as unknown };
+    },
+    { path, body },
+  );
+}
+
 async function walkTo(page: Page, name: string): Promise<void> {
   for (let i = 0; i < 20; i += 1) {
-    if ((await page.locator("#live-graph-panel-label").textContent()) === name) return;
+    if ((await page.locator("#graph").getAttribute("data-selected-name")) === name) return;
     await page.keyboard.press("Control+Shift+ArrowRight");
   }
   throw new Error(`never reached ${name}`);

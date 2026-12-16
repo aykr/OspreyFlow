@@ -67,11 +67,15 @@ export const TARGET_WORDS = {
   nameTaken: (name: string) => `Another item is already called ${name}.`,
   badName: "An item's name is lower case letters, digits and underscores, starting with a letter.",
   notInTemplate: "That item or link is not in the pipeline you are editing.",
+  // A column's line into an item (dfl 017): its Match on field bound to the column, as the Map step's bind does.
+  whichItem: "Drop the column on an item to say which item it matches.",
+  matchOnFirst: (ref: string) => `${ref} is matched on nothing yet: choose its Match on in its settings first.`,
+  matchedOn: (ref: string, field: string, column: string) => `${ref} now matches on ${field}, from the column ${column}.`,
   notAType: "That type is not one the domain model offers.",
   notALinkType: "That link type is not one the domain model allows between these two items.",
   modelUnreadable: "The domain model's types could not be read just now, so no item can be added. Try again in a few minutes.",
   stepsSavedOnly: "The pipeline's steps were saved; its items and links were not.",
-  removeItem: "Remove selected",
+  removeItem: "Remove from the canvas",
   linkFromTo: (type: string, from: string, to: string) => `${type}: ${from} to ${to}`,
 } as const;
 
@@ -118,11 +122,16 @@ export interface Model {
   edgeTypes: pipelineEdit.EdgeTypeShape[];
 }
 
-/** The domain model's types and link types (`GET /v1/ontology`, as the person), or `null` for a failed read. */
-export async function modelOf(conduit: Conduit): Promise<Model | null> {
+/**
+ * The domain model's types and link types, as the person: the pipeline's own dataset's ontology (`GET /v1/datasets/{id}/ontology`;
+ * backlog B1, ADR-140 Amendment 24, draft, decision 4), which holds the types the dataset's live model adds and no other dataset's;
+ * `null` for a failed read, or for a pipeline the page cannot place in a dataset.
+ */
+export async function modelOf(conduit: Conduit, datasetId: string | null): Promise<Model | null> {
+  if (datasetId === null) return null;
   let answer: { status: number; json: unknown };
   try {
-    const reply = await conduit({ path: v1("ontology") });
+    const reply = await conduit({ path: v1("datasets", datasetId, "ontology") });
     answer = { status: reply.status, json: reply.json };
   } catch (error) {
     if (error instanceof ConduitUnreachable) return null;

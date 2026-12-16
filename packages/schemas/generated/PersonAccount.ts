@@ -15,6 +15,11 @@ export type OrganisationLinked = boolean;
 export type SignedIn = boolean;
 export type Guest = boolean;
 export type AccessReadAt = string | null;
+export type AccessUnset = ("clearance" | "org_unit")[];
+export type AccessFromDefault = ("clearance" | "org_unit")[];
+export type ClearanceSource = ("entra" | "administrator" | "default" | "none") | null;
+export type OrgUnitSource = ("entra" | "administrator" | "default" | "none") | null;
+export type HandlingCodesSource = ("entra" | "administrator" | "default" | "none") | null;
 
 export interface PersonAccount {
   id: Id;
@@ -32,5 +37,10 @@ export interface PersonAccount {
   signed_in?: SignedIn;
   guest?: Guest;
   access_read_at?: AccessReadAt;
+  access_unset?: AccessUnset;
+  access_from_default?: AccessFromDefault;
+  clearance_source?: ClearanceSource;
+  org_unit_source?: OrgUnitSource;
+  handling_codes_source?: HandlingCodesSource;
   [k: string]: unknown;
 }

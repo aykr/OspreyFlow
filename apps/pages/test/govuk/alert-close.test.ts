@@ -114,6 +114,22 @@ describe("closing an alert on its page (the govuk tree)", () => {
     expect(writes(w.conduit.calls).slice(-2)).toEqual(["approve-close null", `send-back ${JSON.stringify({ reason: "I asked the wrong question" })}`]);
   });
 
+  it("AL27b (hand-off 028): for a high alert the case team can see, the page offers Propose the close and never Close the alert; the proposer's page offers no Approve", async () => {
+    const w = await world();
+    const p = await w.as("closer");
+    await p.get(pageUrl("alert-words-2"));
+    await p.post({ alert: "alert-words-2", action: "close", ...TRUE_MATCH });
+    const high = (await p.get(pageUrl("alert-words-12"))).text;
+    expect(said(high)).toContain("Propose the close");
+    expect(said(high), "a team-visible high alert is never closed in one step").not.toContain("Close the alert");
+    expect(actionsOf(high)).not.toContain("approve");
+    await p.post({ alert: "alert-words-12", action: "close", disposition: "false_positive", reason: "A different person of the same name" });
+    const mine = (await p.get(pageUrl("alert-words-12"))).text;
+    expect(said(mine), "waiting, the proposer can neither close nor propose again").not.toContain("Close the alert");
+    expect(said(mine)).not.toContain("Propose the close");
+    expect(actionsOf(mine), "the proposer is offered withdrawal, never approval").toEqual(["withdraw"]);
+  });
+
   it("AL28: a high alert its owner alone may read is closed at once: there is no second reader", async () => {
     const w = await world();
     const p = await w.as("closer");

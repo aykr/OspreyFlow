@@ -1,0 +1,55 @@
+{#- loadDataFrame (UX foundations, pattern 1; uxf 003): the Load data pages' frame, drawn once for every page of Load data. Two parts, because the
+    page's frame puts them in two places: the steps in the window's `band` (the width under the context bar) and the dataset bar inside the main
+    landmark, above the menu and the content. `loadDataFrame(p)` draws both, in that order.
+
+    loadDataSteps(p): title (words before the steps), label (the navigation's accessible name), steps [{ n, caption, label, href, current, status }].
+      One row: the title, then the numbered steps; the current step marked, said (aria-current="step") and bold. A step with no `href` is its words
+      alone. `caption` is the step's longer name: said to a screen reader, not drawn. `status` (R208 item 4, SF6) is where the step stands, in words.
+    loadDataDatasetBar(p): one of
+      dataset { label, name } + changeLabel + switchHtml  -> "Dataset · name", Change dataset opening the switch (the dataset switch, ruling R9)
+      switchHtml alone                                    -> the switch (no dataset open, or the one asked for is refused)
+      dataset { label, name } + hint                      -> the one dataset's name and the line under it (a unit with one dataset)
+      dataset { label, name } alone                       -> the name only (a page that has no switch)
+      dataset { label, name } + change { text, href }     -> the name and Change dataset as a link to the page that lists the datasets (a page with no switch of its own: the Pipeline editor)
+      and access { text, href, current } beside it, when the person has Load data's access page: said and not linked while it is open.
+      With none of these it draws nothing. -#}
+{% macro loadDataSteps(p) -%}
+{% if p and p.steps %}<nav aria-label="{{ p.label }}" class="app-steps"><div class="app-steps__inner"><p class="app-steps__title">{{ p.title }}</p>
+<ol class="app-steps__list">{% for s in p.steps %}<li class="app-steps__step{% if s.current %} app-steps__step--current{% endif %}"><span class="app-steps__caption">{{ s.n }}. {{ s.caption }}</span>
+{% if s.href %}<a href="{{ s.href }}"{% if s.current %} aria-current="step"{% endif %}>{{ s.label }}</a>{% else %}<span class="app-steps__label">{{ s.label }}</span>{% endif %}
+{% if s.status %}<span class="app-steps__status">{{ s.status }}</span>{% endif %}</li>
+{% endfor %}</ol></div></nav>
+{% endif %}
+{%- endmacro %}
+{% macro loadDataDatasetBar(p) -%}
+{%- set accessHtml -%}{% if p.access %}{% if p.access.current %}<span class="app-dataset-bar__access" aria-current="page">{{ p.access.text }}</span>{% else %}<a class="govuk-link app-dataset-bar__access" href="{{ p.access.href }}">{{ p.access.text }}</a>{% endif %}{% endif %}{%- endset -%}
+{% if p.dataset and p.switchHtml %}<div class="app-dataset-bar"><div class="app-dataset-bar__line"><p class="app-dataset-bar__one"><span class="app-dataset-bar__label">{{ p.dataset.label }}</span> {{ p.dataset.name }}</p>
+<details class="app-dataset-bar__change"><summary>{{ p.changeLabel }}</summary>
+{{ p.switchHtml | safe }}
+</details>{{ accessHtml | safe }}</div>
+</div>
+{% elif p.switchHtml %}<div class="app-dataset-bar">{{ p.switchHtml | safe }}
+</div>
+{% elif p.dataset %}<div class="app-dataset-bar"><div class="app-dataset-bar__line"><p class="app-dataset-bar__one"><span class="app-dataset-bar__label">{{ p.dataset.label }}</span> {{ p.dataset.name }}</p>{% if p.change %}<a class="govuk-link app-dataset-bar__changelink" href="{{ p.change.href }}">{{ p.change.text }}</a>{% endif %}{{ accessHtml | safe }}</div>
+{% if p.hint %}<p class="app-dataset-bar__hint">{{ p.hint }}</p>
+{% endif %}</div>
+{% elif p.access %}<div class="app-dataset-bar"><div class="app-dataset-bar__line">{{ accessHtml | safe }}</div></div>
+{% endif %}
+{%- endmacro %}
+{#- loadDataGuide(p) (sol 017): the one line under the steps that says what the open step is for: label, lead (bold, "Step 1."), text, and one of
+      done { status, next { text, href } }   -> "Done" and the way on to the next step, no button
+      link { text, href }                    -> a link in place of a button (step 2: Register a source), no form
+      action { text, action, fields, csrf }  -> the button, a POST form to the step's own route (it works with no script)
+    or neither, the sentence alone. Drawn once, here, for the pages that carry a step's guide; no page draws its own. -#}
+{% macro loadDataGuide(p) -%}
+{% if p %}<section class="app-step-guide" aria-label="{{ p.label }}"><p class="app-step-guide__text"><strong>{{ p.lead }}</strong> {{ p.text }}</p>
+{% if p.done %}<p class="app-step-guide__done"><span class="app-step-guide__status">{{ p.done.status }}</span>{% if p.done.next %} <a class="govuk-link" href="{{ p.done.next.href }}">{{ p.done.next.text }}</a>{% endif %}</p>
+{% elif p.link %}<p class="app-step-guide__done"><a class="govuk-link" href="{{ p.link.href }}">{{ p.link.text }}</a></p>
+{% elif p.note %}<p class="app-step-guide__done">{{ p.note }}</p>
+{% elif p.action %}<form method="post" action="{{ p.action.action }}" class="app-step-guide__form" novalidate><input type="hidden" name="_csrf" value="{{ p.action.csrf }}">{% for k, v in p.action.fields %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<button type="submit" class="govuk-button govuk-button--secondary govuk-!-margin-bottom-0">{{ p.action.text }}</button></form>
+{% endif %}</section>
+{% endif %}
+{%- endmacro %}
+{% macro loadDataFrame(p) -%}
+{{ loadDataSteps(p.steps) }}{{ loadDataGuide(p.guide) }}{{ loadDataDatasetBar(p.bar) }}
+{%- endmacro %}

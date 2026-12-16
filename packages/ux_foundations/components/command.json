@@ -1,0 +1,4 @@
+{
+  "params": { "label": "Run this on the server", "text": "ospreyflow grading change --to 5x5x5", "note": "Select the command and copy it." },
+  "shows": ["Run this on the server", "ospreyflow grading change --to 5x5x5", "Select the command and copy it."]
+}

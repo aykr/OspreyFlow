@@ -22,13 +22,14 @@ second person when any member does.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import date
 
 from services.ingest.staging_catalogue import readable_lists
 
 from schemas.dataset_model import ReferenceList
-from schemas.domain import OntologySchema, TypologyRule
+from schemas.domain import OntologySchema, Principal, TypologyRule
 from schemas.list_connector import OfferedList
 from schemas.rule_editor import RuleDatasetOffer
 
@@ -73,15 +74,6 @@ async def _members(dataset: Dataset, datasets: DatasetStore) -> list[Dataset]:
         return [dataset]
     found = await datasets.egress_of(dataset.members)
     return [found[m] for m in dataset.members if m in found]
-
-
-async def needs_second_person(dataset: Dataset, datasets: DatasetStore) -> bool:
-    """Whether *Make live* waits for another person: the dataset's own policy, or for a composite
-    any member's."""
-    members = await _members(dataset, datasets)
-    if dataset.kind == COMPOSITE and len(members) < len(dataset.members):
-        return True  # a member it can no longer read is asked about as strictly as it could be
-    return any(d.promotion_policy == "second_person_reviews" for d in members)
 
 
 async def _packs(
@@ -141,7 +133,8 @@ async def own_lists(
     each at the highest version kept."""
     live = await models.live(dataset_id)
     named = await own_list_ids(dataset_id, live.reference_lists if live is not None else [], lists)
-    return [r for r in rows_kept.kept(dataset_id) if r.id in named]
+    # R226: a store call, off the event loop.
+    return [r for r in await asyncio.to_thread(rows_kept.kept, dataset_id) if r.id in named]
 
 
 async def lists_of(
@@ -184,7 +177,9 @@ async def offered_datasets(
                 id=dataset.id,
                 name=dataset.name,
                 kind="composite" if dataset.kind == COMPOSITE else "source",
-                second_person=await needs_second_person(dataset, datasets),
+                # ADR-146 Amendment 9 decision 1 (the review's M2): the deployer, never the writer,
+                # is the second person, so making a rule live never waits.
+                second_person=False,
                 ontology=await dataset_ontology(
                     dataset, ontology, datasets=datasets, models=models
                 ),
@@ -254,7 +249,8 @@ async def list_entries(
         )
         for ref in readable.values():
             if ref.id == list_id and ref.name not in clashes:
-                return entries_of_rows(ref, rows_kept.read(ref) or [], entity_type)
+                rows = await asyncio.to_thread(rows_kept.read, ref)  # R226: off the event loop
+                return entries_of_rows(ref, rows or [], entity_type)
     raise ListNotOffered(list_id)
 
 
@@ -287,6 +283,12 @@ def rule_list_reader(
         )  # fmt: skip
 
     return read
+
+
+def narrowed_reach(dataset: Dataset, principal: Principal) -> list[str]:
+    """The review's S4: what a Preview or a Test on `dataset` reads as `principal`, the rule's reach
+    intersected with the reader's own, never widened past it."""
+    return [d for d in rule_reach(dataset) if d in (principal.datasets or [])]
 
 
 def rule_reach(dataset: Dataset) -> list[str]:

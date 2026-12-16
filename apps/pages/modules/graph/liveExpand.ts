@@ -28,10 +28,8 @@ export const EXPAND_WORDS = {
   refused: (subject: string): string => `Expanding ${subject} was refused.`,
   nothingAdded: "Nothing has been added.",
   oneInstead: "Expand by one relationship instead",
-  saveSmaller: "Save a smaller view…",
-  batchSays: "Or run the whole expansion on the server as a batch job; its result opens as a saved view when it finishes.",
+  batchSays: "Or run the whole expansion on the server as a batch job; when it finishes, it says what it found, kept for you alone for a day.",
   batch: "Run as a batch job",
-  batchName: "Name for the view (optional)",
   // The links among the view, past the cap: the same refusal.
   linksTitle: "Too many links to show",
   linksRefused: "Showing the links among the view was refused.",
@@ -40,6 +38,10 @@ export const EXPAND_WORDS = {
   failed: (status: number): string => `Expand failed (${status}). Try again.`,
   linksFailed: (status: number): string => `Showing the links failed (${status}). Try again.`,
   editorNeeded: "You need the Editor level on this case to change its graph.",
+  // The R54 fixes' review (N2, REQ-044): the expansion's routes need the right to investigate; a reader without it is told so, never
+  // that a count could not be counted or that the Editor level is needed.
+  rightNeeded:
+    "Expanding an item, or showing the links among the view, needs the right to investigate, which your account does not hold. Ask an administrator to give it to you.",
   gone: "This case is no longer there, so its graph cannot be changed.",
   close: "Close",
   // The menu (§3.1d).
@@ -66,24 +68,29 @@ export interface Preview {
   /** The asked type's links the reader may see (ADR-098 Amendment 8), the menu's figure. */
   linkCount: PreviewCount;
   wouldBreach: LimitExceeded | null;
+  /** The route refused for want of the right to investigate (its 403 `right_required`): nothing was counted. */
+  refusedRight?: true;
 }
 
 export type Written =
   | { kind: "done"; nodeIds: string[]; edgeIds: string[]; linksAmong: string | undefined; added: number }
   | { kind: "cap"; refused: LimitExceeded }
   | { kind: "editor" }
+  | { kind: "right" }
   | { kind: "gone" }
   | { kind: "failed"; status: number };
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+/** A 403 for want of the right to investigate, as the Conduit's `require_right` answers it (`{"detail": {"error": "right_required"}}`). */
+const wantsRight = (status: number, body: unknown): boolean => status === 403 && isObject(body) && isObject(body["detail"]) && body["detail"]["error"] === "right_required";
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
 
 /** The cap's typed refusal (`LimitExceeded`), or `undefined` when the body is not one: a 409 that is not the cap's stays a failure. */
 export function limitOf(body: unknown): LimitExceeded | undefined {
   if (!isObject(body) || body["error"] !== "limit_exceeded" || !isCount(body["cap"]) || !isCount(body["would_be"])) return undefined;
-  return { error: "limit_exceeded", cap_kind: body["cap_kind"] === "nodes" ? "nodes" : "edges", cap: body["cap"], would_be: body["would_be"], options: ["save_as_view", "filter", "promote_to_batch"] };
+  return { error: "limit_exceeded", cap_kind: body["cap_kind"] === "nodes" ? "nodes" : "edges", cap: body["cap"], would_be: body["would_be"], options: ["filter", "promote_to_batch"] };
 }
 
 /** The cap's sentence, then that nothing was added: the refusal's figure (`capSentence`, the one both front ends say). */
@@ -112,6 +119,7 @@ export function expansionCalls(caseId: string, csrf: string, fetcher: Fetcher = 
       const refused = limitOf(body);
       return refused ? { kind: "cap", refused } : { kind: "failed", status: 409 };
     }
+    if (wantsRight(answer.status, body)) return { kind: "right" };
     if (answer.status === 403) return { kind: "editor" };
     if (answer.status === 404) return { kind: "gone" };
     return (answer.ok && isObject(body) && read(body)) || { kind: "failed", status: answer.status };
@@ -146,6 +154,7 @@ export function expansionCalls(caseId: string, csrf: string, fetcher: Fetcher = 
       const unread: Preview = { wouldAdd: "unavailable", linkCount: "unavailable", wouldBreach: null };
       try {
         const answer = await post("expand/preview", requestOf(nodeId, type));
+        if (answer.status === 403 && wantsRight(403, await json(answer))) return { ...unread, refusedRight: true };
         const body = answer.ok ? await json(answer) : undefined;
         if (!isObject(body) || !isCount(body["candidate_node_count"])) return unread;
         return {

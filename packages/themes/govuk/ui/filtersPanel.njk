@@ -1,0 +1,6 @@
+{#- filtersPanel (UX foundations, pattern 9; uxf 004; the report's dataset map: a filter form that opens with the map below the fold). The page's
+    filter form folded in a details element, closed until the reader opens it, and open when a filter is already applied (`open`), so the
+    page's main thing stays in view. Parameters: summary (the words on the fold), html (the form, the page's own markup), open, id. -#}
+{% macro filtersPanel(p) -%}
+<details class="app-filters"{% if p.id %} id="{{ p.id }}"{% endif %}{% if p.open %} open{% endif %}><summary>{{ p.summary }}</summary><div class="app-filters__body">{{ p.html | safe }}</div></details>
+{%- endmacro %}

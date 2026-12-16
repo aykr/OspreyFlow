@@ -2,9 +2,10 @@
  * Load rules (the Checks step), as a page of the GOV.UK tree (slice CK1; ADR-133 decision 6, stage (d); ADR-152 decisions 6, 7 and 12;
  * FUNCTIONS row `studio-checks`; scenario CH). The route, and what it draws:
  *
- *   GET  /studio/load-rules?case=<case>                      the dataset's pipelines, each a link to its load rules
- *   GET  /studio/load-rules?case=<case>&pipeline=<id>        that pipeline's load rules: a table of the rules offered, ticked and held
- *   POST /studio/load-rules                                  the choice saved: `case`, `pipeline`, each `apply` ticked, each `hit-<rule>`
+ *   GET  /studio/load-rules?dataset=<dataset>[&pipeline=<id>]      one Pipeline choice (the one asked for, else the first) and that
+ *                                                                  pipeline's rules as a settings list, each with Change
+ *   GET  /studio/load-rules?dataset=<dataset>&pipeline=<id>&view=change   the rules' form: a table of the rules offered, ticked and held
+ *   POST /studio/load-rules                                  the choice saved: `dataset`, `pipeline`, each `apply` ticked, each `hit-<rule>`
  *
  * In the Studio's frame with Pipelines as the open place. It is not the Pipelines place, which IS4a's page names (F1). Every read and
  * write is made as the person (`conduit.ts`) and the Conduit authorises each (rules 3 and 4): the right to edit pipelines, the case's
@@ -22,6 +23,8 @@ import type { PageModule } from "./pages.js";
 import { context, loadFrame, one } from "./studio.js";
 import type { Frame } from "./studio.js";
 import { mapRows } from "./views/datasetMapWords.js";
+import { choiceRows } from "./views/pipelineChoice.js";
+import type { ChoiceRow } from "./views/pipelineChoice.js";
 import { LOAD_RULES_WORDS, aboutRule, checksToSend, choiceOf, holdFixed, initialChoice, readChecks, runsWords } from "./views/loadRulesWords.js";
 import type { ChecksView, Choice } from "./views/loadRulesWords.js";
 import { refusalWords, whyNot } from "./views/studioWords.js";
@@ -29,7 +32,7 @@ import { refusalWords, whyNot } from "./views/studioWords.js";
 declare module "express-session" {
   interface SessionData {
     /** A choice just saved: the page says so once, at its next view of that pipeline (slice CK1). */
-    loadRulesSaved?: { caseId: string; pipeline: string; words: string };
+    loadRulesSaved?: { datasetId: string; pipeline: string; words: string };
   }
 }
 
@@ -50,11 +53,20 @@ interface RuleRow {
   onHit: string;
 }
 
+/** A rule as the settings list says it (the prototype's `p:rules`; hand-off dfl 001, p58): `ui/summaryList.njk`'s row. */
+interface ListRow {
+  key: string;
+  value: string;
+  action: { href: string; text: string; hidden: string };
+}
+
 interface PageView {
-  kind: "none" | "pipelines" | "refused" | "unreadable" | "rules";
+  /** `list`: the choice and the settings list; `rules`: the form, opened by a rule's Change or redrawn after a refused save. */
+  kind: "none" | "pipelines" | "refused" | "unreadable" | "rules" | "list";
   problem: string | null;
   banner: string | null;
-  pipelines: { name: string; href: string }[];
+  choices: ChoiceRow[];
+  list: ListRow[];
   pipelineId: string | null;
   pipelineName: string | null;
   notChosen: boolean;
@@ -63,8 +75,9 @@ interface PageView {
   back: string;
 }
 
-const listHref = (caseId: string): string => `${PATH}?case=${encodeURIComponent(caseId)}`;
-const pipelineHref = (caseId: string, pipeline: string): string => `${PATH}?${new URLSearchParams({ case: caseId, pipeline }).toString()}`;
+const listHref = (datasetId: string): string => `${PATH}?dataset=${encodeURIComponent(datasetId)}`;
+const pipelineHref = (datasetId: string, pipeline: string): string => `${PATH}?${new URLSearchParams({ dataset: datasetId, pipeline }).toString()}`;
+const changeHref = (datasetId: string, pipeline: string): string => `${pipelineHref(datasetId, pipeline)}&view=change`;
 const plainId = (value: string | undefined): string | null =>
   value !== undefined && value !== "" && value.length <= MAX_ID_CHARS && /^[A-Za-z0-9._:-]+$/.test(value) && !/^\.+$/.test(value) ? value : null;
 
@@ -85,14 +98,28 @@ function bare(frame: Frame, kind: PageView["kind"], problem: string | null = nul
     kind,
     problem,
     banner: null,
-    pipelines: [],
+    choices: [],
+    list: [],
     pipelineId: null,
     pipelineName: null,
     notChosen: false,
     rows: [],
     whySave: null,
-    back: listHref(frame.caseId ?? ""),
+    back: listHref(frame.datasetId ?? ""),
   };
+}
+
+/** A rule's setting in words: whether it judges these loads, when, and what a hit does; then its scope, severity and status. */
+function listOf(rows: RuleRow[], datasetId: string, pipeline: string): ListRow[] {
+  return rows.map((r) => {
+    const hit = r.canHold && r.onHit === "hold" ? LOAD_RULES_WORDS.hits[1]?.text : LOAD_RULES_WORDS.hits[0]?.text;
+    const setting = r.on ? LOAD_RULES_WORDS.settingOn(r.runs, hit ?? "") : LOAD_RULES_WORDS.settingOff;
+    return {
+      key: r.name,
+      value: `${setting}. ${r.about}`,
+      action: { href: `${changeHref(datasetId, pipeline)}#rule-${r.id}`, text: LOAD_RULES_WORDS.change, hidden: ` ${r.name}` },
+    };
+  });
 }
 
 function render(req: Request, res: Response, frame: Frame, view: PageView, status = 200): void {
@@ -111,7 +138,7 @@ function rowsOf(view: ChecksView, choice: Choice): RuleRow[] {
     name: rule.name,
     about: aboutRule(rule),
     words: rule.words,
-    runs: runsWords(rule.trigger),
+    runs: runsWords(rule.trigger, rule.kind),
     on: choice[rule.rule_id]?.on ?? false,
     fixedOn: rule.always_applies,
     canHold: rule.can_hold,
@@ -120,9 +147,12 @@ function rowsOf(view: ChecksView, choice: Choice): RuleRow[] {
   }));
 }
 
-/** The dataset's pipelines, from the registry the frame read: the same filter as the dataset map (DM7). */
-function showPipelines(req: Request, res: Response, frame: Frame): void {
-  if (frame.caseId === null) {
+/**
+ * The dataset's pipelines, from the registry the frame read: the same filter as the dataset map (DM7). With none, the page says so;
+ * else the first is chosen and its rules drawn (the prototype opens on the list, with no step to pick from a table).
+ */
+async function showPipelines(req: Request, res: Response, frame: Frame): Promise<void> {
+  if (frame.datasetId === null) {
     render(req, res, frame, bare(frame, "none"));
     return;
   }
@@ -142,11 +172,12 @@ function showPipelines(req: Request, res: Response, frame: Frame): void {
     );
     return;
   }
-  const caseId = frame.caseId;
-  render(req, res, frame, {
-    ...bare(frame, "pipelines"),
-    pipelines: mapRows(registry.list, frame.datasetId).map((row) => ({ name: row.name, href: pipelineHref(caseId, row.id) })),
-  });
+  const first = mapRows(registry.list, frame.datasetId)[0];
+  if (first === undefined) {
+    render(req, res, frame, bare(frame, "pipelines"));
+    return;
+  }
+  await showRules(req, res, frame, first.id, { list: true });
 }
 
 /**
@@ -158,9 +189,9 @@ async function showRules(
   res: Response,
   frame: Frame,
   pipeline: string | null,
-  over: { problem?: string | null; posted?: { ticked: ReadonlySet<string>; hits: ReadonlyMap<string, string> }; status?: number; read?: Reply | undefined } = {},
+  over: { problem?: string | null; posted?: { ticked: ReadonlySet<string>; hits: ReadonlyMap<string, string> }; status?: number; read?: Reply | undefined; list?: boolean } = {},
 ): Promise<void> {
-  if (frame.caseId === null || frame.conduit === undefined) {
+  if (frame.datasetId === null || frame.conduit === undefined) {
     render(req, res, frame, bare(frame, "none"));
     return;
   }
@@ -168,7 +199,7 @@ async function showRules(
     render(req, res, frame, bare(frame, "refused", refusalWords(404, undefined, LOAD_RULES_WORDS.refusedWhat)), 404);
     return;
   }
-  const reply = over.read ?? (await ask(frame.conduit, { path: v1("investigations", frame.caseId, "ingest", "recipes", pipeline, "checks") }));
+  const reply = over.read ?? (await ask(frame.conduit, { path: v1("datasets", frame.datasetId, "ingest", "recipes", pipeline, "checks") }));
   const refused = refusedStatus(reply);
   if (refused !== null) {
     render(req, res, frame, bare(frame, "refused", refusalWords(refused, undefined, LOAD_RULES_WORDS.refusedWhat)), refused);
@@ -181,20 +212,25 @@ async function showRules(
   }
   const held = req.session.loadRulesSaved;
   if (held !== undefined) delete req.session.loadRulesSaved;
-  const banner = held !== undefined && held.caseId === frame.caseId && held.pipeline === pipeline ? held.words : null;
+  const banner = held !== undefined && held.datasetId === frame.datasetId && held.pipeline === pipeline ? held.words : null;
   const choice = over.posted === undefined ? initialChoice(view) : choiceOf(view, over.posted.ticked, over.posted.hits);
+  const rows = rowsOf(view, choice);
+  const pipelines = frame.registry?.list === undefined ? [] : mapRows(frame.registry.list, frame.datasetId);
   render(
     req,
     res,
     frame,
     {
-      ...bare(frame, "rules", over.problem ?? null),
+      ...bare(frame, over.list === true ? "list" : "rules", over.problem ?? null),
       banner,
+      choices: choiceRows(pipelines, pipeline),
+      list: listOf(rows, frame.datasetId, pipeline),
       pipelineId: pipeline,
       pipelineName: nameOf(frame, pipeline),
       notChosen: !view.chosen,
-      rows: rowsOf(view, choice),
+      rows,
       whySave: whyNot(frame.rights, SAVE_NEEDS),
+      back: pipelineHref(frame.datasetId, pipeline),
     },
     over.status ?? 200,
   );
@@ -204,16 +240,16 @@ async function loadRulesGet(req: Request, res: Response): Promise<void> {
   const frame = await loadFrame(req, res, {
     path: PATH,
     place: "pipelines",
-    caseId: one(req.query["case"]),
-    ...(one(req.query["dataset"]) === undefined ? {} : { wantsDataset: one(req.query["dataset"]) as string }),
+    dataset: one(req.query["dataset"]),
   });
   if (frame === "sent") return;
   const asked = req.query["pipeline"];
   if (asked === undefined) {
-    showPipelines(req, res, frame);
+    await showPipelines(req, res, frame);
     return;
   }
-  await showRules(req, res, frame, plainId(one(asked)));
+  // The settings list, unless a rule's Change opened the form.
+  await showRules(req, res, frame, plainId(one(asked)), { list: one(req.query["view"]) !== "change" });
 }
 
 /** The form's fields: each one string, or every string of a field the form repeats (the ticked boxes). */
@@ -230,10 +266,10 @@ function formOf(req: Request): { one: (key: string) => string | undefined; all: 
 
 async function loadRulesPost(req: Request, res: Response): Promise<void> {
   const form = formOf(req);
-  const frame = await loadFrame(req, res, { path: PATH, place: "pipelines", caseId: form.one("case") });
+  const frame = await loadFrame(req, res, { path: PATH, place: "pipelines", dataset: form.one("dataset") });
   if (frame === "sent") return;
   const pipeline = plainId(form.one("pipeline"));
-  if (frame.caseId === null || frame.conduit === undefined || pipeline === null) {
+  if (frame.datasetId === null || frame.conduit === undefined || pipeline === null) {
     await showRules(req, res, frame, pipeline);
     return;
   }
@@ -242,7 +278,7 @@ async function loadRulesPost(req: Request, res: Response): Promise<void> {
   for (const key of form.keys) if (key.startsWith("hit-")) hits.set(key.slice(4), form.one(key) ?? "");
   const posted = { ticked, hits };
   // The step is read again, so what is sent is against the rules it offers now, never a rule the form names that it does not.
-  const path = v1("investigations", frame.caseId, "ingest", "recipes", pipeline, "checks");
+  const path = v1("datasets", frame.datasetId, "ingest", "recipes", pipeline, "checks");
   const read = await ask(frame.conduit, { path });
   const view = read?.status === 200 ? readChecks(read.json) : undefined;
   if (view === undefined) {
@@ -252,8 +288,8 @@ async function loadRulesPost(req: Request, res: Response): Promise<void> {
   const reply = await ask(frame.conduit, { method: "PUT", path, json: { checks: checksToSend(view, choiceOf(view, ticked, hits)) } });
   if (reply?.status === 200) {
     const saved = readChecks(reply.json);
-    req.session.loadRulesSaved = { caseId: frame.caseId, pipeline, words: LOAD_RULES_WORDS.saved(saved?.checks.length ?? 0) };
-    res.redirect(303, pipelineHref(frame.caseId, pipeline));
+    req.session.loadRulesSaved = { datasetId: frame.datasetId, pipeline, words: LOAD_RULES_WORDS.saved(saved?.checks.length ?? 0) };
+    res.redirect(303, pipelineHref(frame.datasetId, pipeline));
     return;
   }
   const refused = refusedStatus(reply);

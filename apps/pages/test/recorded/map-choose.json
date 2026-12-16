@@ -1,0 +1,55 @@
+{
+  "about": "Batch 6, the map's choice of view: a case with two saved views, one shared and one the reader's own. Synthetic.",
+  "answers": [
+    {
+      "request": "GET /v1/handling-scheme",
+      "status": 200,
+      "body": {
+        "name": "synthetic",
+        "classification": [
+          "OFFICIAL",
+          "OFFICIAL-SENSITIVE",
+          "SECRET"
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/me/rights",
+      "status": 200,
+      "body": {
+        "rights": [
+          "investigate"
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/me",
+      "status": 200,
+      "body": {
+        "id": "acct-reader",
+        "clearance": "OFFICIAL",
+        "org_unit": "unit-1",
+        "roles": [],
+        "receivable_handling_codes": []
+      }
+    },
+    {
+      "request": "GET /v1/investigations",
+      "status": 200,
+      "body": [
+        {
+          "id": "c-harbour",
+          "name": "Harbour inquiry",
+          "level": "viewer",
+          "created_at": "2026-10-02T09:05:00Z",
+          "created_by": "acct-reader",
+          "created_by_name": null,
+          "domains": [],
+          "tab_hidden": false,
+          "datasets": [],
+          "dataset_ids": []
+        }
+      ]
+    }
+  ]
+}

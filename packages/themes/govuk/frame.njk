@@ -1,0 +1,136 @@
+{#- The GOV.UK pack's page frame (0.7.5 foundation, F4; the frame every page stands in, through `apps/pages/views/layout.njk`).
+
+    What a pack's frame provides (the contract, `packages/ux_foundations/components/README.md`): the blocks `title`, `content`, `page_data` and
+    `scripts`, and the frame around them. Since 0.7.5 group 4 (the owner's frame ruling of 5 December 2026; `design/
+    FRAME_SKETCH_v3_2026-12-05.html`, sections 1 and 2) every page has the same seven layers, in this order and these colours, and
+    only the page itself changes (`test/kit/frame-layers.test.ts` holds each, on every page of its route table):
+
+     1. the marking strip (`frameMarking`, else `frame.markingFloor`), bold black words on white;
+     2. GOV.UK Frontend's Generic header, black: the deployment's logo and organisation, linking to Home, and at its right the
+        deployment's own words (`appearance.banner_text`, the header round of 12 December 2026), as text; nothing else (no service
+        name, no section or account link). With the identity switch on and a gov.uk address (`frame.crown`) it is GOV.UK's own header;
+     3. the service navigation, light grey: the service's name first (never the product's: REQ-062), then the phase's tag, the places (`framePlaces.links`,
+        the current one bold and black with a black underline), the wider list's links, the Search (FE1, R96: `views/nav-search.njk`,
+        the case's search inside a case, a search of your cases elsewhere, a secondary button), then *Your account* and *Sign out* (a
+        POST with the anti-forgery token, which works with scripts off, drawn as a link);
+     4. no separate phase banner line (the header round of 12 December 2026, the binding prototype `…_2026-12-12_timeline.html`): at
+        alpha or beta the phase's tag sits next to the service's name in layer 3, and the deployment's own words are layer 2's;
+     5. the context bar (`views/context-bar.njk`): "Where you are" as a breadcrumb line, and Ask AI only inside a case (`caseBar`,
+        `apps/pages/server/caseBar.ts`);
+
+    The marking strip and the service navigation are pinned (FE1, R96): they stay at the window's top as the page scrolls, the black
+    Generic header going under the strip (`packages/design/primitives.css`, `.app-marking-pin` and `.app-frame-header`).
+     6. the one main landmark, the page;
+     7. the footer, light grey with no blue rule: the statements' links and "Run by" the organisation.
+
+    `<html>` carries `data-brand="govuk"`, so the design files' tokens resolve to GOV.UK's light palette and Arial. The frame's bars are
+    the window's width, with GOV.UK's 30px gutters. A working page (graph, map, the rules tree, Load data) asks for the same width for
+    its own column with `{% set frameWidth = "full" %}` at the top of its template (or `frameWidth: "full"` in its render); every other
+    page keeps GOV.UK's 960px column.
+
+    **The signed-out frame** (N9, R242 and R246): a render that sets `frameSignedOut` (the signed-out page, and the help page for a person with no session)
+    draws the same layers 1, 2, 4, 6 and 7, and of layer 3 only the service's name; no place, no wider-list link, no Search, no account link
+    (layer 3), and no context bar (layer 5): there is nowhere to go and nothing of anyone's to say.
+
+    The plain GOV.UK-style look is the default (REQ-077). Only with the identity switch on and the service on a gov.uk address are the
+    GOV.UK header (the crown and the logotype) and GOV.UK footer drawn, and the GOV.UK typeface's stylesheet linked. Every setting is
+    printed escaped. -#}
+{% from "macros/marking.njk" import markingStrip -%}
+{% from "govuk/components/skip-link/macro.njk" import govukSkipLink -%}
+{% from "govuk/components/header/macro.njk" import govukHeader -%}
+{% from "govuk/components/service-navigation/macro.njk" import govukServiceNavigation -%}
+{% from "govuk/components/footer/macro.njk" import govukFooter -%}
+<!doctype html>
+<html lang="en-GB" class="govuk-template" data-tree="govuk" data-brand="govuk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if csrfToken %}<meta name="csrf-token" content="{{ csrfToken }}">{% endif %}
+<title>{% block title %}{{ title }}{% endblock %}{% if frame.titleName %} · {{ frame.titleName }}{% endif %}</title>
+{% if stylesheet %}<link rel="stylesheet" href="{{ stylesheet }}">{% endif %}
+{% if frame.identityStylesheet %}<link rel="stylesheet" href="{{ frame.identityStylesheet }}">
+{% endif %}</head>
+<body class="govuk-template__body">
+{{ govukSkipLink({ href: "#main", text: "Skip to main content" }) }}
+<div class="app-marking-pin" role="region" aria-label="Protective marking">{{ markingStrip(frameMarking if frameMarking is defined else frame.markingFloor, frameMarkingOrder if marksAfterLoad else none, frame.markingFloor) }}</div>
+{%- set navigation = [] -%}
+{%- if not frameSignedOut and framePlaces and framePlaces.links.length -%}{%- for place in framePlaces.links -%}{%- set navigation = (navigation.push({ text: place.name, href: place.href, active: place.current, current: place.current }), navigation) -%}{%- endfor -%}{%- endif -%}
+{#- A wider-list link to an `https://` address takes rel="noopener noreferrer" (slice AD4e), in the header and in the footer alike. -#}
+{%- set outsideRel = { rel: "noopener noreferrer" } -%}
+{%- if not frameSignedOut -%}{%- for link in frame.headerLinks -%}{%- set navigation = (navigation.push({ text: link.text, href: link.href, attributes: outsideRel if link.outside else {} }), navigation) -%}{%- endfor -%}{%- endif -%}
+{#- The account's two links, at the service navigation's end: *Your account*, then *Sign out*, a POST with the anti-forgery token (it
+    works with scripts off) whose button is drawn as a link. -#}
+{%- set account -%}{% if csrfToken and not frameSignedOut %}<div class="app-account"><a class="govuk-service-navigation__link app-account__link" href="/account">Your account</a>
+<form class="app-account__sign-out" method="post" action="/session/sign-out"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><button type="submit" class="app-account__button">Sign out</button></form></div>{% endif %}{%- endset -%}
+{#- FE1 (R96): the Search, in the service navigation row before Your account (`views/nav-search.njk`): the case's search inside a case,
+    else a search of your cases. -#}
+{%- set navSearch -%}{% if not frameSignedOut %}{% include "nav-search.njk" %}{% endif %}{%- endset -%}
+{#- The Generic header's words (layer 2): the appearance's logo (slice AD4c: decorative (the name is the text beside it, so its text
+    alternative is empty); never with the GOV.UK identity) and the organisation's name. With no organisation set, the service's name, so the home link always has words. -#}
+{%- set homeWords -%}{% if frame.logo and not frame.identity %}<img class="app-header__logo" src="{{ frame.logo }}" alt="">{% elif frame.initials and not frame.identity %}<span class="app-header__initials" aria-hidden="true">{{ frame.initials }}</span>{% endif %}<span class="app-generic-header__name">{{ frame.organisation or frame.headerName or "Home" }}</span>{%- endset -%}
+{#- One banner landmark holds layers 2 and 3. The mobile menu button is left out: it needs a script, and the places are drawn whole
+    without one. -#}
+<header class="app-frame-header">
+{#- The deployment's own words at the organisation bar's right (`appearance.banner_text`), as text. The Generic header's markup is
+    GOV.UK Frontend 6.6's own, written out so that the words can stand in its container: the component has no slot for them. -#}
+{%- set headerWords -%}{% if frame.headerWords %}<p class="app-header-words">{{ frame.headerWords }}</p>{% endif %}{%- endset -%}
+{% if frame.crown %}{{ govukHeader({ homepageUrl: "https://www.gov.uk/" }) }}{{ headerWords | safe }}{% else %}<div class="govuk-generic-header"><div class="govuk-generic-header__container app-frame-bar"><div class="govuk-generic-header__logo"><a href="/" class="govuk-generic-header__homepage-link">{{ homeWords | safe }}</a></div>{{ headerWords | safe }}</div></div>{% endif %}
+{#- The phase's tag beside the service's name: put straight after the name's own `</span>`, the component's first, so that it follows the
+    name in the reading order as on the screen (GOV.UK Frontend 6.6's service navigation has no slot between the name and the places). -#}
+{%- set phaseTagHtml -%}{% if frame.phaseTag %}<strong class="govuk-tag app-phase-tag">{{ frame.phaseTag }}</strong>{% endif %}{%- endset -%}
+{%- set serviceNav -%}{{ govukServiceNavigation({ serviceName: frame.headerName, serviceUrl: "/", navigation: navigation, navigationLabel: "Places", collapseNavigationOnMobile: false, classes: "app-service-navigation" ~ (" app-service-navigation--phased" if frame.phaseTag else ""), slots: { end: { html: '<div class="app-nav-end">' ~ navSearch ~ account ~ '</div>', align: "inline" } if (account or navSearch | trim) else none } }) }}{%- endset -%}
+{% if frame.phaseTag and frame.headerName %}{{ serviceNav | replace("</span>", "</span>" ~ phaseTagHtml, 1) | safe }}{% elif frame.phaseTag %}{{ serviceNav | replace('<div class="govuk-service-navigation__container">', '<div class="govuk-service-navigation__container">' ~ phaseTagHtml, 1) | safe }}{% else %}{{ serviceNav | safe }}{% endif %}
+</header>
+{% if not frameSignedOut %}{% include "context-bar.njk" %}{% endif %}
+{#- A page's band, the window's width under the context bar and before the main landmark (FE9: Load data's five-step strip). -#}
+{% block band %}{% endblock %}
+{#- izi 040: a signed-in page's default column starts at the frame's left gutter, under the band and the navigation, with a readable measure for its text
+    (`app-width-container--left`, `plain.css`); the signed-out frame keeps GOV.UK's centred 960px. -#}
+{%- set widthClass = "govuk-width-container app-width-container--full" if frameWidth == "full" else ("govuk-width-container" if frameSignedOut else "govuk-width-container app-width-container--left") %}
+{#- P1 (R223): the page's kind, for the heading scale (`plain.css`): a case's view page (one of the five tabs is the current one) is `app-main--view`, every other page the ordinary scale. -#}
+{%- set viewPage = caseBar and caseBar.tabs and (caseBar.tabs.views | selectattr("current") | list).length -%}
+{#- FE2 and item 6 of the last UX round (the binding prototype of 12 December 2026): a case page's own navigation is one band the window's
+    width, at the frame's gutters, directly under the context bar, the same position and spacing on every case page whatever the width of
+    the page under it: the case's name, the tabs on the band's rule, Case, and a page's own end link (`caseHeaderEnd`, the map's Maps and
+    sites). It stays inside the main landmark (the name is the page's h1 on a view's own page), so on a case page the main landmark holds
+    the band and then the page's own column. -#}
+{%- set caseHeader = caseBar and caseBar.caseId and caseBar.tabs -%}
+{#- C-3360: a page whose headings the prototype draws at their own sizes names itself (`{% set pageKey = "timeline" %}`): `pages.css` keys on it. -#}
+{%- set mainOpen -%}<main class="govuk-main-wrapper{% if viewPage %} app-main--view{% endif %}{% if caseHeader %} app-main--case{% endif %}"{% if pageKey %} data-page="{{ pageKey }}"{% endif %} id="main" tabindex="-1">{%- endset -%}
+{% if caseHeader %}{{ mainOpen | safe }}{% else %}<div class="{{ widthClass }}">
+{{ mainOpen | safe }}{% endif %}
+{#- On a case's page whose Ask panel is not open, the sentence that answers are suggested by AI, the bar's Ask link's description, for a
+    screen reader alone; off the context bar (the owner's answer of 5 December 2026, 12:21, point 2), inside a landmark. -#}
+{% if caseBar and caseBar.caseId and not caseBar.askPanelOpen %}<p class="app-ask-said govuk-visually-hidden" id="ask-ai-said">{{ caseBar.words.suggested }}</p>
+{% endif %}{% if caseHeader %}<div class="app-case-band">{% include "case-tabs.njk" %}</div>
+<div class="{{ widthClass }} app-case-body{% if caseBodyFlush %} app-case-body--flush{% endif %}">
+{% endif %}{#- WP-DEMO item 4: the demo walkthrough's panel, on its screens of a demo install alone (`walkthrough.njk`). -#}
+{% if walkthrough %}{% include "walkthrough.njk" %}
+{% endif %}{% block content %}{% endblock %}
+{% if caseHeader %}</div>
+</main>{% else %}</main>
+</div>{% endif %}
+{%- set metaItems = [] -%}
+{%- for link in frame.footerLinks -%}{%- set metaItems = (metaItems.push({ text: link.text, href: link.href, attributes: outsideRel if link.outside else {}, outside: link.outside }), metaItems) -%}{%- endfor -%}
+{%- set metaItems = (metaItems.push({ text: "Accessibility statement", href: frame.accessibilityHref }), metaItems) -%}
+{%- set metaItems = (metaItems.push({ text: "Cookies", href: frame.cookiesHref }), metaItems) -%}
+{%- if frame.privacyHref -%}{%- set metaItems = (metaItems.push({ text: "Privacy notice", href: frame.privacyHref }), metaItems) -%}{%- endif -%}
+{%- set metaItems = (metaItems.push({ text: "About this service", href: frame.aboutHref }), metaItems) -%}
+{% if frame.crown %}{{ govukFooter({ meta: { items: metaItems, text: frame.footerStatement } }) }}
+{% else %}<footer class="govuk-footer app-footer"><div class="app-frame-bar"><div class="govuk-footer__meta"><div class="govuk-footer__meta-item govuk-footer__meta-item--grow">
+<h2 class="govuk-visually-hidden">Support links</h2><div class="app-footer__line"><ul class="govuk-footer__inline-list">
+{% for item in metaItems %}<li class="govuk-footer__inline-list-item"><a class="govuk-footer__link" href="{{ item.href }}"{% if item.outside %} rel="noopener noreferrer"{% endif %}>{{ item.text }}</a></li>
+{% endfor %}</ul>
+{% if frame.organisation %}<p class="govuk-footer__meta-custom app-footer__run-by">Run by {{ frame.organisation }}</p>{% endif %}</div>
+{% if frame.footerStatement %}<p class="govuk-footer__meta-custom">{{ frame.footerStatement }}</p>{% endif %}
+</div></div></div></footer>
+{% endif %}
+{#- The data block a page's interactive module reads (ADR-152 decision 1). It is data, not code: nothing here needs a script to run. -#}
+{% block page_data %}<script type="application/json" id="page-data" nonce="{{ cspNonce }}">{"page":"{{ page }}"}</script>{% endblock %}
+{#- A page's modules go here, each a script element whose src is asset('modules/NAME.ts'), a file the build made. Never inline code. -#}
+{% block scripts %}{% endblock %}
+{#- The side menu's Hide and Show (`modules/side-nav.ts`): every menu, one way of hiding. It does nothing on a page that draws no menu column. -#}
+{#- Asked only where the service gives the frame its assets: a frame rendered alone (the frame's own look tests) has none. -#}
+{% if assetIfBuilt %}{% set sideNavModule = assetIfBuilt('modules/side-nav.ts') %}{% if sideNavModule %}<script type="module" src="{{ sideNavModule }}"></script>{% endif %}{% endif %}
+</body>
+</html>

@@ -136,11 +136,14 @@ def build_search_body(
     page_size: int,
     page: int = 1,
     group: str | None = None,
+    groups: Sequence[str] | None = None,
     case_datasets: Sequence[str] = (),
     datasets: Sequence[str] | None = None,
     date_from: date | str | None = None,
     date_to: date | str | None = None,
     pending: Sequence[str] = (),
+    where: str = "everything",
+    added: Sequence[str] = (),
 ) -> dict[str, Any]:
     """A search's body (`process/lanes/studio/SEARCH_RESPONSE_SHAPE.md`).
 
@@ -204,15 +207,28 @@ def build_search_body(
         span = {k: str(v) for k, v in (("gte", date_from), ("lte", date_to)) if v}
         filters.append({"range": {"date": span}})
 
+    # "Where from": the case's own additions alone, or all but them. In the query itself, so the
+    # counts and the pages are of what was asked for and nothing is cut after.
+    if where == "added":
+        filters.append({"terms": {"node_id": sorted(set(added))}})
+    left_out = _left_out(pending)
+    if where == "dataset" and added:
+        left_out = {
+            "must_not": [*left_out.get("must_not", []), {"terms": {"node_id": sorted(set(added))}}]
+        }
     body: dict[str, Any] = {
         "query": {
             "bool": {
                 "filter": filters,
-                **_left_out(pending),
+                **left_out,
                 "must": [{"dis_max": {"queries": bands, "tie_breaker": 0}}],
             }
         },
+        # The results screen's sections: the type first (a mention, which has none, last), then the
+        # relevance, then today's total order, so the pages never overlap and a type's order is its
+        # relevance.
         "sort": [
+            {"type": {"order": "asc", "missing": "_last", "unmapped_type": "keyword"}},
             {"_score": {"order": "desc"}},
             {"date": {"order": "desc", "missing": "_last"}},
             {"node_id": {"order": "asc"}},
@@ -265,13 +281,19 @@ def build_search_body(
             "latest": {"max": {"field": "date"}},
         },
     }
-    if group == MENTIONS:
-        body["post_filter"] = {"term": {"kind": "text"}}
-    elif group is not None:
+    if groups:
         body["post_filter"] = {
-            "bool": {"filter": [{"term": {"kind": "node"}}, {"term": {"type": group}}]}
+            "bool": {"should": [_group_filter(g) for g in groups], "minimum_should_match": 1}
         }
+    elif group is not None:
+        body["post_filter"] = _group_filter(group)
     return body
+
+
+def _group_filter(group: str) -> dict[str, Any]:
+    if group == MENTIONS:
+        return {"term": {"kind": "text"}}
+    return {"bool": {"filter": [{"term": {"kind": "node"}}, {"term": {"type": group}}]}}
 
 
 def build_suggest_body(

@@ -1,6 +1,6 @@
 /**
  * Slice IS5a0, round 2: `apps/pages/scripts/build.mjs`, the step the image runs, writes the layout the production service resolves
- * its own files from. The server finds its templates at `dist/tree-default`, the function list at `dist/FUNCTIONS.yaml` and
+ * its own files from. The server finds its templates at `dist/tree-govuk` (`dist/tree-default` until slice D4), the function list at `dist/FUNCTIONS.yaml` and
  * the asset manifest at `dist/assets/manifest.json`, all relative to where its code is; nothing else tests that the build
  * writes them there (every other test runs the sources). So this runs the real build into a scratch folder, then starts the
  * BUILT `createApp` with one page whose id only the built `FUNCTIONS.yaml` can vouch for, and signs in and renders it.
@@ -17,7 +17,7 @@
  * the real `build.mjs` with the copy taken out, it refuses to start in words, so no build can quietly answer every glyph 404
  * (and leave every map without its labels' own font).
  *
- * Which test fails if the invariant is broken (rule 12): drop the `cpSync` of `tree-default` and the page's render fails;
+ * Which test fails if the invariant is broken (rule 12): drop the `cpSync` of `tree-govuk` and the page's render fails;
  * drop the one of `FUNCTIONS.yaml` and start-up refuses the page ("could not be read"); move the manifest and the layout
  * links no stylesheet. Each is shown below by building without it (the last case), at the call site the build really has.
  */
@@ -62,7 +62,8 @@ describe("the build's layout", () => {
     for (const path of [
       "server/main.js",
       "server/app.js",
-      "tree-default/layout.njk",
+      "views/home.njk",
+      "views/layout.njk",
       "FUNCTIONS.yaml",
       "assets/manifest.json",
     ]) {
@@ -89,7 +90,7 @@ describe("the build's layout", () => {
   });
 
   it("the check is red for a build that leaves a path out: no function list, no tree", async () => {
-    for (const missing of ["FUNCTIONS.yaml", "tree-default"]) {
+    for (const missing of ["FUNCTIONS.yaml", "tree-govuk"]) {
       const broken = mkdtempSync(join(SCRATCH_PARENT, "build-layout-broken-"));
       try {
         runBuild(broken);
@@ -109,9 +110,17 @@ describe("the build's layout", () => {
 
 describe("the build's GOV.UK tree steps (slice GR2a)", () => {
   it("writes the GOV.UK tree's templates, and a Help page's words that import no workspace package", () => {
-    for (const file of ["layout.njk", "help.njk", "home.njk", "error.njk", "routes.yaml"]) {
+    // Home moved to the pack-neutral views/ in 0.7.5 (slice H2).
+    expect(existsSync(join(out, "views", "home.njk")), "views/home.njk").toBe(true);
+    // Help moved to views/ too in 0.7.5 (batch 5, slice C1).
+    expect(existsSync(join(out, "views", "help.njk")), "views/help.njk").toBe(true);
+    for (const file of ["error.njk", "routes.yaml"]) {
       expect(existsSync(join(out, "tree-govuk", file)), file).toBe(true);
     }
+    // The layout (0.7.5, S3): `views/layout.njk`, searched first, which is the pack's frame, copied beside the pack's components.
+    expect(existsSync(join(out, "tree-govuk", "layout.njk")), "the tree's old layout").toBe(false);
+    expect(existsSync(join(out, "views", "layout.njk")), "views/layout.njk").toBe(true);
+    expect(existsSync(join(out, "packs", "govuk", "frame.njk")), "packs/govuk/frame.njk").toBe(true);
     const words = readFileSync(join(out, "server", "views", "helpWords.js"), "utf8");
     expect(bareImports(words)).toEqual([]);
     // Every server file that imports the shared package is bundled the same way, at the path `tsc` wrote it to (the build finds them by
@@ -127,6 +136,13 @@ describe("the build's GOV.UK tree steps (slice GR2a)", () => {
     expect(bareImports('import { HELP_TITLE } from "@ospreyflow/glass-shared";')).toEqual(["@ospreyflow/glass-shared"]);
     expect(bareImports('import x from "events";\nconst y = require("graphology");\nvoid import("zustand");')).toEqual(["events", "graphology", "zustand"]);
     expect(bareImports('const c = [{ key: "from", header: "From" }, { key: "import", n: "x" }];')).toEqual([]);
+    // Batch 7: a field's id ending in -from, as the trail's form bundles it, is not an import of what follows the string.
+    expect(bareImports('problems.push({ text: fromError, href: "#trail-from" });\n  if (toError !== void 0) problems.push({ text: toError, href: "#trail-to" });')).toEqual([]);
+    expect(bareImports('q.append("hour-from", String(c.from)); field === "hour-from" || x;')).toEqual([]);
+    // FE4 (the graph work's merge): a word ending in "from" at the end of a string, the next line's string read as its specifier
+    // (the Inspector's `readFrom: "Read from",` then `sourceRecords: … ? "No source record"`). No specifier holds a space or a line's end.
+    expect(bareImports('readFrom: "Read from",\n  sourceRecords: (count) => count === 0 ? "No source record" : "x"')).toEqual([]);
+    expect(bareImports('import { a } from "left-pad";')).toEqual(["left-pad"]);
   });
 
   it("the built service, started for the govuk tree from where the workspace package cannot be found, serves /help, / and its error page", () => {
@@ -210,8 +226,10 @@ describe("the build's font list, which the map's glyph route reads (slice GG5b1)
 /** The package specifiers a built file imports that are not a path or a built-in: what a run-time stage with no workspace would lack. */
 function bareImports(code: string): string[] {
   // `from` as the keyword, never the end of a string or a property (slice GG2d: the Matrix's column key `"from"`, followed by the next
-  // string on the line, read as an import of `, header: `); `import` and `require` likewise.
-  return [...code.matchAll(/(?:(?<!["'\w.$])from\s*|(?<!["'\w.$])import\s*\(?\s*|(?<!["'\w.$])require\(\s*)["']([^"'./][^"']*)["']/g)]
+  // string on the line, read as an import of `, header: `); `import` and `require` likewise. Nor the end of a hyphened word (batch 8: the
+  // graph's timeline's field `"hour-from"`, read as an import of `, String(…`): no import follows a hyphen. Nor a word ending in "from"
+  // at the end of a string (FE4: the Inspector's `"Read from",`, the next line read as a specifier): no specifier holds a space.
+  return [...code.matchAll(/(?:(?<![-"'\w.$])from\s*|(?<!["'\w.$])import\s*\(?\s*|(?<!["'\w.$])require\(\s*)["']([^"'./\s][^"'\s]*)["']/g)]
     .map((match) => match[1] as string)
     .filter((specifier) => !specifier.startsWith("node:"));
 }

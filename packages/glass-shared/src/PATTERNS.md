@@ -21,6 +21,14 @@ is allowed**. A write that is not on the list is not allowed.
 | `setFrameSize(element, axis, px)` | `layout/setFrameSize.ts` | One custom property on one element: `--panel-frame-side-width`, `--panel-frame-timeline-height` or `--panel-frame-panel-height`, in whole pixels. With no size, it takes the property away. |
 | `setCanvasHeight(element, pixels)` | `apps/pages/modules/graph/live-graph.page.ts`, `apps/pages/modules/graph/saved-view.page.ts` and `apps/pages/modules/graph/studio-verify.page.ts`, one in each, the same text | The height of the graph's own container, in pixels: the drawing library needs the container to have a height before it draws (slices GG2b, GG2e1 and IS5g2). |
 | `setMapHeight(element, pixels)` | `apps/pages/modules/map/case-map.page.ts` and `apps/pages/modules/map/site-plan.page.ts`, one in each, the same text | The height of the map's own container, in pixels: the map library needs the container to have a height before it draws (slices GG5b2 and GG5e1). |
+| `setSelectionHeight(element, pixels)` | `apps/pages/modules/graph/live-graph.page.ts` alone | One custom property on the graph's stage, `--selection-height`, in pixels: the selection bar's own height, which the stylesheet reads so the legend ends above the bar (`packages/design/graphPage.css`, with a default of `3rem`; the owner's look at 17:08 on 6 December 2026, item 2, review S2). |
+| `setCanvasFullTop(root, pixels)` | `apps/pages/modules/canvas-zoom.ts` alone | One custom property on the page's root, `--canvas-full-top`, in pixels (or taken away): the marking's bottom edge, where a canvas taken to full screen starts (`packages/themes/govuk/plain.css`, `html[data-canvas-full]`; hand-off 029). |
+| `setReportBlockBox(block, box)` | `apps/pages/modules/report-canvas.ts` alone | Four custom properties on a report block, `--report-block-left`, `--report-block-width`, `--report-block-top` and `--report-block-height`, each with its unit: the block's place on the grid, which the stylesheet turns into its left, width, top and height. |
+| `setReportCanvasHeight(canvas, height)` | `apps/pages/modules/report-canvas.ts` alone | One custom property on the report canvas, `--report-canvas-height`, which the stylesheet reads for its height. |
+| `setRegionChipPlace(chip, x, y)` | `apps/pages/modules/graph/liveRegions.ts` alone | The chip's own `pointer-events: auto` and two custom properties on a region chip of the live graph, `--region-chip-x` and `--region-chip-y`, in pixels, which the stylesheet reads for its left and top. |
+| `setRegionLayerBox(layer)` | `apps/pages/modules/graph/liveRegions.ts` alone | The regions' drawing and its chips' layer: `position: absolute; inset: 0; pointer-events: none`, so they cover the canvas and let the pointer through whether or not the theme's sheet reaches them (hand-off 030). |
+
+A fixed style is the stylesheet's, never a write: `pointer-events`, the regions' overlays and the pipeline canvas's dashed pending line are classes in `plain.css` and `primitives.css`.
 
 The stylesheet reads each of `setFrameSize`'s properties and holds the default (`packages/design/panelFrame.css`). The pages' policy
 (`style-src 'self' 'nonce-…'`) does not refuse a write through the CSSOM. It does refuse a `style` attribute in markup or
@@ -34,7 +42,7 @@ outside its helper as it is written. A new write needs a row here, in the same c
 | --- | --- |
 | The state, the ten actions, what is kept | `layout/panelFrameStore.ts` (the table in `spec/02_GLASS_FRONTEND.md`, "The ten panel actions") |
 | The listeners and the data attributes | `layout/panelFrameAttach.ts` (its header names every hook) |
-| The markup, one partial for each tree | `apps/pages/tree-default/panel-frame.njk`, `apps/pages/tree-govuk/panel-frame.njk` |
+| The markup, the GOV.UK tree's partial | `apps/pages/tree-govuk/panel-frame.njk` |
 | The controls and the sizes | `apps/pages/modules/panel-frame.ts` |
 | The rules | `packages/design/panelFrame.css` |
 

@@ -1,0 +1,55 @@
+{
+  "about": "A reader with a level on the case but without investigate: the conversation's read is the route's 403 right_required. The frame's handling scheme too. Synthetic (rule 9): the world of test/govuk/askWorld.json. The person's rights, which the way back reads on a refusal (no investigate).",
+  "answers": [
+    {
+      "request": "GET /v1/investigations/c-harbour/questions",
+      "status": 403,
+      "body": {
+        "detail": {
+          "error": "right_required",
+          "right": "investigate"
+        }
+      }
+    },
+    {
+      "request": "GET /v1/handling-scheme",
+      "status": 200,
+      "body": {
+        "name": "synthetic",
+        "classification": [
+          "OFFICIAL",
+          "OFFICIAL-SENSITIVE",
+          "SECRET"
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/investigations",
+      "status": 200,
+      "body": [
+        {
+          "id": "c-harbour",
+          "name": "Harbour inquiry",
+          "level": "viewer",
+          "created_at": "2026-10-02T09:05:00Z",
+          "created_by": "acct-reader",
+          "created_by_name": null,
+          "domains": [],
+          "tab_hidden": false,
+          "datasets": [],
+          "dataset_ids": []
+        }
+      ]
+    },
+    {
+      "request": "GET /v1/me/rights",
+      "status": 200,
+      "body": {
+        "rights": [
+          "work_cases",
+          "edit_graph"
+        ]
+      }
+    }
+  ]
+}

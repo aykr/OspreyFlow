@@ -33,8 +33,10 @@ import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { FRAME_PATHS } from "../support/frameRead.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
-import { NOT_FOUND_CASE, casesConduit, rightRefusal } from "./casesConduit.js";
+import { NOT_FOUND_CASE, byRole, casesConduit, rightRefusal } from "./casesConduit.js";
 import type { Call, Case, CasesConduit, CasesConduitOptions, Reader } from "./casesConduit.js";
+import { checkPage } from "../kit/pageRules.js";
+import { withoutCaseBar } from "../support/caseBar.js";
 
 const UNIT = "supply-unit";
 const PATH = "/cases/history";
@@ -63,10 +65,14 @@ const CASES: Case[] = [
   ]),
   caseOf(VIEWED, "Delivery routes", [{ id: "h-route", label: "Seeded", created_at: "2026-10-05T08:30:00Z" }]),
   caseOf(EMPTY, "Supplier audit", []),
-  caseOf("c-unshared", "Warehouse returns", [{ id: "h-ware", label: "Seeded", created_at: "2026-10-06T08:00:00Z" }]),
+  // R90: a case the reader holds no level on is another unit's (a same-unit case is the reader's role's level).
+  caseOf("c-unshared", "Warehouse returns", [{ id: "h-ware", label: "Seeded", created_at: "2026-10-06T08:00:00Z" }], "third-unit"),
   caseOf("c-elsewhere", "Invoice checks", [{ id: "h-inv", label: "Seeded", created_at: "2026-10-07T08:00:00Z" }], "another-unit"),
 ];
-const LEVELS: Reader["levels"] = { [EDITED]: "editor", [VIEWED]: "viewer", [EMPTY]: "author", "c-elsewhere": "author" };
+// R90: the reader's role gives their level on every case of their unit but the one they are Author of. The default reader holds
+// work_cases (an Editor); the Viewer is another reader, holding read_cases (`world({ viewer: true })`).
+const LEVELS: Reader["levels"] = { [EDITED]: "editor", [EMPTY]: "author" };
+const VIEWER_LEVELS: Reader["levels"] = { [VIEWED]: "viewer" };
 
 const conduits: CasesConduit[] = [];
 afterEach(async () => {
@@ -81,11 +87,11 @@ interface World {
   csrf: string;
 }
 
-async function world(options: Partial<Omit<CasesConduitOptions, "readers">> & { rights?: string[]; conduitUrl?: string } = {}): Promise<World> {
+async function world(options: Partial<Omit<CasesConduitOptions, "readers">> & { rights?: string[]; conduitUrl?: string; viewer?: boolean } = {}): Promise<World> {
   const token = bearer();
-  const reader: Reader = { token, unit: UNIT, rights: options.rights ?? ["investigate"], levels: LEVELS };
-  const { rights: _r, conduitUrl: _c, ...answers } = options;
-  const conduit = await casesConduit({ readers: [reader], cases: structuredClone(CASES), ...answers });
+  const reader: Reader = { token, unit: UNIT, rights: options.rights ?? ["investigate"], levels: options.viewer === true ? VIEWER_LEVELS : LEVELS };
+  const { rights: _r, conduitUrl: _c, viewer: _v, ...answers } = options;
+  const conduit = await casesConduit(byRole({ readers: [reader], cases: structuredClone(CASES), ...answers }));
   conduits.push(conduit);
   const app = createApp({
     store: new MemorySessionStore({ clock: testClock() }),
@@ -115,7 +121,8 @@ const restoring = (id: string, step: string): [string, string][] => [["case", id
 const writes = (calls: Call[]): Call[] => calls.filter((c) => c.method !== "GET");
 const reads = (calls: Call[]): string[] => calls.filter((c) => c.method === "GET").map((c) => c.url);
 const unescape = (s: string): string => s.replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"');
-const mainOf = (html: string): string => /<main[^>]*>([\s\S]*?)<\/main>/.exec(html)?.[1] ?? "";
+// The page's own content: the case bar is the frame's (0.7.5 batch 8).
+const mainOf = (html: string): string => /<main[^>]*>([\s\S]*?)<\/main>/.exec(withoutCaseBar(html))?.[1] ?? "";
 const mainText = (html: string): string => unescape(textOf(mainOf(html)));
 const settled = (html: string): string =>
   html.replace(/nonce="[^"]*"/g, 'nonce="N"').replace(/(name="csrf-token" content=")[^"]*/g, "$1T").replace(/(name="_csrf" value=")[^"]*/g, "$1T");
@@ -155,20 +162,43 @@ const NEVER = ["h-seed", "h-brief", "h-grow", "h-route", EDITED, VIEWED, "ds-", 
 const idProblems = (html: string): string[] => NEVER.filter((word) => mainText(html).includes(word)).map((word) => `the page's words hold ${word}`);
 
 describe("restoring a step of a case's history (scenario CS, GR1e2)", () => {
+  it("B2E8: the history keeps every every-page rule (batch 2, the kit's checkPage)", async () => {
+    const w = await world();
+    const list = await getAs(w, listOf(EDITED));
+    await checkPage({ html: list.text, url: listOf(EDITED) });
+  });
+
+  it("CS140: (cowork 019, p13; B2H2) the steps' table is the theme's: every row, header and cell carries its GOV.UK class, so it is left-aligned with row rules", async () => {
+    const w = await world();
+    const html = (await getAs(w, listOf(EDITED))).text;
+    const table = /<table class="govuk-table">([\s\S]*?)<\/table>/.exec(html)?.[1] ?? "";
+    expect(table).not.toBe("");
+    for (const tag of table.match(/<(tr|th|td)\b[^>]*>/g) ?? []) expect(tag, tag).toMatch(/class="govuk-table__(row|header|cell)/);
+  });
+
+  it("B2H1: 'Seeded' and 'Expanded' are said in words a person reads, on the list and when asked to restore (REQ-053, batch 2)", async () => {
+    const w = await world();
+    const list = await getAs(w, listOf(EDITED));
+    const text = mainOf(list.text);
+    expect(text).toContain("Started the graph from an item");
+    expect(text).toContain("Added what is linked to an item");
+    expect(text).not.toMatch(/>\s*(Seeded|Expanded)\s*</);
+  });
+
   it("CS111: an Editor restores a step: listed with Restore, asked with its label and time, one POST with no body, a 303 to the live graph", async () => {
     const w = await world();
     const list = await getAs(w, listOf(EDITED));
     expect(list.status).toBe(200);
-    const rows = [...mainOf(list.text).matchAll(/<tr><th scope="row">([^<]*)<\/th><td>([^<]*)<\/td>/g)].map((m) => [m[1], m[2]]);
+    const rows = [...mainOf(list.text).matchAll(/<tr[^>]*><th scope="row"[^>]*>([^<]*)<\/th><td[^>]*>([^<]*)<\/td>/g)].map((m) => [m[1], m[2]]);
     expect(rows).toEqual([
-      ["Seeded", "2 Oct 2026 10:42 UTC"],
+      ["Started the graph from an item", "2 Oct 2026 10:42 UTC"],
       ["Edited the brief", "3 Oct 2026 11:00 UTC"],
-      ["Expanded", "4 Oct 2026 12:15 UTC"],
+      ["Added what is linked to an item", "4 Oct 2026 12:15 UTC"],
     ]);
     expect(restoreLinks(list.text)).toEqual([askOf(EDITED, "h-seed"), askOf(EDITED, "h-grow")]);
     const asked = await getAs(w, askOf(EDITED, "h-seed"));
     expect(asked.status).toBe(200);
-    expect(mainText(asked.text)).toContain(HISTORY_WORDS.asks("Seeded", "2 Oct 2026 10:42 UTC"));
+    expect(mainText(asked.text)).toContain(HISTORY_WORDS.asks("Started the graph from an item", "2 Oct 2026 10:42 UTC"));
     expect(mainText(asked.text)).toContain("Everyone working on this case will see the graph change.");
     expect(askForm(asked.text)).toEqual({ action: PATH, fields: [["_csrf", expect.any(String) as unknown as string], ["case", EDITED], ["step", "h-seed"]] });
     w.conduit.calls.splice(0);
@@ -222,10 +252,10 @@ describe("restoring a step of a case's history (scenario CS, GR1e2)", () => {
   });
 
   it("CS114: access control, the write (rule 4): a Viewer sees the steps and no Restore; the asking page offers no button; a hand post is the route's 403, said in words", async () => {
-    const w = await world();
+    const w = await world({ viewer: true });
     const list = await getAs(w, listOf(VIEWED));
     expect(list.status).toBe(200);
-    expect(mainText(list.text)).toContain("Seeded");
+    expect(mainText(list.text)).toContain("Started the graph from an item");
     expect(restoreLinks(list.text)).toEqual([]);
     expect(mainText(list.text)).toContain(HISTORY_WORDS.needsEditor);
     w.conduit.calls.splice(0);
@@ -354,7 +384,7 @@ describe("restoring a step of a case's history (scenario CS, GR1e2)", () => {
       expect(mainOf(res.text)).toContain(`href="/cases/graph?case=${EDITED}"`);
     }
     // A restore past the working-set cap: the route's typed refusal (rule 2), with its figures and its three options, never the 404 page.
-    const limit = { error: "limit_exceeded", cap_kind: "nodes", cap: 500, would_be: 1240, options: ["save_as_view", "filter", "promote_to_batch"] };
+    const limit = { error: "limit_exceeded", cap_kind: "nodes", cap: 500, would_be: 1240, options: ["filter", "promote_to_batch"] };
     const over = await world({ restore_answer: { status: 409, body: limit } });
     const capped = await postAs(over, restoring(EDITED, "h-seed"));
     expect(capped.status).toBe(409);
@@ -392,34 +422,46 @@ describe("restoring a step of a case's history (scenario CS, GR1e2)", () => {
 
   it("CS119: no step id, case id or code in the page's words: a step is its label and time; an id is an address's or a form's value", async () => {
     const w = await world();
-    for (const path of [listOf(EDITED), askOf(EDITED, "h-seed"), askOf(EDITED, "h-brief"), askOf(EDITED, "h-route"), listOf(VIEWED), askOf(VIEWED, "h-route")]) {
+    const viewer = await world({ viewer: true });
+    for (const path of [listOf(EDITED), askOf(EDITED, "h-seed"), askOf(EDITED, "h-brief"), askOf(EDITED, "h-route")]) {
       expect(idProblems((await getAs(w, path)).text), path).toEqual([]);
     }
-    for (const fields of [restoring(EDITED, "h-brief"), restoring(EDITED, "h-route"), restoring(VIEWED, "h-route")]) {
+    for (const path of [listOf(VIEWED), askOf(VIEWED, "h-route")]) expect(idProblems((await getAs(viewer, path)).text), path).toEqual([]);
+    for (const fields of [restoring(EDITED, "h-brief"), restoring(EDITED, "h-route")]) {
       expect(idProblems((await postAs(w, fields)).text), JSON.stringify(fields)).toEqual([]);
     }
+    expect(idProblems((await postAs(viewer, restoring(VIEWED, "h-route"))).text)).toEqual([]);
     // The ids are there, as values.
     const list = await getAs(w, listOf(EDITED));
     expect(list.text).toContain("step=h-seed");
     // Planted: a step's id drawn beside its label.
-    expect(idProblems(list.text.replace('<th scope="row">Seeded</th>', '<th scope="row">Seeded (h-seed)</th>'))).not.toEqual([]);
+    expect(idProblems(list.text.replace('<th scope="row" class="govuk-table__header">Started the graph from an item</th>', '<th scope="row" class="govuk-table__header">Started the graph from an item (h-seed)</th>'))).not.toEqual([]);
   });
 
   it("CS120: the live graph page has the link History and restore, drawn on the server outside the canvas, for every reader who may open it", async () => {
+    // FC2 (the final prototype's one row): the graph's tools, this link among them, are in the case's row's More tools, which the
+    // frame draws above the page's own content, so the whole page is read here, not its main alone; the canvas's region still is not.
+    // Where the row already holds the history page's address (its own "The case's history"), the graph's is not repeated (each address
+    // once, `withMoreTools`), so the link is found by its address, under either name.
     const w = await world();
-    for (const id of [EDITED, VIEWED]) {
-      const res = await getAs(w, `/cases/graph?case=${id}`);
+    const viewer = await world({ viewer: true });
+    for (const [who, id] of [[w, EDITED], [viewer, VIEWED]] as const) {
+      const res = await getAs(who, `/cases/graph?case=${id}`);
       expect(res.status, id).toBe(200);
       const graphRegion = /<div class="live-graph__graph"[\s\S]*?<p id="live-graph-scripts-off">/.exec(res.text)?.[0] ?? "";
-      const outside = mainOf(res.text).replace(graphRegion, "");
+      const outside = res.text.replace(graphRegion, "");
       const links = [...outside.matchAll(/<a href="([^"]*)">([^<]*)<\/a>/g)].map((m) => [unescape(m[1] as string), m[2]]);
-      expect(links, id).toContainEqual([listOf(id), LIVE_WORDS.history]);
+      const named = links.filter(([href]) => href === listOf(id)).map(([, text]) => unescape(text as string));
+      expect(named.length, id).toBe(1);
+      // P3 (R225): under the row's Case, in its own name.
+      expect(named[0], id).toBe(LIVE_WORDS.history);
     }
     // Planted: the link inside the canvas's region, which is hidden with scripts off.
     const res = await getAs(w, `/cases/graph?case=${EDITED}`);
-    const moved = res.text.replace(`<p><a href="${listOf(EDITED)}">${LIVE_WORDS.history}</a></p>`, "").replace('<p id="live-graph-help"', `<p><a href="${listOf(EDITED)}">${LIVE_WORDS.history}</a></p><p id="live-graph-help"`);
+    // FC2: the link is an item of the row's More tools, so the plant takes it from there (every copy of it).
+    const moved = res.text.replace(new RegExp(`<li><a href="${listOf(EDITED).replace(/[?]/g, "\\?")}">[^<]*</a></li>`, "g"), "").replace('<p class="live-graph__announce"', `<p><a href="${listOf(EDITED)}">${LIVE_WORDS.history}</a></p><p class="live-graph__announce"`);
     const region = /<div class="live-graph__graph"[\s\S]*?<p id="live-graph-scripts-off">/.exec(moved)?.[0] ?? "";
-    expect([...mainOf(moved).replace(region, "").matchAll(/<a href="([^"]*)">([^<]*)<\/a>/g)].map((m) => m[2])).not.toContain(LIVE_WORDS.history);
+    expect([...moved.replace(region, "").matchAll(/<a href="([^"]*)">([^<]*)<\/a>/g)].map((m) => unescape(m[1] as string))).not.toContain(listOf(EDITED));
   });
 
   it("CS121: both pages are whole with scripts off: no script but the data block, no handler or inline style, every control a native link or button (the walks are the keyboard's and scripts-off specs')", async () => {
@@ -430,16 +472,17 @@ describe("restoring a step of a case's history (scenario CS, GR1e2)", () => {
       if (/<script(?![^>]*type="application\/json")/.test(main)) found.push("a script in the page");
       if (/\son[a-z]+=/.test(main)) found.push("an inline handler");
       if (/\sstyle=/.test(main)) found.push("an inline style");
-      if (/tabindex="(?!-1)/.test(main) || /role="button"/.test(main)) found.push("a control that is not a native link or button");
+      if (/tabindex="(?!-1)/.test(main.replace(/(<div class="app-(?:list-table|table-region)" role="(?:region|group)") tabindex="0"/g, "$1")) || /role="button"/.test(main)) found.push("a control that is not a native link or button");
       if (/<button(?![^>]*type="submit")/.test(main)) found.push("a button that is not a form's submit");
       return found;
     };
-    for (const path of [listOf(EDITED), askOf(EDITED, "h-seed"), listOf(VIEWED), askOf(EDITED, "h-brief")]) expect(problems((await getAs(w, path)).text), path).toEqual([]);
+    for (const path of [listOf(EDITED), askOf(EDITED, "h-seed"), askOf(EDITED, "h-brief")]) expect(problems((await getAs(w, path)).text), path).toEqual([]);
+    expect(problems((await getAs(await world({ viewer: true }), listOf(VIEWED))).text)).toEqual([]);
     // The asking page's one form posts without a script, to this page.
     expect(askForm((await getAs(w, askOf(EDITED, "h-seed"))).text)?.action).toBe(PATH);
     // Planted: the Restore drawn as a button that needs a script.
     const list = (await getAs(w, listOf(EDITED))).text;
-    expect(problems(list.replace("<td><a href=", '<td><button type="button" onclick="go()">x</button><a href='))).not.toEqual([]);
+    expect(problems(list.replace('<td class="govuk-table__cell"><a href=', '<td class="govuk-table__cell"><button type="button" onclick="go()">x</button><a href='))).not.toEqual([]);
   });
 
   it("CS122: the fixture refuses as the routes do, and the page says each refusal in its words, never the Conduit's", async () => {
@@ -452,7 +495,9 @@ describe("restoring a step of a case's history (scenario CS, GR1e2)", () => {
     expect(await ask(H(EDITED, "h-seed"), "unknown")).toMatchObject({ status: 401 });
     expect(await ask(H("c-unshared", "h-ware"))).toEqual({ status: 404, body: NOT_FOUND_CASE });
     expect(await ask(H("c-elsewhere", "h-inv"))).toEqual({ status: 404, body: NOT_FOUND_CASE });
-    expect((await ask(H(VIEWED, "h-route"))).status).toBe(403);
+    const viewer = await world({ viewer: true });
+    const asViewer = { method: "POST", headers: { Authorization: `Bearer ${viewer.reader.token}` } };
+    expect((await fetch(`${viewer.conduit.url}${H(VIEWED, "h-route")}`, asViewer)).status).toBe(403);
     expect(await ask(H(EDITED, "h-route"))).toEqual({ status: 404, body: { error: "history_step_not_found" } });
     expect(await ask(H(EDITED, "h-brief"))).toEqual({ status: 409, body: { detail: { error: "step_not_restorable" } } });
     expect(await ask(H(EDITED, "h-grow"))).toEqual({ status: 200, body: { seq: 4, op: "snapshot", nodes: [], edges: [], withheld: null } });
@@ -460,12 +505,12 @@ describe("restoring a step of a case's history (scenario CS, GR1e2)", () => {
     const refusedRight = await fetch(`${none.conduit.url}${H(EDITED, "h-seed")}`, { method: "POST", headers: { Authorization: `Bearer ${none.reader.token}` } });
     expect({ status: refusedRight.status, body: await refusedRight.json() }).toEqual({ status: 403, body: rightRefusal("investigate") });
     // The page's words for each, never the Conduit's.
-    for (const [fields, said] of [
-      [restoring(VIEWED, "h-route"), HISTORY_WORDS.needsEditor],
-      [restoring(EDITED, "h-brief"), HISTORY_WORDS.notRestorable],
-      [restoring(EDITED, "h-route"), HISTORY_WORDS.notInHistory],
-    ] as [[string, string][], string][]) {
-      const res = await postAs(w, fields);
+    for (const [who, fields, said] of [
+      [viewer, restoring(VIEWED, "h-route"), HISTORY_WORDS.needsEditor],
+      [w, restoring(EDITED, "h-brief"), HISTORY_WORDS.notRestorable],
+      [w, restoring(EDITED, "h-route"), HISTORY_WORDS.notInHistory],
+    ] as [World, [string, string][], string][]) {
+      const res = await postAs(who, fields);
       expect(mainText(res.text)).toContain(said);
       expect(mainText(res.text)).not.toMatch(/this needs the|history_step_not_found|step_not_restorable/);
     }

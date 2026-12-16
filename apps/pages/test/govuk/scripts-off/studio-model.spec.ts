@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { withStudio } from "../studioServer.js";
-import { MODEL_PERSON, MODEL_TAB_ORDER, modelTabOrder, openModel, proveTheTables, saveThenDiscard, seedModel, staleSave } from "../studioModelWalk.js";
+import { DIAGRAM_SCRIPT_STOPS, inspectWalk, organiseWalk, MODEL_PERSON, MODEL_TAB_ORDER, modelTabOrder, openModel, proveTheTables, saveThenDiscard, seedModel, staleSave } from "../studioModelWalk.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -25,7 +25,32 @@ test.describe("the Model step on the GOV.UK tree with scripts switched off", () 
         seedModel(conduit);
         await openModel(page, base);
         await proveTheTables(page);
-        expect(await modelTabOrder(page)).toEqual(MODEL_TAB_ORDER);
+        // No script, no Hide button on the menu (`side-nav.ts` makes it).
+        expect(await modelTabOrder(page)).toEqual(MODEL_TAB_ORDER.filter((stop) => stop !== "button: Hide the menu" && !DIAGRAM_SCRIPT_STOPS.includes(stop)));
+      },
+      MODEL_PERSON,
+    );
+  });
+
+  test("GMO1b (rule 13): Organise and Back to columns by kind by keyboard with scripts switched off", async ({ page }) => {
+    await withStudio(
+      assets,
+      async (base, conduit) => {
+        seedModel(conduit);
+        await openModel(page, base);
+        await organiseWalk(page);
+      },
+      MODEL_PERSON,
+    );
+  });
+
+  test("GMO1c (rule 13): Inspect the changes in the diagram by Enter with scripts switched off: the page again at the diagram, the type marked", async ({ page }) => {
+    await withStudio(
+      assets,
+      async (base, conduit) => {
+        seedModel(conduit);
+        await openModel(page, base);
+        await inspectWalk(page, false);
       },
       MODEL_PERSON,
     );
@@ -39,7 +64,8 @@ test.describe("the Model step on the GOV.UK tree with scripts switched off", () 
         await openModel(page, base);
         // Save, discard, then open again (the walk's last step reaches Open a draft by Tab and presses Enter), with no script.
         await saveThenDiscard(page, conduit);
-        await expect(page.getByRole("button", { name: "Save draft" })).toBeVisible();
+        // The draft is open again: its Discard draft is among the actions at the top (the pins' Save draft is folded away).
+        await expect(page.getByRole("button", { name: "Discard draft" })).toBeVisible();
       },
       MODEL_PERSON,
     );

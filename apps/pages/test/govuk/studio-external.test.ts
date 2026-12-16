@@ -46,14 +46,14 @@ afterEach(async () => {
   while (open.length > 0) await open.pop()?.stop();
 });
 
-const page = (id: string): string => `/studio/runs/external?case=${CASE_ID}&pipeline=${id}`;
-const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\/div>\s*<\/main>/.exec(html)?.[1] ?? html;
+const page = (id: string): string => `/studio/runs/external?dataset=${DATASET}&pipeline=${id}`;
+const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\/div>\s*<div class="studio-after">/.exec(html)?.[1] ?? html;
 const summaryOf = (html: string): string => textOf(/<div class="govuk-error-summary__body">([\s\S]*?)<\/div><\/div>/.exec(html)?.[1] ?? "");
 const bannerOf = (html: string): string => textOf(/<div class="govuk-notification-banner__content">([\s\S]*?)<\/div>/.exec(html.slice(html.indexOf("<main")))?.[1] ?? "");
 const quotaOf = (html: string): string => textOf(/<div class="studio-quota"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "");
 const writes = (w: World) => w.conduit.calls.filter((c) => c.path.endsWith("/owned-externally") && c.method !== "GET");
 const act = (w: World, pipeline: string, action: string, fields: Record<string, string> = {}, csrf?: string | false) =>
-  w.post("/studio/runs/external", { case: CASE_ID, pipeline, action, ...fields }, csrf);
+  w.post("/studio/runs/external", { dataset: DATASET, pipeline, action, ...fields }, csrf);
 const REFUSED = "Reading this pipeline is not available to you: it needs rights you do not hold, or the dataset is not one of yours.";
 
 describe("External orchestration on the GOV.UK tree (Scenario XO)", () => {
@@ -62,11 +62,13 @@ describe("External orchestration on the GOV.UK tree (Scenario XO)", () => {
     const res = await w.get(page("r2"));
     expect(res.status).toBe(200);
     const p = placeOf(res.text);
-    expect(p).toContain('<h2 class="govuk-heading-l">External orchestration and quota <span class="govuk-caption-m">Subscribers</span></h2>');
+    // 007 p56: the title is the page's one h1; the pipeline's name is the h2.
+    expect(p).toContain('<h2 class="govuk-heading-m">Subscribers</h2>');
+    expect((p.match(/External orchestration and quota/g) ?? []).length, "the title is drawn once in the main column").toBeLessThanOrEqual(1);
     expect(quotaOf(p)).toBe("Runs today against the dataset's quota: 1 of 4 runs a day");
     expect(textOf(p)).toContain("An orchestrator such as Airflow may trigger a deployed pipeline through OspreyFlow's run API.");
     // The Runs place links here for each deployed pipeline.
-    expect(placeOf((await w.get(`/studio/runs?case=${CASE_ID}`)).text)).toContain(`<a class="govuk-link" href="/studio/runs/external?case=${CASE_ID}&amp;pipeline=r2">External orchestration and quota for Subscribers</a>`);
+    expect(placeOf((await w.get(`/studio/runs?dataset=${DATASET}`)).text)).toContain(`<a class="govuk-link" href="/studio/runs/external?dataset=${DATASET}&amp;pipeline=r2">External orchestration and quota for Subscribers</a>`);
   });
 
   it("XO2: read by anyone else, the quota is set or used, and no count of today's runs is anywhere", async () => {
@@ -107,6 +109,15 @@ describe("External orchestration on the GOV.UK tree (Scenario XO)", () => {
     expect(writes(w)).toHaveLength(1);
     expect(forged.status).toBe(409);
     expect(summaryOf(forged.text)).toBe("the pipeline has a schedule of its own: clear it first, so nobody sets both");
+  });
+
+  it("XO6b (izi 052 A0): the list of pipelines and one pipeline's page have no Back to the runs: the menu does that", async () => {
+    const w = await make();
+    for (const path of [`/studio/runs/external?dataset=${DATASET}`, `/studio/runs/external?dataset=${DATASET}&pipeline=r2`]) {
+      const res = await w.get(path);
+      expect(res.status, path).toBe(200);
+      expect(textOf(res.text), path).not.toContain("Back to the runs");
+    }
   });
 
   it("XO6: a deployment's own client is refused in the route's words", async () => {

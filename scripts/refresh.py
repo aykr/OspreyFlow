@@ -260,6 +260,8 @@ def _theme_changed(directory: Path, repo_root: Path) -> bool:
 #: just before them.
 _MODEL_LINES = (
     "OSPREY_EXTRACTION_MODEL",
+    "OSPREY_ASK_MODEL",
+    "OSPREY_LOCAL_MODELS",
     "OSPREY_VISION_MODEL",
     "OSPREY_TRANSCRIPTION_MODEL",
     "OSPREY_EMBEDDING_MODEL",
@@ -308,6 +310,9 @@ def _models_up_to_date(directory: Path) -> bool:
     models = config.models
     wanted = [
         f"OSPREY_EXTRACTION_MODEL={config.extraction_model}",
+        f"OSPREY_ASK_MODEL={config.ask_model}",
+        # ADR-135 Amendment 17: written back with the others, as the render writes it.
+        f"OSPREY_LOCAL_MODELS={','.join(config.installed_models)}",
         f"OSPREY_VISION_MODEL={models.vision}",
         f"OSPREY_TRANSCRIPTION_MODEL={models.transcription}",
         f"OSPREY_EMBEDDING_MODEL={models.embedding}",
@@ -744,7 +749,7 @@ def _published_on_loopback(directory: Path) -> None:
         compose_path.write_text(text[:header_end] + body, encoding="utf-8")
 
 
-#: The workspace image's one build argument that the deployment's settings decide: whether the
+#: The page service image's one build argument that the deployment's settings decide: whether the
 #: bundle holds GDS Transport (ADR-152 decision 14; `harness.render.compose_services`).
 _IDENTITY_ARGUMENT = "OSPREY_GOVUK_IDENTITY"
 
@@ -756,7 +761,7 @@ def _identity_argument_moved(service: dict[str, Any], wanted: dict[str, Any]) ->
     already had a `build` (and so was skipped whole) rebuilt the default image after the switch
     changed, and the type fell back to arial in silence.
 
-    The image's tag goes with the argument (the workspace built with the identity is a different
+    The image's tag goes with the argument (the page service built with the identity is a different
     image, so a different tag: `GOVUK_IMAGE_TAG_SUFFIX`), and only that suffix is touched: an
     operator's own tag stays. True when it changed the stanza."""
     held = service.get("build")
@@ -815,10 +820,11 @@ def _pins_moved(directory: Path) -> None:
     config = _like_the_deployment(config, services, directory)
     images = service_images(config, build_context=_build_context(services))
     # The refusal `render()` makes, said here too, as this pass does not go through it: a deployment
-    # that pulls the release's images cannot pass the switch, and its workspace image would be moved
-    # to a `-govuk` tag no release publishes (PL7c round 5). Raised before anything is changed.
+    # that pulls the release's images cannot pass the switch, and its page service image would be
+    # moved to a `-govuk` tag no release publishes (PL7c round 5). Raised before anything is
+    # changed.
     if wants_govuk_identity(config) and not any(
-        i.service == "workspace" and i.building for i in images
+        i.service == "pages" and i.building for i in images
     ):
         raise RefreshFailed(str(GovukIdentityNeedsABuild()))
     rendered = yaml.safe_load(_render_compose(config, images))["services"]
@@ -1170,6 +1176,8 @@ def _refresh(
     docker: store_volumes.Run | None,
 ) -> None:
     compose = _compose(directory / "compose.yaml")
+    for notice in retired_notices(directory):
+        print(notice, flush=True)
     pulls_before = model_downloads.commands(directory / "compose.yaml")
     held = store_volumes.FilesHeld(directory)
     owed_before = _pending(directory)  # what an earlier run that died still owes
@@ -1210,12 +1218,19 @@ def _refresh(
     # Every restart the files called for is done (ADR-114 Amendment 39's pending record).
     (directory / "state" / PENDING_RESTARTS).unlink(missing_ok=True)
     identity = _identity_origin(directory / "deployment.env")
+    # The deployment's own settings, the copy beside its compose file that every step above reads:
+    # without them the registration renders the clients' addresses and the realm's name from the
+    # checkout's `osprey.yaml`, the default deployment's, and writes them onto this one's Keycloak,
+    # which then refuses this deployment's own redirect address (the owner's "sweep", 9 December
+    # 2026). A deployment rendered before the copy was written has none, and keeps the checkout's.
+    settings = directory / "osprey.yaml"
     code = register(
         [
             "--out-root",
             str(directory.parent),
             "--profile",
             directory.name,
+            *(["--config", str(settings)] if settings.is_file() else []),
             "--keycloak-url",
             identity,
         ]
@@ -1260,11 +1275,24 @@ def _search_index_rebuilt(
         ) from failed
 
 
+def retired_notices(directory: Path) -> list[str]:
+    """ADR-095 Amendment 4 (C-0320): one line for each model the deployment's osprey.yaml names
+    (an earlier install wrote every model out) that this release no longer ships. Nothing is
+    rewritten. Each starts `refresh: models.`, which `update` echoes from its files step."""
+    path = directory / "osprey.yaml"
+    if not path.is_file():
+        return []
+    return [f"refresh: {notice}" for notice in load_config(path).models.retired_notices]
+
+
 def main(argv: Sequence[str] | None = None, *, repo_root: Path = REPO_ROOT) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args == ["--files-only"]:
         try:
             _for_an_update(repo_root)
+            # On stdout before the one JSON line `update` reads last (Amendment 4).
+            for notice in retired_notices(_deployment_dir(repo_root)):
+                print(notice, flush=True)
             changed = files_up_to_date(repo_root)
             # Handed to `update`, which restarts what it names. The record stays until a restart
             # is known done: an `update` killed before its restarts leaves them owed to the next

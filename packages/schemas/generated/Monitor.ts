@@ -5,12 +5,23 @@ export type PatternId = string;
 export type OwnerId = string;
 export type Status = "active" | "stopped";
 export type StatusDetail =
-  ("revoked" | "out_of_date" | "not_held" | "refused" | "unreachable" | "unresolved" | "pattern_gone") | null;
+  | (
+      | "revoked"
+      | "out_of_date"
+      | "not_held"
+      | "refused"
+      | "unreachable"
+      | "unresolved"
+      | "pattern_gone"
+      | "value_refused"
+    )
+  | null;
 export type StoppedWhy = string | null;
 export type UnreachableInARow = number;
 export type StatusNote = string | null;
 export type CreatedAt = string;
 export type DatasetId = string | null;
+export type InvestigationId = string | null;
 export type Every = "daily" | "weekly" | "never";
 export type Hour = number;
 export type Weekday = number | null;
@@ -45,6 +56,7 @@ export interface Monitor {
   status_note?: StatusNote;
   created_at: CreatedAt;
   dataset_id?: DatasetId;
+  investigation_id?: InvestigationId;
   every?: Every;
   hour?: Hour;
   weekday?: Weekday;

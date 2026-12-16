@@ -5,6 +5,7 @@
     template draws a link where it is given one. A step's id is only in a link's address. The words are
     `server/views/caseHistoryWords.ts`'s. -#}
 {% extends "layout.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block content %}
 {% if view.kind == "steps" %}
 <h1>{{ title }}</h1>
@@ -12,15 +13,15 @@
 {% if not view.restores %}<p>{{ words.needsEditor }}</p>
 {% endif %}
 {% if view.rows.length %}
-<table class="table">
-<caption class="caption">{{ words.caption }}</caption>
-<thead>
-<tr>{% for column in words.columns %}<th scope="col">{{ column }}</th>{% endfor %}{% if view.restores %}<th scope="col">{{ words.restoreColumn }}</th>{% endif %}</tr>
+{% call listTableFrame() %}<table class="govuk-table">
+<caption class="govuk-table__caption govuk-table__caption--m">{{ words.caption }}</caption>
+<thead class="govuk-table__head">
+<tr class="govuk-table__row">{% for column in words.columns %}<th scope="col" class="govuk-table__header">{{ column }}</th>{% endfor %}{% if view.restores %}<th scope="col" class="govuk-table__header">{{ words.restoreColumn }}</th>{% endif %}</tr>
 </thead>
-<tbody>
-{% for row in view.rows %}<tr><th scope="row">{{ row.label }}</th><td>{{ row.when }}</td>{% if row.restoreHref %}<td><a href="{{ row.restoreHref }}">{{ words.restore }}<span class="visually-hidden">{{ row.which }}</span></a></td>{% elif view.restores %}<td>{{ words.cannotRestore }}</td>{% endif %}</tr>
+<tbody class="govuk-table__body">
+{% for row in view.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ row.label }}</th><td class="govuk-table__cell">{{ row.when }}</td>{% if row.restoreHref %}<td class="govuk-table__cell"><a href="{{ row.restoreHref }}">{{ words.restore }}<span class="visually-hidden">{{ row.which }}</span></a></td>{% elif view.restores %}<td class="govuk-table__cell">{{ words.cannotRestore }}</td>{% endif %}</tr>
 {% endfor %}</tbody>
-</table>
+</table>{% endcall %}
 {% else %}
 <p>{{ words.noSteps }}</p>
 {% endif %}

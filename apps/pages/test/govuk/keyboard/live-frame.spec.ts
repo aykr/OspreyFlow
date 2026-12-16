@@ -24,6 +24,8 @@ const side = (page: Page): Locator => page.locator('[data-panel-frame="side"]');
 const slot = (page: Page, id: string): Locator => page.locator(`[data-panel-slot="${id}"]`);
 const button = (page: Page, name: string): Locator => page.getByRole("button", { name, exact: true });
 const sash = (page: Page, name: string): Locator => page.getByRole("separator", { name, exact: true });
+/** The column's one Arrange control: a native `details`, whose summary shows its name. */
+const arrangeColumn = (page: Page): Locator => page.locator("summary[aria-label='Arrange the column']");
 const slotOrder = (page: Page) => page.locator("[data-panel-slot]").evaluateAll((els) => els.map((el) => el.getAttribute("data-panel-slot")));
 const widthOf = async (target: Locator): Promise<number> => Math.round((await target.boundingBox())?.width ?? 0);
 const heightOf = async (target: Locator): Promise<number> => Math.round((await target.boundingBox())?.height ?? 0);
@@ -44,47 +46,95 @@ const run = (body: (page: Page) => Promise<void>) => async ({ page }: { page: Pa
   await body(page);
 });
 
-test("LW1: Hide and Show the side panel by Tab and Enter; the canvas keeps its place in the work area", run(async (page) => {
-  await expect(page.locator("[data-panel-slot]")).toHaveCount(4);
-  await tabTo(page, button(page, "Hide the side panel"));
+test("LW1: Hide and Show the side column by Tab and Enter, Show a visible button where the column was, and the hide remembered (the owner, 5 December 2026)", run(async (page) => {
+  await expect(page.locator("[data-panel-slot]")).toHaveCount(2);
+  await tabTo(page, button(page, "Hide the side column"));
   await page.keyboard.press("Enter");
   await expect(side(page)).toHaveAttribute("data-panel-mode", "collapsed");
-  await expect(button(page, "Show the side panel")).toBeFocused();
+  const show = button(page, "Show the side column");
+  await expect(show).toBeFocused();
+  // Visible, in the strip where the column was, its words its name.
+  await expect(show).toBeVisible();
+  await expect(show).toHaveText("Show the side column");
+  // Remembered for this person in this browser: a reload opens the column hidden, the button there.
+  await page.reload();
+  await expect(page.locator(READY)).toHaveCount(1);
+  await expect(side(page)).toHaveAttribute("data-panel-mode", "collapsed");
+  await tabTo(page, button(page, "Show the side column"));
   await page.keyboard.press("Enter");
+  await expect(side(page)).toHaveAttribute("data-panel-mode", "normal");
+  await expect(button(page, "Hide the side column")).toBeFocused();
+  await page.reload();
+  await expect(page.locator(READY)).toHaveCount(1);
   await expect(side(page)).toHaveAttribute("data-panel-mode", "normal");
   registerCovered("PANEL_FRAME_ACTIONS", "hide-and-show-the-side-panel-by-keyboard");
 }));
 
-test("LW2: the side panel to the full width and back by Enter", run(async (page) => {
-  await tabTo(page, button(page, "Open the side panel to the full width"));
+test("LW1b: Narrow the side column by Tab and Enter to its 300px floor, remembered after a reload, and Enter again back to 340px (the owner, 5 December 2026)", run(async (page) => {
+  const narrow = button(page, "Narrow the side column");
+  await tabTo(page, narrow);
+  await expect(narrow).toHaveAttribute("aria-pressed", "false");
+  await expect(narrow).toHaveText("Narrow");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => widthOf(side(page))).toBe(300);
+  await expect(narrow).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(page.locator(READY)).toHaveCount(1);
+  await expect.poll(() => widthOf(side(page))).toBe(300);
+  await tabTo(page, button(page, "Narrow the side column"));
+  await expect(button(page, "Narrow the side column")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => widthOf(side(page))).toBe(340);
+  registerCovered("PANEL_FRAME_ACTIONS", "resize-the-side-panel-by-keyboard");
+}));
+
+test("LW2: the side column to the full width and back by Enter", run(async (page) => {
+  await tabTo(page, button(page, "Open the side column to the full width"));
   await page.keyboard.press("Enter");
   await expect(side(page)).toHaveAttribute("data-panel-mode", "full");
-  await expect(button(page, "Return the side panel to its normal width")).toBeFocused();
+  await expect(button(page, "Return the side column to its normal width")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(side(page)).toHaveAttribute("data-panel-mode", "normal");
   registerCovered("PANEL_FRAME_ACTIONS", "open-the-side-panel-to-the-full-width-and-return-by-keyboard");
 }));
 
-test("LW3: Move up and Move down a panel by Enter, and by Alt with the arrows on its name; the order kept in this browser", run(async (page) => {
-  await tabTo(page, page.locator('summary[aria-label="Arrange the metrics"]'));
+test("LW3: the column's one Arrange control: Enter opens it and each panel's Move up and Move down activates; Alt with the arrows on a name moves it; the order kept", run(async (page) => {
+  // 0.7.5 P5 (the owner's 7c): one Arrange control for the column, in place of one beside each panel's name.
+  await expect(arrangeColumn(page)).toHaveCount(1);
+  await expect(page.locator("summary", { hasText: /^Arrange/ })).toHaveCount(1);
+  await tabTo(page, arrangeColumn(page));
   await page.keyboard.press("Enter");
-  await tabTo(page, button(page, "Move up the metrics"));
+  await expect(button(page, "Move up the analyse")).toBeVisible();
+  await expect(button(page, "Move up the inspector")).toHaveAttribute("aria-disabled", "true");
+  await tabTo(page, button(page, "Move up the analyse"));
   await page.keyboard.press("Enter");
-  await expect.poll(() => slotOrder(page)).toEqual(["metrics", "inspector", "query-builder", "connections"]);
+  await expect.poll(() => slotOrder(page)).toEqual(["connections", "inspector"]);
+  await expect(button(page, "Move up the analyse")).toHaveAttribute("aria-disabled", "true");
+  await expect(button(page, "Move down the inspector")).toHaveAttribute("aria-disabled", "true");
   registerCovered("PANEL_FRAME_ACTIONS", "move-a-side-panel-up-and-down-by-keyboard");
-  const name = button(page, "Metrics");
+  await page.keyboard.press("Enter"); // at the top: nothing, and the focus stays
+  await expect(button(page, "Move up the analyse")).toBeFocused();
+  expect(await slotOrder(page)).toEqual(["connections", "inspector"]);
+  await tabTo(page, button(page, "Move down the analyse"));
+  await page.keyboard.press("Enter");
+  await expect.poll(() => slotOrder(page)).toEqual(["inspector", "connections"]);
+  // Alt with the arrows on a name: the panel below the last drawn one is not drawn, so a press past the end changes nothing seen,
+  // and the next press the other way still moves it at once.
+  const name = button(page, "Analyse");
   await name.focus();
   await page.keyboard.press("Alt+ArrowDown");
-  await expect.poll(() => slotOrder(page)).toEqual(["inspector", "metrics", "query-builder", "connections"]);
+  expect(await slotOrder(page)).toEqual(["inspector", "connections"]);
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect.poll(() => slotOrder(page)).toEqual(["connections", "inspector"]);
   await expect(name).toBeFocused();
   registerCovered("PANEL_FRAME_ACTIONS", "move-a-side-panel-with-alt-arrows-by-keyboard");
   await page.reload();
   await expect(page.locator(READY)).toHaveCount(1);
-  expect(await slotOrder(page)).toEqual(["inspector", "metrics", "query-builder", "connections"]);
+  expect(await slotOrder(page)).toEqual(["connections", "inspector"]);
 }));
 
 test("LW4: fold a panel by Enter on its name, and open it again", run(async (page) => {
-  const name = button(page, "Metrics");
+  const name = button(page, "Analyse");
   await tabTo(page, name);
   const before = await name.getAttribute("aria-expanded");
   await page.keyboard.press("Enter");
@@ -107,12 +157,12 @@ async function opened(page: Page, title: string): Promise<void> {
 
 test("LW5: resize the side column, and a stacked panel, by their separators and the arrow keys", run(async (page) => {
   const before = await widthOf(side(page));
-  await tabTo(page, sash(page, "Resize the side panel"));
+  await tabTo(page, sash(page, "Resize the side column"));
   await page.keyboard.press("Shift+ArrowRight");
   await expect.poll(() => widthOf(side(page))).not.toBe(before);
   registerCovered("PANEL_FRAME_ACTIONS", "resize-the-side-panel-by-keyboard");
   await opened(page, "Inspector");
-  await opened(page, "Metrics");
+  await opened(page, "Analyse");
   const tall = await heightOf(slot(page, "inspector"));
   await tabTo(page, sash(page, "Resize the inspector"));
   await page.keyboard.press("ArrowDown");
@@ -127,7 +177,8 @@ test("LW5: resize the side column, and a stacked panel, by their separators and 
 // box beside it; and a panel's own body, once taller than its slot, scrolls inside the slot, not the page.
 test("LW6: frame-scroll: the last panel reached by Tab is in view; the canvas keeps its size and column; a panel's body scrolls in its slot", run(async (page) => {
   const canvasBefore = await page.locator("#graph").boundingBox();
-  const last = button(page, "Find connections");
+  // FC2: the last panel is Analyse, in the slot Find connections had.
+  const last = button(page, "Analyse");
   await tabTo(page, last);
   await expect(last).toBeInViewport();
   const canvasAfter = await page.locator("#graph").boundingBox();

@@ -17,7 +17,7 @@
  *  - a step joined to a box the person did not name                                                                   -> PC16
  *  - Delete acting without the form, or with no refusal said                                                          -> PC17
  *  - Sources in the palette for a person without the right to add files                                               -> PC18
- *  - the module loaded for a viewer, or on the read-only page                                                         -> PC19
+ *  - the module loaded for a deployed pipeline, or on the read-only page                                                        -> PC19
  *  - a forged drop added                                                                                              -> PC20
  *  - an item only in the palette, or one missing from it                                                              -> PC21
  *  - an inline script, style or handler, or a module from elsewhere                                                   -> PC24
@@ -44,8 +44,9 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CASE_ID, PIPELINE_ID, TEMPLATE, editor, editorCase, editorConduit, supplierOrders } from "../support/pipelineEditorConduit.js";
-import { ALL_RIGHTS, textOf, world } from "../support/studioWorld.js";
+import { CASE_ID, PIPELINE_ID, TEMPLATE, deliveryRow, editor, editorCase, editorConduit, seedPreview, supplierOrders } from "../support/pipelineEditorConduit.js";
+import { seed, source } from "./studioSourcesConduit.js";
+import { ALL_RIGHTS, DATASET, textOf, world } from "../support/studioWorld.js";
 import type { World } from "../support/studioWorld.js";
 import type { Person } from "../support/fakeConduit.js";
 
@@ -60,8 +61,8 @@ async function make(me: Person = editor()): Promise<World> {
   return w;
 }
 
-const PIPELINE = `/studio/pipelines?case=${CASE_ID}&pipeline=${PIPELINE_ID}`;
-const EDIT = `${PIPELINE}&view=edit`;
+const PIPELINE = `/studio/pipelines?dataset=${DATASET}&pipeline=${PIPELINE_ID}`;
+const EDIT = `${PIPELINE}&view=edit&mode=expert`; // the canvas as the editor is expert mode (0.7.5 group 1)
 type Graph = { nodes: { id: string; kind: string; label: string; config?: Record<string, unknown> }[]; edges: { source: string; target: string }[] };
 
 /** What the module asked for: each form it submitted, with the fields a browser would send (the submitter's name and value too). */
@@ -168,7 +169,8 @@ function addFormSends(choices: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const el of Array.from(form.elements) as (HTMLInputElement | HTMLSelectElement)[]) {
     if (!el.name || el instanceof HTMLButtonElement) continue;
-    out[el.name] = el instanceof HTMLSelectElement ? (choices[el.name] ?? "") : el.value;
+    // A choice among few is radios (REQ-006; batch 1, slice 17): chosen as a select is.
+    out[el.name] = el instanceof HTMLSelectElement || el.type === "radio" ? (choices[el.name] ?? "") : el.value;
   }
   return { ...out, action: "add" };
 }
@@ -212,21 +214,25 @@ describe("editing on the pipeline canvas: the palette, adding, choosing and remo
     const w = await make();
     await load((await w.get(EDIT)).text);
     box("step:join_suppliers").dispatchEvent(new FocusEvent("focus"));
-    expect(describedAs(item("Filter"))).toBe("Adds a Filter reading Orders with suppliers");
+    // The item's description is its tooltip (slice 9), then what pressing it adds.
+    expect(describedAs(item("Filter"))).toMatch(/ Adds a Filter reading Orders with suppliers$/);
     // Enter on a button is its click.
     item("Filter").click();
     expect(own).toEqual([]);
     expect(last()).toEqual(addFormSends({ add: "step:filter", reads: "join_suppliers" }));
   });
 
-  it("PC16: dropped on empty canvas with nothing chosen, Reads is empty and the page's refusal is said; no box is guessed", async () => {
+  it("PC16: (izi 064) dropped on empty canvas with nothing chosen, a transformation is not sent to be refused: the module says to drop it on the box it should read; no box is guessed", async () => {
     const w = await make();
     const page = (await w.get(EDIT)).text;
     await load(page);
-    expect(describedAs(item("Filter"))).toBe("Adds a Filter reading nothing yet: choose a box on the canvas first");
+    expect(describedAs(item("Filter"))).toMatch(/ Adds a Filter reading nothing yet: choose a box on the canvas first$/);
+    const before = sent.length;
     drag(item("Filter"), document.querySelector("figure.pipeline-canvas svg") as Element);
-    expect(last()).toEqual(addFormSends({ add: "step:filter", reads: "" }));
-    const after = await post(w, last());
+    expect(sent.length, "no form was sent").toBe(before);
+    expect(document.getElementById("pipeline-canvas-says")?.textContent).toBe("A transformation reads a box. Drop it on the box it should read, or choose a box first and press the item.");
+    // The server still refuses a step reading nothing in its own words, whatever sends it (rule 3: the gate is the form's).
+    const after = await post(w, addFormSends({ add: "step:filter", reads: "" }));
     expect(after.status).toBe(422);
     expect(alertOf(after.text)).toContain("Reads: that is not one the Studio offers, so the step was not changed.");
     expect(workingOf(after.text)).toEqual(workingOf(page));
@@ -242,7 +248,7 @@ describe("editing on the pipeline canvas: the palette, adding, choosing and remo
     expect(own).toEqual([]);
     expect(last()["action"]).toBe("remove:orders");
     // The carried fields are the editor's own (the working copy and what it began from), and no field is invented.
-    const carried = ["_csrf", "case", "pipeline", "working", "base", "changes", "template", "baseTemplate", "unmapped"];
+    const carried = ["_csrf", "dataset", "pipeline", "working", "base", "changes", "template", "baseTemplate", "unmapped", "mode"];
     expect(Object.keys(last()).sort()).toEqual([...carried, "action"].sort());
     const after = await post(w, last());
     expect(after.status).toBe(422);
@@ -294,22 +300,23 @@ describe("editing on the pipeline canvas: the palette, adding, choosing and remo
   it("PC18: a person without the right to add files has no Sources in the palette, as the form has none", async () => {
     const withRight = await make();
     await load((await withRight.get(EDIT)).text);
-    expect(Array.from(document.querySelectorAll(".pipeline-palette h3")).map((h) => h.textContent?.trim())).toContain("Sources");
+    expect(Array.from(document.querySelectorAll(".pipeline-palette summary")).map((h) => h.textContent?.replace(/ \(\d+\)$/, "").trim())).toContain("Sources");
     const w = await make(editor({ rights: [...ALL_RIGHTS.filter((r) => r !== "add_ingest_files"), "verify_pipelines"] }));
     await load((await w.get(EDIT)).text);
     expect(palette()).not.toBeNull();
-    expect(Array.from(document.querySelectorAll(".pipeline-palette h3")).map((h) => h.textContent?.trim())).not.toContain("Sources");
+    expect(Array.from(document.querySelectorAll(".pipeline-palette summary")).map((h) => h.textContent?.replace(/ \(\d+\)$/, "").trim())).not.toContain("Sources");
     expect(document.querySelector(".pipeline-palette button[data-add^='source:']")).toBeNull();
   });
 
-  it("PC19: a viewer, and the read-only page, load no module and draw no palette", async () => {
+  it("PC19: a deployed pipeline's page, and the read-only page, load no module and draw no palette", async () => {
     const w = await make();
     const script = `<script type="module" src="/assets/pages/${MODULE_FILE}"></script>`;
     expect((await w.get(EDIT)).text).toContain(script);
     const readOnly = (await w.get(PIPELINE)).text;
     expect(readOnly).not.toContain(MODULE_FILE);
     expect(readOnly).not.toContain("data-editing");
-    const viewer = await make(editor({ cases: [editorCase({ level: "viewer" })] }));
+    // Through the dataset's own route no case level is asked (R102, FC14): a viewer's level is not a refusal any more.
+    const viewer = await make(editor({ pipelines: [supplierOrders({ status: "published" })] }));
     const viewed = (await viewer.get(EDIT)).text;
     expect(viewed).not.toContain(MODULE_FILE);
     await load(viewed);
@@ -341,12 +348,10 @@ describe("editing on the pipeline canvas: the palette, adding, choosing and remo
     const w = await make();
     await load((await w.get(EDIT)).text);
     const form = Array.from(document.querySelectorAll<HTMLOptGroupElement>("#add-what optgroup")).map((g) => [g.label, Array.from(g.querySelectorAll("option")).map((o) => [o.value, o.textContent?.trim()])]);
-    const drawn = Array.from(document.querySelectorAll<HTMLElement>(".pipeline-palette__group")).map((g) => [
-      g.querySelector("h3")?.textContent?.trim(),
-      Array.from(g.querySelectorAll<HTMLButtonElement>("button[data-add]")).map((b) => [b.getAttribute("data-add"), b.textContent?.trim()]),
-    ]);
+    // Since batch 1, slice 9 the palette folds the form's groups into four (PC45): its items are still exactly the form's, in its order.
+    const drawn = Array.from(document.querySelectorAll<HTMLButtonElement>(".pipeline-palette button[data-add]")).map((b) => [b.getAttribute("data-add"), b.textContent?.trim()]);
     expect(form.length).toBeGreaterThan(2);
-    expect(drawn).toEqual(form);
+    expect(drawn).toEqual(form.flatMap(([, options]) => options as [string, string][]));
     for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>(".pipeline-palette button[data-add]"))) {
       expect(b.type).toBe("button");
       expect(b.getAttribute("draggable")).toBe("true");
@@ -379,14 +384,15 @@ const dot = (key: string, kind: "out" | "in", side?: "left" | "right"): Element 
 };
 const press = (on: Element, name = "Enter"): void => key(on, name);
 /** What the module said in the canvas's own status region. */
-const canvasSaid = (): string => document.querySelector("figure.pipeline-canvas [role='status']")?.textContent?.trim() ?? "";
+const canvasSaid = (): string => document.querySelector("figure.pipeline-canvas [role='status']:not([data-zoom-percent])")?.textContent?.trim() ?? "";
 /** The fields pressing the line form's own button sends with the given choices, read from the page itself. */
 function lineFormSends(choices: { from: string; to: string; side: string }): Record<string, string> {
   const form = document.getElementById("line-from")?.closest("form") as HTMLFormElement;
   const out: Record<string, string> = {};
   for (const el of Array.from(form.elements) as (HTMLInputElement | HTMLSelectElement)[]) {
-    if (!el.name || el instanceof HTMLButtonElement) continue;
-    out[el.name] = el instanceof HTMLSelectElement ? ((choices as Record<string, string>)[el.name] ?? "") : el.value;
+    // A disabled field is not sent, as a browser sends a form (dfl 028: the line form's column fields wait disabled for a column's line).
+    if (!el.name || el instanceof HTMLButtonElement || el.disabled) continue;
+    out[el.name] = el instanceof HTMLSelectElement || el.type === "radio" ? ((choices as Record<string, string>)[el.name] ?? "") : el.value;
   }
   return { ...out, action: "line" };
 }
@@ -500,7 +506,7 @@ describe("editing on the pipeline canvas: boxes joined by their dots (Scenario P
     expect(dots.length).toBeGreaterThan(10);
     for (const d of dots) {
       expect(d.getAttribute("role")).toBe("button");
-      expect(d.getAttribute("tabindex")).toBe("0");
+      expect(d.getAttribute("tabindex"), "a dot is not a tab stop: the drawing is one (izi 064)").toBe("-1");
       expect(d.getAttribute("aria-label") ?? "").toMatch(/^(Output|Input|Left input|Right input|Link dot) of .+$/);
     }
     expect(dot("step:orders", "out").getAttribute("aria-label")).toBe("Output of Orders");
@@ -644,18 +650,130 @@ describe("editing on the pipeline canvas: items dropped and links drawn (Scenari
   it("PC42: the canvas's own route opens the pipeline's editor and reads nothing itself", async () => {
     const w = await make();
     const before = w.conduit.calls.length;
-    const res = await w.get(`/studio/pipelines/canvas?case=${CASE_ID}&pipeline=${PIPELINE_ID}`);
+    const res = await w.get(`/studio/pipelines/canvas?dataset=${DATASET}&pipeline=${PIPELINE_ID}`);
     expect(res.status).toBe(303);
-    expect(res.headers["location"]).toBe(`/studio/pipelines?case=${CASE_ID}&pipeline=${PIPELINE_ID}&view=edit#editor`);
+    expect(res.headers["location"]).toBe(`/studio/pipelines?dataset=${DATASET}&pipeline=${PIPELINE_ID}&view=edit#editor`);
     expect(w.conduit.calls.length).toBe(before);
     // An address that names no pipeline, or one that is not a plain name, goes to the Pipelines page, never elsewhere.
-    expect((await w.get(`/studio/pipelines/canvas?case=${CASE_ID}`)).headers["location"]).toBe(`/studio/pipelines?case=${CASE_ID}`);
-    expect((await w.get("/studio/pipelines/canvas?case=..%2F..&pipeline=https%3A%2F%2Felsewhere.example")).headers["location"]).toBe("/studio/pipelines");
-    // A viewer is sent on too, and the editor says why it is not drawn for them (the editor's own check).
-    const viewer = await make(editor({ cases: [editorCase({ level: "viewer" })] }));
-    const sentOn = (await viewer.get(`/studio/pipelines/canvas?case=${CASE_ID}&pipeline=${PIPELINE_ID}`)).headers["location"] as string;
+    expect((await w.get(`/studio/pipelines/canvas?dataset=${DATASET}`)).headers["location"]).toBe(`/studio/pipelines?dataset=${DATASET}`);
+    expect((await w.get("/studio/pipelines/canvas?dataset=..%2F..&pipeline=https%3A%2F%2Felsewhere.example")).headers["location"]).toBe("/studio/pipelines");
+    // A deployed pipeline is sent on too, and the editor says why it is not drawn (the editor's own check).
+    const viewer = await make(editor({ pipelines: [supplierOrders({ status: "published" })] }));
+    const sentOn = (await viewer.get(`/studio/pipelines/canvas?dataset=${DATASET}&pipeline=${PIPELINE_ID}`)).headers["location"] as string;
     const page = await viewer.get(sentOn.replace(/#.*$/, ""));
     expect(page.text).not.toContain("data-editing");
     expect(page.text).not.toContain(MODULE_FILE);
+  });
+});
+
+describe("the palette in four collapsible groups, with counts and tooltips (batch 1, slice 9; the design's §5.4; gaps row 30)", { timeout: 30_000 }, () => {
+  const groups = (): HTMLDetailsElement[] => Array.from(document.querySelectorAll<HTMLDetailsElement>(".pipeline-palette details.pipeline-palette__group"));
+  const summaryOf = (g: HTMLDetailsElement): string => g.querySelector("summary")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+  const formValues = (): string[] => Array.from(document.querySelectorAll<HTMLOptionElement>("#add-what option")).map((o) => o.value);
+
+  it("PC45: four groups, each folding by its own summary and counting its items; every item of the Add form once, in its order", async () => {
+    const w = await make();
+    await load((await w.get(EDIT)).text);
+    const drawn = groups();
+    const values = drawn.map((g) => Array.from(g.querySelectorAll<HTMLButtonElement>("button[data-add]")).map((b) => b.getAttribute("data-add") ?? ""));
+    expect(drawn.map(summaryOf)).toEqual([
+      `Sources (${values[0]?.length})`,
+      `Transformations (${values[1]?.length})`,
+      `Domain model: items (${values[2]?.length})`,
+      `Domain model: links (${values[3]?.length})`,
+    ]);
+    expect(values.every((v) => v.length > 0)).toBe(true);
+    expect(values.flat()).toEqual(formValues());
+    expect(values[0]?.every((v) => v.startsWith("source:"))).toBe(true);
+    expect(values[1]?.every((v) => v.startsWith("step:"))).toBe(true);
+    expect(values[2]?.every((v) => v.startsWith("item:"))).toBe(true);
+    expect(values[3]).toEqual(["link"]);
+    expect(drawn.every((g) => g.open)).toBe(true);
+  });
+
+  it("PC46: each item has a tooltip saying what it is, read by a screen reader through the item's description, shown on focus and pointing, put away by Escape", async () => {
+    const w = await make();
+    await load((await w.get(EDIT)).text);
+    const filter = Array.from(document.querySelectorAll<HTMLButtonElement>(".pipeline-palette button[data-add='step:filter']"))[0] as HTMLButtonElement;
+    const tip = document.getElementById((filter.getAttribute("aria-describedby") ?? "").split(" ")[0] ?? "");
+    expect(tip?.getAttribute("role")).toBe("tooltip");
+    expect(tip?.textContent).toBe("Filter: keeps the rows that pass every test you set, and says how many of how many it kept.");
+    expect(describedAs(filter)).toContain("keeps the rows that pass every test you set");
+    const org = Array.from(document.querySelectorAll<HTMLButtonElement>(".pipeline-palette button[data-add^='item:']"))[0] as HTMLButtonElement;
+    expect(document.getElementById((org.getAttribute("aria-describedby") ?? "").split(" ")[0] ?? "")?.textContent).toMatch(/^An item of the domain model: .+, a kind of .+\.$/);
+    filter.focus();
+    filter.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(filter.hasAttribute("data-tip-away")).toBe(true);
+    filter.dispatchEvent(new FocusEvent("blur", { bubbles: true }));
+    expect(filter.hasAttribute("data-tip-away")).toBe(false);
+  });
+
+  it("PC47: a group folded away stays folded when the page is drawn again; the others stay as they were", async () => {
+    const w = await make();
+    const html = (await w.get(EDIT)).text;
+    await load(html);
+    const steps = groups()[1] as HTMLDetailsElement;
+    steps.open = false;
+    steps.dispatchEvent(new Event("toggle"));
+    const kept = Object.fromEntries(Object.keys(window.sessionStorage).map((k) => [k, window.sessionStorage.getItem(k)]));
+    await load(html);
+    for (const [k, v] of Object.entries(kept)) window.sessionStorage.setItem(k, v ?? "");
+    vi.resetModules();
+    document.querySelector(".pipeline-palette")?.remove();
+    await import("../../modules/pipeline-canvas.js");
+    expect(groups().map((g) => g.open)).toEqual([true, false, true, true]);
+  });
+});
+
+describe("source and join boxes listing their columns (batch 1, slice 10; the design's §5.4; gaps row 32)", { timeout: 30_000 }, () => {
+  const boxHtml = (html: string, key: string): string => {
+    const at = html.indexOf(`data-key="${key}"`);
+    if (at < 0) return "";
+    return html.slice(at, html.indexOf("</a>", at));
+  };
+  const columnsIn = (html: string, key: string): string[] =>
+    [...boxHtml(html, key).matchAll(/<text class="pipeline-canvas__column"[^>]*>([^<]*)<\/text>/g)].map((x) => decode(x[1] as string));
+  const dotsIn = (html: string, key: string): number => [...boxHtml(html, key).matchAll(/<circle class="pipeline-canvas__column-dot"/g)].length;
+  const SUPPLIERS_PROFILE = {
+    rows_sampled: 4,
+    sample_is_whole_source: true,
+    values_masked: false,
+    columns: [
+      { name: "code", sample_size: 4, null_count: 0, distinct_count: 4, inferred_type: "string", type_confidence: 1, sample_values: [], pattern_matches: [] },
+      { name: "supplier_name", sample_size: 4, null_count: 0, distinct_count: 4, inferred_type: "string", type_confidence: 1, sample_values: [], pattern_matches: [] },
+    ],
+    anomalies: [],
+  };
+
+  it("PC48: the pipeline's own source lists its sample's columns, a registered source its profile's, each with a column dot; one not read lists none", async () => {
+    const graph = JSON.parse(JSON.stringify(supplierOrders()["pipeline"])) as Graph;
+    for (const n of graph.nodes) if (n.id === "suppliers") n.config = { ...n.config, source_id: "src-suppliers" };
+    const me = seedPreview(
+      editor({ pipelines: [supplierOrders({ pipeline: graph })], sources: [seed(source({ id: "src-suppliers", name: "Suppliers", location: "suppliers.csv" }), { profile: SUPPLIERS_PROFILE })] }),
+      { rows: [deliveryRow(0)] },
+    );
+    const w = await make(me);
+    const html = (await w.get(EDIT)).text;
+    expect(columnsIn(html, "step:orders")).toEqual(["order_ref", "supplier_code", "quantity", "status"]);
+    expect(dotsIn(html, "step:orders")).toBe(4);
+    expect(columnsIn(html, "step:suppliers")).toEqual(["code", "supplier_name"]);
+    // Without a registered source of its own, a second source's columns are not read, and none is drawn.
+    const plain = await make(seedPreview(editor(), { rows: [deliveryRow(0)] }));
+    expect(columnsIn((await plain.get(EDIT)).text, "step:suppliers")).toEqual([]);
+  });
+
+  it("PC49: a Join with both its sides joined lists the columns it gives; a box with more than eight says how many more, never cut silently", async () => {
+    const many = Array.from({ length: 11 }, (_, i) => `col_${i + 1}`);
+    const me = seedPreview(editor(), { rows: [deliveryRow(0)], staging: { join_suppliers: { step: "join_suppliers", problems: [], columns: many, rows: [], rows_sampled: 1, values_masked: false } } });
+    const w = await make(me);
+    const html = (await w.get(EDIT)).text;
+    expect(columnsIn(html, "step:join_suppliers")).toEqual([...many.slice(0, 8), "and 3 more columns"]);
+  });
+
+  it("PC50: the canvas's words say each box's columns, so the drawing's text equivalent holds them too", async () => {
+    const w = await make(seedPreview(editor(), { rows: [deliveryRow(0)] }));
+    const html = (await w.get(EDIT)).text;
+    const said = [...(/<ul class="pipeline-canvas__said visually-hidden">([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? "").matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => decode(m[1] as string));
+    expect(said).toContain("Orders has the columns order_ref, supplier_code, quantity, status.");
   });
 });

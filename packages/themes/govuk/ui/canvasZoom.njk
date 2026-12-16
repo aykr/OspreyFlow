@@ -1,0 +1,19 @@
+{#- `hidden: true` draws the group hidden for a canvas whose module shows it (a server-drawn SVG: the buttons do nothing without a script).
+    The shared zoom and full-screen control (ADR-155 decision 6): drawn once, by every canvas, in the canvas's corner: −, the percentage, +,
+    fit and full screen, each button with its spoken name (`aria-label`, the same as its tooltip). The percentage is said politely.
+    Full screen needs a script, so its button is drawn hidden and `modules/canvas-zoom.ts` shows it (without scripts it is not offered).
+
+      {% from "ui/canvasZoom.njk" import canvasZoom %}
+      {{ canvasZoom({ words: { group: "Zoom", out: "Zoom out", in: "Zoom in", fit: "Fit to view", full: "Full screen" }, classes: "live-graph__zoom" }) }}
+
+    The buttons' `data-action`s are `zoom-out`, `zoom-in`, `fit` and `full-screen`; the page's module acts on the first three (it owns the
+    canvas), the shared module on the last. The symbols are drawn as text: no image, so they follow the theme's colours. -#}
+{% macro canvasZoom(p) -%}
+<div class="canvas-zoom {{ p.classes }}" role="group" aria-label="{{ p.words.group }}"{% if p.hidden %} hidden{% endif %} data-canvas-zoom data-label-full="{{ p.words.full }}" data-label-exit="{{ p.words.exit }}" data-label-exit-esc="{{ p.words.exitEsc }}" data-label-show-side="{{ p.words.showSide }}" data-label-hide-side="{{ p.words.hideSide }}">
+<button type="button" class="canvas-zoom__button" data-action="zoom-out" aria-label="{{ p.words.out }}" title="{{ p.words.out }}"><span aria-hidden="true">−</span></button>
+<span class="canvas-zoom__percent" data-zoom-percent role="status" aria-live="polite">100%</span>
+<button type="button" class="canvas-zoom__button" data-action="zoom-in" aria-label="{{ p.words.in }}" title="{{ p.words.in }}"><span aria-hidden="true">+</span></button>
+<button type="button" class="canvas-zoom__button" data-action="fit" aria-label="{{ p.words.fit }}" title="{{ p.words.fit }}"><span aria-hidden="true">⤢</span></button>
+<button type="button" class="canvas-zoom__button" data-action="full-screen" aria-label="{{ p.words.full }}" title="{{ p.words.full }}" aria-pressed="false" hidden><span aria-hidden="true">⛶</span></button>
+</div>
+{%- endmacro %}

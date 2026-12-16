@@ -164,7 +164,12 @@ CLAIM_ROLES = "roles"
 #
 # **Refused, never guessed** (CLAUDE.md rules 3 and 5's spirit): a clearance or unit with no source
 # in the token, groups granting more than one clearance or unit, a group overage, or a value of the
-# wrong type is a `PrincipalResolutionError` (a 401), never a default. `principal_auth` holds no
+# wrong type is a `PrincipalResolutionError` (a 401), never a default of this module's own. The one
+# exception is a default an administrator set for the deployment (ADR-148 Amendment 24,
+# `DefaultAccess`): a clearance or unit that comes out empty (a claim missing or empty, no group
+# granting one, a value the administrator sets never set) is the default's, read only then, never
+# written as the person's own; groups granting two, a value of the wrong type or an overage are
+# still refused, since none of them is empty. `principal_auth` holds no
 # marking scheme, so "the lowest of two clearances" is not something it could compute honestly;
 # and a person in two clearance groups is a directory error the operator should see. An unmapped
 # group grants nothing.
@@ -227,6 +232,10 @@ class CodesSource(_Source):
     string), a table from group id to the codes that group grants, or the administrator."""
 
     groups: dict[str, list[str]] | None = None
+
+
+#: The prefix of every identity the Conduit makes for itself; no token may name one.
+SYSTEM_IDENTITY_PREFIX = "system:"
 
 
 class ClaimMapping(BaseModel):
@@ -400,20 +409,15 @@ def _single_value(
     if source.claim is not None:
         value = claims.get(source.claim)
         if value is None:
-            raise PrincipalResolutionError(
-                f"token is missing required claim: {what} ({source.claim!r})"
-            )
+            raise _ValueMissing(f"token is missing required claim: {what} ({source.claim!r})")
         if not isinstance(value, str) or not value:
-            raise PrincipalResolutionError(
-                f"token's {what} claim ({source.claim!r}) is not a non-empty string"
-            )
+            words = f"token's {what} claim ({source.claim!r}) is not a non-empty string"
+            raise _ValueMissing(words) if value == "" else PrincipalResolutionError(words)
         return value
     assert source.groups is not None
     found = {source.groups[g] for g in groups if g in source.groups}
     if not found:
-        raise PrincipalResolutionError(
-            f"token is missing required claim: no group grants the {what}"
-        )
+        raise _ValueMissing(f"token is missing required claim: no group grants the {what}")
     if len(found) > 1:
         raise PrincipalResolutionError(f"token's groups grant more than one {what}; refused")
     return found.pop()
@@ -560,7 +564,7 @@ class StoredOwner:
 #: The Admin section where people's roles, access and guests are set, as the Glass's side list
 #: names it (`apps/workspace/src/admin/sections.json`; `tests/test_people_section_words.py` reads it
 #: there; ADR-148 Amendment 19).
-PEOPLE_SECTION = "Admin › People and roles"
+PEOPLE_SECTION = "Admin › People"
 
 #: ADR-148 Amendment 17: why a guest (B2B) account is refused while the deployment does not admit
 #: guests.
@@ -583,6 +587,31 @@ class RoleSource(Protocol):
     async def owner(self, tenant_id: str, oid: str) -> StoredOwner | None: ...
 
     async def guests_admitted(self, tenant_id: str) -> bool: ...
+
+
+@dataclass(frozen=True)
+class DefaultAccess:
+    """The deployment's default clearance and unit (ADR-148 Amendment 24), each None where an
+    administrator has set none: given at sign-in to a person whose own value comes out empty, never
+    written as theirs. The handling codes have none (none is already a value)."""
+
+    clearance: str | None = None
+    org_unit: str | None = None
+
+
+class DefaultAccessSource(Protocol):
+    """Where the default is read (ADR-148 Amendment 24): the deployment's own store. It raises on
+    any failure, which the resolver turns into `PrincipalLookupUnavailable`, never "no default"."""
+
+    async def default_access(self) -> DefaultAccess: ...
+
+
+class MappingSource(Protocol):
+    """Where the claim mapping in force is read (ADR-148 Amendment 24; dfl 024): the install's,
+    with the sources an administrator chose for clearance, unit and handling codes. It raises on
+    any failure, which the resolver turns into `PrincipalLookupUnavailable`."""
+
+    async def mapping(self) -> ClaimMapping: ...
 
 
 class PrincipalLookupUnavailable(Exception):
@@ -799,14 +828,31 @@ class _Verified:
     #: A guest (B2B) account's token (ADR-148 Amendment 17): admitted only by `resolve_principal`,
     #: which asks the deployment's setting before anything is recorded of them.
     guest: bool = False
+    #: ADR-148 Amendment 24: the token's values that came out empty and were the default's, so
+    #: what the token said is recorded as none.
+    from_default: frozenset[str] = frozenset()
+    #: Read with `defer_missing`: the token's values that came out empty, each with its refusal,
+    #: for the resolver to answer from the default or raise.
+    missing: tuple[PrincipalResolutionError, ...] = ()
+
+
+def _default_of(default: DefaultAccess | None, field: str) -> str | None:
+    if default is None:
+        return None
+    value = default.clearance if field == "clearance" else default.org_unit
+    return value or None
 
 
 def _with_what_the_administrator_set(
-    verified: _Verified, mapping: ClaimMapping, stored: StoredPerson
+    verified: _Verified,
+    mapping: ClaimMapping,
+    stored: StoredPerson,
+    default: DefaultAccess | None = None,
 ) -> _Verified:
     """ADR-148 Amendment 15: each value the mapping sources from the administrator, from the stored
     person alone (the token was not read for it, so no claim can raise it); one never set is refused
-    in words, never a default."""
+    in words, unless the deployment's default (Amendment 24) gives a clearance or unit (never
+    codes)."""
     taken: dict[str, Any] = {}
     for field, source, held, what in (
         ("clearance", mapping.clearance, stored.clearance, "clearance has"),
@@ -814,6 +860,9 @@ def _with_what_the_administrator_set(
         ("codes", mapping.handling_codes, stored.receivable_handling_codes, "handling codes have"),
     ):
         if not source.administrator:
+            continue
+        if field != "codes" and not held and _default_of(default, field) is not None:
+            taken[field] = _default_of(default, field)
             continue
         if held is None or (field != "codes" and not held):
             raise AccessNotSet(
@@ -837,6 +886,7 @@ def principal_from_claims(
     stored: StoredPerson | StoredDashboard | StoredOwner | None = None,
     *,
     guest_admitted: bool = False,
+    default: DefaultAccess | None = None,
 ) -> Principal:
     """The one claims-construction path (ADR-043; ADR-148 decision 9): every `Principal` this
     package builds, from a session's token or an exchanged one, is built here from verified
@@ -864,7 +914,7 @@ def principal_from_claims(
         codes, roles = list(stored.receivable_handling_codes), ["reports_viewer"]
         routes = sorted(DASHBOARD_ROUTES)
     else:
-        verified = _verified_parts(claims, mapping)
+        verified = _verified_parts(claims, mapping, default)
         if verified.guest and not guest_admitted:
             # ADR-148 Amendment 17: a guest's claims build a principal only once the caller has
             # asked the deployment's setting (`resolve_principal`); any other caller is refused.
@@ -880,7 +930,7 @@ def principal_from_claims(
                     "this account is disabled in this deployment: ask an administrator"
                 )
             roles = _stored_roles(stored)
-            verified = _with_what_the_administrator_set(verified, mapping, stored)
+            verified = _with_what_the_administrator_set(verified, mapping, stored, default)
         else:
             if stored is not None:
                 raise PrincipalLookupUnavailable(
@@ -973,9 +1023,17 @@ def _is_app_only(claims: Mapping[str, Any]) -> bool:
     return claims.get("idtyp") == "app" or not isinstance(scope, str) or not scope
 
 
-def _verified_parts(claims: Mapping[str, Any], mapping: ClaimMapping) -> _Verified:
+def _verified_parts(
+    claims: Mapping[str, Any],
+    mapping: ClaimMapping,
+    default: DefaultAccess | None = None,
+    *,
+    defer_missing: bool = False,
+) -> _Verified:
     """Every refusal a token's claims can earn, before anything is read about the person: a
-    refused token never records a person in the store."""
+    refused token never records a person in the store. A clearance or unit that comes out empty is
+    the deployment's default where one is given (ADR-148 Amendment 24); with `defer_missing`, it is
+    left none and its refusal kept (`missing`), so the resolver reads the default only then."""
     routes: list[str] | None = None
     guest = False
     if mapping.is_entra:
@@ -1020,10 +1078,33 @@ def _verified_parts(claims: Mapping[str, Any], mapping: ClaimMapping) -> _Verifi
         s.groups is not None for s in (mapping.clearance, mapping.org_unit, mapping.handling_codes)
     )
     groups = _token_groups(claims, mapping) if uses_groups else []
-    clearance = _single_value(claims, mapping.clearance, "clearance", groups)
-    org_unit = _single_value(claims, mapping.org_unit, "organisational unit", groups)
+    from_default: set[str] = set()
+    missing: list[PrincipalResolutionError] = []
+
+    def value(field: str, source: ValueSource, what: str) -> str | None:
+        try:
+            return _single_value(claims, source, what, groups)
+        except _ValueMissing as refused:
+            given = _default_of(default, field)
+            if given is not None:
+                from_default.add(field)
+                return given
+            if not defer_missing:
+                raise
+            missing.append(refused)
+            return None
+
+    clearance = value("clearance", mapping.clearance, "clearance")
+    org_unit = value("org_unit", mapping.org_unit, "organisational unit")
+    principal_id = str(claims["oid"]) if mapping.is_entra else str(claims["sub"])
+    # `system:` names the Conduit's own identities (the working set's rebuild, the resolution
+    # trigger): made in its own code, never by a token (Q4; the conductor's C-0956b).
+    if principal_id.startswith(SYSTEM_IDENTITY_PREFIX):
+        raise PrincipalResolutionError(
+            "the token names the Conduit's own identity, which no person is"
+        )
     return _Verified(
-        id=str(claims["oid"]) if mapping.is_entra else str(claims["sub"]),
+        id=principal_id,
         clearance=clearance,
         org_unit=org_unit,
         codes=_handling_codes(claims, mapping.handling_codes, groups),
@@ -1032,6 +1113,8 @@ def _verified_parts(claims: Mapping[str, Any], mapping: ClaimMapping) -> _Verifi
         token_roles=[] if mapping.is_entra else _string_list(claims, CLAIM_ROLES, "roles"),
         routes=routes,
         guest=bool(mapping.is_entra and guest),
+        from_default=frozenset(from_default),
+        missing=tuple(missing),
     )
 
 
@@ -1048,6 +1131,11 @@ class PrincipalResolutionError(Exception):
     #: A stable tag for a refusal whose words the person can act on, sent beside them in the 401
     #: (`error`), so the Glass shows those words and no others; None for the rest.
     error: str | None = None
+
+
+class _ValueMissing(PrincipalResolutionError):
+    """A clearance or unit that comes out empty from the token (a claim missing or empty, no group
+    granting one): the one refusal a deployment's default can answer (ADR-148 Amendment 24)."""
 
 
 class AccessNotSet(PrincipalResolutionError):
@@ -1108,8 +1196,8 @@ class OwnerRecordUnavailable(PrincipalExchangeUnavailable):
 #: next, which is each caller's own (`NEXT_SLOT_WORDS`, `RUN_AGAIN_WORDS`, the KYC check's). The
 #: 24 hours are `ACCESS_FRESH`'s.
 ACCESS_OUT_OF_DATE_WORDS = (
-    "has not signed in to OspreyFlow within the last 24 hours, so their clearance and unit are out "
-    "of date"
+    "has not signed in to the service within the last 24 hours, so their clearance and unit are "
+    "out of date"
 )
 #: What happens next for a slot of a schedule (a pipeline's, a rule's, a list's) or a watch.
 NEXT_SLOT_WORDS = "it runs at its next slot after they sign in"
@@ -1262,6 +1350,8 @@ class PrincipalResolver:
         claim_mapping: ClaimMapping | None = None,
         role_source: RoleSource | None = None,
         dashboard_source: DashboardSource | None = None,
+        default_access: DefaultAccessSource | None = None,
+        mapping_source: MappingSource | None = None,
         role_lookup_timeout_seconds: float = ROLE_LOOKUP_TIMEOUT_SECONDS,
     ) -> None:
         # Validated again from plain data: a copy or a `model_construct` skips the validators,
@@ -1292,6 +1382,8 @@ class PrincipalResolver:
             raise ValueError("the role lookup's timeout must be positive")
         self._role_source = role_source
         self._dashboard_source = dashboard_source
+        self._default_source = default_access
+        self._mapping_source = mapping_source
         self._role_lookup_timeout = role_lookup_timeout_seconds
         #: ADR-148 Amendment 18: the token-version mismatch is logged once per process.
         self._version_said = False
@@ -1514,7 +1606,8 @@ class PrincipalResolver:
             # In the keys' own threads: a fetch of the keys never holds the event loop, and the
             # keys unreadable is the exchange unavailable (ADR-044's path: the run marked stopped),
             # never an exception the scheduler, a monitor or a screening run does not expect.
-            return await in_keys_thread(self.resolve, exchanged_token)
+            exchanged = await in_keys_thread(self._verified_claims, exchanged_token)
+            return await self._keycloak_principal(exchanged)
         except SigningKeysUnavailable as exc:
             raise PrincipalExchangeUnavailable(
                 f"the exchanged token for owner {owner_id!r} could not be checked: {exc}"
@@ -1541,6 +1634,67 @@ class PrincipalResolver:
             ) from exc
         return admitted is True
 
+    async def _default(self) -> DefaultAccess:
+        """The deployment's default clearance and unit (ADR-148 Amendment 24), read fresh, within
+        the role lookup's bound, and only for a person whose own value is missing; none set where
+        the deployment has no store for it. A store that cannot answer is a 503, never "no
+        default" and never a principal."""
+        if self._default_source is None:
+            return DefaultAccess()
+        try:
+            given = await asyncio.wait_for(
+                self._default_source.default_access(), timeout=self._role_lookup_timeout
+            )
+        except Exception as exc:  # noqa: BLE001 - every failure of the read is the one 503
+            raise PrincipalLookupUnavailable(
+                f"the default clearance and unit could not be read: {type(exc).__name__}"
+            ) from exc
+        if not isinstance(given, DefaultAccess):
+            raise PrincipalLookupUnavailable("the default's store answered something not a default")
+        return given
+
+    async def _live_mapping(self) -> ClaimMapping:
+        """The claim mapping in force at this sign-in (ADR-148 Amendment 24; dfl 024): the
+        install's, with the sources an administrator chose, read through the source's own short
+        cache. Only the three values' sources may differ from the install's: a mapping naming
+        another tenant, client or kind is refused as the store answering something wrong."""
+        install = self._claim_mapping
+        if self._mapping_source is None or not install.is_entra:
+            return install
+        try:
+            current = await asyncio.wait_for(
+                self._mapping_source.mapping(), timeout=self._role_lookup_timeout
+            )
+        except Exception as exc:  # noqa: BLE001 - every failure of the read is the one 503
+            raise PrincipalLookupUnavailable(
+                f"where each value comes from could not be read: {type(exc).__name__}"
+            ) from exc
+        if not isinstance(current, ClaimMapping):
+            raise PrincipalLookupUnavailable(
+                "the mapping's source answered something not a mapping"
+            )
+        kept = ("tenant_id", "client_id", "api_client_id", "scope", "superset_client_id",
+                "pages_client_id", "groups_claim")  # fmt: skip
+        if any(getattr(current, k) != getattr(install, k) for k in kept):
+            raise PrincipalLookupUnavailable("the mapping's source changed more than the sources")
+        return current
+
+    async def _verified_with_default(
+        self, claims: Mapping[str, Any], mapping: ClaimMapping | None = None
+    ) -> tuple[_Verified, DefaultAccess | None]:
+        """The token's parts, every refusal in its own order; a clearance or unit missing from it is
+        the default's, read only then, or refused as it always was (ADR-148 Amendment 24)."""
+        mapping = mapping or self._claim_mapping
+        verified = _verified_parts(claims, mapping, defer_missing=True)
+        if not verified.missing:
+            return verified, None
+        default = await self._default()
+        return _verified_parts(claims, mapping, default), default
+
+    async def _keycloak_principal(self, claims: Mapping[str, Any]) -> Principal:
+        _, default = await self._verified_with_default(claims)
+        return principal_from_claims(claims, self._claim_mapping, default=default)
+
     async def _stored_owner(self, owner_id: str, now: datetime | None = None) -> Principal:
         """ADR-148 Amendment 16 (the owner's ruling 1, option A): Entra has no impersonation
         exchange, so a run acts as its owner's stored identity. Roles and the disabled flag are
@@ -1548,7 +1702,10 @@ class PrincipalResolver:
         sign-in, refused when older than `ACCESS_FRESH` (`PrincipalAccessOutOfDate`). A person not
         held is refused; one disabled here is revoked; the store unread is `OwnerRecordUnavailable`.
         Read fresh at every call, never cached."""
-        mapping = self._claim_mapping
+        try:
+            mapping = await self._live_mapping()
+        except PrincipalLookupUnavailable as exc:
+            raise OwnerRecordUnavailable(str(exc)) from exc
         assert self._role_source is not None and mapping.tenant_id is not None
         try:
             stored = await asyncio.wait_for(
@@ -1570,8 +1727,31 @@ class PrincipalResolver:
             raise PrincipalRevoked(
                 f"owner {owner_id!r} is a guest, and guests are no longer admitted"
             )
-        if stored.unset:
-            raise OwnerValueNotSet(owner_id, stored.unset)
+        # ADR-148 Amendment 24: a clearance or unit not set, by the administrator or by the last
+        # sign-in's token, is the deployment's default where one is set; codes never are.
+        empty = {"clearance": not stored.clearance, "unit": not stored.org_unit}
+        default: DefaultAccess | None = None
+        if any(empty[w] for w in ("clearance", "unit") if w in stored.unset) or (
+            not stored.unset and stored.access_read_at is not None and any(empty.values())
+        ):
+            try:
+                default = await self._default()
+            except PrincipalLookupUnavailable as exc:
+                raise OwnerRecordUnavailable(str(exc)) from exc
+        given = {
+            "clearance": _default_of(default, "clearance"),
+            "unit": _default_of(default, "org_unit"),
+        }
+        unset = tuple(w for w in stored.unset if not (w in given and given[w] is not None))
+        if unset:
+            raise OwnerValueNotSet(owner_id, unset)
+        if default is not None:
+            stored = dataclasses.replace(
+                stored,
+                clearance=stored.clearance or given["clearance"],
+                org_unit=stored.org_unit or given["unit"],
+                unset=(),
+            )
         read_at = stored.access_read_at
         if (
             read_at is None
@@ -1612,17 +1792,19 @@ class PrincipalResolver:
         # and is a 503 in words, never "token rejected" (ADR-148 Amendment 8).
         claims = await in_keys_thread(self._verified_claims, token)
         if not self._claim_mapping.is_entra:
-            return principal_from_claims(claims, self._claim_mapping)
+            return await self._keycloak_principal(claims)
         if self._dashboard_source is not None and _is_app_only(claims):
             return await self._dashboard_principal(claims)
-        verified = _verified_parts(claims, self._claim_mapping)
-        assert self._role_source is not None and self._claim_mapping.tenant_id is not None
+        mapping = await self._live_mapping()
+        verified, default = await self._verified_with_default(claims, mapping)
+        assert self._role_source is not None and mapping.tenant_id is not None
         seen = SeenPerson(
             name=_text_claim(claims, "name"),
             username=_text_claim(claims, "preferred_username"),
             email=_text_claim(claims, "email"),
-            clearance=verified.clearance,
-            org_unit=verified.org_unit,
+            # A value the default gave is never recorded as what the token said (Amendment 24).
+            clearance=None if "clearance" in verified.from_default else verified.clearance,
+            org_unit=None if "org_unit" in verified.from_default else verified.org_unit,
             receivable_handling_codes=None if verified.codes is None else tuple(verified.codes),
             guest=verified.guest,
         )
@@ -1630,7 +1812,7 @@ class PrincipalResolver:
             raise GuestNotAdmitted(GUESTS_NOT_ADMITTED_WORDS)
         try:
             stored = await asyncio.wait_for(
-                self._role_source.person(self._claim_mapping.tenant_id, verified.id, seen),
+                self._role_source.person(mapping.tenant_id, verified.id, seen),
                 timeout=self._role_lookup_timeout,
             )
         except Exception as exc:  # noqa: BLE001 - every failure of the read is the one 503
@@ -1639,8 +1821,13 @@ class PrincipalResolver:
             ) from exc
         if not isinstance(stored, StoredPerson):
             raise PrincipalLookupUnavailable("the people store answered something not a person")
+        if default is None and (
+            (mapping.clearance.administrator and not stored.clearance)
+            or (mapping.org_unit.administrator and not stored.org_unit)
+        ):
+            default = await self._default()
         return principal_from_claims(
-            claims, self._claim_mapping, stored, guest_admitted=verified.guest
+            claims, mapping, stored, guest_admitted=verified.guest, default=default
         )
 
     async def _dashboard_principal(self, claims: Mapping[str, Any]) -> Principal:

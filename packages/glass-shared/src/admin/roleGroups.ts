@@ -5,27 +5,32 @@
 /** The rights grouped as the places they work in (decision 7); a right named in no group is still
  * offered, under *Other*, so no right is ever left out of the form. */
 export const RIGHT_GROUPS: { label: string; rights: string[] }[] = [
-  { label: "Cases", rights: ["create_case", "share_case", "remove_case", "export", "export_override"] },
+  { label: "Cases", rights: ["create_case", "work_cases", "read_cases", "remove_case", "export", "export_override"] },
   {
     label: "Investigation (the Glass)",
     rights: ["investigate", "edit_graph", "confirm_inferred", "extract_files", "resolve_entities", "record_assessment",
-             "ask_model", "run_analysis", "propose_link_type", "manage_strength_influencers", "draw_on_boards",
-             "promote_to_dataset", "propose_types"],  // prettier-ignore
+             "ask_model", "run_analysis", "manage_strength_influencers",
+             "propose_types", "submit_data", "verify_submitted"],  // prettier-ignore
   },
   {
     label: "Alerts and rules",
-    rights: ["read_alert_queue", "triage_alerts", "author_rules", "deploy_rules", "read_rule_audit", "read_held_rows",
-             "decide_held_rows", "trace_ownership", "keep_watches", "load_screening_lists"],  // prettier-ignore
+    rights: ["read_alert_queue", "triage_alerts", "author_rules", "deploy_rules", "read_rule_audit", "trace_ownership",
+             "keep_watches", "load_screening_lists"],  // prettier-ignore
   },
   {
     label: "Ingest Studio",
     rights: ["edit_pipelines", "verify_pipelines", "publish_pipelines", "run_pipelines", "schedule_pipelines",
-             "add_ingest_files", "revert_loads", "edit_target_model", "review_promotions", "accept_types", "merge_datasets"],  // prettier-ignore
+             "add_ingest_files", "revert_loads", "edit_target_model", "review_promotions", "accept_types", "merge_datasets",
+             "merge_submitted",
+             // ADR-112 Amendment 13 (R128): held rows are a dataset's, so Load data's.
+             "read_held_rows", "decide_held_rows"],  // prettier-ignore
   },
   { label: "Reporting", rights: ["read_reports", "read_report_feed", "read_data_feeds"] },
+  // ADR-112 Amendment 11 (the 6 December prototype): the Maps group.
+  { label: "Maps", rights: ["add_site_plans"] },
   {
     label: "Administration",
-    rights: ["administer_system", "manage_people", "manage_dashboards", "operate_schedules", "manage_ontology",
+    rights: ["administer_system", "manage_people", "manage_organisation", "manage_dashboards", "operate_schedules", "manage_ontology",
              "manage_geospatial", "read_audit", "read_export_ledger", "manage_models"],  // prettier-ignore
   },
 ];

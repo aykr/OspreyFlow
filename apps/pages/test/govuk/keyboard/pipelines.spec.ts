@@ -1,5 +1,5 @@
 // The GOV.UK tree's Pipelines page by keyboard alone, with scripts on (slice IS4a; `CLAUDE.md` rule 13; ADR-152 decision 6 and I4;
-// scenario PPK2). The page is read-only: its actions are links. PPK2 walks the whole of it: Enter on a case opens its pipelines, Enter on
+// scenario PPK2). The page is read-only: its actions are links. PPK2 walks the whole of it: Enter on a dataset opens its pipelines, Enter on
 // a pipeline opens it, Tab reaches every step in the order drawn, Enter on a step names it in the address, and Enter on the ways back
 // goes back. The service is the real one for the `govuk` tree; the Conduit is the fake that refuses what the real routes refuse.
 // `../scripts-off/pipelines.spec.ts` is the same walk with scripts switched off. No `page.mouse`, no `.click()`.
@@ -8,7 +8,8 @@ import { expect, test } from "@playwright/test";
 import { FOOTER_TAB_STOPS } from "../../support/footerStops.js";
 import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
-import { CASE, DATASET_NAME, startPipelinesService } from "../pipelinesServer.js";
+import { DATASET, DATASET_NAME, startPipelinesService } from "../pipelinesServer.js";
+import { editorFrameStops } from "../studioServer.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -18,40 +19,50 @@ test.beforeEach(async ({ context }) => {
   await viaProxy(context);
 });
 
-const STEPS = ["a: Step 1 Source Gate log", "a: Step 2 Source Officer list", "a: Step 3 Join Visits with officers", "a: Step 4 Load Load"];
-const OPEN = "a: To change one, open the Studio in the workspace";
-// The frame (FRM1): the Ingest Studio place (HM2), linked since STUDIO1 serves /studio.
-const TOP = ["a: Skip to main content", "a: Ingest Studio", "button: Sign out", "a: Your account"];
-const END = ["a: All cases", "a: Back to Home", ...FOOTER_TAB_STOPS];
+const STEPS = ["a: Step 1 Gate log Source", "a: Step 2 Officer list Source", "a: Step 3 Visits with officers Join", "a: Step 4 Load"];
+// The frame (FRM1): the Load data place (HM2, named by its task since H1), linked since STUDIO1 serves /studio. The link to the
+// workspace's Studio went with D5 (no page hands off to the React workspace).
+const TOP = ["a: Skip to main content", "a: Home", "a: Load data", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out", ];
+const END = ["a: All datasets", "a: Back to Home", ...FOOTER_TAB_STOPS];
+
+/** The shared zoom control (ADR-155 decision 6) the drawing leads with, by its spoken names. */
+const ZOOM_STOPS = ["button: Zoom out", "button: Zoom in", "button: Fit to view", "button: Full screen"];
 
 test.describe("the Pipelines page with scripts", () => {
-  test("PPK2: the cases, a case's pipelines, a pipeline, every one of its steps and the ways back are reached by Tab and worked by Enter", async ({ page }) => {
+  test("PPK2: the unit's datasets, a dataset's pipelines, a pipeline, every one of its steps and the ways back are reached by Tab and worked by Enter", async ({ page }) => {
     const s = await startPipelinesService(assets);
     try {
       await page.goto(`${s.base}/session/sign-in`);
       await page.goto(`${s.base}/studio/pipelines`);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Pipelines");
-      expect(await tabOrder(page)).toEqual([...TOP, "a: Wing review", "a: Back to Home", ...FOOTER_TAB_STOPS]);
-      await page.getByRole("link", { name: "Wing review" }).focus();
+      expect(await tabOrder(page)).toEqual([...TOP, `a: ${DATASET_NAME}`, "a: Back to Home", ...FOOTER_TAB_STOPS]);
+      await page.getByRole("link", { name: DATASET_NAME }).focus();
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`/studio/pipelines\\?case=${CASE}$`));
+      // izi 052: the editor opens on the first pipeline's steps (the prototype's), and the table is its "All pipelines" link, `&view=list`.
+      await expect(page).toHaveURL(new RegExp(`/studio/pipelines\\?dataset=${DATASET}&pipeline=r1$`));
+      await page.getByRole("link", { name: "All pipelines of this dataset" }).focus();
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(new RegExp(`/studio/pipelines\\?dataset=${DATASET}&view=list$`));
       await expect(page.getByRole("table", { name: `Pipelines loading ${DATASET_NAME}` })).toBeVisible();
-      expect(await tabOrder(page)).toEqual([...TOP, OPEN, "a: Visits", ...END]);
+      expect(await tabOrder(page)).toEqual([...TOP, ...editorFrameStops(true), "a: See the dataset map", `div: Pipelines loading ${DATASET_NAME}`, "a: Visits", ...END]);
       await page.getByRole("link", { name: "Visits", exact: true }).focus();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Visits");
       await expect(page.getByRole("list", { name: "Steps of Visits" }).getByRole("listitem")).toHaveCount(STEPS.length);
       // Since slice IS4d the pipeline links to its definition, first.
-      expect(await tabOrder(page)).toEqual([...TOP, "a: Definition", OPEN, ...STEPS, "a: All pipelines of this dataset", ...END]);
-      await page.getByRole("link", { name: "Step 3 Join Visits with officers" }).focus();
+      expect(await tabOrder(page)).toEqual([...TOP, ...editorFrameStops(true), "a: Definition", "button: Reopen for editing", ...ZOOM_STOPS, ...STEPS, "a: All pipelines of this dataset", ...END]);
+      await page.getByRole("link", { name: "Step 3 Visits with officers Join" }).focus();
       await page.keyboard.press("Enter");
       // Since slice IS4b a step opens its drawer, on the same page.
       await expect(page).toHaveURL(/&step=j#drawer$/);
       await expect(page.getByRole("complementary", { name: "The drawer of Visits with officers" })).toBeVisible();
+      // The drawer (`tabindex="-1"`) takes focus when the browser goes to `#drawer`, once the stylesheet is in; a link focused
+      // before then loses it to the drawer (the scripts-off twin, PPO2, failed so in CI run 47194164105).
+      await expect(page.locator("aside#drawer")).toBeFocused();
       await page.getByRole("link", { name: "All pipelines of this dataset" }).focus();
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`/studio/pipelines\\?case=${CASE}$`));
-      await page.getByRole("link", { name: "All cases" }).focus();
+      await expect(page).toHaveURL(new RegExp(`/studio/pipelines\\?dataset=${DATASET}&view=list$`));
+      await page.getByRole("link", { name: "All datasets" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(/\/studio\/pipelines$/);
     } finally {

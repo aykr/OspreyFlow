@@ -28,7 +28,8 @@ import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { testClock } from "../support/clock.js";
-import { FRAME_PATHS } from "../support/frameRead.js";
+import { saidTwice, withVisibleCaptions } from "../support/saidTwice.js";
+import { CASE_FRAME_PATHS, FRAME_PATHS } from "../support/frameRead.js";
 import { goldenConduit, goldenOf } from "../support/goldenConduit.js";
 import type { GoldenConduit, GoldenReader } from "../support/goldenConduit.js";
 import { request, signIn } from "../support/http.js";
@@ -106,7 +107,7 @@ function tableOf(html: string): Table | undefined {
 const WHEN = (iso: string | null | undefined): string => (iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/London" }) : "—");
 const OUTCOME: Record<string, string> = { running: "Running", succeeded: "Succeeded", failed: "Failed", refused: "Refused", blocked: "Blocked", skipped: "Skipped", missed: "Missed" };
 const WITHHELD = "some of what it loaded is above your clearance or restricted to another unit";
-const STOPPED = "Stopped: the ontology changed since it was published";
+const STOPPED = "Stopped: the domain model changed since it was published";
 
 interface Run {
   outcome: string;
@@ -138,12 +139,18 @@ function runWords(run: Run): string {
   return run.failure ? `${outcome}: ${run.failure}` : outcome;
 }
 
+/** The last-run cell (hand-off 030): the counts short, the full sentence under "The full count" in the row's details. */
+function lastRunCell(run: Run): string {
+  if (run.withheld || run.rows_read === null) return runWords(run);
+  return (OUTCOME[run.outcome] as string) + ": " + run.rows_read + " read, " + (run.nodes_created ?? 0) + " created The full count " + runWords(run);
+}
+
 /** The table the route's feeds should be, in React's words and the route's order. */
 const expectedRows = (feeds: Feed[]): Table["rows"] =>
   feeds.map((f) => ({
     head: f.flagged ? `${f.label} ${STOPPED}` : f.label,
     scope: "row",
-    cells: [f.schedule ?? "Run by hand", f.paused ? "Paused" : WHEN(f.next_run), f.last_run ? runWords(f.last_run) : "Not run yet", WHEN(f.last_run?.finished_at)],
+    cells: [f.schedule ?? "Run by hand", f.paused ? "Paused" : WHEN(f.next_run), f.last_run ? lastRunCell(f.last_run) : "Not run yet", WHEN(f.last_run?.finished_at)],
   }));
 
 const feedsOf = (reader: GoldenReader): Feed[] => goldenOf("data-feeds", "main", reader, "").body as Feed[];
@@ -154,7 +161,7 @@ describe("data feeds (the govuk tree)", () => {
     const v = await visit("official-editor");
     const res = await v.get(page());
     expect(res.status).toBe(200);
-    expect(/<title>Data feeds · OspreyFlow<\/title>/.test(res.text)).toBe(true);
+    expect(/<title>Data feeds<\/title>/.test(res.text)).toBe(true);
     expect(words(res.text)).toContain("The pipelines that load into this case's data, and when each last ran. A run's counts are shown only where its source is within your clearance.");
     const table = tableOf(res.text);
     expect(table?.caption).toBe("Data feeds");
@@ -167,7 +174,27 @@ describe("data feeds (the govuk tree)", () => {
     expect(table?.rows.map((r) => r.cells[2])).toContain("Not run yet");
   });
 
-  it("DF2: a flagged feed says under its name that it stopped because the ontology changed", async () => {
+  it("DF9 (hand-off 041, p41 c and d): the heading is said once, and Finished and Next run keep their dates on one line", async () => {
+    const v = await visit("official-editor");
+    const res = await v.get(page());
+    expect(res.status).toBe(200);
+    expect(saidTwice(res.text)).toEqual([]);
+    expect(saidTwice(withVisibleCaptions(res.text))).toEqual(["“Data feeds” is said 2 times"]);
+    const css = readFileSync(new URL("../../../../packages/themes/govuk/plain.css", import.meta.url), "utf8");
+    const nowrap = (text: string): string[] => [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/\.app-data-feeds td:nth-child\((\d)\)\s*\{[^}]*white-space:\s*nowrap/g)].map((m) => m[1] as string);
+    expect(res.text).toContain('class="app-data-feeds"');
+    // p41, trial 84: the table is wider than its column at 1024 and 1440 (dates on one line), so it scrolls in the list-table frame's own
+    // named region, a keyboard stop (pattern 4, `listTableFrame(label)`), not past the window.
+    // Ruling 060 (uxf 027/030): the atom `table()` draws its own focusable group, so p41 holds exactly ONE keyboard stop around its table (the atom's,
+    // with the label passed through), never a list-table frame nested in it.
+    expect(res.text).toMatch(/<div class="app-table-region" role="group" tabindex="0" aria-label="Data feeds table">\s*<table/);
+    expect(res.text.match(/tabindex="0"/g)?.filter(() => true).length).toBe(1);
+    expect(res.text).not.toContain("app-list-table");
+    expect(nowrap(css)).toEqual(["2", "4"]);
+    expect(nowrap(css.replace(/\.app-data-feeds td:nth-child\(4\)[^}]*\}/, ""))).toEqual(["2"]);
+  });
+
+  it("DF2: a flagged feed says under its name that it stopped because the domain model changed", async () => {
     const v = await visit("official-editor");
     const flagged = feedsOf("official-editor").find((f) => f.flagged) as Feed;
     const row = tableOf((await v.get(page())).text)?.rows.find((r) => r.head.startsWith(flagged.label));
@@ -190,18 +217,24 @@ describe("data feeds (the govuk tree)", () => {
     const asOfficial = tableOf((await official.get(page())).text)?.rows.find((r) => r.head === label);
     const asSecret = tableOf((await secret.get(page())).text)?.rows.find((r) => r.head === label);
     expect(asOfficial?.cells[2]).toBe(`Succeeded: counts withheld — ${WITHHELD}`);
-    expect(asSecret?.cells[2]).toBe("Succeeded: 40 rows read, 12 created, 3 referenced, 1 rejected, 2 held");
+    expect(asSecret?.cells[2]).toBe("Succeeded: 40 read, 12 created The full count Succeeded: 40 rows read, 12 created, 3 referenced, 1 rejected, 2 held");
     expect(tableOf((await secret.get(page())).text)?.rows).toEqual(expectedRows(feedsOf("secret-editor")));
     // Each page was asked with its own reader's bearer.
     expect(new Set(official.conduit.calls.filter((c) => c.path.endsWith("/data-feeds")).map((c) => c.authorization))).toEqual(new Set([`Bearer ${official.token}`, `Bearer ${secret.token}`]));
   });
 
-  it("DF5: a reader without read_data_feeds, a reader with no level and a case that is not there are one 404 page, with nothing of the Conduit's", async () => {
+  it("DF5: a reader with no level, a case that is not there and no case are one 404 page, with nothing of the Conduit's; a reader without read_data_feeds is told the right", async () => {
     const editor = await visit("official-editor");
     const noRight = await visit("no-right", editor.conduit);
     const outsider = await visit("outsider", editor.conduit);
     expect(goldenOf("data-feeds", "main", "no-right", "").status).toBe(403);
-    const answers = [await editor.get(page(MISSING)), await noRight.get(page()), await outsider.get(page()), await editor.get(PATH)];
+    // 0.7.5 batch 4 (REQ-044): the route asks the right before the case, so its refusal is true of the person whatever the case, and is
+    // said with the right named and to ask an administrator, never as the case not found and never in the Conduit's own words.
+    const refused = await noRight.get(page());
+    expect(refused.status).toBe(403);
+    expect(words(refused.text)).toContain("You need the right “Read data feeds” to see this case's data feeds. Ask an administrator to give you the right, then try again.");
+    expect(refused.text).not.toMatch(/right_required|investigation_not_found|read_data_feeds|Forbidden|Not Found|not one you can open/);
+    const answers = [await editor.get(page(MISSING)), await outsider.get(page()), await editor.get(PATH)];
     for (const res of answers) {
       expect(res.status).toBe(404);
       expect(words(res.text)).toContain("This case is not one you can open.");
@@ -212,7 +245,7 @@ describe("data feeds (the govuk tree)", () => {
     // Catch-up, 29 November 2026: one page byte for byte (but for each session's token and the nonce), not only the main landmark's
     // words, as AM6 holds the Figures' refusals.
     const sameFor = (html: string, csrf: string): string => html.split(csrf).join("CSRF").replace(/nonce="[^"]*"/g, 'nonce="N"');
-    const who = [editor, noRight, outsider, editor];
+    const who = [editor, outsider, editor];
     expect(new Set(answers.map((res, i) => sameFor(res.text, (who[i] as Visit).csrf))).size).toBe(1);
   });
 
@@ -237,16 +270,17 @@ describe("data feeds (the govuk tree)", () => {
   it("DF8: one render is one read of the feeds and one of the person's rights, as the person; the page is in the route list and the page list", async () => {
     const v = await visit("official-editor");
     await v.get(page());
-    expect(v.conduit.calls.map((c) => c.path)).toEqual([`/v1/investigations/${MAIN}/data-feeds`, "/v1/me/rights", ...FRAME_PATHS]);
+    expect(v.conduit.calls.map((c) => c.path)).toEqual([`/v1/investigations/${MAIN}/data-feeds`, "/v1/me/rights", ...CASE_FRAME_PATHS]);
     expect(v.conduit.calls.every((c) => c.authorization === `Bearer ${v.token}`)).toBe(true);
     expect(PAGES.find((p) => p.id === "reports-data-feeds")).toMatchObject({ path: PATH, methods: ["GET"], trees: ["govuk"] });
     expect(readFileSync(join(PAGES_DIR, "tree-govuk", "routes.yaml"), "utf8").match(/^ {2}- \/reports\/data-feeds$/gm)?.length).toBe(1);
   });
 
-  it("DF8: the Reports places are drawn above it, Data feeds the place the person is on", async () => {
+  it("DF8: the Reports places are drawn beside it, Data feeds the place the person is on", async () => {
     const v = await visit("official-editor");
-    const nav = /<nav aria-label="Reports"[^>]*>([\s\S]*?)<\/nav>/.exec(mainOf((await v.get(page())).text))?.[1] ?? "";
-    expect([...nav.matchAll(/<(a|strong)\b([^>]*)>([^<]*)<\/\1>/g)].map((m) => `${m[1] === "a" ? (/href="([^"]*)"/.exec(m[2] as string)?.[1] ?? "") : "current"} ${m[3] as string}`)).toEqual([
+    // The Reports places: the case's Reports tab row (owner, 14:55: Reports is the case's, not Rules and alerts'; `b9-tree.test.ts` B9T11).
+    const reports = /<nav\b[^>]*aria-label="Reports"[^>]*>([\s\S]*?)<\/nav>/.exec(mainOf((await v.get(page())).text))?.[1] ?? "";
+    expect([...reports.matchAll(/<(a|strong)\b([^>]*)>([^<]*)<\/\1>/g)].map((m) => `${m[1] === "a" ? (/href="([^"]*)"/.exec(m[2] as string)?.[1] ?? "") : "current"} ${m[3] as string}`)).toEqual([
       `/reports?case=${MAIN} Figures`,
       // GR6a1: the Published place, for the Reports Viewer, once its page is served (it comes before Data feeds, in React's order).
       `/reports/published?case=${MAIN} Published`,
@@ -266,7 +300,7 @@ describe("data feeds (the govuk tree)", () => {
 // ------------------------------------------------------------------------------------------------ the census (DF7)
 
 /** The fields the page leaves out, each named in spec/08's scenario DF (the scenario test holds the two lists in step). */
-const LEFT_OUT = ["recipe_id", "run_id", "trigger", "slot", "started_at", "run_as", "edges_created", "load_id", "file", "metering"];
+const LEFT_OUT = ["recipe_id", "run_id", "trigger", "slot", "started_at", "run_as", "edges_created", "load_id", "file", "links_merged", "rows_withdrawn", "metering"];
 
 function fieldsOf(iface: string): string[] {
   const text = readFileSync(join(CORE, "packages", "schemas", "generated", "DataFeed.ts"), "utf8");

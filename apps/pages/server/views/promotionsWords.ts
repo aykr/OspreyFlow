@@ -158,12 +158,12 @@ export function promotionRefusalOf(json: unknown): string | null {
 export const isNotFound = (json: unknown): boolean => (json as { error?: unknown } | undefined)?.error === "promotion_not_found";
 
 export const PROMOTIONS_WORDS = {
-  title: "Ingest Studio · Analyst promotions",
-  heading: "Analyst promotions",
+  title: "Load data · Promotions from cases",
+  heading: "Promotions into the dataset",
   intro:
     "Drawn items promoted from a case's board into this dataset, each as one load. Under Second person reviews, one of the dataset's Authors who may review promotions approves or rejects it here; never the person who sent it.",
   noneYet: "No analyst promotion into this dataset yet.",
-  noDataset: "This case loads into no dataset, so it has no analyst promotions.",
+  noDataset: "No dataset is open, so there are no analyst promotions to show.",
   needRight: "You need Review promotions to see the analyst promotions into this dataset: they are reviewed by the dataset's Authors who hold it.",
   readWhat: "Reading the analyst promotions",
   unreadable: "The analyst promotions could not be read. Try again in a few minutes.",
@@ -178,6 +178,8 @@ export const PROMOTIONS_WORDS = {
   revertLabel: "Revert it, from OspreyFlow_Core, with the Conduit stopped:",
   back: "Back to the analyst promotions",
   backToRuns: "Back to the runs",
+  /** The name of the region the table scrolls in where it is wider than its column (a screen reader and the keyboard). */
+  regionLabel: "Promotions table",
   detailsHeading: (load: string, adds: string, caseName: string) => `Load ${load}: ${adds} from ${caseName}`,
   withheld: "Some of its items are not shown to you, so you may not approve it.",
   matches: "Proposed as the same, for a person to confirm later",

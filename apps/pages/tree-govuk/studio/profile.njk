@@ -4,6 +4,7 @@
     is React's sentence with the way back to Connect, or the one sentence. Complete without a script. The words are
     `server/views/profileWords.ts`'s. -#}
 {% extends "studio/frame.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block place %}
 {% if pv.kind == "refused" %}
 <p class="govuk-body" role="note">{{ pv.problem }}</p>
@@ -16,7 +17,7 @@
 <p class="govuk-body">{{ pv.sampled }}</p>
 {% if pv.profile.values_masked %}<div class="govuk-inset-text" role="status">{{ pw.masked }}</div>
 {% endif %}
-<table class="govuk-table">
+{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--m">{{ pw.caption }}</caption>
 <thead class="govuk-table__head"><tr class="govuk-table__row">{% for c in pw.columns %}<th scope="col" class="govuk-table__header">{{ c }}</th>{% endfor %}</tr></thead>
 <tbody class="govuk-table__body">
@@ -24,7 +25,7 @@
 <td class="govuk-table__cell">{% for v in r.samples %}<code>{{ v }}</code>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
 <td class="govuk-table__cell">{% if r.matches | length %}{{ r.matches | join(", ") }}{% else %}{{ pw.noMatches }}{% endif %}</td></tr>
 {% endfor %}</tbody>
-</table>
+</table>{% endcall %}
 {% if pv.anomalies | length %}<h3 class="govuk-heading-m">{{ pw.hurt }}</h3>
 <ul class="govuk-list govuk-list--bullet">{% for a in pv.anomalies %}<li>{{ a.line }}<br><code>{{ a.sample }}</code></li>{% endfor %}</ul>
 {% endif %}

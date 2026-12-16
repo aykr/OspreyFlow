@@ -21,13 +21,14 @@ import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { MATCH_WORDS, STOPS } from "../../server/views/matchStrictnessWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
+import { NOT_FOUND } from "../../server/views/notFoundWords.js";
 import { EXPLAIN_WORDS, explainCalls, groupOf, pairRows } from "../../modules/graph/liveExplain.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { noSessionEvents } from "../support/noSessionEvents.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
-import { casesConduit } from "./casesConduit.js";
+import { byRole, casesConduit } from "./casesConduit.js";
 import type { Case, CasesConduit, Level } from "./casesConduit.js";
 import { RESOLUTION_WORLD, resolutionFixture, resolutionFront, resolutionSnapshot } from "./resolutionConduit.js";
 import type { ResolutionFixture, ResolutionOptions } from "./resolutionConduit.js";
@@ -58,7 +59,7 @@ async function world(options: { reader?: string; stored?: number | null; resolut
   const token = bearer();
   const level = (W.readers[reader]?.level ?? "viewer") as Level;
   const cases = [{ id: CASE, name: W.case_name, created_at: "2026-10-02T09:05:00Z", created_by: "acct-analyst", owning_unit: UNIT, domains: [], datasets: [], brief: { priority: "", requirements: [] } }] as Case[];
-  const conduit = await casesConduit({ readers: [{ token, unit: UNIT, rights: W.answers.rights[reader]?.rights ?? [], levels: { [CASE]: level } }], cases, views: [], ...(options.list_answer ? { list_answer: options.list_answer } : {}) });
+  const conduit = await casesConduit(byRole({ readers: [{ token, unit: UNIT, rights: W.answers.rights[reader]?.rights ?? [], levels: { [CASE]: level } }], cases, views: [], ...(options.list_answer ? { list_answer: options.list_answer } : {}) }));
   stops.push(() => conduit.stop());
   const fixture = resolutionFixture({ caseId: CASE, tokens: [token], resolution: { readers: [reader], stored: options.stored ?? null, ...options.resolution } });
   const front = await resolutionFront(conduit.url, fixture);
@@ -97,8 +98,11 @@ describe("the Match strictness section the server draws", () => {
     const e = await world();
     const res = await getAs(e);
     expect(res.status).toBe(200);
-    // The case, its views, then the setting and the reader's level: each once.
-    expect(e.conduit.calls.map((c) => `${c.method} ${c.url}`)).toEqual([`GET /v1/investigations/${CASE}`, `GET /v1/investigations/${CASE}/views`, "GET /v1/investigations", ...FRAME_READS]);
+    // The case, then the reader's rights (FC1 Q1: the saved views read is gone, and R103's gate is the rights read, once, straight after the
+    // case), then the setting and the reader's level: each once.
+    expect(e.conduit.calls.map((c) => `${c.method} ${c.url}`)).toEqual([`GET /v1/investigations/${CASE}`, "GET /v1/me/rights", "GET /v1/investigations", "POST /v1/analytics/histogram", `GET /v1/investigations/${CASE}/working-set/members`, `GET /v1/investigations/${CASE}/explore/most-connected?limit=5&offset=0`, ...FRAME_READS]);
+    // FC2: the fixture answers the members read, so what the graph draws is read, and the strip asks no clearance (`GET /v1/me`).
+    // Batch 8 (R50 D): the timeline's histogram read is between them; this world answers none, so nothing more of it is read.
     expect(e.fixture.calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET /v1/investigations/${CASE}/resolution/threshold`]);
     // Drawn after the canvas region and outside it (the region stays hidden without scripts).
     const html = res.text;
@@ -214,8 +218,14 @@ describe("the Match strictness section the server draws", () => {
     }
     const noRight = await world({ reader: "no-right" });
     const said = await getAs(noRight);
-    expect(sectionText(said.text)).toContain(MATCH_WORDS.noRight);
-    expect(sectionOf(said.text)).not.toContain("<form");
+    // R151 (superseding R103 here): the page's own gate reads the rights first and, for a reader without investigate, answers with the
+    // case's 404 page, never the graph or the section and no word of the right; so no form, and the threshold is not read.
+    expect(said.status).toBe(404);
+    expect(said.text).toContain(NOT_FOUND.message);
+    expect(mainText(said.text)).not.toMatch(/investigate|right_required/i);
+    expect(sectionOf(said.text)).toBe("");
+    expect(mainText(said.text)).not.toContain(MATCH_WORDS.heading);
+    expect(noRight.fixture.calls.map((c) => `${c.method} ${c.path}`)).toEqual([]);
     // The level that cannot be read offers no change, and says so.
     const unlisted = await world({ list_answer: { status: 500, body: {} } });
     const listed = await getAs(unlisted);
@@ -253,7 +263,7 @@ describe("the fixture Conduit refuses as the real routes refused", () => {
     for (const [route, refusals] of Object.entries(W.refusals)) {
       for (const [name, refusal] of Object.entries(refusals)) {
         const fixture = resolutionFixture({ caseId: CASE, tokens, resolution: { readers, stored: refusal.asked.stored } });
-        const conduit = await casesConduit({ readers: [], cases: [] });
+        const conduit = await casesConduit(byRole({ readers: [], cases: [] }));
         stops.push(() => conduit.stop());
         const front = await resolutionFront(conduit.url, fixture);
         stops.push(front.stop);

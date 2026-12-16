@@ -27,6 +27,17 @@ test.describe("the data feeds page with scripts", () => {
     });
   });
 
+  test("DK3 (hand-off 030, rule 13): Enter on a feed's full count opens the sentence the short line leaves out", async ({ page }) => {
+    await withFeeds(assets, async (base) => {
+      await page.goto(base + "/session/sign-in");
+      await page.goto(base + "/reports/data-feeds?case=" + FEEDS_CASE);
+      const fold = page.locator("main summary", { hasText: "The full count" }).first();
+      await fold.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("main details[open]").first()).toContainText("rows read");
+    });
+  });
+
   test("DK2: Enter on the Figures place follows it to the case's Figures", async ({ page }) => {
     await withFeeds(assets, async (base) => {
       await page.goto(`${base}/session/sign-in`);

@@ -1,0 +1,86 @@
+/* The timeline dock (the last UX round of 0.7.5, items 1 and 2; the binding prototype `…_2026-12-12_timeline.html`, `.oftl`): under the
+   graph and under the map. One line folded (Timeline, the count and dates, the case in small, what is shown); open, one row (the two
+   views as tabs on the row's rule, then Play, Speed, Select what is shown and More), the typed panels under it when opened, then one
+   chart at a time: the events with a count scale and a dated axis, and the zoom strip of the whole case. The status line under it all.
+   Tokens only; the GOV.UK pack sets the prototype's own colours (`themes/govuk/pages.css`). */
+/* The dock is a dense working area: its words are 16px, not the 19px of reading text (the kit's rule C4 takes `[data-dense]`). */
+.timeline-dock p, .timeline-dock ul, .timeline-dock li, .timeline-dock label, .timeline-dock legend { font-size: var(--fs-16); line-height: var(--lh-16); }
+.timeline-dock { border-top: 2px solid var(--text-primary); background: var(--surface-raised); color: var(--text-primary); font-size: var(--fs-16); line-height: var(--lh-16); }
+.timeline-dock__fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8) var(--sp-12); padding: var(--sp-8) var(--sp-16); cursor: pointer; list-style: none; color: var(--text-primary); }
+.timeline-dock__fold > summary::-webkit-details-marker { display: none; }
+.timeline-dock__fold > summary::before { content: "\25B8" / ""; display: inline-block; width: 1em; }
+.timeline-dock__fold[open] > summary::before { content: "\25BE" / ""; }
+.timeline-dock__title { font-weight: 700; }
+.timeline-dock h2.timeline-dock__title { display: inline; margin: 0; font-size: var(--fs-16); line-height: var(--lh-16); }
+.timeline-dock__sep, .timeline-dock__meta { color: var(--text-secondary); }
+.timeline-dock__mini { width: 12.5rem; max-width: 30vw; height: 1.25rem; }
+.timeline-dock__mini rect { fill: var(--brass); }
+.timeline-dock__fold[open] .timeline-dock__mini { display: none; }
+.timeline-dock__shown { margin-left: auto; }
+.timeline-dock__bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-8); padding: 0 var(--sp-16); border-bottom: 1px solid var(--border-subtle); }
+.timeline-dock__tabs > ul, .timeline-dock__tablist { margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.timeline-dock__tabs li { margin: 0; }
+.timeline-dock__tabs :is(a, strong), .timeline-dock__tablist [role="tab"] {
+  display: block; margin: 0; padding: 7px 14px; font: inherit; background: var(--surface-band); border: 1px solid transparent; border-bottom: 0;
+  color: var(--brass); text-decoration: underline; cursor: pointer;
+}
+.timeline-dock__tabs strong, .timeline-dock__tablist [role="tab"][aria-selected="true"] {
+  background: var(--surface-raised); color: var(--text-primary); font-weight: 700; text-decoration: none; border-color: var(--border-subtle); margin-bottom: -1px;
+}
+.timeline-dock__controls { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8) var(--sp-12); padding: var(--sp-4) 0 var(--sp-6); }
+.timeline-dock__controls button { margin: 0; }
+.timeline-dock__controls > p { margin: 0; }
+.timeline-dock__play:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8) var(--sp-12); }
+.timeline-dock__speed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-8); margin: 0; padding: 0; border: 0; }
+.timeline-dock__speed > legend { float: left; margin: 0 var(--sp-8) 0 0; padding: 0; font-size: var(--fs-16); }
+.timeline-dock__more { position: relative; }
+.timeline-dock__more > summary { list-style: none; cursor: pointer; padding: var(--sp-6) var(--sp-12); background: var(--surface-band); box-shadow: 0 2px 0 var(--border-strong); }
+.timeline-dock__more > summary::-webkit-details-marker { display: none; }
+.timeline-dock__more > summary::after { content: " \25BE" / ""; }
+.timeline-dock__menu { position: absolute; z-index: 30; right: 0; top: calc(100% + 6px); box-sizing: border-box; width: 22rem; max-width: calc(100vw - 30px); margin: 0; padding: var(--sp-6) 0; list-style: none; background: var(--surface-raised); border: 2px solid var(--text-primary); }
+.timeline-dock__menu li { margin: 0; }
+.timeline-dock__menu li[hidden] { display: none; }
+.timeline-dock__menu a { display: block; width: 100%; box-sizing: border-box; padding: 7px 12px; text-align: left; }
+.timeline-dock__menu-action { padding: 4px 12px; }
+.timeline-dock__menu-action button { margin: 0; }
+/* Above More's list: with scripts off More stays open after a link in it is followed, and its list must not cover the panel it opened (B8S3). */
+.timeline-dock__type { position: relative; z-index: 31; display: none; padding: var(--sp-8) var(--sp-16); background: var(--surface-band); border-bottom: 1px solid var(--border-subtle); }
+.timeline-dock__type[data-open], .timeline-dock__type:target { display: block; }
+.timeline-dock__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-8) var(--sp-16); }
+.timeline-dock__done { margin: var(--sp-8) 0 0; }
+.timeline-dock__view { padding: var(--sp-6) var(--sp-16) var(--sp-8); }
+.timeline-dock__view[hidden] { display: none; }
+.timeline-dock__note { margin: 0 0 var(--sp-4); }
+.timeline-dock__chart { display: block; width: 100%; height: auto; touch-action: none; user-select: none; cursor: crosshair; }
+.timeline-dock__gridline { stroke: var(--border-subtle); stroke-width: 1; }
+.timeline-dock__count { fill: var(--text-secondary); font-size: var(--fs-11); text-anchor: end; }
+.timeline-dock .graph-timeline__bar { fill: var(--brass); }
+.timeline-dock .timeline-dock__bar--off { fill-opacity: 0.4; }
+.timeline-dock .graph-timeline__bar--compare { fill: var(--surface-raised); stroke: var(--text-primary); stroke-width: 1; }
+.timeline-dock .timeline-dock__span { fill: var(--surface-hover); fill-opacity: 0.5; stroke: var(--brass); stroke-width: 2; pointer-events: none; }
+.timeline-dock__baseline, .timeline-dock__tick { stroke: var(--text-primary); stroke-width: 1; }
+.timeline-dock__date { fill: var(--text-primary); font-size: var(--fs-11); }
+.timeline-dock__date--start { text-anchor: start; }
+.timeline-dock__date--middle { text-anchor: middle; }
+.timeline-dock__date--end { text-anchor: end; }
+.timeline-dock__zoom { display: block; width: 100%; height: auto; margin-top: 2px; touch-action: none; user-select: none; }
+.timeline-dock__zoom-word { fill: var(--text-secondary); font-size: var(--fs-11); }
+.timeline-dock__zoom-ground { fill: var(--surface-band); stroke: var(--border-subtle); }
+.timeline-dock__zoom-bar { fill: var(--brass); fill-opacity: 0.7; }
+.timeline-dock__zoom-bar--off { fill: var(--border-strong); fill-opacity: 1; }
+.timeline-dock__zoom-window { fill: var(--brass); fill-opacity: 0.1; stroke: var(--text-primary); stroke-width: 2; pointer-events: none; }
+.timeline-dock__handle { fill: var(--text-primary); cursor: ew-resize; }
+.timeline-dock__handle:focus { outline: none; stroke: var(--focus); stroke-width: 4; }
+.timeline-dock__hint { margin: var(--sp-4) 0 0; color: var(--text-secondary); }
+.timeline-dock__hint[hidden] { display: none; }
+.timeline-dock .graph-timeline__grid { display: block; width: 100%; max-width: 44rem; height: auto; touch-action: none; }
+.timeline-dock__status { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-16); margin: 0; padding: var(--sp-6) var(--sp-16); border-top: 1px solid var(--border-subtle); background: var(--surface-band); }
+.timeline-dock__status[hidden] { display: none; }
+.timeline-dock__dimmed { padding: 0 6px; background: var(--focus); color: var(--focus-ink, var(--text-primary)); font-weight: 700; }
+.timeline-dock__tip { margin-left: auto; }
+.timeline-dock__said { margin: var(--sp-4) var(--sp-16) 0; }
+.timeline-dock__said:empty, .timeline-dock__said[hidden] { display: none; }
+/* With scripts off, a view the server draws hidden (the map's By day and hour) is shown when its link is followed, the other then put away;
+   with them on, the module's tabs show one view at a time. */
+.timeline-dock__view--target[hidden]:target { display: block; }
+.timeline-dock:has(.timeline-dock__view--target:target) .timeline-dock__view:not(:target) { display: none; }

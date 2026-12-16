@@ -2,8 +2,15 @@
   "answers": [
     {
       "body": {
+        "place_order": [
+          "glass",
+          "ingest",
+          "rules",
+          "admin"
+        ],
         "rights": [
           "read_alert_queue",
+          "read_cases",
           "read_data_feeds",
           "read_report_feed",
           "read_reports"
@@ -11,6 +18,25 @@
       },
       "method": "GET",
       "path": "/v1/me/rights",
+      "query": {},
+      "status": 200
+    },
+    {
+      "body": [
+        {
+          "created_at": "2026-11-01T09:00:00Z",
+          "created_by": "someone-synthetic",
+          "dataset_ids": [],
+          "datasets": [],
+          "domains": [],
+          "id": "case-estuary",
+          "level": "viewer",
+          "name": "A synthetic case",
+          "tab_hidden": false
+        }
+      ],
+      "method": "GET",
+      "path": "/v1/investigations",
       "query": {},
       "status": 200
     }

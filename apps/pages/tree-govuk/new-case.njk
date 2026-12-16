@@ -1,54 +1,42 @@
-{#- New case (slice GR1b; ADR-099 Amendment 12 item 6; ADR-126; scenario CS27 to CS44), a partial of `cases.njk`: one plain form, posted
-    once, complete without a script. The data the case reads is asked as GOV.UK radios with conditional content, **both shown**: with no
-    script nothing is hidden, and the server reads only the chosen radio's field. With no dataset to offer there is only the new one,
-    and no empty group. A dataset's radio is named by its label; its id is its value alone. The error summary and each field's error
-    are marked up as the GOV.UK Design System marks them up. The words are `server/views/casesWords.ts`'s. -#}
-{% if view.error %}
-<div class="govuk-error-summary">
+{#- New case (slice GR1b; ADR-099 Amendment 12 item 6 and Amendment 17, the owner's ruling R86; ADR-126; scenario CS27 to CS44), a partial
+    of `cases.njk`: one plain form, posted once, complete without a script. The case reads one existing dataset of the person's unit,
+    chosen as GOV.UK radios, each with its unit as its hint; a new dataset is never made here (new datasets come only through Load data).
+    With no dataset to offer, the page says why and offers no form to post. A dataset's radio is named by its label; its id is its value
+    alone. The error summary and the choice's error are marked up as the GOV.UK Design System marks them up. The words are
+    `server/views/casesWords.ts`'s. -#}
+{% from "ui/button.njk" import button %}
+{% if view.error or view.purposeError %}
+<div class="govuk-error-summary" tabindex="-1" autofocus>
 <div role="alert">
 <h2 class="govuk-error-summary__title">{{ words.errorTitle }}</h2>
 <div class="govuk-error-summary__body">
-<ul class="govuk-list govuk-error-summary__list"><li><a href="{{ view.error.href }}">{{ view.error.says }}</a></li></ul>
+<ul class="govuk-list govuk-error-summary__list">{% if view.error %}<li><a href="{{ view.error.href }}">{{ view.error.says }}</a></li>{% endif %}{% if view.purposeError %}<li><a href="{{ view.purposeError.href }}">{{ view.purposeError.says }}</a></li>{% endif %}</ul>
 </div>
 </div>
 </div>
 {% endif %}
-{% set nameWrong = view.error and view.error.against == "name" %}
-{% set choiceWrong = view.error and view.error.against == "choice" %}
+<p aria-label="{{ drawingWords.pagerLabel }}"><strong>{{ drawingWords.pagerNew }}</strong> · <a href="{{ drawingHref }}">{{ drawingWords.title }}</a></p>
 <h1>{{ words.newCase }}</h1>
+<p class="govuk-body"><a href="{{ words.howHref }}">{{ words.howLink }}</a></p>
+{% if view.datasets.length %}
 <form method="post" action="{{ view.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+{#- izi 036: Enter in a field sends the form as its first submit button, in tree order, would; that must be Create case, not Add another question (WCAG 3.2.2).
+    This is that button for the keyboard's Enter alone: out of the tab order and the accessibility tree, off the screen. The visible Create case below is the one a person reaches and reads. -#}
+<button type="submit" class="app-default-submit" tabindex="-1" aria-hidden="true">{{ words.createButton }}</button>
 <div class="govuk-form-group">
 <label class="govuk-label" for="case-name">{{ words.caseName }}</label>
 <p id="case-name-hint" class="govuk-hint">{{ words.caseNameHint }}</p>
 <input class="input govuk-input" id="case-name" name="name" type="text" maxlength="200" value="{{ view.name }}" aria-describedby="case-name-hint">
 </div>
 <div class="govuk-form-group{% if view.error %} govuk-form-group--error{% endif %}">
-<fieldset class="govuk-fieldset"{% if choiceWrong and not view.datasets.length %} aria-describedby="data-error"{% endif %}>
+<fieldset class="govuk-fieldset" aria-describedby="dataset-hint{% if view.error %} dataset-error{% endif %}">
 <legend class="govuk-fieldset__legend">{{ words.dataQuestion }}</legend>
-{% if choiceWrong and not view.datasets.length %}<p id="data-error" class="govuk-error-message">{{ words.errorPrefix }} {{ view.error.says }}</p>
-{% endif %}<div class="govuk-radios">
-<div class="govuk-radios__item"><input class="govuk-radios__input" id="data-new" name="data" type="radio" value="new"{% if not view.existing %} checked{% endif %}> <label class="govuk-label govuk-radios__label" for="data-new">{{ words.makeNew }}</label></div>
-<div class="govuk-radios__conditional">
-<label class="govuk-label" for="new-dataset-name">{{ words.newDatasetName }}</label>
-<p id="new-dataset-name-hint" class="govuk-hint">{{ words.newDatasetHint }}</p>
-{% if nameWrong %}<p id="new-dataset-name-error" class="govuk-error-message">{{ words.errorPrefix }} {{ view.error.says }}</p>
-{% endif %}<input class="input govuk-input{% if nameWrong %} govuk-input--error{% endif %}" id="new-dataset-name" name="new_dataset_name" type="text" maxlength="200" value="{{ view.newDatasetName }}" aria-describedby="new-dataset-name-hint{% if nameWrong %} new-dataset-name-error{% endif %}">
-</div>
-{% if view.datasets.length %}
-<div class="govuk-radios__item"><input class="govuk-radios__input" id="data-existing" name="data" type="radio" value="existing"{% if view.existing %} checked{% endif %}> <label class="govuk-label govuk-radios__label" for="data-existing">{{ words.useExisting }}</label></div>
-<div class="govuk-radios__conditional">
-<fieldset class="govuk-fieldset" aria-describedby="dataset-hint{% if choiceWrong %} dataset-error{% endif %}">
-<legend class="govuk-fieldset__legend">{{ words.datasetLegend }}</legend>
 <p id="dataset-hint" class="govuk-hint">{{ words.datasetHint }}</p>
-{% if choiceWrong %}<p id="dataset-error" class="govuk-error-message">{{ words.errorPrefix }} {{ view.error.says }}</p>
+{% if view.error %}<p id="dataset-error" class="govuk-error-message">{{ words.errorPrefix }} {{ view.error.says }}</p>
 {% endif %}<div class="govuk-radios">
-{% for dataset in view.datasets %}<div class="govuk-radios__item"><input class="govuk-radios__input" id="{{ dataset.htmlId }}" name="dataset_id" type="radio" value="{{ dataset.value }}"{% if dataset.checked %} checked{% endif %}> <label class="govuk-label govuk-radios__label" for="{{ dataset.htmlId }}">{{ dataset.label }}</label></div>
+{% for dataset in view.datasets %}<div class="govuk-radios__item"><input class="govuk-radios__input" id="{{ dataset.htmlId }}" name="dataset_id" type="radio" value="{{ dataset.value }}" aria-describedby="{{ dataset.htmlId }}-hint"{% if dataset.checked %} checked{% endif %}> <label class="govuk-label govuk-radios__label" for="{{ dataset.htmlId }}">{{ dataset.label }}</label> <div id="{{ dataset.htmlId }}-hint" class="govuk-hint govuk-radios__hint">{{ dataset.hint }}</div></div>
 {% endfor %}</div>
-</fieldset>
-</div>
-{% endif %}
-</div>
 </fieldset>
 </div>
 <div class="govuk-form-group">
@@ -60,7 +48,31 @@
 {% if view.noneTicked %}<p class="govuk-hint">{{ words.noneTicked }}</p>
 {% endif %}</fieldset>
 </div>
-<button type="submit" class="btn btn--primary">{{ words.createButton }}</button>
+<h2>{{ words.purposeHeading }}</h2>
+<p class="govuk-hint">{{ words.purposeLede }}</p>
+<div class="govuk-form-group{% if view.purposeError %} govuk-form-group--error{% endif %}">
+<label class="govuk-label" for="purpose">{{ words.purposeLabel }}</label>
+<p id="purpose-hint" class="govuk-hint">{{ words.purposeHint }}</p>
+{% if view.purposeError %}<p id="purpose-error" class="govuk-error-message">{{ words.errorPrefix }} {{ view.purposeError.says }}</p>
+{% endif %}<textarea class="govuk-textarea" id="purpose" name="purpose" rows="3" aria-describedby="purpose-hint{% if view.purposeError %} purpose-error{% endif %}">{{ view.purpose }}</textarea>
+</div>
+<div class="govuk-form-group">
+<fieldset class="govuk-fieldset" aria-describedby="questions-hint">
+<legend class="govuk-fieldset__legend">{{ words.questionsLabel }}</legend>
+<p id="questions-hint" class="govuk-hint">{{ words.questionsHint }}</p>
+{% for q in view.questions %}<label class="govuk-visually-hidden" for="{{ q.htmlId }}">{{ q.label }}</label>
+<input class="input govuk-input" id="{{ q.htmlId }}" name="questions" type="text" maxlength="2000" value="{{ q.value }}">
+{% endfor %}{% if not view.mayAddQuestion %}<p class="govuk-hint">{{ words.questionsFull }}</p>
+{% endif %}</fieldset>
+</div>
+{#- izi 022: Create case is the form's first submit button, so Enter in any field creates the case (or names what is missing); adding a question is only ever its own press, next to it. -#}
+<div class="govuk-button-group">
+{{ button({ text: words.createButton }) }}
+{% if view.mayAddQuestion %}<button class="govuk-button govuk-button--secondary" name="add_question" value="1" type="submit" formnovalidate>{{ words.addQuestion }}</button>{% endif %}
+</div>
 </form>
+{% else %}
+<p>{{ words.noDatasetToRead }}</p>
+{% endif %}
 <p><a href="/cases">{{ words.toCases }}</a></p>
 <p><a href="/">{{ words.back }}</a></p>

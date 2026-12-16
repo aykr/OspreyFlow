@@ -7,6 +7,9 @@
  * route's code, never its words passed through. Plain words, British English.
  */
 import { isList, isObject, isText, optional } from "./packTrendsWords.js";
+import { readModel } from "./ruleEditorWords.js";
+import { readLists } from "./ruleEditorWords.js";
+import type { ListOffer, ModelOffer } from "./ruleEditorWords.js";
 
 type Fields = Record<string, unknown>;
 
@@ -36,17 +39,20 @@ export const EVERY = [
 export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
 
 export const DRAFT_WORDS = {
-  newTitle: "A new rule",
+  // Batch 9 (R52): the Alert rules tree's "One kind of item" leaf, in the walkthrough v0.5's words (step 2).
+  newTitle: "Write a new rule",
   chooseTitle: "Which dataset does this rule watch?",
-  chooseHint: "A rule watches one dataset, chosen first and never changed. Its conditions are offered from that dataset's model.",
-  secondPerson: "Making a rule live on it waits for a second person's approval.",
+  // ADR-146 Amendment 8 (R109): asked only when the case reads more than one, and offering only the case's own.
+  chooseHint: "A rule watches one of this case's datasets, and its dataset never changes. Its conditions are offered from that dataset's model.",
   continue: "Continue",
   noDatasets: "This case has no dataset a rule can watch yet.",
-  watches: (name: string): string => `Watches ${name}. A rule's dataset is chosen first and never changed.`,
+  watches: (name: string): string => `Watches ${name}, a dataset this case reads. A rule's dataset never changes.`,
   draftTitle: (name: string): string => `Draft: ${name}`,
   name: "Rule name",
   nameHint: "Up to 120 characters. It names the rule and its alerts.",
   subject: "When a …",
+  /** Batch 9 (R52): the subject is any kind of item the dataset's domain model declares, and how many it declares. */
+  subjectHint: (n: number): string => `Any kind of item the domain model declares for this dataset: ${n} ${n === 1 ? "kind" : "kinds"}. A rule can have up to five conditions on the item, one link, a count in a time window and a drawn area.`,
   severity: "… raise an alert of severity",
   team: "… for",
   caseTeam: "This case's team",
@@ -59,11 +65,19 @@ export const DRAFT_WORDS = {
   every: "How often",
   hour: "At",
   hourChoose: "Choose an hour",
+  hourHint: "Europe/London time",
   weekday: "On",
   weekdayChoose: "Choose a day",
   save: "Save as a draft",
   saved: "Saved as a draft. A draft never runs.",
-  back: "Back to what raises alerts",
+  /** Batch 4, REQ-027: what was made, and where to find it. */
+  savedTitle: "Saved",
+  savedAs: (name: string): string => `“${name}” is saved as a draft. A draft never runs.`,
+  savedWhereBefore: "You will find it in",
+  savedWhereLink: "All alert rules",
+  savedWhereAfter: ", under its name, with every alert rule of this case.",
+  scheduleHeading: "When a scheduled rule runs",
+  back: "Back to all alert rules",
   errorTitle: "There is a problem",
   errors: {
     name: "Enter the rule's name",
@@ -79,6 +93,8 @@ export const DRAFT_WORDS = {
     datasetFixed: "A rule's dataset is chosen first and never changed.",
     changeRefused: "This rule cannot be changed now: it is retired, or waiting for a second person's approval.",
     invalid: "The rule could not be saved as written. Check each blank and save again.",
+    // FE13 (b): S1's refusal, the route's own words (`services/api/app.py`'s `_private_rule_not_shared_handler`).
+    privateShared: "A private rule can't be shared. Make a new rule for the case.",
   } as Record<string, string>,
   level: "Only an Author of this case who may write rules can save a rule.",
   unreadable: "The rule's form could not be read just now. Nothing has changed. Try again in a few minutes.",
@@ -91,6 +107,10 @@ export interface Offer {
   name: string;
   secondPerson: boolean;
   subjects: string[];
+  /** RULE-ED (R113): the dataset's model, its types' properties and its links, for the conditions and the count. */
+  model: ModelOffer;
+  /** RULE-ED part 2: the lists the dataset may read (`RuleDatasetOffer.lists`), for a screening link. */
+  lists: ListOffer[];
 }
 
 /** `GET …/rules/datasets`'s `list[RuleDatasetOffer]`, strictly; `undefined` when it is not one. */
@@ -101,7 +121,7 @@ export function readOffers(body: unknown): Offer[] | undefined {
     if (!isObject(o) || !isText(o["id"]) || !isText(o["name"]) || typeof o["second_person"] !== "boolean" || !isObject(o["ontology"])) return undefined;
     const types = o["ontology"]["entity_types"];
     if (!isList(types) || !types.every((t) => isObject(t) && isText(t["name"]))) return undefined;
-    out.push({ id: o["id"], name: o["name"], secondPerson: o["second_person"], subjects: (types as Fields[]).map((t) => t["name"] as string) });
+    out.push({ id: o["id"], name: o["name"], secondPerson: o["second_person"], subjects: (types as Fields[]).map((t) => t["name"] as string), model: readModel(o["ontology"]), lists: readLists(o["lists"]) });
   }
   return out;
 }
@@ -204,8 +224,18 @@ export function frameErrors(frame: Frame, subjects: string[]): Record<string, st
   return errors;
 }
 
-/** `SentenceRuleInput`, with only the blanks the frame sets. */
-export function bodyOf(frame: Frame, datasetId: string): Fields {
+/** What a saved sentence holds beyond the frame's blanks (RULE-ED, R113): its conditions, link, count and strength, kept as saved when the
+ * frame is saved again, and changed only on their own pages. */
+export function keptOf(sentence: Fields | undefined): Fields {
+  if (sentence === undefined) return {};
+  const kept: Fields = {};
+  // A blank saved empty (`null`) is left out, so a frame saved again sends what it sent before (the routes' goldens hold the body).
+  for (const key of ["conditions", "relationship", "frequency", "strength"]) if (sentence[key] !== undefined && sentence[key] !== null) kept[key] = sentence[key];
+  return kept;
+}
+
+/** `SentenceRuleInput`, with the blanks the frame sets and what the draft keeps (`keptOf`). */
+export function bodyOf(frame: Frame, datasetId: string, kept: Fields = {}): Fields {
   const team = frame.team === "case" ? { team: "case" } : { team: "team", team_id: frame.team.slice(5) };
   const schedule =
     frame.runs === "schedule"
@@ -214,7 +244,7 @@ export function bodyOf(frame: Frame, datasetId: string): Fields {
   return {
     name: frame.name,
     dataset_id: datasetId,
-    sentence: { subject: frame.subject, conditions: [], severity: frame.severity, ...team, runs: frame.runs, on_hit: frame.onHit, scope: frame.scope, ...schedule },
+    sentence: { conditions: [], ...kept, subject: frame.subject, severity: frame.severity, ...team, runs: frame.runs, on_hit: frame.onHit, scope: frame.scope, ...schedule },
   };
 }
 
@@ -226,6 +256,7 @@ export function problemOf(status: number, body: unknown): string | undefined {
   if (status === 409 && code === "unknown_team") return "unknownTeam";
   if (status === 409 && code === "rule_dataset_fixed") return "datasetFixed";
   if (status === 409 && code === "rule_change_refused") return "changeRefused";
+  if (status === 409 && code === "private_rule_cannot_be_shared") return "privateShared";
   if (status === 422 && inner === "sentence_refused") return "deployment";
   if (status === 422 && optional(isObject(body) ? body : {}, "detail", isList)) return "invalid";
   return undefined;

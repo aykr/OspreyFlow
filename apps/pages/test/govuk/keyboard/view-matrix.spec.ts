@@ -69,6 +69,9 @@ test.describe("the saved view's Matrix by keyboard", () => {
       await page.keyboard.press("Control+Home");
       expect(await focusedText(page)).toBe("Name");
       // One stop: Tab leaves the Entities grid for the Links grid, never another cell of the same grid.
+      // izi 042 (cowork 060): a table that scrolls is a named group and a Tab stop, so the first Tab lands on its frame and the next on what follows.
+      await page.keyboard.press("Tab");
+      await expect(page.locator(":focus")).toHaveAttribute("role", "group");
       await page.keyboard.press("Tab");
       await expect(links(page).locator("tbody tr").first().locator("th")).toBeFocused();
       registerCovered("MATRIX_ACTIONS", "move-between-cells-by-keyboard");
@@ -138,6 +141,9 @@ test.describe("the saved view's Matrix by keyboard", () => {
   test("MK7: in the Links grid, Enter selects a link's row", async ({ page }) => {
     await withSavedView(assets, async ({ base }) => {
       await onGrid(page, base);
+      // izi 042 (cowork 060): a table that scrolls is a named group and a Tab stop, so the first Tab lands on its frame and the next on what follows.
+      await page.keyboard.press("Tab");
+      await expect(page.locator(":focus")).toHaveAttribute("role", "group");
       await page.keyboard.press("Tab");
       const rows = links(page).locator("tbody tr");
       await page.keyboard.press("ArrowDown");

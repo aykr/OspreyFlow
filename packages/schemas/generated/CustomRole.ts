@@ -5,7 +5,8 @@ export type Name = string;
 export type Version = number;
 export type Right =
   | "create_case"
-  | "share_case"
+  | "work_cases"
+  | "read_cases"
   | "remove_case"
   | "export"
   | "export_override"
@@ -17,10 +18,9 @@ export type Right =
   | "record_assessment"
   | "ask_model"
   | "run_analysis"
-  | "propose_link_type"
-  | "draw_on_boards"
-  | "promote_to_dataset"
   | "propose_types"
+  | "submit_data"
+  | "verify_submitted"
   | "read_alert_queue"
   | "triage_alerts"
   | "deploy_rules"
@@ -43,19 +43,23 @@ export type Right =
   | "review_promotions"
   | "accept_types"
   | "merge_datasets"
+  | "merge_submitted"
   | "write_sql_transforms"
+  | "read_store_commands"
   | "read_reports"
   | "read_report_feed"
   | "read_data_feeds"
   | "administer_system"
   | "manage_people"
+  | "manage_organisation"
   | "manage_dashboards"
   | "operate_schedules"
   | "manage_ontology"
   | "manage_geospatial"
   | "read_audit"
   | "read_export_ledger"
-  | "manage_models";
+  | "manage_models"
+  | "add_site_plans";
 export type Rights = Right[];
 export type ChangedBy = string;
 export type ChangedAt = string;

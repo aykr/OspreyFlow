@@ -4,15 +4,14 @@
  * functions kept once in `packages/glass-shared` (ADR-152 decision 6) and read back by the React strip.
  *
  * Each macro is rendered through the tree's own nunjucks environment, configured as the service configures it (`server/app.ts`: the
- * tree's folder, autoescape on). The withheld macro's first caller, `/packs/trends`, is rendered through the real app with the fixture
- * Conduit of `pack-trends.test.ts`, and held byte for byte to the page main's template drew (rule 15: the macro proved at a real call
- * site, not only by its own unit).
+ * tree's folder, autoescape on). The withheld macro's first caller, `/packs/trends`, went with the report packs (the owner's ruling R124,
+ * ADR-113 Amendment 6), and its byte-for-byte case (M4) with it; the macro's real call site is now Admin › Operations, whose withheld
+ * counts `admin-operations.test.ts` holds.
  *
  * Which test fails if the invariant is broken (rule 12):
  *  - the sentence retyped in the macro, or printed more than once                                                   -> M1
  *  - anything printed when `shown` is not exactly `true` (a truthy string or number prints)                         -> M2
  *  - an argument a count could arrive in (ADR-124 decision 5: "It shows no number")                                 -> M3
- *  - `/packs/trends` drawn other than as main's template drew it, with and without the sentence                     -> M4
  *  - the strip without its note role or label, styled, or coloured by marking (ADR-097, ADR-115)                    -> M5
  *  - the strip left out when the marking is empty (ADR-115 decision 2: "always shown: no 'none'")                   -> M6
  *  - the order reversed, an unknown marking dropped, the floor ignored                                              -> M7, M8, M9
@@ -32,17 +31,16 @@ import { WITHHELD_ITEMS_SENTENCE, WITHHELD_SENTENCE, highestMarking, screenMarki
 import type * as Real from "@ospreyflow/glass-shared";
 
 import { createApp } from "../../server/app.js";
+import { DEFAULT_PACK, packTemplateFolders } from "../../server/pack.js";
 import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import type * as Stub from "../../server/types/glassShared.js";
-import { PACK_TRENDS_WORDS, readDraft, seenOf } from "../../server/views/packTrendsWords.js";
+import { placesFor } from "../../server/views/reportsNav.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor } from "../support/studioWorld.js";
 import { SYNTHETIC_ORDER, handlingSchemeConduit } from "./handlingSchemeConduit.js";
-import { RECORD_ASSESSMENT, draftBody, figures, packItem, packsConduit } from "./packsConduit.js";
-import type { PacksConduit, StoredItem, StoredPack } from "./packsConduit.js";
 
 // The compiled service is checked against `server/types/glassShared.d.ts`; this holds the two declarations to the package's own types.
 type Conforms<R, S> = R extends S ? true : never;
@@ -56,8 +54,14 @@ export const STUB_CONFORMS_TO_THE_PACKAGE: [
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const TREE = join(PAGES_DIR, "tree-govuk");
 
-/** The tree's environment as `server/app.ts` configures it: the tree's folder, autoescape on. */
-const envOver = (folder: string): nunjucks.Environment => new nunjucks.Environment(new nunjucks.FileSystemLoader(folder, { noCache: true }), { autoescape: true });
+/** The pack-neutral pages, searched first on the GOV.UK tree (0.7.5, F4): `views/layout.njk` is the pack's frame. */
+const VIEWS = join(PAGES_DIR, "views");
+/**
+ * The tree's environment as `server/app.ts` configures it: the pack-neutral pages, the design-system pack's templates (its frame and
+ * its components), then the tree's folder; autoescape on.
+ */
+const envOver = (folder: string): nunjucks.Environment =>
+  new nunjucks.Environment(new nunjucks.FileSystemLoader([VIEWS, ...packTemplateFolders(DEFAULT_PACK), folder], { noCache: true }), { autoescape: true });
 const treeEnv = (): nunjucks.Environment => envOver(TREE);
 
 const temps: string[] = [];
@@ -123,89 +127,6 @@ describe("the withheld macro", () => {
   });
 });
 
-// ------------------------------------------------------------------------------------------------ the first caller, /packs/trends
-
-/** Main's template line, as it was before F2 (`tree-govuk/pack-trends.njk` at `fa7861f67`). */
-const MAIN_WITHHELD_LINES = `{% if view.withheld %}<p class="pack-trends__withheld">{{ words.withheld }}</p>\n{% endif %}`;
-const IMPORT_LINE = `{% from "macros/withheld.njk" import withheld %}\n`;
-const CALL_LINE = `{{ withheld(view.withheld, words.withheld, "pack-trends__withheld") }}`;
-
-const PACK_TRENDS = (): string => readFileSync(join(TREE, "pack-trends.njk"), "utf8");
-/** The template as main held it: the import taken out and the call put back as the two lines it replaced. */
-function mainTemplate(): string {
-  const now = PACK_TRENDS();
-  if (!now.includes(IMPORT_LINE) || !now.includes(CALL_LINE)) throw new Error("pack-trends.njk does not import and call the macro");
-  return now.replace(IMPORT_LINE, "").replace(CALL_LINE, MAIN_WITHHELD_LINES);
-}
-
-const conduits: PacksConduit[] = [];
-afterEach(async () => {
-  while (conduits.length > 0) await conduits.pop()?.stop();
-});
-
-const CASE = "case-estuary";
-const ITEMS: StoredItem[] = [
-  { item: packItem({ id: "item-harbour", kind: "trend", trend_id: "trend-harbour", trend: figures({ title: "Harbour meetings", points: [{ period_start: "2026-10-05T00:00:00Z", value: 3 }] }) }) },
-  { item: packItem({ id: "item-ferry", kind: "trend", trend_id: "trend-ferry", trend: figures({ title: "Ferry crossings", points: [{ period_start: "2026-10-12T00:00:00Z", value: 2 }] }) }) },
-];
-const PACK: StoredPack = {
-  id: "pack-estuary",
-  case_id: CASE,
-  title: "Estuary movements",
-  created_by: "someone-synthetic",
-  created_at: "2026-11-01T09:00:00Z",
-  updated_at: "2026-11-02T12:00:00Z",
-  items: ITEMS,
-};
-
-async function trendsPage(hide: string[]): Promise<{ html: string; body: Record<string, unknown> }> {
-  const token = bearer();
-  const pack = { ...PACK, items: ITEMS.map((s) => (hide.includes(String(s.item["id"])) ? { ...s, hiddenFrom: [token] } : s)) };
-  const conduit = await packsConduit({ readers: [{ token, rights: [RECORD_ASSESSMENT], cases: { [CASE]: "viewer" } }], cases: [CASE], packs: [pack] });
-  conduits.push(conduit);
-  const app = createApp({
-    store: new MemorySessionStore({ clock: testClock() }),
-    identityProvider: providerFor(token),
-    sessionSecret: generateSecret(48),
-    pages: PAGES,
-    tree: "govuk",
-    forward: { conduitUrl: conduit.url, bodyMaxBytes: 1024, uploadMaxBytes: 1024, upstreamTimeoutSeconds: 2 },
-  });
-  const signIn = await request(app).get("/session/sign-in");
-  const cookie = cookieFrom(signIn);
-  const res = await request(app).get(`/packs/trends?case=${CASE}&pack=pack-estuary`).set("Cookie", cookie);
-  expect(res.status).toBe(200);
-  return { html: res.text, body: draftBody(pack, token) };
-}
-
-const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(html.replace(/<!--[\s\S]*?-->/g, ""))?.[1] ?? "";
-/** The page's main as a template draws it from the same view the real page was drawn from, with the move form the real page offers
- * a working pack of two trends or more (GR4b), its token the real page's own. */
-const drawnBy = (folder: string, body: Record<string, unknown>, html: string): string => {
-  const view = readDraft(body);
-  const order = view !== undefined && view.working && view.trends.length > 1 ? { action: `/packs/trends?case=${CASE}&pack=pack-estuary`, seen: seenOf(view) } : undefined;
-  const csrfToken = /name="_csrf" value="([^"]*)"/.exec(html)?.[1];
-  return mainOf(envOver(folder).render("pack-trends.njk", { title: PACK_TRENDS_WORDS.title, page: "pack-trends", words: PACK_TRENDS_WORDS, view, order, csrfToken }));
-};
-
-describe("/packs/trends, the macro's first caller", () => {
-  it("M4: draws the page byte for byte as main's template did, with the sentence and without it", async () => {
-    const mainTree = treeWith("pack-trends.njk", mainTemplate());
-    for (const hide of [["item-ferry"], []]) {
-      const { html, body } = await trendsPage(hide);
-      const real = mainOf(html);
-      expect(real.length).toBeGreaterThan(0);
-      expect(real).toBe(drawnBy(mainTree, body, html));
-      expect(real.includes(`<p class="pack-trends__withheld">${WITHHELD_ITEMS_SENTENCE}</p>\n`)).toBe(hide.length > 0);
-      if (hide.length === 0) expect(real).not.toContain(WITHHELD_ITEMS_SENTENCE);
-    }
-    // Planted: the class dropped from the call. The same comparison finds it.
-    const { body } = await trendsPage(["item-ferry"]);
-    const dropped = treeWith("pack-trends.njk", PACK_TRENDS().replace(CALL_LINE, "{{ withheld(view.withheld, words.withheld) }}"));
-    expect(drawnBy(dropped, body, "")).not.toBe(drawnBy(mainTree, body, ""));
-  });
-});
-
 // ------------------------------------------------------------------------------------------------ the marking strip
 
 describe("the marking strip macro", () => {
@@ -226,7 +147,7 @@ describe("the marking strip macro", () => {
 
   it("M6: is drawn when the marking is empty: there is no 'none'", () => {
     expect(markingCall("")).toBe('<div role="note" aria-label="Protective marking" class="classification-strip"></div>\n');
-    const skipped = MARKING_MACRO().replace(/(\{%-?\s*macro markingStrip\(marking\)\s*-?%\})/, "$1{% if marking %}").replace(/(\{%-?\s*endmacro)/, "{% endif %}$1");
+    const skipped = MARKING_MACRO().replace(/(\{%-?\s*macro markingStrip\([^)]*\)\s*-?%\})/, "$1{% if marking %}").replace(/(\{%-?\s*endmacro)/, "{% endif %}$1");
     expect(skipped).not.toBe(MARKING_MACRO());
     expect(markingCall("", envOver(treeWith("macros/marking.njk", skipped)))).toBe("");
   });

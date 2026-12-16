@@ -25,7 +25,7 @@
  *  - the page in the Default tree, its path not in the route list once                                                  -> MP34
  * MP31 (the keyboard) is the browser's alone (`case-map.spec.ts`).
  */
-import { FRAME_READS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -181,7 +181,7 @@ interface World {
 interface WorldOptions extends Partial<Omit<CaseMapConduitOptions, "readers">> {
   /** The readers to sign in, in order: default Alex alone (OFFICIAL-SENSITIVE, investigate). */
   readers?: Array<Partial<MapReader>>;
-  tree?: "govuk" | "default";
+  tree?: "govuk";
 }
 
 async function world(options: WorldOptions = {}): Promise<World> {
@@ -236,7 +236,9 @@ async function world(options: WorldOptions = {}): Promise<World> {
 }
 
 const getAs = (w: World, path: string, who = 0) => request(w.app).get(path).set("Cookie", w.cookies[who] as string);
-const mapPath = (viewId: string, caseId = CASE): string => `${PATH}?case=${encodeURIComponent(caseId)}&view=${encodeURIComponent(viewId)}`;
+/** The case's own map (C-0154, Q3 (a)): the world's graph is `v-depots`'s items unless a test gives another (`graph`). */
+const mapPath = (caseId = CASE): string => `${PATH}?case=${encodeURIComponent(caseId)}&graph=now`;
+const itemsOf = (viewId: string): string[] => (VIEWS.find((v) => v.id === viewId) as View).items;
 const calls = (c: CaseMapConduit): string[] => c.calls.map((call) => `${call.method} ${call.url}`);
 
 const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
@@ -246,10 +248,11 @@ const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(
 const mainText = (html: string): string => unescape(textOf(mainOf(html)));
 const dataBlockOf = (html: string): string => /<script type="application\/json" id="page-data"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
 const TABLE = "case-map-places";
+/** The rows of the table the element `id` holds (0.7.5 batch 6, slice M5: the pack's table takes no id, so a wrapper carries it). */
 function tableRows(html: string): string[][] {
-  const table = new RegExp(`<table\\b[^>]*id="${TABLE}"[^>]*>([\\s\\S]*?)</table>`).exec(strip(html))?.[1];
+  const table = new RegExp(`id="${TABLE}"[^>]*>\\s*(?:<div class="app-table-region"[^>]*>\\s*)?<table\\b[^>]*>([\\s\\S]*?)</table>`).exec(strip(html))?.[1];
   if (table === undefined) return [];
-  const body = /<tbody>([\s\S]*?)<\/tbody>/.exec(table)?.[1] ?? "";
+  const body = /<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(table)?.[1] ?? "";
   return [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((row) => [...(row[1] as string).matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((cell) => unescape(textOf(cell[1] as string))));
 }
 
@@ -271,12 +274,16 @@ interface Data {
 const dataOf = (html: string): Data => JSON.parse(dataBlockOf(html)) as Data;
 
 /** The twelve places Alex may see in `v-depots`, in the route's order: name, type and where. */
+/** The twelve places Alex may see, in the order the members route sends their items: sorted by id (C-0154, Q3: the case's own map reads
+ * the working set, `working_set_members`, which sorts by id), so `n-depot-10` comes after `n-depot-1`. */
 const ALEX_TWELVE: string[][] = [
-  ...DEPOT_NAMES.map((name, i) => [name, "Location", positionWords(51.5072 + i * 0.01, -0.1276 + i * 0.02)]),
-  ["A Location with no name", "Location", positionWords(51.5072 + 9 * 0.01, -0.1276 + 9 * 0.02)],
-  ["Harbour Packaging Ltd", "Supplier", positionWords(51.5072 + 10 * 0.01, -0.1276 + 10 * 0.02)],
-  ["Ridge Timber Ltd", "Supplier", "51.5300 N, 0.0900 W"],
-];
+  ...DEPOT_NAMES.map((name, i): [string, string[]] => [`n-depot-${i + 1}`, [name, "Location", positionWords(51.5072 + i * 0.01, -0.1276 + i * 0.02)]]),
+  ["n-depot-10", ["A Location with no name", "Location", positionWords(51.5072 + 9 * 0.01, -0.1276 + 9 * 0.02)]] as [string, string[]],
+  ["n-supplier-1", ["Harbour Packaging Ltd", "Supplier", positionWords(51.5072 + 10 * 0.01, -0.1276 + 10 * 0.02)]] as [string, string[]],
+  ["n-supplier-2", ["Ridge Timber Ltd", "Supplier", "51.5300 N, 0.0900 W"]] as [string, string[]],
+]
+  .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  .map(([, row]) => row);
 
 async function notFoundPage(w: World): Promise<string> {
   return withoutNonce((await getAs(w, NOWHERE)).text);
@@ -287,15 +294,17 @@ async function notFoundPage(w: World): Promise<string> {
 describe("the case map page (scenario MP, the case-map rows)", () => {
   it("MP20: a view of 12 located places and 5 not placeable loads the map module alone, with its nonce; the data block holds the 12; the table the same 12", async () => {
     const w = await world();
-    const res = await getAs(w, mapPath("v-depots"));
+    const res = await getAs(w, mapPath());
     expect(res.status).toBe(200);
     const nonce = /'nonce-([^']+)'/.exec(String(res.headers["content-security-policy"]))?.[1];
     expect(nonce).toBeDefined();
     const modules = [...res.text.matchAll(/<script\b([^>]*)>/g)].map((m) => m[1] as string).filter((s) => /\ssrc="/.test(s));
     expect(modules).toEqual([` type="module" src="/assets/pages/${MODULE_FILE}" nonce="${nonce}"`]);
     const data = dataOf(res.text);
-    // GG5d1 added `centre`: a chosen place's, or null.
-    expect(Object.keys(data).sort()).toEqual(["basemap", "centre", "links", "page", "places", "words", "worker"]);
+    // GG5d1 added `centre`: a chosen place's, or null. Batch 7 (piece 2) added `shapes`: the places drawn as their own polygons; batch 7
+    // (piece 3) added `respond`: each place's detail by index, for the hover card and the detail beside the map. Batch 7 (piece 4) added
+    // `draw`: the drawing module's words, under its part's key (`caseMapParts.ts`; its own test is draw-controls DR2).
+    expect(Object.keys(data).sort()).toEqual(["basemap", "centre", "draw", "links", "page", "places", "respond", "shapes", "words", "worker"]);
     expect(data.page).toBe("case-map");
     expect(data.worker).toBe(`/assets/pages/${WORKER_FILE}`);
     expect(data.basemap).toBe(`/v1/map/local-source/${PROVIDER}`);
@@ -303,17 +312,19 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
     expect(data.places.map((p) => [p.name, p.type, p.where])).toEqual(ALEX_TWELVE);
     expect(tableRows(res.text)).toEqual(ALEX_TWELVE);
     // The map region is hidden until the module draws; the table stands below it.
-    expect(res.text).toMatch(/<div class="case-map" id="case-map" hidden>/);
+    // B2 FE8: the map region carries the map the person chose (Streets unless they chose another).
+    expect(res.text).toMatch(/<div class="case-map" id="case-map" data-basemap="streets" hidden>/);
     expect(mainText(res.text)).toContain(CASE_MAP_WORDS.caption(12));
   });
 
   it("MP21: with scripts off the table is whole and each place's position is in words; positionWords says north, south, east and west", async () => {
     const w = await world();
-    const res = await getAs(w, mapPath("v-depots"));
+    const res = await getAs(w, mapPath());
     const rows = tableRows(res.text);
     expect(rows).toHaveLength(12);
     for (const row of rows) expect(row[2]).toMatch(/^\d{1,2}\.\d{4} [NS], \d{1,3}\.\d{4} [EW]$/);
-    expect(res.text).toContain('<th scope="row" class="govuk-table__header">North depot</th>');
+    // Batch 7 (piece 3): the row header names the place as a link to its own detail, by index (`respond-detail.test.ts`).
+    expect(res.text).toMatch(/<th scope="row" class="govuk-table__header"><a href="[^"]*&amp;place=\d+" data-place="\d+">North depot<\/a><\/th>/);
     expect(res.text).toContain("<td class=\"govuk-table__cell\">51.5072 N, 0.1276 W</td>");
     expect(positionWords(51.5072, -0.1276)).toBe("51.5072 N, 0.1276 W");
     expect(positionWords(-33.8688, 151.2093)).toBe("33.8688 S, 151.2093 E");
@@ -324,7 +335,7 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
 
   it("MP22: a Person carrying a geometry_ref its type does not declare is not placed; a type that declares one is", async () => {
     const w = await world();
-    const res = await getAs(w, mapPath("v-depots"));
+    const res = await getAs(w, mapPath());
     const names = tableRows(res.text).map((r) => r[0]);
     expect(names).not.toContain("Hale, Rowan");
     expect(names).toContain("Harbour Packaging Ltd");
@@ -333,12 +344,14 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
   });
 
   it("MP23: a reference that does not resolve, and one the reader may not see, are absent: not in the table, not in the data block, not counted", async () => {
-    const w = await world();
-    const res = await getAs(w, mapPath("v-unresolved"));
+    const w = await world({ graph: itemsOf("v-unresolved") });
+    const res = await getAs(w, mapPath());
     expect(tableRows(res.text)).toEqual([["North depot", "Location", "51.5072 N, 0.1276 W"]]);
     expect(dataOf(res.text).places).toHaveLength(1);
     expect(mainText(res.text)).toContain(CASE_MAP_WORDS.caption(1));
-    expect(mainText(res.text)).not.toContain("Lost depot");
+    // R68: the case's map lists every item on its graph, placed or not; the lost depot is there as not on the map, and nowhere else.
+    expect(dataBlockOf(res.text)).not.toContain("Lost depot");
+    expect(tableRows(res.text).map((r) => r[0])).not.toContain("Lost depot");
     // No circle at 0, 0: no place's position is anything but its record's.
     for (const p of dataOf(res.text).places) expect([p.lat, p.lng]).not.toEqual([0, 0]);
   });
@@ -346,8 +359,8 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
   it("MP24: two readers of different clearance each see only what their own reads sent, render after render", async () => {
     const w = await world({ readers: [{}, { clearance: "OFFICIAL" }] });
     for (let round = 0; round < 2; round += 1) {
-      const alex = await getAs(w, mapPath("v-depots"), 0);
-      const casey = await getAs(w, mapPath("v-depots"), 1);
+      const alex = await getAs(w, mapPath(), 0);
+      const casey = await getAs(w, mapPath(), 1);
       expect(tableRows(alex.text)).toEqual(ALEX_TWELVE);
       // Casey's view read leaves out the bonded store (its node is above her); her geometries read leaves out the cold store's point.
       const caseyRows = tableRows(casey.text).map((r) => r[0]);
@@ -362,20 +375,25 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
     expect(tokens).toEqual(new Set(w.readers.map((r) => `Bearer ${r.token}`)));
   });
 
-  it("MP25: one render is one view read, one ontology read, one providers read and one geometries call with the unique references; any failing read is could not be read", async () => {
+  it("MP25: one render is the case's read, one members read, one ontology read, one providers read and one geometries call with the unique references; any failing read is could not be read", async () => {
     const w = await world();
-    await getAs(w, mapPath("v-depots"));
-    // The places' four reads; then GG5d1's three, for the place search's gazetteers (MP39 holds them).
-    expect(calls(w.conduit).slice(0, 4)).toEqual([`GET /v1/investigations/${CASE}/views/v-depots`, "GET /v1/ontology", "GET /v1/map/providers", "POST /v1/analytics/geometries"]);
-    expect(calls(w.conduit).slice(4)).toEqual(["GET /v1/me/rights", `GET /v1/investigations/${CASE}/map/gazetteers`, `GET /v1/investigations/${CASE}/datasets`, ...FRAME_READS]);
-    const asked = (JSON.parse(w.conduit.calls[3]?.body ?? "{}") as { geometry_refs: string[] }).geometry_refs;
+    await getAs(w, mapPath());
+    // The places' five reads (C-0154, Q3: the case's own read and its members in place of a view's); then GG5d1's three, for the place
+    // search's gazetteers (MP39 holds them).
+    expect(calls(w.conduit).slice(0, 5)).toEqual([`GET /v1/investigations/${CASE}`, `GET /v1/investigations/${CASE}/working-set/members`, "GET /v1/ontology", "GET /v1/map/providers", "POST /v1/analytics/geometries"]);
+    // 0.7.5 batch 6: the heat layer's bins and the hotspot cells' histogram, read with the places since A1 (S3; lane a1).
+    expect(calls(w.conduit).slice(5, 7)).toEqual(["POST /v1/analytics/geobins", "POST /v1/analytics/histogram"]);
+    // P8 (R231): the trail counts the sightings of each of the graph's two vehicles and people, one read each with no window. F04c: then the
+    // date strip's one read of the case's events by day.
+    expect(calls(w.conduit).slice(7)).toEqual(["GET /v1/me/rights", `GET /v1/investigations/${CASE}/map/gazetteers`, `GET /v1/investigations/${CASE}/datasets`, `GET /v1/investigations/${CASE}/sites`, "POST /v1/analytics/sightings", "POST /v1/analytics/sightings", "POST /v1/analytics/histogram", ...CASE_FRAME_READS]);
+    const asked = (JSON.parse(w.conduit.calls[4]?.body ?? "{}") as { geometry_refs: string[] }).geometry_refs;
     expect([...asked].sort()).toEqual(Array.from({ length: 12 }, (_, i) => `g-${i + 1}`).sort());
     expect(new Set(asked).size).toBe(asked.length);
     // No reference, no geometries call.
-    w.conduit.calls.splice(0);
-    await getAs(w, mapPath("v-none"));
-    expect(calls(w.conduit).slice(0, 3)).toEqual([`GET /v1/investigations/${CASE}/views/v-none`, "GET /v1/ontology", "GET /v1/map/providers"]);
-    expect(calls(w.conduit).filter((c) => c.includes("geometries"))).toEqual([]);
+    const none = await world({ graph: itemsOf("v-none") });
+    await getAs(none, mapPath());
+    expect(calls(none.conduit).slice(0, 4)).toEqual([`GET /v1/investigations/${CASE}`, `GET /v1/investigations/${CASE}/working-set/members`, "GET /v1/ontology", "GET /v1/map/providers"]);
+    expect(calls(none.conduit).filter((c) => c.includes("geometries"))).toEqual([]);
     // Each read failing, or answering what the page cannot read: could not be read (502), no table, no map, no module.
     for (const [key, answer] of [
       ["GET /v1/ontology", { status: 500, body: { detail: "boom" } }],
@@ -383,10 +401,10 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
       ["POST /v1/analytics/geometries", { status: 500, body: { detail: "boom" } }],
       ["POST /v1/analytics/geometries", { status: 200, body: [{ geometry_ref: "g-never-asked", version: 1, kind: "point", lon: 1, lat: 1, source_crs: null, source_x: null, source_y: null, geometry_wkb: null, handling: {} }] }],
       ["POST /v1/analytics/geometries", { status: 200, body: [{ geometry_ref: "g-1", version: 1, kind: "point", lat: 51 }] }],
-      [`GET /v1/investigations/${CASE}/views/v-depots`, { status: 500, body: { detail: "boom" } }],
+      [`GET /v1/investigations/${CASE}/working-set/members`, { status: 500, body: { detail: "boom" } }],
     ] as const) {
       const failing = await world({ answers: { [key]: answer } });
-      const res = await getAs(failing, mapPath("v-depots"));
+      const res = await getAs(failing, mapPath());
       expect(res.status, key).toBe(502);
       expect(mainText(res.text), key).toContain(CASE_MAP_WORDS.unreadable);
       expect(res.text, key).not.toContain("<table");
@@ -395,7 +413,7 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
     }
     // The providers read failing leaves no basemap to draw, and the table whole.
     const noProviders = await world({ answers: { "GET /v1/map/providers": { status: 500, body: { detail: "boom" } } } });
-    const res = await getAs(noProviders, mapPath("v-depots"));
+    const res = await getAs(noProviders, mapPath());
     expect(res.status).toBe(200);
     expect(tableRows(res.text)).toEqual(ALEX_TWELVE);
     expect(dataOf(res.text).basemap).toBeNull();
@@ -412,7 +430,7 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
 
   it("MP26: a basemap not built is said in the page's own words by the module; the server never reads the local source and never shows its detail", async () => {
     const w = await world({ providers: [{ id: PROVIDER, archive: undefined }] });
-    const res = await getAs(w, mapPath("v-depots"));
+    const res = await getAs(w, mapPath());
     expect(res.status).toBe(200);
     expect(tableRows(res.text)).toEqual(ALEX_TWELVE);
     expect(dataOf(res.text).words["basemapNotBuilt"]).toBe(CASE_MAP_WORDS.basemapNotBuilt);
@@ -425,11 +443,11 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
   });
 
   it("MP27: no located place is the page's sentence, no table, and the map drawn at the basemap's own centre", async () => {
-    const w = await world();
-    const res = await getAs(w, mapPath("v-none"));
+    const w = await world({ graph: itemsOf("v-none") });
+    const res = await getAs(w, mapPath());
     expect(res.status).toBe(200);
     expect(mainText(res.text)).toContain(CASE_MAP_WORDS.noPlaces);
-    expect(CASE_MAP_WORDS.noPlaces).toBe("Nothing in this view has a map position.");
+    expect(CASE_MAP_WORDS.noPlaces).toBe("Nothing on the case's graph has a map position.");
     expect(res.text).not.toContain(`id="${TABLE}"`);
     expect(dataOf(res.text).places).toEqual([]);
     // The camera: an empty set of places has no bounds, so the module keeps the archive's centre.
@@ -443,9 +461,9 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
     expect(archiveCentre(new Uint8Array(10))).toBeUndefined();
   });
 
-  it("MP28: a view past the cap is GG2b's three options in words, and no map, no table, no module", async () => {
+  it("MP28: the case's graph past the cap is its three options in words, and no map, no table, no module", async () => {
     const w = await world({ cap: 5 });
-    const res = await getAs(w, mapPath("v-depots"));
+    const res = await getAs(w, mapPath());
     expect(res.status).toBe(409);
     const text = mainText(res.text);
     expect(text).toContain(SAVED_VIEW_WORDS.tooLarge(17, "nodes", 5));
@@ -453,13 +471,14 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
     expect(res.text).not.toContain("<table");
     expect(res.text).not.toContain('id="case-map"');
     expect(res.text).not.toContain(MODULE_FILE);
-    expect(calls(w.conduit)).toEqual([`GET /v1/investigations/${CASE}/views/v-depots`]);
+    // Then, past the cap, the strip's own reads: the scheme and the person's clearance (the owner, 5 December 2026: never the floor).
+    expect(calls(w.conduit)).toEqual([`GET /v1/investigations/${CASE}`, `GET /v1/investigations/${CASE}/working-set/members`, "GET /v1/handling-scheme", "GET /v1/me"]);
   });
 
-  it("MP29: every refusal of the view is the 404 page of a path nothing serves; a reader without investigate is told so, with no map and no table", async () => {
+  it("MP29: every refusal of the case is the 404 page of a path nothing serves, and any view is too (C-0154, Q3); a reader without investigate is told the right, with no map and no table", async () => {
     const w = await world({ readers: [{ cases: [CASE, "c-other", "c-elsewhere"] }] });
     const nowhere = await notFoundPage(w);
-    for (const path of [mapPath("v-blake"), mapPath("v-elsewhere"), mapPath("v-gone"), mapPath("v-depots", "c-nolevel"), mapPath("v-depots", "c-elsewhere"), mapPath("v-depots", "c-missing")]) {
+    for (const path of [mapPath("c-nolevel"), mapPath("c-elsewhere"), mapPath("c-missing")]) {
       w.conduit.calls.splice(0);
       const res = await getAs(w, path);
       expect(res.status, path).toBe(404);
@@ -467,89 +486,74 @@ describe("the case map page (scenario MP, the case-map rows)", () => {
       expect(w.conduit.calls, path).toHaveLength(1);
       for (const word of [NOT_FOUND_CASE.error, NOT_FOUND_VIEW.error]) expect(res.text).not.toContain(word);
     }
-    for (const path of [PATH, `${PATH}?case=${CASE}`, `${PATH}?view=v-depots`, `${PATH}?case=&view=v-depots`, `${PATH}?case=..&view=v-depots`, `${PATH}?case=${CASE}&view=v-depots&view=v-none`, `${PATH}?case=${CASE}&view=v-depots%2Fshare`]) {
+    // A view of any kind, one of the reader's or another's, is a path nothing serves (C-0154, Q3), and nothing is asked; so is no case.
+    for (const path of [PATH, `${PATH}?view=v-depots`, `${PATH}?case=${CASE}&view=v-depots`, `${PATH}?case=${CASE}&view=v-blake`, `${PATH}?case=${CASE}&view=v-elsewhere`, `${PATH}?case=&graph=now`, `${PATH}?case=..&graph=now`, `${PATH}?case=${CASE}&graph=now&graph=now`, `${PATH}?case=${CASE}%2Fshare&graph=now`]) {
       w.conduit.calls.splice(0);
       const res = await getAs(w, path);
       expect(res.status, path).toBe(404);
       expect(withoutNonce(res.text), path).toBe(nowhere);
       expect(w.conduit.calls, path).toEqual([]);
     }
+    // R103: the members read asks the right to investigate, and the page names it (REQ-044), never "Page not found".
     const noRight = await world({ readers: [{ rights: [] }] });
-    const res = await getAs(noRight, mapPath("v-depots"));
+    const res = await getAs(noRight, mapPath());
     expect(res.status).toBe(403);
-    expect(mainText(res.text)).toContain(CASE_MAP_WORDS.cannotPlace);
+    expect(mainText(res.text)).toContain("You need the right “Investigate” to open the case's map.");
     expect(res.text).not.toContain("<table");
     expect(res.text).not.toContain('id="case-map"');
     expect(res.text).not.toContain("right_required");
     // No session: the sign-in, never a Conduit call.
-    const anon = await request(noRight.app).get(mapPath("v-depots"));
+    const anon = await request(noRight.app).get(mapPath());
     expect([302, 401]).toContain(anon.status);
   });
 
   it("MP30: each place's colour is the --ch-* token of the ontology's channel for its type; the module's paint names only resolved tokens; names are the Matrix's", async () => {
     const w = await world();
-    const data = dataOf((await getAs(w, mapPath("v-depots"))).text);
+    const data = dataOf((await getAs(w, mapPath())).text);
     const channel = new Map(ONTOLOGY.entity_types.map((t) => [t.name, t.channel]));
     for (const p of data.places) expect(p.colour).toBe(`ch-${channel.get(p.type)}`);
     expect(channelToken("ochre")).toBe("ch-ochre");
     expect(channelToken("not-a-channel")).toBe("text-secondary");
-    // The paint (since GG5f, Sigma's nodes and links over the map): every colour is a token read from the page's stylesheet, never a
-    // value written in the module; the browser's MP30 and MP86 read what was painted.
+    // The paint (since batch 7, the map's own layers): every colour is a token read from the page's stylesheet, never a value written in
+    // the module; each place's icon is drawn in its own colour token; the browser's MP30 reads what was painted.
     const drawing = read(PAGES_DIR, "modules", "map", "case-map.page.ts");
-    expect(drawing).toMatch(/color: tokenValue\(p\.colour\)/);
-    expect(drawing).toMatch(/tokenValue\("border-strong"\)/);
+    expect(drawing).toMatch(/drawIcon\(parts\.shape, tokenValue\(parts\.colour\)/);
+    expect(read(PAGES_DIR, "modules", "map", "caseMapLayers.ts")).toMatch(/resolve\("border-strong"\)/);
     const tokens = read(CORE, "packages", "design", "tokens.css");
     for (const p of data.places) expect(tokens).toContain(`--${p.colour}:`);
     // The module's source: no colour of its own, no style attribute, no markup as a string, and a CSSOM write only in its helper.
-    const source = read(PAGES_DIR, "modules", "map", "case-map.page.ts") + read(PAGES_DIR, "modules", "map", "caseMapLogic.ts");
+    const source = read(PAGES_DIR, "modules", "map", "case-map.page.ts") + read(PAGES_DIR, "modules", "map", "caseMapLogic.ts") + read(PAGES_DIR, "modules", "map", "caseMapLayers.ts");
     expect(source).not.toMatch(/["'`]#[0-9a-fA-F]{3,8}["'`]|rgba?\(|hsla?\(/);
     expect(source).not.toMatch(/setAttribute\(\s*["']style["']/);
     expect(source).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|cssText/);
     const page = read(PAGES_DIR, "modules", "map", "case-map.page.ts");
-    const helper = /function setMapHeight\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(page)?.[1] ?? "";
-    expect(helper).toContain(".style.");
-    expect(page.replace(helper, "").match(/\.style\./g)).toBeNull();
+    // No CSSOM write of its own: the map's size and least height are the stylesheet's (`packages/design/caseMap.css`; glass-shared's
+    // CSSOM rule, `setFrameSize.test.ts`).
+    expect(page.match(/\.style\./g)).toBeNull();
+    expect(page).not.toContain("function setMapHeight");
     // Named as the Matrix names a place: the shared default label, a nameless one as its type.
     expect(data.places.map((p) => p.name)).toContain("A Location with no name");
   });
 
   it("MP32: no node id and no geometry_ref is in the HTML or the data block", async () => {
     const w = await world();
-    const res = await getAs(w, mapPath("v-depots"));
+    const res = await getAs(w, mapPath());
     for (const item of DEPOTS) expect(res.text).not.toContain(item.id);
     for (const g of GEOMETRIES) expect(res.text).not.toMatch(new RegExp(`\\b${g.geometry_ref}\\b`));
     expect(res.text).not.toContain("geometry_ref");
   });
 
-  it("MP33: the plain geometry steps live once, in glass-shared; the workspace imports them, with no copy and no old relative import", () => {
+  it("MP33: the plain geometry steps live once, in glass-shared; the one home of them (the React workspace went in 0.7.5 slice D3)", () => {
     for (const name of ["placeableTypes", "geometryRefOf", "locationGeometryRefs", "coordinatesFrom", "polygonCentroid"] as const) {
       expect(typeof (shared as Record<string, unknown>)[name], name).toBe("function");
     }
-    const workspace = read(CORE, "apps", "workspace", "src", "map", "geometries.ts");
-    for (const name of ["placeableTypes", "geometryRefOf", "locationGeometryRefs", "polygonCentroid"]) {
-      expect(workspace, name).not.toMatch(new RegExp(`function ${name}\\b`));
-    }
-    const test = read(CORE, "apps", "workspace", "src", "map", "geometries.test.ts");
-    const app = read(CORE, "apps", "workspace", "src", "App.tsx");
-    const fromOld = /import\s*\{([^}]*)\}\s*from\s*"\.\/(?:map\/)?geometries"/g;
-    for (const text of [test, app]) {
-      for (const match of text.matchAll(fromOld)) {
-        for (const name of ["placeableTypes", "locationGeometryRefs", "polygonCentroid"]) expect(match[1], name).not.toMatch(new RegExp(`\\b${name}\\b`));
-      }
-    }
   });
 
-  it("MP34: the page is the GOV.UK tree's, at /cases/map, once in its route list; the Default tree serves it as a path nothing serves", async () => {
+  it("MP34: the page is the GOV.UK tree's, at /cases/map, once in its route list", async () => {
     const routes = read(PAGES_DIR, "tree-govuk", "routes.yaml").split("\n").filter((line) => line.trim() === "- /cases/map");
     expect(routes).toHaveLength(1);
     const page = PAGES.find((p) => p.path === PATH);
     // GG5d1 added the gazetteers' Add and Remove, its POST.
     expect(page).toMatchObject({ id: "map-and-site-plans", methods: ["GET", "POST"], trees: ["govuk"] });
-    const w = await world({ tree: "default" });
-    const nowhere = await notFoundPage(w);
-    const res = await getAs(w, mapPath("v-depots"));
-    expect(res.status).toBe(404);
-    expect(withoutNonce(res.text)).toBe(nowhere);
-    expect(w.conduit.calls).toEqual([]);
   });
 });

@@ -89,6 +89,8 @@ const ACTIONS: Record<string, Action> = {
   "show-side-panel": (store) => store.actions.showSidePanel(),
   "open-side-panel-full-width": (store) => store.actions.openSidePanelFullWidth(),
   "return-side-panel-to-normal-width": (store) => store.actions.returnSidePanelToNormalWidth(),
+  // ADR-082 Amendment 1: Narrow, a toggle, pressed while the side panel is at its floor.
+  "toggle-narrow": (store) => store.actions.toggleNarrow(),
   "hide-timeline": (store) => store.actions.hideTimeline(),
   "show-timeline": (store) => store.actions.showTimeline(),
   "toggle-details": (store) => store.actions.toggleDetails(),
@@ -146,6 +148,7 @@ function draw(root: PanelFrameRoot, state: PanelFrameState): void {
     const name = control.getAttribute("data-action");
     if (name === "toggle-fold") control.setAttribute("aria-expanded", String(!state.folded.includes(id)));
     else if (name === "toggle-details") control.setAttribute("aria-pressed", String(state.sideMode !== "collapsed"));
+    else if (name === "toggle-narrow") control.setAttribute("aria-pressed", String(state.sideWidth <= MIN_SIDE_WIDTH));
     else if (name === "move-side-panel-up") control.setAttribute("aria-disabled", String(state.order[0] === id));
     else if (name === "move-side-panel-down") control.setAttribute("aria-disabled", String(state.order.at(-1) === id));
   }
@@ -192,6 +195,9 @@ export function attachPanelFrame(root: PanelFrameRoot, store: PanelFrameStore): 
   const onKeyDown = (event: PanelFrameEvent): void => {
     const target = asElement(event.target);
     const key = { key: event.key ?? "", altKey: event.altKey, shiftKey: event.shiftKey };
+    // The column's own controls (the Arrange menu) may stand inside a panel's header (0.7.5 N1) without being that panel's: the header's keys
+    // are not theirs, so Alt+Up and Alt+Down on one move nothing.
+    if (inside(target?.closest("[data-column-control]") ?? null)) return;
     const header = target?.closest("[data-panel-header]") ?? null;
     if (inside(header)) {
       const id = header.getAttribute("data-panel-header") as SidePanelId;

@@ -20,7 +20,7 @@ from collections.abc import Container
 from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field, PrivateAttr, TypeAdapter, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, TypeAdapter, model_validator
 
 from ontology.handling import withhold_sources
 from schemas.domain import ClusterId, Edge, EdgeId, Handling, Node, NodeId, Principal
@@ -38,20 +38,17 @@ MAX_EDGES = 250_000
 LINKS_AMONG_MAX_DEGREE = 6
 LINKS_AMONG_ROUTE_NODES = 8
 
-#: The cap breach's three options (`03_CONDUIT_MIDDLEWARE.md` §4). The first is to save what is
-#: needed as a case view (ADR-144 decision 4).
-LimitOption = Literal["save_as_view", "filter", "promote_to_batch"]
-_ALL_LIMIT_OPTIONS: tuple[LimitOption, LimitOption, LimitOption] = (
-    "save_as_view",
-    "filter",
-    "promote_to_batch",
-)
+#: The cap breach's two options (`03_CONDUIT_MIDDLEWARE.md` §4): narrow it, or promote the
+#: expansion to a batch (ADR-151). Saving a view went with the owner's answer of 7 December 2026
+#: (R96 whole; R146): no saved views of any kind in 0.7.5, a slice of a case kept in a dossier.
+LimitOption = Literal["filter", "promote_to_batch"]
+_ALL_LIMIT_OPTIONS: tuple[LimitOption, LimitOption] = ("filter", "promote_to_batch")
 
 
 class LimitExceeded(BaseModel):
     """`03_CONDUIT_MIDDLEWARE.md` §4: "On breach the service does not
-    truncate; it returns a `limit_exceeded` response naming the three
-    options the Glass offers the analyst... Encode this as a typed error,
+    truncate; it returns a `limit_exceeded` response naming the
+    options the Glass offers the analyst (two since R146)... Encode this as a typed error,
     not a generic 400". A slice anywhere near the working set is the
     defect this type exists to make structurally impossible to return by
     accident — there is no code path that produces a `Subgraph` silently
@@ -63,7 +60,7 @@ class LimitExceeded(BaseModel):
     cap_kind: Literal["nodes", "edges", "pairs"]
     cap: int
     would_be: int
-    options: tuple[LimitOption, LimitOption, LimitOption] = _ALL_LIMIT_OPTIONS
+    options: tuple[LimitOption, LimitOption] = _ALL_LIMIT_OPTIONS
 
 
 class LimitExceededError(Exception):
@@ -161,7 +158,7 @@ class DeltaViewOverCap(BaseModel):
     past a cap (ADR-124 decision 2, "a view pushed past the cap"). A less-cleared colleague's cap
     counts only their own view, so their ordinary work can push a more-cleared reader's view past
     the cap; the reader is told, with their own figures (`would_be`, the same typed shape as
-    `limit_exceeded`: which cap, its size, and the reader's figure, with the three options) and
+    `limit_exceeded`: which cap, its size, and the reader's figure, with the two options) and
     nothing about anyone else's view. Nothing further is sent on that socket until a resync with
     no last sequence runs the full-snapshot path again. `seq` is the sequence number of what it
     replaces, so a client's sequence check is unmoved.
@@ -414,6 +411,18 @@ class LinksAmongOutcome(BaseModel):
     #: with every route on the canvas nothing is added, and that is not "no routes". Counted from
     #: the reader's own search, as `unconnected_pairs` is (rule 3).
     connected_pairs: int = 0
+
+
+class LinkEnds(BaseModel):
+    """`GET .../links/{edge_id}/ends` (security batch S5; ADR-152 decision 11 row X11): the entity
+    types of one link's two ends, for the link-type page to choose them, and nothing else: not the
+    link's own type, its ends' ids, names or markings."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    link_id: str
+    from_type: str
+    to_type: str
 
 
 class NodeNotInWorkingSetError(Exception):

@@ -14,13 +14,14 @@ import type { Page } from "@playwright/test";
 
 import type { Assets } from "./helpServer.js";
 import { boardsConduit } from "./boardsConduit.js";
-import { casesConduit } from "./casesConduit.js";
-import type { Board, Item, Link } from "./boardsConduit.js";
+import { byRole, casesConduit } from "./casesConduit.js";
+import type { Board, Item, Link, SavedView } from "./boardsConduit.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { main } from "../../server/start.js";
 import type { Running } from "../../server/start.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer } from "../support/studioWorld.js";
+import { CASE_BAR_STOPS, NAV_SEARCH_STOPS, caseNavStops } from "../support/caseBar.js";
 
 const UNIT = "keyboard-unit";
 const ME = "acct-k";
@@ -49,21 +50,28 @@ const BOARDS: Board[] = [
 export const BOARDS_PATH = `/cases/boards?case=${CASE}`;
 export const QUAY_PATH = `/cases/boards?case=${CASE}&board=k-quay`;
 /** The stops of the list, in the page's own order: the skip link, the layout's sign-out, each board's link, the ways back. */
-export const LIST_TAB_ORDER = ["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "a: Quay sketch", "a: Empty start", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const LIST_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Board", { submitted: true }), "div: Whiteboards in this case", "a: Quay sketch", "a: Empty start", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 /** The stops of a board: the skip link, the sign-out, the way back to the case's boards, the way back to Home; the tables add none. */
-export const BOARD_TAB_ORDER = ["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "a: Back to this case's boards", "a: Back to Home", ...FOOTER_TAB_STOPS];
+/** The shared zoom and full-screen control above a board's picture (ADR-155 decision 6): four stops once a script has shown it. */
+/** `order` as a script draws it: the zoom control's stops follow the case's navigation and the documents link (with scripts off the control is not drawn: `order` itself). */
+export const withZoomStops = (order: readonly string[]): string[] => {
+  // The control sits at the top of the picture: after the case's navigation and the board's own links above it ("All the case's documents").
+  const docs = order.indexOf("a: All the case's documents");
+  const at = docs >= 0 ? docs + 1 : order.findIndex((stop) => stop === "summary: Case") + 1;
+  return [...order.slice(0, at), ...ZOOM_STOPS, ...order.slice(at)];
+};
+const ZOOM_STOPS = ["button: Zoom out", "button: Zoom in", "button: Fit to view", "button: Full screen"];
+export const BOARD_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Board", { submitted: true }), "a: All the case's documents", "a: Open Submitted data", "summary: The board in tables", "a: Back to this case's boards", "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 /** The stops of the list and of the board not yet shared, for a person who may draw: the writes' controls in their places. */
 // The helper names a stop by its own text, and a text field has none: its label is checked by name where it is typed into (BK4).
-export const DRAW_LIST_TAB_ORDER = ["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "a: Quay sketch", "a: Empty start", "input: ", "button: Make a blank board", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const DRAW_LIST_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Board", { submitted: true }), "div: Whiteboards in this case", "a: Quay sketch", "a: Empty start", "input: ", "button: Make the board", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 // The empty board offers drawing's one link that needs no item (slice GG4d), before the board's own writes.
-export const DRAW_BOARD_TAB_ORDER = ["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "a: Add an item", "button: Share with the case", "a: Delete this board", "a: Back to this case's boards", "a: Back to Home", ...FOOTER_TAB_STOPS];
-export const CONFIRM_TAB_ORDER = ["a: Skip to main content", ...GLASS_PLACE_STOPS, "button: Sign out", "a: Your account", "button: Delete board", "a: Cancel and go back to the board", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const DRAW_BOARD_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Board", { submitted: true }), "a: Add an item", "a: All the case's documents", "a: Open Submitted data", "summary: The board in tables", "button: Share with the case", "a: Delete this board", "a: Back to this case's boards", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const CONFIRM_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Board", { submitted: true }), "button: Delete board", "a: Cancel and go back to the board", "a: Back to Home", ...FOOTER_TAB_STOPS];
 export const EMPTY_PATH = `/cases/boards?case=${CASE}&board=k-empty`;
 /** The rights of a person who may make, share and delete boards. */
-export const DRAWS = ["investigate", "draw_on_boards"];
-/** The rights of a person who may also promote from a board (slice GG4f3). */
-export const PROMOTES = ["investigate", "draw_on_boards", "promote_to_dataset"];
+export const DRAWS = ["investigate", "submit_data"];
 
 /** The boards, items and links the service is started against. */
 export interface BoardsWorld {
@@ -75,7 +83,12 @@ export interface BoardsWorld {
   layout_calls?: string[];
   /** The suggestions the matches route sends (slice GG4f1): none unless given. */
   matches?: { drawn: string; loaded: string; score: number; why: string }[];
+  /** The case's saved views a new board may start from (REQ-071, 0.7.5): when given, the views' list is the boards fixture's, which
+   * also makes a board from one; otherwise the cases fixture's, which holds none. */
+  views?: SavedView[];
 }
+/** The keyboard world with one saved view of the loaded vessel (REQ-071). */
+export const VIEW_WORLD = (): BoardsWorld => ({ ...KEYBOARD_WORLD, views: [{ id: "k-night", case_id: CASE, name: "Night berths", created_by: ME, shared: false, node_ids: ["k-vessel"] }] });
 export const KEYBOARD_WORLD: BoardsWorld = { boards: BOARDS, items: ITEMS, links: LINKS, matches: [{ drawn: "k-tall", loaded: "k-mann", score: 0.8, why: "a name alike" }] };
 export const KEYBOARD_CASE = CASE;
 export const KEYBOARD_PERSON = ME;
@@ -91,15 +104,18 @@ export async function withBoards(assets: Assets, run: (base: string) => Promise<
     ...(world.layout_answer ? { layout_answer: world.layout_answer } : {}),
     ...(world.layout_calls ? { layout_calls: world.layout_calls } : {}),
     matches: world.matches ?? [],
+    ...(world.views ? { views: world.views } : {}),
   });
-  const cases = await casesConduit({
+  const cases = await casesConduit(byRole({
     readers: [{ token, unit: UNIT, rights: ["investigate"], levels: { [CASE]: "author" } }],
     cases: [{ id: CASE, name: "Harbour watch", created_at: "2026-10-02T09:05:00Z", created_by: ME, owning_unit: UNIT, domains: [], datasets: [], brief: { priority: "", requirements: [] } }],
-  });
+  }));
   // Each request to whichever fixture models its route: the boards' routes to the boards fixture, every other to the cases fixture.
   const front = createServer((req, res) => {
     // Drawing's routes too (slice GG4d): a drawn item's own (`board-items`) and the model (`/v1/ontology`).
-    const target = new URL(/^\/v1\/(?:investigations\/[^/]+\/(?:boards|board-items)(?:\/|$|\?)|me\/rights$|ontology$)/.test(req.url ?? "") ? conduit.url : cases.url);
+    const views = world.views !== undefined && /^\/v1\/investigations\/[^/]+\/views$/.test(req.url ?? "");
+    // FC9: the person's own id (`/v1/me`), an item's own read and a link's ends, which its chooser reads, are the boards fixture's too.
+    const target = new URL(views || /^\/v1\/(?:investigations\/[^/]+\/(?:boards|board-items)(?:\/|$|\?)|investigations\/[^/]+\/nodes\/[^/]+\/documents$|investigations\/[^/]+\/links\/[^/]+\/ends$|me$|me\/rights$|ontology$)/.test(req.url ?? "") ? conduit.url : cases.url);
     const onward = forward({ host: target.hostname, port: target.port, path: req.url, method: req.method, headers: req.headers }, (answer) => {
       res.writeHead(answer.statusCode ?? 502, answer.headers);
       answer.pipe(res);
@@ -138,6 +154,16 @@ export async function withBoards(assets: Assets, run: (base: string) => Promise<
     await cases.stop();
     await conduit.stop();
   }
+}
+
+/** The board's tables are folded away under its picture (0.7.5 group 4, B1): opened by the keyboard, the summary's own Enter, which is also what a
+ * reader with no script has. Idempotent, so a test that needs the tables calls it where it needs them. */
+export async function openTables(page: Page): Promise<void> {
+  const summary = page.locator("details.board-fold > summary");
+  if ((await summary.count()) === 0) return;
+  if (await page.locator("details.board-fold").evaluate((el) => (el as HTMLDetailsElement).open)) return;
+  await summary.focus();
+  await page.keyboard.press("Enter");
 }
 
 export async function openBoards(page: Page, base: string, path = BOARDS_PATH): Promise<void> {

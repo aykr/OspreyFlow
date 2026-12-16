@@ -1,0 +1,12 @@
+{#- The one Pipeline choice of Test before loading and Load rules (hand-off dfl 001, p58 and p60; the frozen prototype's `p:verify`): a
+    question "Pipeline" over the dataset's pipelines by name, radios for fewer than seven and a select for more (REQ-006), the chosen one
+    marked. Drawn from the pack's atoms alone (`ui/radios.njk`, `ui/select.njk`); the page's form and button are the page's.
+    `choices` are `server/views/pipelinePicker.ts`'s `choiceRows`: [{ value, text, checked }]. -#}
+{% from "ui/radios.njk" import radios as choiceRadios %}
+{% from "ui/select.njk" import select as choiceSelect %}
+{% macro pipelineChoice(choices, label, error = none, id = "pipeline") -%}
+{% set items = [] %}{% for c in choices %}{% set items = (items.push({ value: c.value, text: c.text, checked: c.checked, selected: c.checked }), items) %}{% endfor %}
+{% if choices | length < 7 %}{{ choiceRadios({ name: "pipeline", id: id, legend: label, items: items, error: error }) }}
+{% else %}{{ choiceSelect({ name: "pipeline", id: id, label: label, items: items, error: error }) }}
+{% endif %}
+{%- endmacro %}

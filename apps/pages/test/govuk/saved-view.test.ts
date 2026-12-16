@@ -26,8 +26,6 @@
  *  - the budget page or the perf harness served                                                                      -> GV16
  */
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, cpSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -54,13 +52,15 @@ import { buildAssets } from "../../scripts/assets.mjs";
 import { testClock } from "../support/clock.js";
 import { budgetPageProblems } from "../support/budgetPage.js";
 import type { Served } from "../support/budgetPage.js";
-import { FRAME_READS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
 import { cookieFrom, request } from "../support/http.js";
 import { noSessionEvents } from "../support/noSessionEvents.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { NOT_FOUND_CASE, NOT_FOUND_VIEW, openedOf, savedViewConduit } from "./savedViewConduit.js";
 import type { Item, Link, Reader, SavedViewConduit, SavedViewConduitOptions, View } from "./savedViewConduit.js";
+import { checkPage } from "../kit/pageRules.js";
+import { closedAddress } from "./pageChecks.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CORE = join(PAGES_DIR, "..", "..");
@@ -151,7 +151,7 @@ interface WorldOptions extends Partial<Omit<SavedViewConduitOptions, "readers">>
   clearances?: Reader["clearance"][];
   cases?: SavedViewConduitOptions["cases"];
   levels?: string[];
-  tree?: "govuk" | "default";
+  tree?: "govuk";
   conduitUrl?: string;
   withAssets?: boolean;
 }
@@ -196,14 +196,6 @@ const viewPath = (viewId: string, caseId = CASE, extra = ""): string => `${PATH}
 const viewCall = (viewId: string, caseId = CASE): string => `GET /v1/investigations/${encodeURIComponent(caseId)}/views/${encodeURIComponent(viewId)}`;
 const calls = (c: SavedViewConduit): string[] => c.calls.map((call) => `${call.method} ${call.url}`);
 
-async function closedAddress(): Promise<string> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return `http://127.0.0.1:${port}`;
-}
-
 // ------------------------------------------------------------------------------------------------ reading a page
 
 const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
@@ -234,6 +226,13 @@ async function notFoundPage(w: World): Promise<string> {
 // ------------------------------------------------------------------------------------------------ the cases
 
 describe("the saved view page (scenario GV)", () => {
+  it("B2E9: a saved view keeps every every-page rule (batch 2, the kit's checkPage)", async () => {
+    const w = await world();
+    const res = await getAs(w, viewPath("v-small"));
+    await checkPage({ html: res.text, url: viewPath("v-small") });
+    // The accessibility check of a page this size takes several seconds under a full run.
+  }, 20_000);
+
   it("GV1: a view of 40 items and 60 links loads the graph module alone, with its nonce; the data block carries ids and words only; the tables hold the same 40 and 60", async () => {
     const w = await world();
     const res = await getAs(w, viewPath("v-small"));
@@ -241,7 +240,7 @@ describe("the saved view page (scenario GV)", () => {
     // GG3i: the view's read, then the First seen table's one read of its items.
     // GG3d3: then the reader's rights, once, for each item row's risk link (offered to a holder of trace_ownership alone) and GG2h3's
     // link and split forms (a view of two items or more; this reader holds neither right), then the frame's reads.
-    expect(calls(w.conduit)).toEqual([viewCall("v-small"), "POST /v1/analytics/first-seen", "GET /v1/me/rights", ...FRAME_READS]);
+    expect(calls(w.conduit)).toEqual([viewCall("v-small"), "POST /v1/analytics/first-seen", "GET /v1/me/rights", ...CASE_FRAME_READS]);
     const nonce = /'nonce-([^']+)'/.exec(String(res.headers["content-security-policy"]))?.[1];
     expect(nonce).toBeDefined();
     const scripts = [...res.text.matchAll(/<script\b([^>]*)>/g)].map((m) => m[1] as string);
@@ -335,7 +334,7 @@ describe("the saved view page (scenario GV)", () => {
     expect(withoutNonce(alexAgain.text)).toBe(withoutNonce(alex.text));
     // Nothing of what Casey may not see is anywhere in Casey's page, data block included; no figure but Casey's own rows.
     for (const hidden of ["Hale", "Rowan", "Owns", "Seen at", "m-owner", "4 items", "of 4", "view, 4"]) expect(casey.text).not.toContain(hidden);
-    expect(captionOf(casey.text, ENTITIES)).toBe("Entities in this view, 3. Sorted by name, A to Z. Rows 1 to 3 of 3.");
+    expect(captionOf(casey.text, ENTITIES)).toBe("Items in this view, 3. Sorted by name, A to Z. Rows 1 to 3 of 3.");
     expect(captionOf(casey.text, LINKS)).toBe("Links in this view, 1. Sorted by link, A to Z. Rows 1 to 1 of 1.");
     expect(dataBlockOf(casey.text)).toBe(dataBlockOf(alex.text));
     // Each read was made with the reader's own token, once per render.
@@ -391,7 +390,9 @@ describe("the saved view page (scenario GV)", () => {
       expect(w.conduit.calls, path).toHaveLength(1);
       for (const word of [NOT_FOUND_CASE.error, NOT_FOUND_VIEW.error]) expect(res.text).not.toContain(word);
     }
-    for (const path of [PATH, `${PATH}?case=${CASE}`, `${PATH}?view=v-small`, `${PATH}?case=&view=v-small`, `${PATH}?case=${CASE}&view=`, `${PATH}?case=${CASE}&view=.`, `${PATH}?case=..&view=v-small`, `${PATH}?case=${CASE}&view=v-small&view=v-big`, `${PATH}?case=${CASE}&view=v-small%2Fshare`]) {
+    // Batch 2 (0.7.5): the case alone is the case's saved views page (`test/batch2/risk-and-views.test.ts`), not a malformed address;
+    // a case beside an unknown field still is.
+    for (const path of [PATH, `${PATH}?case=${CASE}&extra=1`, `${PATH}?view=v-small`, `${PATH}?case=&view=v-small`, `${PATH}?case=${CASE}&view=`, `${PATH}?case=${CASE}&view=.`, `${PATH}?case=..&view=v-small`, `${PATH}?case=${CASE}&view=v-small&view=v-big`, `${PATH}?case=${CASE}&view=v-small%2Fshare`]) {
       w.conduit.calls.splice(0);
       const res = await getAs(w, path);
       expect(res.status, path).toBe(404);
@@ -457,7 +458,7 @@ describe("the saved view page (scenario GV)", () => {
     expect(removed).toBe(Object.entries(REQUIRED).filter(([m]) => m !== "LimitExceeded").reduce((n, [, f]) => n + f.length, 0));
     // Each of the cap's fields, removed in turn, is not the cap's refusal.
     for (const field of REQUIRED.LimitExceeded) {
-      const body: Record<string, unknown> = { error: "limit_exceeded", cap_kind: "nodes", cap: 10, would_be: 40, options: ["save_as_view", "filter", "promote_to_batch"] };
+      const body: Record<string, unknown> = { error: "limit_exceeded", cap_kind: "nodes", cap: 10, would_be: 40, options: ["filter", "promote_to_batch"] };
       delete body[field];
       const planted = await world({ answer: { status: 409, body } });
       expect((await getAs(planted, viewPath("v-small"))).status, `LimitExceeded.${field}`).toBe(502);
@@ -516,10 +517,11 @@ describe("the saved view page (scenario GV)", () => {
       expect(Object.keys(manifest)).toContain(MODULE_KEY);
       const files = readdirSync(join(out, "assets"), { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".js"));
       const withSigma = files.filter((name) => read(out, "assets", name).includes("sigma-mouse"));
-      // Each graph page's own entry (GG2e1 added the live graph's), the case map's (GG5f: the graph drawn over the map), and no other file.
+      // Each graph page's own entry (GG2e1 added the live graph's), and no other file. (GG5f's case map drew the graph over the map with
+      // Sigma; since 0.7.5 batch 7, R29, the map library draws it alone, so the case map's entry holds no Sigma.)
       const graphEntries = Object.keys(manifest).filter((key) => /^modules\/graph\/[^/]+\.page\.ts$/.test(key));
       expect(graphEntries).toContain(MODULE_KEY);
-      expect(withSigma.sort()).toEqual([...graphEntries, "modules/map/case-map.page.ts"].map((key) => manifest[key]).sort());
+      expect(withSigma.sort()).toEqual(graphEntries.map((key) => manifest[key]).sort());
       for (const name of files) expect(read(out, "assets", name)).not.toMatch(/react-dom|__SECRET_INTERNALS/);
       // The shared package imports no drawing library (I13).
       const shared = readdirSync(join(CORE, "packages", "glass-shared", "src"), { recursive: true, encoding: "utf8" }).filter((name) => /\.tsx?$/.test(name));
@@ -610,17 +612,12 @@ describe("the saved view page (scenario GV)", () => {
     }
   });
 
-  it("GV15: /cases/views is in the route list once; the GOV.UK tree serves it; the Default tree answers it as a path nothing serves", async () => {
+  it("GV15: /cases/views is in the route list once; the GOV.UK tree serves it", async () => {
     const routes = (read(PAGES_DIR, "tree-govuk", "routes.yaml").match(/^\s*-\s*(\S+)\s*$/gm) ?? []).map((line) => line.replace(/^\s*-\s*/, "").trim());
     expect(routes.filter((route) => route === PATH)).toHaveLength(1);
     const page = PAGES.find((p) => p.path === PATH);
     // GET, and the POST of *Save a smaller view* (slice GG2f3), on the same path.
     expect(page).toMatchObject({ id: "saved-view", methods: ["GET", "POST"], trees: ["govuk"] });
-    const w = await world({ tree: "default" });
-    const res = await getAs(w, viewPath("v-small"));
-    expect(res.status).toBe(404);
-    expect(withoutNonce(res.text)).toBe(await notFoundPage(w));
-    expect(w.conduit.calls).toEqual([]);
     const govuk = await world();
     expect((await getAs(govuk, viewPath("v-small"))).status).toBe(200);
     // No write: a POST with no token is refused before the page, and the page answers GET alone.

@@ -13,8 +13,9 @@ import { ALL_RIGHTS, CASE_ID, DATASET, caseRow } from "../support/studioWorld.js
 import { draft, seedPublish } from "./publishConduit.js";
 import { focusedName } from "./studioDatasetMapWalk.js";
 import { openStudio } from "./studioServer.js";
+import { whenInWords } from "../../server/views/runsWords.js";
 
-export const PATH = `/studio/runs?case=${CASE_ID}`;
+export const PATH = `/studio/runs?dataset=${DATASET}`;
 
 const yesterday = (): Date => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() - 1, 6, 0, 0));
 const inWords = (when: Date): string =>
@@ -24,7 +25,7 @@ export function runsPerson(): Partial<Person> {
   return {
     cases: [caseRow({ domains: [] })],
     proposals: [],
-    rights: [...ALL_RIGHTS, "schedule_pipelines"],
+    rights: [...ALL_RIGHTS, "schedule_pipelines", "verify_pipelines"],
     pipelines: [{ recipe_id: "r2", version: 2, status: "published", label: "Subscribers", dataset_id: DATASET, schedule_cron: null, schedule_watch: null }],
     runs: {
       r2: [
@@ -74,13 +75,33 @@ export async function openADaysRuns(page: Page, base: string, conduit: FakeCondu
   expect(conduit.calls.filter((c) => c.path.endsWith("/r2/runs")).length).toBe(2);
 }
 
+/** The list's run opened by Enter (0.7.5 group 1; scenario RL8, RL9): its page says what it did, and its held rows are one Enter away. */
+export async function openARun(page: Page, base: string, conduit: FakeConduit): Promise<void> {
+  await openStudio(page, base, PATH);
+  // sol2 007, 011: the list names a run by its short time (the walk's one run started yesterday).
+  // sol2 012: the link's name carries the hint too, for a screen reader.
+  await tabTo(page, `a: ${whenInWords(yesterday().toISOString())}. Open a run to see what it did and how to undo it.`);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(`${base}/studio/runs?dataset=${DATASET}&pipeline=r2&run=w1`);
+  await expect(page.getByRole("heading", { level: 2, name: "Run w1" })).toBeVisible();
+  await expect(page.locator("main")).toContainText("Items added 40");
+  await expect(page.locator("main")).toContainText("Undo this run");
+  // Its held rows are one more stop: Enter on it leaves for them.
+  await tabTo(page, "a: Review its held rows");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(`${base}/studio/runs/held?dataset=${DATASET}`);
+  // Nothing is written by any of it.
+  expect(conduit.calls.filter((c) => c.method !== "GET")).toEqual([]);
+}
+
 /** A pipeline's Run now or schedule followed to the Deploy page, and run there. */
 export async function runNowFromRuns(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   await openStudio(page, base, PATH);
   await tabTo(page, "a: Run now or schedule Subscribers (v2)");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(`${base}/studio/publish?case=${CASE_ID}&pipeline=r2`);
-  await tabTo(page, "button: Run now");
+  await expect(page).toHaveURL(`${base}/studio/publish?dataset=${DATASET}&pipeline=r2`);
+  // sol2 006: Run now is Test, then load: the Test, then the run.
+  await tabTo(page, "button: Test, then load");
   await page.keyboard.press("Enter");
   await expect(page.locator("main .govuk-notification-banner__content")).toContainText("Ran: load load-7.");
   expect(conduit.calls.filter((c) => c.method === "POST" && c.path.endsWith("/r2/run"))).toHaveLength(1);

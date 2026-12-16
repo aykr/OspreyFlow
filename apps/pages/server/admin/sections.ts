@@ -22,6 +22,10 @@ import { audit } from "./audit.js";
 import { demoPacks } from "./demoPacks.js";
 import { dashboards } from "./dashboards.js";
 import { themes } from "./themes.js";
+import { menu } from "./menu.js";
+import { units } from "./units.js";
+import { cases } from "./cases.js";
+import { accessSources } from "./accessSources.js";
 
 // One section to a line, in any order: the menu is ordered by each section's group and place (`page.ts`, `navGroups`).
 // Keep these two lines: git joins two changes fewer than four lines apart into one conflict, which union would keep twice.
@@ -39,4 +43,8 @@ export const SECTIONS: readonly AdminSection[] = [
   demoPacks,
   dashboards,
   themes,
+  menu,
+  units,
+  cases,
+  accessSources,
 ];

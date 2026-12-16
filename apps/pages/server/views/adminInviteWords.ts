@@ -11,8 +11,13 @@ import { ROLES, WITHHELD_RULE, givableCodes, givableLevels, withheldRights, with
 import { rightName } from "./helpWords.js";
 
 export const ADMIN_INVITE_WORDS = {
+  // R89: the unit is chosen from the organisation's list.
+  unitsUnread: "The organisation's units could not be read just now, so a person cannot be invited.",
+  unitHint: "A person sees the datasets and cases of the unit they're in. Units are the list in Admin › Organisation and units.",
+  unitNotOnTheList: "Choose one of the organisation's units: that unit is not on the list.",
   title: "Admin: Invite a person",
-  link: "Invite a person",
+  // The 6 December prototype's green button.
+  link: "Invite people",
   lede: "They are signed in by an emailed link when this deployment has a mail server and you give an address; otherwise you are shown a one-time code to give them in person. Nobody can be given more than you hold.",
   youHold: (clearance: string, codes: readonly string[]): string =>
     `You hold ${clearance}, so you can give that clearance or lower, and ${codes.length ? `the handling codes ${codes.join(", ")}` : "no handling code"}.`,
@@ -30,7 +35,7 @@ export const ADMIN_INVITE_WORDS = {
   roles: "Roles",
   withheldRule: WITHHELD_RULE,
   invite: "Invite",
-  backToPeople: "Back to People and roles",
+  backToPeople: "Back to People",
   errorTitle: "There is a problem",
   usernameMissing: "Enter a sign-in name.",
   usernameWrong: "Enter a sign-in name of 2 to 63 characters: lower-case letters, digits, dots, hyphens and underscores, starting with a letter or a digit.",
@@ -48,7 +53,7 @@ export const ADMIN_INVITE_WORDS = {
   emailed: (to: string): string => `An email with a link to set a password went to ${to}. They choose their own password there.`,
   codeTitle: "Admin: A one-time code",
   giveCode: (who: string): string => `Give this one-time code to ${who} in person. It is shown once, here; at first sign-in they choose their own password.`,
-  invitedUnread: "The invitation was made, but its answer could not be read. Check People and roles before inviting again.",
+  invitedUnread: "The invitation was made, but its answer could not be read. Check People before inviting again.",
   meUnread: "Your own clearance and handling codes could not be read",
   schemeUnread: "This deployment's classifications and handling codes could not be read",
   schemeEmpty: "This deployment's handling scheme has no classification levels",
@@ -158,6 +163,8 @@ export function refusalOf(status: number, body: unknown): FieldError[] | undefin
   if (status === 409 && isObject(detail) && detail["error"] === "beyond_your_rights" && texts(detail["rights"])) return [{ field: "roles", words: ADMIN_INVITE_WORDS.beyondRights(detail["rights"]) }];
   if (status === 409 && top["error"] === "person_exists") return [{ field: "username", words: ADMIN_INVITE_WORDS.personExists }];
   if (status === 422 && top["error"] === "not_allowed") return [{ field: "form", words: ADMIN_INVITE_WORDS.notOffered }];
+  // R89: a unit not on the organisation's list (`_unit_on_the_list`), said at the unit.
+  if (status === 422 && isObject(detail) && detail["error"] === "unit_not_on_the_list") return [{ field: "org_unit", words: ADMIN_INVITE_WORDS.unitNotOnTheList }];
   if (status === 422 && Array.isArray(detail)) {
     const found: FieldError[] = [];
     for (const item of detail as unknown[]) {

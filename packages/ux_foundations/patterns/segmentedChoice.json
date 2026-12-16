@@ -1,0 +1,27 @@
+{
+  "params": {
+    "name": "layout",
+    "legend": "Arrange",
+    "items": [
+      {
+        "value": "grid",
+        "text": "Grid",
+        "checked": true
+      },
+      {
+        "value": "rows",
+        "text": "Rows"
+      },
+      {
+        "value": "circle",
+        "text": "Circle"
+      }
+    ]
+  },
+  "shows": [
+    "Arrange",
+    "Grid",
+    "Rows",
+    "Circle"
+  ]
+}

@@ -4,7 +4,7 @@
 // refused in an error summary. `../scripts-off/studio-dataset-map.spec.ts` is the same with scripts off.
 import { expect, test } from "@playwright/test";
 
-import { buildScratchAssets, viaProxy } from "../helpServer.js";
+import { buildPackedAssets, buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { withStudio } from "../studioServer.js";
 import { MAP_PERSON, MAP_TAB_ORDER, PANEL_PERSON, drawnBoxesWalk, mapTabOrder, openMap, panelWalk, proveTheMap, refuseTheCycle, setTheOrder } from "../studioDatasetMapWalk.js";
@@ -18,16 +18,25 @@ test.beforeEach(async ({ context }) => {
 });
 
 test.describe("the dataset map on the GOV.UK tree by keyboard", () => {
-  test("GD1 (DM12): every stop is a native one, in the page's own order, and Enter on Switch dataset comes back to the map", async ({ page }) => {
+  test("GD1 (DM12, DM60): every stop is a native one, in the page's own order, and a filter typed and sent by Enter comes back to the map", async ({ page }) => {
     await withStudio(
       assets,
       async (base) => {
         await openMap(page, base);
         await proveTheMap(page);
         expect(await mapTabOrder(page)).toEqual(MAP_TAB_ORDER);
-        await page.getByRole("button", { name: "Switch dataset" }).focus();
+        // One dataset offers no switch (batch 1, slice 14); the map's own GET form is its filter (slice 4).
+        // The filter is folded after the map (dfl 001, p59): Enter on its summary opens it, by keyboard.
+        await page.locator("#dataset-map-filters > summary").focus();
         await page.keyboard.press("Enter");
-        await expect(page).toHaveURL(/\/studio\/dataset-map\?case=case-harbour/);
+        await page.getByLabel("Show the pipelines whose name holds").focus();
+        await page.keyboard.type("Visits");
+        await page.keyboard.press("Enter");
+        await expect(page).toHaveURL(/\/studio\/dataset-map\?dataset=harbour-extract.*pipelines=Visits/);
+        await expect(page.getByText("Showing 1 of the 2 pipelines you can see")).toBeVisible();
+        await page.getByRole("link", { name: "Show every pipeline" }).focus();
+        await page.keyboard.press("Enter");
+        await expect(page).toHaveURL(/\/studio\/dataset-map\?dataset=harbour-extract/);
         await proveTheMap(page);
       },
       MAP_PERSON,
@@ -46,6 +55,86 @@ test.describe("the dataset map on the GOV.UK tree by keyboard", () => {
         await refuseTheCycle(page, conduit);
       },
       MAP_PERSON,
+    );
+  });
+
+  test("DM78: the whole drawing sits inside its column, every Domain model box fully visible, at 1440 and at 1024; at 390 it scrolls in a named frame that is a tab stop", async ({ page }) => {
+    // The pack's own stylesheet joined in, so the page's width is a deployment's (the frame's side menu and margins).
+    await withStudio(
+      await buildPackedAssets(),
+      async (base) => {
+        for (const [width, height] of [[1440, 900], [1024, 768]] as const) {
+          await page.setViewportSize({ width, height });
+          await openMap(page, base);
+          const frame = page.locator(".dataset-map-drawing__scroll");
+          const column = (await page.locator(".dataset-map-layout__map").boundingBox()) as { x: number; width: number };
+          const svg = (await page.locator(".dataset-map-drawing__svg").boundingBox()) as { x: number; width: number };
+          expect(svg.x + svg.width, width + ": the drawing's right edge is inside its column").toBeLessThanOrEqual(column.x + column.width + 0.5);
+          expect(await frame.evaluate((el) => el.scrollWidth <= el.clientWidth), width + ": nothing to scroll to").toBe(true);
+          const room = (await frame.boundingBox()) as { x: number; width: number };
+          const types = page.locator('.dataset-map-drawing a[data-key^="type:"], .dataset-map-drawing a[data-key^="link:"]');
+          expect(await types.count()).toBeGreaterThan(0);
+          for (const box of await types.all()) {
+            const at = (await box.boundingBox()) as { x: number; width: number };
+            expect(at.x, width + ": a Domain model box starts inside the frame").toBeGreaterThanOrEqual(room.x - 0.5);
+            expect(at.x + at.width, width + ": a Domain model box ends inside the frame").toBeLessThanOrEqual(room.x + room.width + 0.5);
+          }
+        }
+        await page.setViewportSize({ width: 390, height: 800 });
+        await openMap(page, base);
+        const narrow = page.getByRole("group", { name: "The dataset map, scrolling" });
+        await expect(narrow).toHaveAttribute("tabindex", "0");
+        expect(await narrow.evaluate((el) => el.scrollWidth > el.clientWidth), "390: the drawing scrolls inside its own frame").toBe(true);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "390: the page itself does not scroll sideways").toBe(true);
+      },
+      MAP_PERSON,
+    );
+  });
+
+  test("DM86: no text sits outside its box (8 px in from each edge) at 1440 and 1024, line 2 is not underlined, and every box is the same height", async ({ page }) => {
+    // Names as long as the real seed's ("Number-plate reads, one row per pass"), so a clip that failed would show.
+    const long = {
+      ...MAP_PERSON,
+      pipelines: [
+        ...(MAP_PERSON.pipelines ?? []),
+        { recipe_id: "r9", version: 2, status: "flagged", label: "Number-plate reads from the roadside cameras, one row per pass", dataset_id: "harbour-extract", source_location: "/var/lib/osprey/ingest/uploads/pid_anpr_cameras_with_a_very_long_name.csv", pipeline: { nodes: [{ id: "s", kind: "source", label: "S", config: { source_location: "/var/lib/osprey/ingest/uploads/pid_anpr_cameras_with_a_very_long_name.csv" } }], edges: [] }, row_template: { entities: [{ ref: "a", type: "Organisation_with_a_very_long_type_name", pole_class: "organisation" }], edges: [] } },
+      ],
+    };
+    await withStudio(
+      await buildPackedAssets(),
+      async (base) => {
+        for (const [width, height] of [[1440, 900], [1024, 768]] as const) {
+          await page.setViewportSize({ width, height });
+          await openMap(page, base);
+          const found = await page.evaluate(() => {
+            const out: { key: string; left: number; right: number; line2: string; heights: number }[] = [];
+            for (const box of Array.from(document.querySelectorAll<SVGAElement>(".dataset-map-drawing a[data-key]"))) {
+              const rect = box.querySelector("rect") as SVGRectElement;
+              const x = rect.x.baseVal.value;
+              const w = rect.width.baseVal.value;
+              const texts = Array.from(box.querySelectorAll<SVGTextElement>("text")).filter((t) => (t.textContent ?? "") !== "");
+              const boxes = texts.map((t) => t.getBBox());
+              const sub = box.querySelector(".dataset-map-drawing__kind") as SVGTextElement;
+              out.push({
+                key: box.getAttribute("data-key") ?? "",
+                left: Math.min(...boxes.map((b) => b.x)) - x,
+                right: x + w - Math.max(...boxes.map((b) => b.x + b.width)),
+                line2: getComputedStyle(box).textDecorationLine + "/" + getComputedStyle(sub).textDecorationLine,
+                heights: rect.height.baseVal.value,
+              });
+            }
+            return out;
+          });
+          expect(found.length).toBeGreaterThan(5);
+          for (const f of found) {
+            expect(f.left, width + " " + f.key + ": text starts 8 px in").toBeGreaterThanOrEqual(7.5);
+            expect(f.right, width + " " + f.key + ": text ends 8 px in").toBeGreaterThanOrEqual(7.5);
+            expect(f.line2, width + " " + f.key + ": line 2 is not underlined").toBe("none/none");
+          }
+          expect(new Set(found.map((f) => f.heights)).size, width + ": every box the same height").toBe(1);
+        }
+      },
+      long,
     );
   });
 

@@ -17,8 +17,10 @@
 // tests, and the signal again, against the real renderer, by the perf spec's readiness case.
 import { layerImage } from "@sigma/node-image";
 import Graph from "graphology";
-import Sigma from "sigma";
-import { layerFill, sdfCircle } from "sigma/rendering";
+import Sigma, { DEFAULT_STYLES } from "sigma";
+import { layerDashed, layerFill, sdfCircle, sdfDiamond, sdfSquare, sdfTriangle } from "sigma/rendering";
+
+import { guardPickingTexture } from "./pickingTextureGuard.js";
 
 /** What the module draws: the shape of the shared package's `Node` and `Edge`, narrowed to what drawing reads. */
 export interface DrawnNode {
@@ -29,6 +31,9 @@ export interface DrawnEdge {
   id: string;
   source: string;
   target: string;
+  /** How the link is known (`edge.provenance.state`): drawn solid, dashed or dotted (R259, spec 02 "Provenance is stroke"). A state not
+   * sent, or one this module does not know, is drawn as asserted. */
+  state?: string | undefined;
 }
 export interface WorkingSetData {
   nodes: readonly DrawnNode[];
@@ -47,6 +52,33 @@ export interface GraphOptions {
   /** Draws a node's `image` attribute (a data address) inside its circle (slice GG2h1: an item's own picture, a type's icon); a node with
    * none is its circle alone. Off unless a page asks for it, so the budget page and the saved view draw as they always have. */
   images?: boolean;
+  /** The owner's look of 6 December 2026, 17:08, item 2: draws each node's `shape` attribute (circle, square, diamond, triangle) and a
+   * halo, in the colour given, around a node whose `halo` attribute is true (the item chosen). With `images` only. */
+  halo?: string;
+}
+
+/** R259 (spec 02, "Provenance is stroke"): how each way a link is known is drawn, in screen pixels at every zoom (Sigma 4's `layerDashed` in
+ * its pixel mode). Asserted is solid: Sigma reads a dash or a gap of 0 as "use the layer's default", so a solid link is one dash too long
+ * to end, with a gap that never shows. Inferred is dashed, 8 on and 4 off; unresolved is dotted, 3 on and 4 off. */
+export const SOLID_DASH_PX = 100_000;
+export const STROKES = {
+  asserted: { dashSize: SOLID_DASH_PX, gapSize: 4 },
+  inferred: { dashSize: 8, gapSize: 4 },
+  unresolved: { dashSize: 3, gapSize: 4 },
+} as const;
+export type LinkState = keyof typeof STROKES;
+/** The dash and the gap a link is drawn with, from the state it came with; asserted for a state not sent or not known. */
+export function strokeOf(state?: string): { dashSize: number; gapSize: number } {
+  return Object.prototype.hasOwnProperty.call(STROKES, state ?? "") ? STROKES[state as LinkState] : STROKES.asserted;
+}
+/** Above this many links the workspace draws one pixel per link (spec 02, "Provenance is stroke"; ADR-119), so no stroke is drawn: the
+ * plain edge layer draws every link, as the budget was measured. */
+export const DASHED_BELOW_LINKS = 10_000;
+
+/** The edge primitives with a dashed layer, which takes each link's dash and gap from its own `dashSize` and `gapSize`. Sigma reads a layer's
+ * per-link attribute only when it is declared as a variable. */
+function strokePrimitives() {
+  return { edges: { variables: { dashSize: { type: "number" as const, default: SOLID_DASH_PX }, gapSize: { type: "number" as const, default: 4 } }, layers: [layerDashed({ dashSize: { attribute: "dashSize", default: SOLID_DASH_PX }, gapSize: { attribute: "gapSize", default: 4 }, align: 0 })] } };
 }
 
 /** The size a node is drawn at when it holds a picture: large enough that the picture can be seen. */
@@ -54,16 +86,97 @@ export const PICTURED_NODE_SIZE = 9;
 /** The size every other node is drawn at. */
 export const NODE_SIZE = 2;
 
+/** The shared loader's other three shapes (`color/nodeVisual.ts` draws them as SVG for the map and the legend), drawn on the canvas as
+ * signed distance functions in Sigma's form (`sdf_<name>(uv, size)`), each to the same proportions as its SVG: the conductor's ruling
+ * C-2039 (revised, 20:40), so no two shapes fold into one and hue is never the only encoding (DESIGN.md §3.4). */
+const GLSL_TRIANGLE = /* glsl */ `
+float sdf_tri3(vec2 p, vec2 p0, vec2 p1, vec2 p2) {
+  vec2 e0 = p1 - p0, e1 = p2 - p1, e2 = p0 - p2;
+  vec2 v0 = p - p0, v1 = p - p1, v2 = p - p2;
+  vec2 pq0 = v0 - e0 * clamp(dot(v0, e0) / dot(e0, e0), 0.0, 1.0);
+  vec2 pq1 = v1 - e1 * clamp(dot(v1, e1) / dot(e1, e1), 0.0, 1.0);
+  vec2 pq2 = v2 - e2 * clamp(dot(v2, e2) / dot(e2, e2), 0.0, 1.0);
+  float s = sign(e0.x * e2.y - e0.y * e2.x);
+  vec2 d = min(min(vec2(dot(pq0, pq0), s * (v0.x * e0.y - v0.y * e0.x)), vec2(dot(pq1, pq1), s * (v1.x * e1.y - v1.y * e1.x))), vec2(dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x)));
+  return -sqrt(d.x) * sign(d.y);
+}`;
+/** A hexagon, a corner at the top as the SVG's: Inigo Quilez's hexagon with the axes swapped, its inradius √3/2 of the size. */
+const SDF_HEXAGON = {
+  name: "hexagon",
+  uniforms: [],
+  inradiusFactor: Math.sqrt(3) / 2,
+  glsl: /* glsl */ `
+float sdf_hexagon(vec2 uv, float size) {
+  const vec3 k = vec3(-0.866025404, 0.5, 0.577350269);
+  float r = size * 0.866025404;
+  vec2 p = abs(uv.yx);
+  p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy;
+  p -= vec2(clamp(p.x, -k.z * r, k.z * r), r);
+  return length(p) * sign(p.y);
+}`,
+};
+/** A sheet, 0.72 of its height wide, its top right-hand corner folded (0.4 of the size), as the SVG's page. */
+const SDF_PAGE = {
+  name: "page",
+  uniforms: [],
+  inradiusFactor: 0.72,
+  glsl: /* glsl */ `
+float sdf_page(vec2 uv, float size) {
+  vec2 b = vec2(0.72 * size, size);
+  vec2 d = abs(uv) - b;
+  float sheet = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+  vec2 n = vec2(0.70710678, 0.70710678);
+  float fold = dot(uv, n) - dot(vec2(0.72 * size, 0.6 * size), n);
+  return max(sheet, fold);
+}`,
+};
+/** A map-pin teardrop: a circle (0.62 of the size, its centre 0.28 above the middle) on a point at the foot, as the SVG's pin. */
+const SDF_PIN = {
+  name: "pin",
+  uniforms: [],
+  inradiusFactor: 0.62,
+  glsl: `${GLSL_TRIANGLE}
+float sdf_pin(vec2 uv, float size) {
+  float r = 0.62 * size;
+  vec2 c = vec2(0.0, 0.28 * size);
+  float head = length(uv - c) - r;
+  float shoulder = 0.86 * r;
+  float point = sdf_tri3(uv, vec2(-shoulder, c.y - 0.5 * r), vec2(shoulder, c.y - 0.5 * r), vec2(0.0, -size));
+  return min(head, point);
+}`,
+};
+
 /** The node primitives with a picture's layer over the fill: Sigma 4's own circle and fill, then `@sigma/node-image`'s layer, which
  * draws a node's `image` as it is (its transparent pixels show the fill). */
 function imagePrimitives() {
   return {
     nodes: {
-      shapes: [sdfCircle()],
+      shapes: [sdfCircle(), sdfSquare(), sdfDiamond(), sdfTriangle(), SDF_HEXAGON, SDF_PAGE, SDF_PIN],
       variables: { image: { type: "string" as const, default: "" } },
       layers: [layerFill(), layerImage({ drawingMode: "image", padding: 0, imageAttribute: "image" })],
     },
   };
+}
+
+/** Sigma's own styles, with each node's `shape` drawn and, around a node whose `halo` is true, a ring of `halo`'s colour with no
+ * shadow; a node under the pointer keeps Sigma's own white backdrop. */
+function lookStyles(halo: string) {
+  return {
+    ...DEFAULT_STYLES,
+    nodes: {
+      ...DEFAULT_STYLES.nodes,
+      shape: { attribute: "shape", defaultValue: "circle" },
+      backdropVisibility: { whenData: "halo", then: "visible", else: { whenState: "isHovered", then: "visible", else: "hidden" } },
+      backdropColor: { whenData: "halo", then: halo, else: DEFAULT_STYLES.nodes.backdropColor },
+      backdropShadowColor: { whenData: "halo", then: "transparent", else: DEFAULT_STYLES.nodes.backdropShadowColor },
+      backdropArea: { whenData: "halo", then: "node", else: "both" },
+      backdropPadding: 5,
+      // The labels' size (ADR-155: 12px labels, as the frozen prototype's graph draws them): the size the page measures its labels at (`LABEL_PX`).
+      labelSize: 12,
+      // R241 (Organic A): on a crowded graph the page names some items (`labelShown`); the rest are named while the pointer is on them.
+      labelVisibility: { whenData: "labelShown", then: "visible", else: { whenState: "isHovered", then: "visible", else: "auto" } },
+    },
+  } as const;
 }
 
 export interface GraphHandle {
@@ -112,7 +225,7 @@ function addTo(graph: Graph, data: WorkingSetData, colourOf: (type: string) => s
   }
   for (const edge of data.edges) {
     if (graph.hasEdge(edge.id) || !graph.hasNode(edge.source) || !graph.hasNode(edge.target)) continue;
-    graph.addEdgeWithKey(edge.id, edge.source, edge.target, { size: 0.5, ...(edgeColour ? { color: edgeColour } : {}) });
+    graph.addEdgeWithKey(edge.id, edge.source, edge.target, { size: 0.5, ...strokeOf(edge.state), strokeDash: strokeOf(edge.state).dashSize, strokeGap: strokeOf(edge.state).gapSize, ...(edgeColour ? { color: edgeColour } : {}) });
   }
 }
 
@@ -146,12 +259,42 @@ export function mountGraph(container: HTMLElement, data: WorkingSetData, options
   const settings: SigmaSettings = {
     hideEdgesOnMove: true,
     renderLabels: true,
-    renderEdgeLabels: true,
+    // Off: this module's links carry no label, and with link labels on Sigma builds its link-label drawing the first time the picture moves,
+    // a stall of about 0.45 s on the first drag (measured 13 December 2026, 269 items: 467 ms a frame with them, 67 without).
+    renderEdgeLabels: false,
     enableEdgeEvents: true,
     labelRenderedSizeThreshold: 0,
     ...options.settings,
   };
-  const renderer = options.images ? new Sigma(graph, container, { settings, primitives: imagePrimitives() }) : new Sigma(graph, container, { settings });
+  // R259: the dashed layer draws every link's stroke, below DASHED_BELOW_LINKS links.
+  const dashed = data.edges.length < DASHED_BELOW_LINKS;
+  const primitives = { ...(options.images ? imagePrimitives() : {}), ...(dashed ? strokePrimitives() : {}) };
+  const renderer = new Sigma(graph, container, {
+    settings,
+    ...(Object.keys(primitives).length > 0 ? { primitives } : {}),
+    ...(options.images && options.halo ? { styles: lookStyles(options.halo) } : {}),
+  });
+
+  // Sigma's pixel-mode dash is in the layer's own units: it grows with the zoom (the square root of it, as a link's thickness does) and with
+  // the graph's extent on the screen (`itemSizesReference: "positions"`), and Sigma draws it at `scaleSize(1) / 2` screen pixels for each
+  // unit given. R259 wants the same 8 and 4 screen pixels whatever the zoom, the layout or the window, so each link's dash and gap are given
+  // again in those units whenever that scale changes (a drawn frame that finds it changed sets them, and the next finds it still).
+  const keepStrokesInPixels = (): void => {
+    if (!dashed) return;
+    const k = 2 / renderer.scaleSize(1);
+    const differs = (now: unknown, want: number): boolean => typeof now !== "number" || Math.abs(now - want) > want * 1e-3;
+    graph.forEachEdge((id: string, attributes: Record<string, unknown>) => {
+      const dash = ((attributes["strokeDash"] as number | undefined) ?? SOLID_DASH_PX) * k;
+      const gap = ((attributes["strokeGap"] as number | undefined) ?? 4) * k;
+      if (differs(attributes["dashSize"], dash)) graph.setEdgeAttribute(id, "dashSize", dash);
+      if (differs(attributes["gapSize"], gap)) graph.setEdgeAttribute(id, "gapSize", gap);
+    });
+  };
+  keepStrokesInPixels();
+  if (dashed) renderer.on("afterRender", keepStrokesInPixels);
+  // The picking texture is never left on a unit the image layer samples (`pickingTextureGuard.ts`; sweep, 13 December 2026).
+  const internals = renderer as unknown as { webGLContext?: WebGL2RenderingContext | null; pickingTexture?: WebGLTexture | null };
+  if (internals.webGLContext) guardPickingTexture(internals.webGLContext, renderer, () => internals.pickingTexture);
 
   const shown = (): Promise<void> =>
     new Promise((resolve) => {
@@ -177,6 +320,7 @@ export function mountGraph(container: HTMLElement, data: WorkingSetData, options
         });
       });
       addTo(graph, more, colourOf, token(container, "--border"), options);
+      keepStrokesInPixels();
       renderer.scheduleRender();
       await drawn;
       return performance.now() - started;

@@ -202,12 +202,12 @@ export function readRun(value: unknown): RunRow | undefined {
 }
 
 export const RUNS_WORDS = {
-  title: "Ingest Studio · Runs",
+  title: "Load data · Runs",
   heading: (dataset: string) => `Runs for ${dataset}`,
   intro: "One row per deployed pipeline, one cell per day. Choose a cell for that day's run reports.",
   pipeline: "Pipeline",
-  noneDeployed: "No pipeline of this dataset is deployed yet. Test one on the Pipelines tab, then deploy it.",
-  noDataset: "This case loads into no dataset, so it has no runs.",
+  noneDeployed: "No pipeline of this dataset is deployed yet. Test one in Test before loading, then deploy it in Deploy and run now.",
+  noDataset: "No dataset is open, so there are no runs to show.",
   unreadable: "Its runs could not be read.",
   pipelinesUnreadable: "The pipelines could not be read. Try again in a few minutes.",
   readWhat: "Reading the runs",
@@ -224,7 +224,9 @@ export const RUNS_WORDS = {
   runOrSchedule: "Run now or schedule",
   runOrScheduleOne: (label: string, version: string) => `Run now or schedule ${label} (${version})`,
   readAgain: "Read the runs again",
-  promotions: "Analyst promotions",
+  promotions: "Promotions from cases",
+  /** A run that held rows: the way to them, in Load data (WP-DS item 3, Q1). */
+  heldRows: "Review its held rows",
   drawnMerge: "Merge this drawing into a dataset",
   external: "External orchestration and quota",
   externalOne: (label: string) => `External orchestration and quota for ${label}`,
@@ -239,3 +241,142 @@ export const RUNS_WORDS = {
     "A revert is the operator's command, not a button: it runs with the Conduit stopped, so nothing it takes back is put back while it works.",
   revertRightsUnknown: "Your rights could not be read, so a revert command is not shown. Try again in a few minutes.",
 } as const;
+
+// ------------------------------------------------------------------------------------------------- the list of runs (0.7.5 group 1)
+
+/**
+ * Runs as a list (the binding prototype's `Runs`: "Every load into the dataset, newest first", a run opened to "One run, and undoing it").
+ * Built from the runs the frame's strip already read, so no read is added. A run's counts are the Conduit's own: one it withheld says
+ * so, one it did not give says "Not counted", never a zero (rule 2).
+ */
+export const RUN_LIST_WORDS = {
+  intro: (dataset: string) => `Every run of ${dataset}, newest first.`,
+  /** Under the heading of both lists as a hint, and as each run link's title and hidden text (sol2 012). */
+  hint: "Open a run to see what it did and how to undo it.",
+  caption: "Every run, newest first",
+  columns: ["Run", "Pipeline", "When", "Items added", "Links added", "Rows held", "Started by", "Result"],
+  chooseRun: "Choose a run.",
+  noRuns: "No run has been recorded yet. A pipeline's runs are listed here once it has run.",
+  unreadSome: (names: readonly string[]) =>
+    `The runs of ${names.join(", ")} could not be read just now, so they are not in this list. Read the runs again in a few minutes.`,
+  withheld: "Withheld",
+  notCounted: "Not counted",
+  noneHeld: "None",
+  heldRows: "Review held rows",
+  byDay: "By day",
+  byDayIntro: "The same runs, a cell for each pipeline and day.",
+  heldRowsOf: (n: number) => `${n} held`,
+  succeededHeld: "Succeeded, rows held",
+} as const;
+
+/** What one run's page says (the prototype's "One run, and undoing it"). */
+export const ONE_RUN_WORDS = {
+  title: "Load data · One run, and undoing it",
+  heading: (id: string) => `Run ${id}`,
+  back: "All runs",
+  chooseAnother: "Choose another run",
+  rows: {
+    pipeline: "Pipeline",
+    started: "Started",
+    finished: "Finished",
+    startedBy: "Started by",
+    runAs: "Ran as",
+    result: "Result",
+    read: "Rows read",
+    items: "Items added",
+    links: "Links added",
+    referenced: "Items already there",
+    rejected: "Rows rejected",
+    held: "Rows held",
+    load: "Load",
+    running: "Not finished",
+    notRecorded: "Not recorded",
+  },
+  undoHeading: "Undo this run",
+  howToUndo: "How to undo this run",
+  whoUndoes: "Only a person with the Revert loads right can undo a run.",
+  undoWhat: (items: string, links: string) =>
+    `Undoing a run takes the ${items} and ${links} it added out of the dataset. Cases that use them show them as removed, and the analysts' submitted data shows the load as reverted. The run stays in the list. An undo can't itself be undone: load again instead.`,
+  noLoad: "This run made no load, so there is nothing in the dataset to undo.",
+} as const;
+
+export type Tone = "green" | "red" | "yellow" | "blue" | "grey";
+
+export interface RunListRow {
+  /** The run's own id: the link's address and the run's page, never the list's text (sol2 007). */
+  name: string;
+  /** What the list calls the run: its pipeline and its time (the run read carries no shorter number). */
+  label: string;
+  runId: string;
+  pipelineId: string;
+  /** The load the run made, when it made one: what its held rows are found by (hand-off 085). */
+  loadId: string | null;
+  pipeline: string;
+  when: string;
+  items: string;
+  links: string;
+  held: { count: number; text: string };
+  startedBy: string;
+  result: { text: string; tone: Tone };
+  startedAt: string;
+}
+
+const TONE: Record<RunRow["outcome"], Tone> = { running: "blue", succeeded: "green", failed: "red", refused: "red", blocked: "red", skipped: "grey", missed: "grey" };
+
+/** A moment as the list says it: "Mon 23 Nov, 06:00 UTC". */
+export function whenInWords(iso: string): string {
+  return `${dayInWords(new Date(iso).toISOString().slice(0, 10))}, ${timeInWords(iso)}`;
+}
+
+const countIn = (run: RunRow, n: number | null): string => (run.withheld ? RUN_LIST_WORDS.withheld : n === null ? RUN_LIST_WORDS.notCounted : String(n));
+
+/** One run as a row of the list. */
+export function listRowOf(run: RunRow, pipeline: { id: string; name: string }): RunListRow {
+  const held = run.rows_held ?? 0;
+  const succeededHeld = run.outcome === "succeeded" && held > 0;
+  return {
+    // The run's own id, never its load's: a load id is shown only to a holder of `revert_loads` (rule 3's twin; scenario RN13).
+    name: run.run_id,
+    label: whenInWords(run.started_at),
+    runId: run.run_id,
+    pipelineId: pipeline.id,
+    pipeline: pipeline.name,
+    when: whenInWords(run.started_at),
+    items: countIn(run, run.nodes_created),
+    links: countIn(run, run.edges_created),
+    held: { count: held, text: held === 0 ? RUN_LIST_WORDS.noneHeld : RUN_LIST_WORDS.heldRowsOf(held) },
+    startedBy: triggerInWords(run),
+    result: { text: succeededHeld ? RUN_LIST_WORDS.succeededHeld : (OUTCOME[run.outcome] ?? run.outcome), tone: succeededHeld ? "yellow" : (TONE[run.outcome] ?? "grey") },
+    loadId: run.load_id,
+    startedAt: run.started_at,
+  };
+}
+
+/** Every run of every pipeline, newest first; ties by run id so the order never depends on how the Conduit listed them. */
+export function listOf(entries: readonly { pipeline: { id: string; name: string }; runs: readonly RunRow[] }[]): RunListRow[] {
+  return entries
+    .flatMap((e) => e.runs.map((run) => listRowOf(run, e.pipeline)))
+    .sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : a.runId < b.runId ? 1 : -1));
+}
+
+/** One run's page rows, in words. */
+export function oneRunRows(run: RunRow, pipelineName: string, mayRevert: boolean): { key: string; value: string }[] {
+  const W = ONE_RUN_WORDS.rows;
+  const n = (v: number | null): string => countIn(run, v);
+  const rows: { key: string; value: string }[] = [
+    { key: W.pipeline, value: pipelineName },
+    { key: W.started, value: whenInWords(run.started_at) },
+    { key: W.finished, value: run.finished_at !== null ? whenInWords(run.finished_at) : run.outcome === "running" ? W.running : W.notRecorded },
+    { key: W.startedBy, value: triggerInWords(run) },
+    { key: W.runAs, value: run.run_as === "" ? RUN_LIST_WORDS.notCounted : run.run_as },
+    { key: W.result, value: runInWords(run) },
+    { key: W.read, value: n(run.rows_read) },
+    { key: W.items, value: n(run.nodes_created) },
+    { key: W.links, value: n(run.edges_created) },
+    { key: W.referenced, value: n(run.nodes_referenced) },
+    { key: W.rejected, value: n(run.rows_rejected) },
+    { key: W.held, value: n(run.rows_held) },
+  ];
+  if (run.load_id !== null && mayRevert) rows.push({ key: W.load, value: run.load_id });
+  return rows;
+}

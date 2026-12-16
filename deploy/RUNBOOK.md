@@ -280,7 +280,7 @@ time (`sets` prints it), by the platform team's own RDS procedure. RDS keeps poi
 point lags its retention by up to a day, and S3's expiry rounds up to midnight UTC, so every set kept in the bucket
 can be met by it. That brings
 back every database on the instance together: `ospreyflow` (with the report mart, the schema `osprey_reports`),
-the gateway's `litellm` and, with Superset on, Superset's `superset` (ADR-148 Amendment 11); Superset and the
+the gateway's `litellm` and, with Superset on, Superset's `superset` (ADR-148 Amendment 11; Superset is not offered from 0.7.5 (ADR-156), removed in 0.7.6); Superset and the
 report sync are among the writers step 2 stops, so neither writes to the old instance meanwhile. The new instance may be started at once,
 since restoring it takes a while; **the deployment is pointed at it only after step 2**, once nothing that
 writes runs:

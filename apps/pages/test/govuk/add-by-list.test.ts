@@ -12,7 +12,7 @@ import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { ADD_WORDS, piecesOf } from "../../server/views/batchWords.js";
 import { testClock } from "../support/clock.js";
-import { FRAME_READS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { noSessionEvents } from "../support/noSessionEvents.js";
 import { generateSecret } from "../support/secret.js";
@@ -90,9 +90,9 @@ describe("add many from a list", () => {
     const res = await getAs(w, FORM);
     expect(res.status).toBe(200);
     expect(mainText(res.text)).toContain("Add many to the graph: Harbour watch");
-    expect(res.text).toContain('<textarea class="input" id="add-identifiers" name="identifiers"');
-    expect(res.text).toMatch(/<input type="checkbox" id="add-with-links" name="with_links" value="yes">/);
-    expect(w.fixture.cases.calls.map((c) => `${c.method} ${c.url}`)).toEqual([`GET /v1/investigations/${CASE}`, ...FRAME_READS]);
+    expect(res.text).toContain('<textarea class="govuk-textarea" id="add-identifiers" name="identifiers"');
+    expect(res.text).toMatch(/<input class="govuk-checkboxes__input" type="checkbox" id="add-with-links" name="with_links" value="yes">/);
+    expect(w.fixture.cases.calls.map((c) => `${c.method} ${c.url}`)).toEqual([`GET /v1/investigations/${CASE}`, ...CASE_FRAME_READS]);
     expect(w.fixture.calls).toEqual([]);
   });
 
@@ -109,6 +109,25 @@ describe("add many from a list", () => {
     expect(said).toBe("42 identifiers read. 38 found. 4 matched nothing you can see. 1 repeated.");
     expect(mainText(page.text)).toContain(said);
     expect(mainText(page.text)).toContain("Add 38 to the graph");
+  });
+
+  it("G4 GRAPH: the form names the four kinds it reads, and that a name is not one (the preview's 'finds nothing for names or ids')", async () => {
+    const w = await worldOf();
+    const said = mainText((await getAs(w, FORM)).text);
+    expect(said).toContain("Paste prison numbers, National Insurance numbers, phone numbers or account references");
+    expect(said).toContain("A name or a record id finds nothing here: to add a person by name, search this case.");
+  });
+
+  it("G4 GRAPH: text that is none of the four kinds is said apart from a miss, in countSentence's words exactly", async () => {
+    // The Conduit's own reading of these five: the two words of a name are unread; the record id has an account reference's shape.
+    const w = await worldOf({ world: { counts: { found: 1, unread: 2 } } });
+    const counted = await postAs(w, FORM, [["step", "count"], ["identifiers", "Vance\nCallum\n01M8TNJ6KGZ666J2C3PDDZBX9X\nZ9999ZZ\nZ1234ZZ"]]);
+    const page = await getAs(w, counted.headers["location"] as string);
+    const said = countSentence({ read: 5, found: 1, matched_nothing: 4, repeated: 0, undecided: 0, records: 1, unread: 2 });
+    expect(said).toBe(
+      "5 identifiers read. 1 found. 4 matched nothing you can see. 2 of those are not a prison number, National Insurance number, phone number or account reference, so they were not looked up. 0 repeated.",
+    );
+    expect(mainText(page.text)).toContain(said);
   });
 
   it("GW56: then Add: one call with confirm true carrying the session's copy exactly; no identifier anywhere in the HTML; 303 to the live page", async () => {
@@ -173,7 +192,7 @@ describe("add many from a list", () => {
     }
   });
 
-  it("GW58: the add past the cap:the canvas's refusal in its words, Save a smaller view…, nothing added and the copy dropped", async () => {
+  it("GW58: the add past the cap: the canvas's refusal in its words, no smaller view offered (R146), nothing added and the copy dropped", async () => {
     const w = await worldOf({ world: { counts: { found: 40 }, addCap: { cap: 50000, wouldBe: 50038 } } });
     await postAs(w, FORM, [["step", "count"], ["identifiers", FORTY]]);
     const res = await postAs(w, FORM, [["step", "add"]]);
@@ -181,7 +200,8 @@ describe("add many from a list", () => {
     const text = mainText(res.text);
     expect(text).toContain("Too many for the canvas: 50,038 nodes against a limit of 50,000.");
     expect(text).toContain("Nothing has been added.");
-    expect(res.text).toContain(`href="/cases?case=${CASE}#saved-views"`);
+    expect(res.text).not.toContain("#saved-views");
+    expect(res.text).not.toContain("Save a smaller view");
     expect((await postAs(w, FORM, [["step", "add"]])).status).toBe(404);
   });
 

@@ -84,7 +84,7 @@ test.describe("groups on the live graph", () => {
   test("GW83: g on a focused item folds its group into one item and opens it again; the other group is untouched", run(async (page) => {
     await findGroups(page);
     await canvasOf(page).focus();
-    await expect(page.locator("#live-graph-panel-label")).toHaveText("Hale, Rowan");
+    await expect(page.locator("#graph")).toHaveAttribute("data-selected-name", "Hale, Rowan");
     await page.keyboard.press("g");
     await expect(canvasOf(page)).toHaveAttribute("data-folded", "1");
     await expect(canvasOf(page)).toHaveAttribute("data-hidden-items", "2");
@@ -157,11 +157,10 @@ test.describe("groups on the live graph", () => {
 
   test("GW87: Clustered bubbles groups by entity type, and by community once Bubbles by says so", run(async (page) => {
     const layout = page.getByRole("combobox", { name: "Layout" });
-    await layout.selectOption("bubbles");
-    const by = page.getByRole("combobox", { name: "Bubbles by" });
-    await expect(by).toBeVisible();
+    // ADR-155: the two ways are choices of the Layout list itself, "Bubbles by type" and "Bubbles by community".
+    await layout.selectOption("bubbles:type");
     await expect(page.getByRole("list", { name: "Bubbles" }).getByRole("listitem")).toHaveText(["Person (3)", "Vehicle (3)"]);
-    await by.selectOption("community");
+    await layout.selectOption("bubbles:community");
     await expect(page.getByRole("list", { name: "Bubbles" }).getByRole("listitem")).toHaveText(["Community 1 (3)", "Community 2 (3)"]);
   }));
 
@@ -173,6 +172,61 @@ test.describe("groups on the live graph", () => {
     expect(server.writes.filter((w) => w.method !== "GET" && !w.path.endsWith("/expand/preview") && w.path !== "/v1/analytics/first-seen")).toEqual([]); // the first-seen read is a read (GRAPH2 review)
     expect(server.caseCalls.filter((c) => c.method !== "GET" && c.url.startsWith("/v1/investigations"))).toEqual([]);
   }));
+
+  test("GW173: Communities colours the items by group, one colour for each group, and says so beside the canvas; turning it off puts every colour back", run(async (page) => {
+    const canvas = canvasOf(page);
+    const before = await canvas.evaluate((el) => el.closest("[data-groups-worker]")?.getAttribute("data-group-colours") ?? el.getAttribute("data-group-colours") ?? "");
+    expect(before).toBe("");
+    await findGroups(page);
+    const painted = (await canvas.getAttribute("data-group-colours")) ?? "";
+    const colours = painted.split(";").filter((c) => c !== "");
+    expect(colours).toHaveLength(2);
+    expect(new Set(colours).size).toBe(2);
+    await expect(canvas).toHaveAttribute("data-groups-painted", "6");
+    // Said where the canvas is, not only in the list under it (the owner saw a click that did nothing).
+    await expect(page.locator("#live-graph-notice")).toContainText("Communities colour the items by the groups they form.");
+    const button = page.getByRole("button", { name: "Communities" });
+    await page.keyboard.press("Enter");
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    await expect(canvas).toHaveAttribute("data-groups-painted", "0");
+    await expect(canvas).toHaveAttribute("data-group-colours", "");
+  }));
+
+  test("GW174: a small key beside the canvas lists each group's colour and how many items it holds, and goes when Communities does", run(async (page) => {
+    const key = page.locator("#live-graph-groups-key");
+    await expect(key).toBeHidden();
+    await findGroups(page);
+    await expect(key).toBeVisible();
+    const rows = key.locator(":scope > ul > li");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("3");
+    await expect(rows.nth(1)).toContainText("3");
+    const channels = await rows.locator(".live-graph__key").evaluateAll((all) => all.map((k) => k.getAttribute("data-channel")));
+    expect(new Set(channels).size).toBe(2);
+    // The key's colours are the ones painted on the canvas, group for group.
+    const painted = ((await canvasOf(page).getAttribute("data-group-colours")) ?? "").split(";");
+    const swatches = await rows.locator(".live-graph__key").evaluateAll((all) => all.map((k) => getComputedStyle(k).backgroundColor));
+    expect(swatches).toHaveLength(painted.length);
+    await page.keyboard.press("Enter");
+    await expect(key).toBeHidden();
+  }));
+
+  test("GW175: if the groups cannot be found (the worker's file is refused), the page says so beside the canvas and the button is pressed again, never silence", async ({ page }) => {
+    await withLive(
+      assets,
+      async (server) => {
+        await page.route(/communities-worker/, (route) => route.abort());
+        await openLive(page, server.base);
+        await expect(page.locator(READY)).toHaveCount(1);
+        const button = page.getByRole("button", { name: "Communities" });
+        await button.focus();
+        await page.keyboard.press("Enter");
+        await expect(page.locator("#live-graph-notice")).toContainText("The groups could not be found just now.");
+        await expect(button).toHaveAttribute("aria-pressed", "false");
+      },
+      { snapshots: [TWO], level: "editor" },
+    );
+  });
 
   test("GW89: the group ids are offered on the page, each proved by keys alone in the keyboard folder, none left in the not-offered list", () => {
     expect([...GROUP_LIVE_ACTIONS].sort()).toEqual(["box-fold-button-by-keyboard", "collapse-all-and-expand-all-by-keyboard", "communities-button-by-keyboard", "g-folds-and-opens-the-focused-nodes-group", "layout-menu-chooses-clustered-bubbles-and-what-they-group-by"]);

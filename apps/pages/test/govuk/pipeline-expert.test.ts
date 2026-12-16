@@ -19,7 +19,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { CASE_ID, ORDERS_GRAPH, PIPELINE_ID, editor, editorConduit } from "../support/pipelineEditorConduit.js";
-import { ALL_RIGHTS, textOf, world } from "../support/studioWorld.js";
+import { ALL_RIGHTS, DATASET, textOf, world } from "../support/studioWorld.js";
 import type { World } from "../support/studioWorld.js";
 import type { Person } from "../support/fakeConduit.js";
 
@@ -34,8 +34,8 @@ afterEach(async () => {
   while (open.length > 0) await open.pop()?.stop();
 });
 
-const EDIT = `/studio/pipelines?case=${CASE_ID}&pipeline=${PIPELINE_ID}&view=edit`;
-const CHECK_PATH = `/v1/investigations/${CASE_ID}/ingest/recipes/${PIPELINE_ID}/sql-check`;
+const EDIT = `/studio/pipelines?dataset=${DATASET}&pipeline=${PIPELINE_ID}&view=edit`;
+const CHECK_PATH = `/v1/datasets/${DATASET}/ingest/recipes/${PIPELINE_ID}/sql-check`;
 type Graph = { nodes: { id: string; kind: string; label: string; config?: Record<string, unknown> }[]; edges: { source: string; target: string }[] };
 
 const decode = (s: string): string => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -43,7 +43,7 @@ const editorOf = (html: string): string => /<section class="pipeline-editor" id=
 const hidden = (html: string, name: string): string => decode(new RegExp(`<input type="hidden" name="${name}" value="([^"]*)">`).exec(editorOf(html))?.[1] ?? "");
 const workingOf = (html: string): Graph => JSON.parse(hidden(html, "working") || "null") as Graph;
 const carried = (html: string): Record<string, string> => ({
-  case: CASE_ID,
+  dataset: DATASET,
   pipeline: PIPELINE_ID,
   working: hidden(html, "working"),
   base: hidden(html, "base"),
@@ -55,10 +55,15 @@ async function act(w: World, html: string, fields: Record<string, string>): Prom
   const res = await w.post("/studio/pipelines", { ...carried(html), ...fields });
   return { status: res.status, text: res.text };
 }
-const optionsOf = (html: string, name: string): string[] =>
-  [...(new RegExp(`<select class="govuk-select" id="[^"]*" name="${name}"[^>]*>([\\s\\S]*?)</select>`).exec(editorOf(html))?.[1] ?? "").matchAll(/<option value="([^"]*)"/g)].map((m) => decode(m[1] as string));
+// A choice among few is radios, among many a select (REQ-006; batch 1, slice 17): its choices either way, in order.
+const optionsOf = (html: string, name: string): string[] => {
+  const select = new RegExp(`<select class="govuk-select" id="[^"]*" name="${name}"[^>]*>([\\s\\S]*?)</select>`).exec(editorOf(html));
+  if (select) return [...(select[1] ?? "").matchAll(/<option value="([^"]*)"/g)].map((m) => decode(m[1] as string));
+  return [...editorOf(html).matchAll(new RegExp(`<input class="govuk-radios__input" id="[^"]*" name="${name}" type="radio" value="([^"]*)"`, "g"))].map((m) => decode(m[1] as string));
+};
 const gateOf = (html: string): string[] =>
-  [...(/<ul class="govuk-list govuk-list--bullet pipeline-editor__gate">([\s\S]*?)<\/ul>/.exec(editorOf(html))?.[1] ?? "").matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => decode(m[1] as string));
+  // dfl 021: what the save gate refuses is in the editor's one error summary (above the block in Expert), each line a link to its box.
+  [...(/<ul class="govuk-list govuk-error-summary__list">([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? "").matchAll(/<li><a href="[^"]*">([\s\S]*?)<\/a><\/li>/g)].map((m) => decode(m[1] as string));
 const nonGets = (w: World) => w.conduit.calls.filter((c) => c.method !== "GET" && !c.path.endsWith("/staging-preview")).map((c) => `${c.method} ${c.path}`);
 const SQL = "SELECT supplier_code, _ref FROM filter_open";
 
@@ -87,7 +92,7 @@ describe("Edit as SQL and the fuzzy match on the GOV.UK editor (Scenario PE, IS4
     expect(textOf(drawer)).toContain("Keeps the deliveries more than three days late.");
     expect(drawer).toContain("<pre class=\"pipeline-drawer__code\"><code>SELECT _ref, order_ref FROM dedupe_orders WHERE days_late &gt; 3</code></pre>");
     expect(drawer).not.toMatch(/<(textarea|input class="govuk-input"|select)\b/);
-    expect(drawer).not.toContain("Remove selected");
+    expect(drawer).not.toContain("Remove from the canvas");
     expect(drawer).not.toContain("Apply step settings");
     const fuzzy = (await act(w, page, { action: "open:fuzzy_names" })).text;
     expect(textOf(editorOf(fuzzy))).toContain("supplier with supplier_name: Name similarity (Jaro-Winkler)");

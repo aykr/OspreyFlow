@@ -1,0 +1,62 @@
+{#- The alert queue, read-only (slice RM1a; scenario AQ; moved to the pack's components in 0.7.5 batch 4): one case's queue as a captioned
+    table, or the cases to choose from as a list of links, with the empty and unreadable cases in words. Every word is
+    `server/views/alertQueueWords.ts`'s, and every row is one the Conduit sent: no count and no field of an alert beyond the five the view
+    model carries. Batch 4: what raises alerts, with "watch" explained, before the places name watches (REQ-057); Rules and alerts' places (batch 9: one tree, beside the page);
+    the filters as radios (REQ-006) and only where there is something to filter or a filter to change (REQ-041); an empty queue's next
+    step, linked (REQ-040). The forms are the GET filter form and the layout's sign-out. -#}
+{% extends "layout.njk" %}
+{% from "ui/segmentedChoice.njk" import segmentedChoice %}
+{% set pageKey = "rules" %}
+{% from "ui/sideNav.njk" import sideNav %}
+{% from "ui/button.njk" import button %}
+{% from "ui/emptyState.njk" import emptyState %}
+{% from "ui/inset.njk" import inset %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/filtersPanel.njk" import filtersPanel %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/textField.njk" import textField %}
+{% macro filterRadios(s) -%}
+{% set items = [] %}{% for o in s.options %}{% set items = (items.push({ value: o.value, text: o.label, checked: o.selected }), items) %}{% endfor %}
+{% if s.options.length <= 4 %}{{ segmentedChoice({ name: s.name, id: "filter-" + s.name, legend: s.label, items: items }) }}{% else %}{{ radios({ name: s.name, id: "filter-" + s.name, legend: s.label, items: items }) }}{% endif %}
+{%- endmacro %}
+{% block content %}
+{#- Batch 9: Rules and alerts' tree (the pack's side navigation, `server/rulesAndAlerts.ts`) with the page beside it, wherever the page set one. -#}
+{% call sideNav(placeTree) %}
+{% set olderError = q.filters.errors[0] if (q.filters and q.filters.errors.length > 0) else none %}
+{% if olderError %}{{ errorSummary({ title: words.filters.errorTitle, errors: [{ text: olderError, href: "#filter-older_than_days" }] }) }}
+{% endif %}<h1>{{ words.title }}</h1>
+{% if q.kind != "message" %}<p>{{ words.raisedBy }}</p>
+{% endif %}
+{% if q.filters %}{% set filterFormHtml %}<form method="get" action="/alert-queue" novalidate>
+<input type="hidden" name="case" value="{{ q.filters.caseId }}">
+<input type="hidden" name="from" value="form">
+{% for s in q.filters.selects %}{{ filterRadios(s) }}
+{% if loop.first %}{{ textField({ name: "older_than_days", id: "filter-older_than_days", label: words.filters.older.label, hint: words.filters.older.hint, value: q.filters.olderThan, numeric: true, width: "short", error: olderError }) }}
+{% endif %}{% endfor %}{{ button({ text: words.filters.button }) }}
+</form>{% endset %}{{ filtersPanel({ summary: words.filters.title, html: filterFormHtml, open: q.filters.applied, id: "alert-queue-filters" }) }}
+{% endif %}
+{% if q.kind == "table" %}
+<p>{{ words.queueLede }}</p>
+{% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
+{% set rows = [] %}{% for row in q.rows %}{% set alertCell %}<a href="{{ row.href }}">{{ row.alert }}</a>{% endset %}{% set graphCell %}<a href="{{ row.graphHref }}">{{ words.showOnGraph }}<span class="visually-hidden"> for {{ row.alert }}</span></a>{% endset %}{% set whenCell %}<time datetime="{{ row.whenIso }}">{{ row.when }}</time>{% endset %}{% set rows = (rows.push([{ html: alertCell }, { text: row.kind }, { text: row.severity }, { text: row.state }, { html: whenCell }, { text: q.caseName }, { html: graphCell }]), rows) %}{% endfor %}
+{% call listTableFrame() %}{{ table({ caption: q.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{% elif q.kind == "cases" %}
+<p>{{ words.casesLede }}</p>
+<ul>
+{% for item in q.cases %}<li><a href="{{ item.href }}">{{ item.name }}</a></li>
+{% endfor %}</ul>
+{% elif q.kind == "empty" and not q.filters %}{% set emptyHtml %}<p><strong>{{ q.message }}</strong></p>
+{% if q.next %}<p><a href="{{ q.next.href }}">{{ q.next.text }}</a></p>{% endif %}{% endset %}
+{{ inset({ html: emptyHtml }) }}
+{% elif q.kind == "empty" %}
+{{ emptyState({ text: q.message, next: q.next }) }}
+{% elif q.kind != "wrong" %}
+<p>{{ q.message }}</p>
+{% endif %}
+{#- R109 (B6, CASE-FLOW): the way to another case is the tree's plain Change case (`views/rulesAndAlertsNav.ts`), drawn with a case chosen,
+    so the queue no longer ends with a link to all cases of its own. -#}
+<p><a href="/">{{ words.back }}</a></p>
+{% endcall %}
+{% endblock %}

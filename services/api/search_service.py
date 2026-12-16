@@ -28,7 +28,7 @@ import opensearchpy
 from services.api.case_views import _collapsed
 from services.search_index.document import searchable_fields
 
-from ontology.handling import HandlingScheme
+from ontology.handling import HandlingScheme, without_legal_basis
 from ports.graph import GraphPort
 from schemas.domain import Node, OntologySchema, Principal
 from schemas.search import (
@@ -84,15 +84,24 @@ FALLBACK_DEPTH = 100
 SEARCH_TIMEOUT = 5.0
 SUGGEST_TIMEOUT = 2.0
 
+#: What a mention says; the other bands say the property they matched (`_why`).
 _WHY: dict[str, str] = {
-    "identifier": "Exact identifier",
-    "name_exact": "Exact name",
-    "name_words": "Every word of the name",
-    "name_sounds": "Sounds like '{query}'",
-    "name_typo": "Spelt like '{query}'",
     "mention_phrase": "Mentions the phrase",
     "mention_words": "Mentions every word",
     "mention_some": "Mentions some of the words",
+}
+
+#: Properties the screen says in words that are not their name with its first letter capitalised.
+_PROPERTY_WORDS: dict[str, str] = {"site_ref": "Site reference"}
+
+#: What a band says when no one property is known to have matched (the fallback; a typo, graded
+#: over the trigrams of every name).
+_BAND_WORDS: dict[str, str] = {
+    "identifier": "Identifier",
+    "name_exact": "Name",
+    "name_words": "Name",
+    "name_sounds": "Name",
+    "name_typo": "Name",
 }
 
 
@@ -170,8 +179,23 @@ def _searchable(node: Node, schema: OntologySchema | None) -> list[str] | None:
 
 
 def display_name(key: str) -> str:
-    """A property's name as the screen says it: `family_name` is "Family name"."""
-    return key.replace("_", " ").strip().capitalize()
+    """A property's name as the screen says it: `family_name` is "Family name"; `site_ref` is
+    "Site reference"."""
+    return _PROPERTY_WORDS.get(key) or key.replace("_", " ").strip().capitalize()
+
+
+def _why(band: str, field: str | None, query: str) -> str:
+    """The real reason a record matched, in the screen's words (the prototype's "Why it matched"):
+    the property that matched ("Site reference", "Family name"), and for the two fuzzy name bands
+    how: a sounds-like or a spelt-like match is always on a name, never on an identifier."""
+    if band in _WHY:
+        return _WHY[band]
+    label = field or _BAND_WORDS[band]
+    if band == "name_sounds":
+        return f"{label}, sounds like '{query}'"
+    if band == "name_typo":
+        return f"{label}, spelt like '{query}'"
+    return label
 
 
 def group_label(type_name: str) -> str:
@@ -210,7 +234,18 @@ def _matched_field(
             return bool(set(phonetic_codes(value)) & set(phonetic_codes(query)))
         return False
 
+    # Each band is on its own kind of property: the identifier band on an identifier, the name bands
+    # on a name, so the property said is the one the band was made by (a site reference never
+    # makes a sounds-like match). With no schema the bands cannot be told apart: any searchable one.
+    identifiers: list[str] | None = None
+    names: list[str] | None = None
+    if schema is not None:
+        identifiers, names, _ = searchable_fields(schema, node.type)
     allowed = _searchable(node, schema)
+    if band == "identifier":
+        allowed = identifiers
+    elif band.startswith("name_") and names is not None:
+        allowed = names
     for key, value in node.properties.items():
         if allowed is not None and key not in allowed:
             continue
@@ -229,16 +264,18 @@ def _result(
     **extra: Any,
 ) -> SearchResult:
     case = set(principal.datasets or ())
+    field = _matched_field(node, band, query, phonetic_codes, schema)
     return SearchResult(
         node_ids=[node.id],
         type=node.type,
         match=SearchMatch(
             band=band,  # type: ignore[arg-type]  # one of the bands, by `q._band`
-            why=_WHY[band].format(query=query),
-            field=_matched_field(node, band, query, phonetic_codes, schema),
+            why=_why(band, field, query),
+            field=field,
         ),
         datasets=[d for d in node.datasets if d in case],
         is_document=node.type == "Document",
+        marking=without_legal_basis(node.handling).classification,
         **extra,
     )
 
@@ -284,6 +321,7 @@ async def search_page(
     tau: float | None = None,
     pending: Sequence[str] = (),
     pending_complete: bool = True,
+    added: Sequence[str] = (),
     schema: OntologySchema | None = None,
 ) -> SearchPageResponse:
     """`case_datasets` maps each of the case's datasets to its name, `tau` is the case's resolution
@@ -309,11 +347,12 @@ async def search_page(
                 tau,
                 pending,
                 schema,
+                added,
             )
         except IndexUnavailable:
             why = "unreachable"
     return await _from_graph(
-        request, principal, graph, case_datasets, tau, phonetic_codes, schema, why
+        request, principal, graph, case_datasets, tau, phonetic_codes, schema, why, added
     )
 
 
@@ -356,6 +395,7 @@ async def _from_index(
     tau: float | None,
     pending: Sequence[str],
     schema: OntologySchema | None,
+    added: Sequence[str] = (),
 ) -> SearchPageResponse:
     size = _page_size(request)
     body = q.build_search_body(
@@ -366,11 +406,14 @@ async def _from_index(
         page_size=size,
         page=request.page,
         group=request.group,
+        groups=request.groups,
         case_datasets=list(case_datasets),
         datasets=request.filters.datasets,
         date_from=request.filters.date_from,
         date_to=request.filters.date_to,
         pending=pending,
+        where=request.filters.where,
+        added=added,
     )
     found = q.read_search_response(await searcher(body, SEARCH_TIMEOUT), page_size=size)
     ids = [hit.node_id for hit in found.hits]
@@ -436,6 +479,7 @@ async def _from_graph(
     phonetic_codes: q.PhoneticCodes,
     schema: OntologySchema | None,
     why: FallbackWhy,
+    added: Sequence[str] = (),
 ) -> SearchPageResponse:
     """Today's exact search, at most `FALLBACK_DEPTH`, then narrowed by the dataset filter and the
     group, and paged. It cannot apply a date filter (today's search knows no dates) and says so;
@@ -449,6 +493,12 @@ async def _from_graph(
     # `model_construct`: the request's own bound (100) is the box's, not this internal read's.
     reached = len(found) > FALLBACK_DEPTH
     found = found[:FALLBACK_DEPTH]
+    # The results screen's sections: by type, each type in the order it was given (a stable sort).
+    found = sorted(found, key=lambda n: n.type)
+    if request.filters.where == "added":
+        found = [n for n in found if n.id in set(added)]
+    elif request.filters.where == "dataset":
+        found = [n for n in found if n.id not in set(added)]
     wanted = set(request.filters.datasets or ())
     if wanted:
         found = [n for n in found if wanted.intersection(n.datasets)]
@@ -457,6 +507,8 @@ async def _from_graph(
         counts[node.type] = counts.get(node.type, 0) + 1
     if request.group is not None:
         found = [n for n in found if n.type == request.group]
+    if request.groups:
+        found = [n for n in found if n.type in set(request.groups)]
     page = found[start : start + size]
     more = len(found) > start + size
     reason = LIMITED_REASONS[why]

@@ -78,13 +78,21 @@ const rowsOf = (fragment: string): string[][] =>
 /** The filter's choices as `value text`, the chosen one marked. */
 function optionsOf(html: string): string[] {
   const select = /<select\b[^>]*name="rule"[^>]*>([\s\S]*?)<\/select>/.exec(mainOf(html))?.[1] ?? "";
-  return [...select.matchAll(/<option\b([^>]*)>([^<]*)<\/option>/g)].map((m) => `${/\sselected\b/.test(m[1] as string) ? "* " : ""}${attr(m[1] as string, "value") ?? ""} ${m[2] as string}`);
+  const options = [...select.matchAll(/<option\b([^>]*)>([^<]*)<\/option>/g)].map((m) => `${/\sselected\b/.test(m[1] as string) ? "* " : ""}${attr(m[1] as string, "value") ?? ""} ${m[2] as string}`);
+  // 0.7.5 batch 4 (REQ-006): under seven choices the filter is radios, each its input and its label, read the same way.
+  const radios = [...mainOf(html).matchAll(/<input\b([^>]*name="rule"[^>]*type="radio"[^>]*)>\s*<label\b[^>]*>([\s\S]*?)<\/label>/g)].map(
+    (m) => `${/\schecked\b/.test(m[1] as string) ? "* " : ""}${attr(m[1] as string, "value") ?? ""} ${(m[2] as string).trim().replace(/&amp;/g, "&")}`,
+  );
+  return [...options, ...radios];
 }
 
-/** The newest alerts as `href words · age`, in the page's order; and the link to the rest. */
+/** The newest alerts as `href words · age` (`words words · age` for an alert drawn as words: a reader the alert pages refuse, hold review
+ * S3), in the page's order; and the link to the rest. */
 function newestOf(html: string): { rows: string[]; rest: string | undefined } {
   const list = /<ul aria-label="Newest alerts"[^>]*>([\s\S]*?)<\/ul>/.exec(mainOf(html))?.[1] ?? "";
-  const rows = [...list.matchAll(/<li>\s*<a\b([^>]*)>([^<]*)<\/a>\s*<span[^>]*>([^<]*)<\/span>\s*<\/li>/g)].map((m) => `${attr(m[1] as string, "href") ?? ""} ${textOf(m[2] as string)} · ${m[3] as string}`);
+  const rows = [...list.matchAll(/<li>\s*(?:<a\b([^>]*)>([^<]*)<\/a>|([^<]*?))\s*<span[^>]*>([^<]*)<\/span>\s*<\/li>/g)].map(
+    (m) => `${m[1] === undefined ? "words" : (attr(m[1], "href") ?? "")} ${textOf((m[2] ?? m[3]) as string)} · ${m[4] as string}`,
+  );
   const rest = [...mainOf(html).matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g)].find((m) => m[2] === "See every alert in the queue");
   return { rows, rest: rest === undefined ? undefined : attr(rest[1] as string, "href") };
 }
@@ -98,6 +106,7 @@ const TYPOLOGIES: Record<string, string> = { structuring: "Structuring", rapid_m
 const GROUPS: Record<string, string> = { hotlist: "Hotlists", monitor: "Monitors" };
 
 /** What the newest few should be, from the queue's own golden, by React's rule (`fetchNewestAlerts`, `AlertsPanel`): still in the queue, newest first, of the group, five. */
+/** The goldens' readers hold the queue's read but no Rules and alerts gate: their newest alerts are words (hold review S3). */
 function expectedNewest(reader: GoldenReader, group: string | null, now: string): string[] {
   const rows = goldenOf("alert-queue", "main", reader, "").body as Queued[];
   const key = (q: Queued): string => (q.kind === "typology" ? `typology:${q.alert.typology ?? ""}` : `${q.kind === "hotlist" ? "hotlists" : q.kind === "monitor" ? "monitors" : q.kind}:`);
@@ -110,7 +119,7 @@ function expectedNewest(reader: GoldenReader, group: string | null, now: string)
       const days = Math.floor((Date.parse(now) - Date.parse(q.alert.created_at)) / 86_400_000);
       const age = days < 1 ? "today" : days === 1 ? "1 day old" : `${days} days old`;
       const name = q.kind === "typology" ? (TYPOLOGIES[q.alert.typology ?? ""] ?? "Alert") : (GROUPS[q.kind] ?? q.kind);
-      return `/alerts?alert=${q.alert.id} ${name}: ${q.summary} · ${age}`;
+      return `words ${name}: ${q.summary} · ${age}`;
     });
 }
 const generatedAt = (reader: GoldenReader): string => (goldenOf("report-route", "main", reader, "weeks=12").body as { generated_at: string }).generated_at;
@@ -136,15 +145,16 @@ describe("the rule filter (the govuk tree)", () => {
     expect(optionsOf(html)).toEqual([" Every rule", "typology:rapid_movement Rapid movement", "* typology:structuring Structuring", "hotlists: Hotlists"]);
   });
 
-  it("AM18: the filter is a GET form that works with scripts off, the period links keep it, and the route is asked with weeks alone, once", async () => {
+  it("AM18: the filter is a GET form that works with scripts off, the period is sent with it, and the route is asked with weeks alone, once", async () => {
     const v = await visit("official-editor");
     const html = (await v.get(`/reports?case=${MAIN}&weeks=12&rule=${encodeURIComponent(STRUCTURING)}`)).text;
     const form = /<form\b([^>]*)>([\s\S]*?)<\/form>/.exec(mainOf(html));
     expect(attr(form?.[1] ?? "", "method")).toBe("get");
     expect(attr(form?.[1] ?? "", "action")).toBe("/reports");
     expect(form?.[2]).toMatch(/<input type="hidden" name="case" value="case-wing">/);
-    expect(form?.[2]).toMatch(/<button[^>]*>Show<\/button>/);
-    expect(mainOf(html)).toContain(`href="/reports?case=${MAIN}&amp;weeks=4&amp;rule=typology%3Astructuring"`);
+    expect(form?.[2]).toMatch(/<button[^>]*>\s*Show\s*<\/button>/);
+    // izi 019 (p38): the period is a segmented choice sent with Show (the current one checked), not a link.
+    expect([...(form?.[2] ?? "").matchAll(/<input[^>]*name="weeks"[^>]*>/g)].map((m) => [attr(m[0], "value"), /\schecked/.test(m[0])])).toEqual([["4", false], ["12", true], ["26", false], ["52", false]]);
     expect(v.conduit.calls.filter((c) => c.path.endsWith("/reports")).map((c) => c.query.toString())).toEqual(["weeks=12"]);
   });
 
@@ -177,8 +187,8 @@ describe("opened from an alert (the govuk tree)", () => {
     const inset = /<div class="govuk-inset-text"[^>]*>([\s\S]*?)<\/div>/.exec(mainOf(html))?.[1] ?? "";
     expect(textOf(inset)).toContain("Opened from an alert");
     expect([...inset.matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g)].map((m) => `${attr(m[1] as string, "href") ?? ""} ${m[2] as string}`)).toEqual(["/alerts?alert=a-14 ← Back to the alert"]);
-    // The period links keep where the page was opened from.
-    expect(mainOf(html)).toContain("&amp;from=a-14");
+    // The form (the period with it) keeps where the page was opened from.
+    expect(mainOf(html)).toMatch(/<input type="hidden" name="from" value="a-14">/);
   });
 
   it("AM20: a from that is not a plain name draws no inset and no link, and is not echoed", async () => {
@@ -196,14 +206,14 @@ describe("opened from an alert (the govuk tree)", () => {
 // ------------------------------------------------------------------------------------------------ the newest alerts
 
 describe("the newest open alerts (the govuk tree)", () => {
-  it("AM21: the five newest still in the queue, newest first, each a link to its page, then a link to every alert in the queue", async () => {
+  it("AM21: the five newest still in the queue, newest first; for this reader, who holds no gate, words, and no way to the queue (S3)", async () => {
     const v = await visit("secret-editor");
     const html = (await v.get(`/reports?case=${MAIN}`)).text;
     const newest = newestOf(html);
     expect(newest.rows).toEqual(expectedNewest("secret-editor", null, generatedAt("secret-editor")));
     expect(newest.rows.length).toBe(5);
     expect((goldenOf("alert-queue", "main", "secret-editor", "").body as unknown[]).length).toBeGreaterThan(5);
-    expect(newest.rest).toBe(`/alert-queue?case=${MAIN}`);
+    expect(newest.rest).toBeUndefined();
     // One read of the queue, as the person, with no query: the route's own active alerts.
     expect(v.conduit.calls.filter((c) => c.path.endsWith("/alert-queue")).map((c) => `${c.authorization === `Bearer ${v.token}`} ${c.query.toString()}`)).toEqual(["true "]);
   });
@@ -261,7 +271,8 @@ describe("each check of GR3d is red against the real page with one thing changed
   it("AM19: the offered-groups check is red for a select of every group of the deployment", async () => {
     const v = await visit("official-editor");
     const html = (await v.get(`/reports?case=${MAIN}`)).text;
-    const planted = html.replace(/(<select\b[^>]*name="rule"[^>]*>)/, '$1<option value="typology:circular_flow">Circular flow</option>');
+    // 0.7.5 batch 4: the filter of this page is radios (under seven choices); the plant is one more choice of the same markup.
+    const planted = html.replace(/(<div class="govuk-radios__item">)/, '$1<input class="govuk-radios__input" id="planted" name="rule" type="radio" value="typology:circular_flow"> <label class="govuk-label govuk-radios__label" for="planted">Circular flow</label></div><div class="govuk-radios__item">');
     expect(optionsOf(planted).join()).toContain("circular");
   });
 });

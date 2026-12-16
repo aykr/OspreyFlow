@@ -10,22 +10,34 @@
  * shown in their place. No identifier is drawn (rule 7): not the recipe's, the run's, the load's, who it ran as or the file's.
  */
 
+import { pipelineParts } from "./pipelineNames.js";
+
 export const DATA_FEEDS_WORDS = {
   title: "Data feeds",
   says: "The pipelines that load into this case's data, and when each last ran. A run's counts are shown only where its source is within your clearance.",
   noFeeds: "No pipeline loads into this case's data yet.",
+  // REQ-040 (0.7.5 batch 4): the next step from no feeds, loading data for the case (the place's name, REQ-050).
+  noFeedsNext: "Load data for this case",
+  /** R109: said in the link's place to a person whose rights do not open Load data ("dataset level features are for the data
+   * engineers"). */
+  loadByEngineer: "A data engineer loads data for this case in Load data.",
   caption: "Data feeds",
+  /** The scrolling region's name, for a screen reader and the keyboard (the table is wider than its column: dates stay on one line). */
+  regionLabel: "Data feeds table",
   columns: ["Pipeline", "Runs", "Next run", "Last run", "Finished"],
   byHand: "Run by hand",
+  fullCount: "The full count",
   paused: "Paused",
   notRun: "Not run yet",
-  stopped: "Stopped: the ontology changed since it was published",
+  // REQ-058 (0.7.5 batch 4): the screens say "domain model" (ADR-140 Amendment 9 decision 1), where React's tab said "ontology".
+  stopped: "Stopped: the domain model changed since it was published",
   nothing: "—",
   withheld: "some of what it loaded is above your clearance or restricted to another unit",
   outcomes: { running: "Running", succeeded: "Succeeded", failed: "Failed", refused: "Refused", blocked: "Blocked", skipped: "Skipped", missed: "Missed" } as Record<string, string>,
   back: "Back to Home",
-  places: "Reports",
   notFound: { title: "Case not found", message: "This case is not one you can open." },
+  // REQ-044 (0.7.5 batch 4): a refusal for want of the right is said with the right named (`rightNeededWords.ts`).
+  rightDoing: "see this case's data feeds",
   unreadable: { title: "The data feeds could not be read", message: "The data feeds could not be read just now. Nothing has changed. Try again in a few minutes." },
 } as const;
 
@@ -109,11 +121,32 @@ export function runInWords(run: Run): string {
   if (run.rowsRead !== null) {
     return `${outcome}: ${run.rowsRead} rows read, ${run.nodesCreated ?? 0} created, ${run.nodesReferenced ?? 0} referenced, ${run.rowsRejected ?? 0} rejected${run.rowsHeld ? `, ${run.rowsHeld} held` : ""}`;
   }
-  return run.failure ? `${outcome}: ${run.failure}` : outcome;
+  // A failure the Conduit words with a file in markdown backticks is drawn as the file's name (sol 037, the pictures' minor: backticks in the Runs cell).
+  return run.failure ? `${outcome}: ${run.failure.replace(/`/g, "")}` : outcome;
+}
+
+/** A name with its file in markdown backticks as escaped HTML with the file in `code` (hand-off 030, p41: code formatting, never backticks). */
+export function codeSpans(label: string): string {
+  const escape = (t: string): string => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return label.split("`").map((part, i) => (i % 2 === 1 ? "<code>" + escape(part) + "</code>" : escape(part))).join("");
+}
+
+/** The last run in a short line (outcome, rows read, created) and its full sentence kept for the row's details; no full sentence when the short one says it all. */
+export function runShort(run: Run): { short: string; full: string } {
+  const full = runInWords(run);
+  if (run.withheld || run.rowsRead === null) return { short: full, full: "" };
+  return { short: DATA_FEEDS_WORDS.outcomes[run.outcome] + ": " + run.rowsRead + " read, " + (run.nodesCreated ?? 0) + " created", full };
 }
 
 export interface FeedRow {
   label: string;
+  /** The name and the sentence after it (hand-off 021): drawn as two parts, each as escaped HTML with a file in `code` (hand-off 030). */
+  title: string;
+  blurb: string;
+  titleHtml: string;
+  blurbHtml: string;
+  lastShort: string;
+  lastFull: string;
   stopped: string | null;
   cells: string[];
 }
@@ -121,9 +154,21 @@ export interface FeedRow {
 /** The feeds as the table's rows, in React's words and the route's order. */
 export function feedRows(feeds: Feed[]): FeedRow[] {
   const words = DATA_FEEDS_WORDS;
-  return feeds.map((f) => ({
-    label: f.label,
+  return feeds.map((f) => {
+    // A name the Conduit holds with markdown backticks round a file is drawn as the file's name (sweep, 13 December 2026: raw backticks in the table).
+    const label = f.label.replace(/`/g, "");
+    // Its name and its sentence are two parts (hand-off 021); a file in either is code, never backticks (hand-off 030).
+    const parts = pipelineParts(f.label);
+    return {
+    label,
+    title: parts.title.replace(/`/g, ""),
+    blurb: parts.blurb.replace(/`/g, ""),
+    titleHtml: codeSpans(parts.title),
+    blurbHtml: codeSpans(parts.blurb),
+    lastShort: f.lastRun ? runShort(f.lastRun).short : words.notRun,
+    lastFull: f.lastRun ? runShort(f.lastRun).full : "",
     stopped: f.flagged ? words.stopped : null,
     cells: [f.schedule ?? words.byHand, f.paused ? words.paused : when(f.nextRun), f.lastRun ? runInWords(f.lastRun) : words.notRun, when(f.lastRun?.finishedAt ?? null)],
-  }));
+    };
+  });
 }

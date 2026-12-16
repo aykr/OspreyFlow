@@ -30,10 +30,11 @@ Re-screening a dataset's customers against the changed entries is the rules' (ru
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
-from collections.abc import Awaitable, Callable, Collection, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -61,6 +62,7 @@ from services.ingest.staging_catalogue import (
 
 from conduit_common.identity import new_id
 from schemas.dataset_model import ReferenceList
+from schemas.ingest import StudioRecipeDraft
 from schemas.list_connector import (
     BlankListMapping,
     DatasetOwnList,
@@ -546,6 +548,23 @@ async def own_list_ids(
     return set(live_names) | {r.id for r in await created_lists(store, dataset_id)}
 
 
+def looked_up_by(pipelines: Iterable[StudioRecipeDraft], list_name: str) -> list[str]:
+    """R125's Used by: the labels of these pipelines (as the reader's listing gave them) whose
+    steps look the list up by its name, as a Lookup names it (`list:`), in label order."""
+    return sorted(
+        (
+            p.label
+            for p in pipelines
+            if p.pipeline is not None
+            and any(
+                n.kind.value == "lookup" and n.config.get("list") == list_name
+                for n in p.pipeline.nodes
+            )
+        ),
+        key=str.casefold,
+    )
+
+
 # --- where a version's rows are kept -------------------------------------------------------------
 
 
@@ -553,6 +572,7 @@ class ListRows(Protocol):
     def write(self, reference: ReferenceList, rows: Sequence[dict[str, object]]) -> str: ...
     def read(self, reference: ReferenceList) -> list[dict[str, object]] | None: ...
     def kept(self, dataset_id: str) -> list[ReferenceList]: ...
+    def summary(self, reference: ReferenceList) -> tuple[int, datetime | None] | None: ...
 
 
 def _table(reference: ReferenceList, rows: Sequence[dict[str, object]]) -> Any:
@@ -584,6 +604,23 @@ class ParquetListRows:
         if table.reference != reference:
             raise StagingError([f"the rows kept for {reference.name!r} are another list's"])
         return [dict(r.cells) for r in table.rows]
+
+    def summary(self, reference: ReferenceList) -> tuple[int, datetime | None] | None:
+        """R125: the version's row count, from its file's own footer (never its rows), and when
+        the file was written; `None` when no rows are kept at that version."""
+        import pyarrow.fs as pa_fs
+        import pyarrow.parquet as pq
+        from services.ingest import staging as _staging
+
+        fs = _staging.filesystem(self.storage)
+        path = list_rows_path(reference, storage=self.storage)
+        info = fs.get_file_info(path)
+        if info.type == pa_fs.FileType.NotFound:
+            return None
+        with fs.open_input_file(path) as source:
+            rows = pq.read_metadata(source).num_rows
+        at = info.mtime
+        return rows, (at.replace(tzinfo=UTC) if at is not None and at.tzinfo is None else at)
 
     def kept(self, dataset_id: str) -> list[ReferenceList]:
         """The lists kept for a dataset, each at its highest version, by the record its own file
@@ -619,6 +656,8 @@ class InMemoryListRows:
 
     def __init__(self) -> None:
         self.files: dict[tuple[str, str, int], tuple[ReferenceList, list[dict[str, object]]]] = {}
+        #: When each version was first kept, as the object store's file says it.
+        self.written: dict[tuple[str, str, int], datetime] = {}
 
     def write(self, reference: ReferenceList, rows: Sequence[dict[str, object]]) -> str:
         # The same refusals (a key column missing, a key on two rows), and the cells as the real
@@ -632,6 +671,7 @@ class InMemoryListRows:
                  "with other rows; a version's rows are never replaced"]
             )  # fmt: skip
         self.files[key] = (reference, kept)
+        self.written.setdefault(key, datetime.now(UTC))
         return f"reference_lists/{reference.dataset_id}/{reference.name}@v{reference.version}"
 
     def read(self, reference: ReferenceList) -> list[dict[str, object]] | None:
@@ -641,6 +681,11 @@ class InMemoryListRows:
         if held[0] != reference:
             raise StagingError([f"the rows kept for {reference.name!r} are another list's"])
         return [dict(r) for r in held[1]]
+
+    def summary(self, reference: ReferenceList) -> tuple[int, datetime | None] | None:
+        key = (reference.dataset_id, reference.name, reference.version)
+        held = self.files.get(key)
+        return None if held is None else (len(held[1]), self.written.get(key))
 
     def kept(self, dataset_id: str) -> list[ReferenceList]:
         newest: dict[str, ReferenceList] = {}
@@ -675,8 +720,8 @@ def admit_list(
         return True
     if not dataset:
         raise ListConnectorRefused(
-            "this is not one of OspreyFlow's synthetic lists, so it is real data and must name its "
-            "dataset; nothing was kept (rule 9)"
+            "this is not one of the synthetic lists the service ships, so it is real data and must "
+            "name its dataset; nothing was kept (rule 9)"
         )
     from scripts.real_data_exceptions import is_permitted
 
@@ -693,8 +738,8 @@ def admit_list(
     unconfirmed = LICENCE_NOT_CONFIRMED.get(template)
     if unconfirmed is not None:
         raise ListConnectorRefused(
-            f"a real copy of this list is not read: {unconfirmed}. Only OspreyFlow's synthetic "
-            "list may be read through this template; nothing was kept"
+            f"a real copy of this list is not read: {unconfirmed}. Only the synthetic "
+            "list the service ships may be read through this template; nothing was kept"
         )
     return False
 
@@ -814,11 +859,22 @@ async def import_list(
         )  # fmt: skip
     # A version file an import kept but never applied (the process stopped between the two) was
     # never live, so no element names it: it is stepped over, never replaced (review item 16).
-    kept = [r.version for r in rows_kept.kept(DEPLOYMENT_WIDE) if r.id == record.id]
+    # R226: the rows kept are read and written off the event loop (each a store call).
+    kept = [
+        r.version
+        for r in await asyncio.to_thread(rows_kept.kept, DEPLOYMENT_WIDE)
+        if r.id == record.id
+    ]
     version = max([record.version, *kept]) + 1
     try:
-        before = rows_kept.read(deployment_reference(record)) if record.version else []
-        rows_kept.write(deployment_reference(record, version), mapped.rows)
+        before = (
+            await asyncio.to_thread(rows_kept.read, deployment_reference(record))
+            if record.version
+            else []
+        )
+        await asyncio.to_thread(
+            rows_kept.write, deployment_reference(record, version), mapped.rows
+        )
     except StagingError as refused:
         return await done("failed", "; ".join(refused.problems), failure=True)
     if not await store.apply_version(

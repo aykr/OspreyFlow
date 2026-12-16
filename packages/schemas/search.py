@@ -22,6 +22,9 @@ class SearchFilters(BaseModel):
     datasets: list[str] | None = Field(default=None, max_length=200)
     date_from: date | None = None
     date_to: date | None = None
+    #: The prototype's "Where from": `everything`, `dataset` (what the dataset holds, without what
+    #: this case has added to it and the dataset has not yet merged) or `added` (that alone).
+    where: Literal["everything", "dataset", "added"] = "everything"
 
 
 class SearchPageRequest(BaseModel):
@@ -32,6 +35,9 @@ class SearchPageRequest(BaseModel):
     limit: int = Field(default=20, ge=1, le=100)
     #: `None` is All; an entity type's name; or `"mentions"`.
     group: str | None = Field(default=None, max_length=100)
+    #: The types ticked in the results screen's "Show" (a type, or `mentions`); with `group` given
+    #: too, both must hold. Absent: every type.
+    groups: list[str] | None = Field(default=None, max_length=40)
     filters: SearchFilters = Field(default_factory=SearchFilters)
     page: int = Field(default=1, ge=1)
     page_size: int | None = Field(default=None, ge=1, le=50)
@@ -69,6 +75,15 @@ class SearchResult(BaseModel):
     date: str | None = None
     datasets: list[str] = Field(default_factory=list)
     is_document: bool
+    #: The result's handling classification (the lead record's; a code and a legal basis are not
+    #: said), as the reader holds it.
+    marking: str
+    #: Whether the record is on the case's graph: `yes` (the case's working set holds it), `added`
+    #: (it was added in this case and is not yet in the dataset), or `no`. Set by the route, which
+    #: asks the working set and the submissions as the reader; `no` until it has.
+    on_graph: Literal["yes", "no", "added"] = "no"
+    #: Whether the case's working set holds the record: what "Show" and "Add to the graph" turn on.
+    held: bool = False
 
 
 class SearchGroup(BaseModel):

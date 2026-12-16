@@ -1,0 +1,60 @@
+{
+  "params": {
+    "name": "Fenwick Moor throw-overs",
+    "heading": false,
+    "tabs": {
+      "views": [
+        {
+          "text": "Graph",
+          "href": "/cases/graph?case=c1",
+          "current": false
+        },
+        {
+          "text": "Map",
+          "href": "/cases/map?case=c1",
+          "current": false
+        },
+        {
+          "text": "Timeline",
+          "href": null,
+          "current": true
+        }
+      ],
+      "links": [
+        {
+          "text": "Reports",
+          "href": "/reports?case=c1",
+          "current": false,
+          "here": false
+        },
+        {
+          "text": "Dossiers",
+          "href": "/cases/dossiers?case=c1",
+          "current": false
+        }
+      ],
+      "more": [
+        {
+          "text": "Where to start",
+          "href": "/cases/explore?case=c1"
+        },
+        {
+          "text": "Case settings",
+          "href": "/cases?case=c1&settings=1"
+        }
+      ]
+    },
+    "end": null
+  },
+  "shows": [
+    "Fenwick Moor throw-overs",
+    "Graph",
+    "Map",
+    "Timeline",
+    "Reports",
+    "Dossiers",
+    "Case",
+    "Where to start",
+    "Case settings"
+  ]
+}

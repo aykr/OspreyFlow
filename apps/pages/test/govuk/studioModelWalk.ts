@@ -9,10 +9,10 @@ import type { Page } from "@playwright/test";
 
 import type { FakeConduit, FakeModel, Person } from "../support/fakeConduit.js";
 import { CASE_ID, DATASET, DATASET_NAME, caseRow } from "../support/studioWorld.js";
-import { openStudio } from "./studioServer.js";
+import { STRIP_STOPS, leafStopsBut, openStudio } from "./studioServer.js";
 
 const ME = "alice-1";
-export const PATH = `/studio/model?case=${CASE_ID}`;
+export const PATH = `/studio/model?dataset=${DATASET}`;
 const DRAFT_TABLE = `Types in the draft of ${DATASET_NAME}`;
 
 export const VESSEL = {
@@ -67,10 +67,13 @@ export async function focusedName(page: Page): Promise<string> {
 
 export async function modelTabOrder(page: Page): Promise<string[]> {
   const seen: string[] = [];
-  for (let i = 0; i < 40; i += 1) {
+  // 80: R125's three leaves added three stops to the side navigation.
+  for (let i = 0; i < 80; i += 1) {
     await page.keyboard.press("Tab");
     const name = await focusedName(page);
-    if (name === "(page)" || seen.includes(name)) break;
+    // The page wrapped round to its first stop, or left: two stops may share a name (the link form's two ends both start with
+    // the same entity type: batch 1), so a repeat alone is not the end.
+    if (name === "(page)" || name === seen[0]) break;
     seen.push(name);
   }
   return seen;
@@ -79,40 +82,83 @@ export async function modelTabOrder(page: Page): Promise<string[]> {
 const PIN = (label: string): string => `input: Version of the ${label} pack (leave blank to leave it out)`;
 
 /** The page's stops in its own order. The tables are not among them: reading a table is not an action. */
+/** What only a script adds to the diagram's stops. */
+export const DIAGRAM_SCRIPT_STOPS = ["button: Zoom out", "button: Zoom in", "button: Fit to view", "button: Full screen", "div: The diagram: the arrow keys move it, and so does dragging"];
+
 export const MODEL_TAB_ORDER: string[] = [
   "a: Skip to main content",
+  "a: Home",
   // The frame (FRM1): the reader's place, the Ingest Studio (HM2), and the account link (SI1); the footer last.
-  "a: Ingest Studio",
-  "button: Sign out",
+  "a: Load data",
+  "a: Search", "input: Search your cases", "button: Search",
   "a: Your account",
-  "select: Dataset",
-  "button: Switch dataset",
-  "summary: Roles, teams and Authors",
-  "a: 1 Model",
-  "a: 2 Sources",
-  "a: 3 Pipelines",
-  "a: 4 Runs",
-  "a: 5 Releases",
-  // Slice IS2c2: under the page's opening words, the link to the dataset's reference lists.
-  "a: Reference lists",
-  // Slice IS2b: under the draft's table, the link to make the draft live.
-  "a: Make this draft live",
-  PIN("Financial fraud and AML (FIBO)"),
-  PIN("Crime case analysis (NIEM)"),
-  PIN("Cyber threat analytics (STIX 2.1)"),
-  "button: Save draft",
+  "button: Sign out", "a: Load data",
+  // The strip (FE9), first in the main landmark.
+  ...STRIP_STOPS,
+  // The step guide under the strip (sol 017): this dataset has a live model, so step 1 says Done and the way on is a link.
+  "a: Go to Data sources",
+  // One dataset: named in the heading, no switch (batch 1, slice 14).
+  // "Who can work on it", in the dataset line (option B).
+  "a: Who can work on it",
+  // The side navigation (FE9), this page its open leaf.
+  ...leafStopsBut("The model"),
+  // 0.7.5 (the prototype's Domain model screen): the actions at the top, then the boxes in order.
+  "a: See the impact",
+  "a: Make live",
   "button: Discard draft",
-  // Slice IS2c1: under the live model's table, the link to the version history.
+  "summary: Show YAML",
+  // The draft changes the model (the Vessel type): the line under the actions offers Inspect, a button (0.7.5).
+  "button: Inspect the changes in the diagram",
+  // Starting point: the packs as tick boxes and their save; the pins' versions folded away.
+  "input: Financial fraud and AML (FIBO)",
+  "input: Crime case analysis (NIEM)",
+  "input: Cyber threat analytics (STIX 2.1)",
+  "button: Save the starting point",
+  "summary: Pin the packs' versions",
+  // Entity and link types: the three ways to add, then the two forms (each radio group is one stop, at its first choice).
+  "a: Add an entity type",
+  "a: Add a property or identifier",
+  "a: Add a link type",
+  "input: Name of the entity type",
+  "input: Person",
+  "input: Identifiers (optional)",
+  "input: Find a record already held by (optional)",
+  "input: Use the record already held",
+  "button: Add the entity type",
+  "input: Name of the link type",
+  "input: Location",
+  "input: Location",
+  "button: Add the link type",
+  // Reference lists: the way to the lists' page; then the types in detail, folded away; then the Versions box's history.
+  "a: Add a list from CSV",
+  // The diagram's Organise (a button of a GET form), before the types' detail (0.7.5).
+  "button: Organise",
+  // The diagram's zoom and full-screen control and the box that scrolls it: a script draws them and makes the box a stop (ADR-155 Amendment 1).
+  ...DIAGRAM_SCRIPT_STOPS,
+  // The diagram's text alternative made visible: one stop (hand-off 003), with a script or without.
+  "summary: Links as a list",
+  "summary: Each type in detail: its class, identifiers and matching rule", "div: Types in the draft of Harbour prison extract (synthetic)",
   "a: See the version history",
+  // izi 060: the help is on Who can work on it alone; the frame's own parts after the content are the Needs-you note, if any.
   ...FOOTER_TAB_STOPS,
 ];
 
 export async function openModel(page: Page, base: string): Promise<void> {
   await openStudio(page, base, PATH);
-  await expect(page.getByRole("table", { name: DRAFT_TABLE })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Domain model for ${DATASET_NAME}` })).toBeVisible();
+}
+
+/** Opens the Pin the packs' versions disclosure by keyboard (the summary is a stop; Enter opens it). */
+async function openPins(page: Page): Promise<void> {
+  const summary = page.locator(".studio-model-pins > summary");
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".studio-model-pins")).toHaveAttribute("open", "");
 }
 
 export async function proveTheTables(page: Page): Promise<void> {
+  // The types in detail are folded away under the boxes (the prototype's screen): opened here to read the table.
+  await page.locator(".studio-model-detail").evaluate((d) => ((d as HTMLDetailsElement).open = true));
   const table = page.getByRole("table", { name: DRAFT_TABLE });
   await expect(table.getByRole("columnheader")).toHaveText(["Type", "Class", "Identifiers", "Matching rule", "Properties"]);
   await expect(table.getByRole("row")).toHaveCount(2);
@@ -122,9 +168,8 @@ export async function proveTheTables(page: Page): Promise<void> {
 
 /** A pin typed and saved, then the draft discarded, by keyboard alone: the Conduit carries out what the keys asked for. */
 export async function saveThenDiscard(page: Page, conduit: FakeConduit): Promise<void> {
-  await page.getByRole("link", { name: "5 Releases" }).focus();
-  await page.keyboard.press("Tab"); // Reference lists (slice IS2c2)
-  await page.keyboard.press("Tab"); // Make this draft live (slice IS2b)
+  // The pins' disclosure opened by keyboard, then Tab on into the three pins.
+  await openPins(page);
   await page.keyboard.press("Tab"); // FIBO
   await page.keyboard.press("Tab"); // NIEM
   expect(await focusedName(page)).toBe(PIN("Crime case analysis (NIEM)"));
@@ -134,24 +179,25 @@ export async function saveThenDiscard(page: Page, conduit: FakeConduit): Promise
   await page.keyboard.press("Tab"); // Save draft
   expect(await focusedName(page)).toBe("button: Save draft");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("status")).toHaveText("Draft saved as version 2. Nothing that runs has changed.");
+  await expect(page.getByRole("status").filter({ hasNotText: /%$/ })).toHaveText("Draft saved as version 2. Nothing that runs has changed.");
   expect(conduit.models.get(DATASET)?.draft?.packs).toEqual({ niem: 7 });
   expect(conduit.models.get(DATASET)?.draft?.extensions).toEqual([VESSEL]);
   await proveTheTables(page);
-  await page.getByRole("button", { name: "Save draft" }).focus();
+  // Discard draft is among the actions at the top (the prototype).
+  await page.getByRole("button", { name: "Make live", exact: true }).focus();
   await page.keyboard.press("Tab");
   expect(await focusedName(page)).toBe("button: Discard draft");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("status")).toHaveText("Draft discarded. Nothing that runs has changed.");
+  await expect(page.getByRole("status").filter({ hasNotText: /%$/ })).toHaveText("Draft discarded. Nothing that runs has changed.");
   expect(conduit.models.get(DATASET)?.draft).toBeNull();
   await expect(page.getByRole("button", { name: "Open a draft" })).toBeVisible();
   // Open, by keyboard too (rule 13; the brief's case 9 names open, edit, save and discard; catch-up, 29 November 2026): Tab on
-  // from the last place to the form's button, Enter, and the Conduit holds a new draft.
-  await page.getByRole("link", { name: "5 Releases" }).focus();
-  for (let i = 0; i < 12 && (await focusedName(page)) !== "button: Open a draft"; i += 1) await page.keyboard.press("Tab");
+  // from the side navigation's last link (FE9) to the form's button, Enter, and the Conduit holds a new draft.
+  await page.locator("a.app-dataset-bar__access").focus();
+  for (let i = 0; i < 30 && (await focusedName(page)) !== "button: Open a draft"; i += 1) await page.keyboard.press("Tab");
   expect(await focusedName(page)).toBe("button: Open a draft");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("status")).toHaveText(/^Draft opened as version \d+\.$/);
+  await expect(page.getByRole("status").filter({ hasNotText: /%$/ })).toHaveText(/^Draft opened as version \d+\.$/);
   expect(conduit.models.get(DATASET)?.draft).not.toBeNull();
 }
 
@@ -159,10 +205,8 @@ export async function saveThenDiscard(page: Page, conduit: FakeConduit): Promise
 export async function staleSave(page: Page, conduit: FakeConduit): Promise<void> {
   const current = conduit.models.get(DATASET);
   if (!current) throw new Error("no model seeded");
-  await page.getByRole("link", { name: "5 Releases" }).focus();
-  await page.keyboard.press("Tab"); // Reference lists (slice IS2c2)
-  await page.keyboard.press("Tab"); // Make this draft live (slice IS2b)
-  await page.keyboard.press("Tab");
+  await openPins(page);
+  await page.keyboard.press("Tab"); // FIBO
   await page.keyboard.press("Tab"); // NIEM
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type("9");
@@ -170,7 +214,50 @@ export async function staleSave(page: Page, conduit: FakeConduit): Promise<void>
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab"); // Save draft
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("alert")).toContainText("Your copy of the draft was out of date: it is now version 3. Nothing was saved.");
-  await expect(page.getByLabel(/Crime case analysis \(NIEM\)/)).toHaveValue("9");
+  await expect(page.locator(".govuk-error-summary")).toContainText("Your copy of the draft was out of date: it is now version 3. Nothing was saved.");
+  await expect(page.getByLabel("Version of the Crime case analysis (NIEM) pack (leave blank to leave it out)", { exact: true })).toHaveValue("9");
   expect(conduit.models.get(DATASET)?.draft?.packs).toEqual({ niem: 3 });
+}
+
+/** Presses `key` on the focused element reached by Tab alone (rule 13): the control's own name is checked first. */
+async function tabToName(page: Page, name: string): Promise<void> {
+  for (let i = 0; i < 80; i += 1) {
+    await page.keyboard.press("Tab");
+    if ((await focusedName(page)) === name) return;
+  }
+  throw new Error(`Tab never reached ${name}`);
+}
+
+/**
+ * Organise and Back to columns by kind by keyboard alone (the owner's addition of 13 December 2026; rule 13): Tab to Organise, Space
+ * presses it, and the diagram is organised (the most-linked type first, at the left); the button then says Back to columns by kind,
+ * and Enter on it returns to the columns by kind. The same walk with scripts on or off: the control is a GET form's button.
+ */
+export async function organiseWalk(page: Page): Promise<void> {
+  const columns = page.locator(".model-diagram__column");
+  await expect(columns).not.toHaveCount(0);
+  await tabToName(page, "button: Organise");
+  await page.keyboard.press("Space");
+  await expect(page).toHaveURL(/organise=1/);
+  await expect(page.getByRole("button", { name: "Back to columns by kind" })).toBeVisible();
+  await expect(columns).toHaveCount(0);
+  await page.locator("#model-diagram form button").focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/organise=0/);
+  await expect(page.getByRole("button", { name: "Organise" })).toBeVisible();
+  await expect(columns).not.toHaveCount(0);
+}
+
+/**
+ * Inspect the changes in the diagram by keyboard alone: Tab to the button and press Enter. The changed type is marked and the diagram has
+ * the focus; with scripts on the mark clears itself after a few seconds, with no script it stays until the page is loaded again.
+ */
+export async function inspectWalk(page: Page, scripts: boolean): Promise<void> {
+  await expect(page.locator(".model-diagram__mark")).toHaveCount(0);
+  await tabToName(page, "button: Inspect the changes in the diagram");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".model-diagram__mark")).toHaveCount(1);
+  await expect(page.locator("#model-diagram")).toBeFocused();
+  if (scripts) await expect(page.locator(".model-diagram__mark")).toHaveCount(0, { timeout: 8000 });
+  else await expect(page).toHaveURL(/inspect=1.*#model-diagram$/);
 }

@@ -29,13 +29,44 @@ import type { DomainPack } from "@ospreyflow/glass-shared";
  * the build bundles with the shared package, so the views' words reach it through here and are not bundled again. */
 export { utcStampOf };
 
+/** R97 (FS5): the create's limits for the optional purpose and questions, the route's own (`case_purpose.py`): each is refused by name there, never
+ * cut, so the form only says them. */
+export const PURPOSE_MAX_CHARS = 2000;
+export const QUESTIONS_MAX = 20;
+/** The codes of the create's refusals of the purpose and the questions (`CasePurposeError`s): said in the page's words, never the route's. */
+export const PURPOSE_REFUSALS = ["invalid_purpose_text", "too_many_questions", "case_purpose_refused"] as const;
+
 export const CASES_WORDS = {
   listTitle: "Your cases",
-  lede: "The cases you hold a level on.",
+  lede: "The cases you hold a level on. Open a case to work on it: its name opens its graph.",
+  // R121: for a reader whose cases open on their reports.
+  ledeReports: "The cases you hold a level on. Open a case to read its reports: its name opens them.",
+  // Beside each case's name (R54): its own page, with its brief, history, saved views and settings. Its case is said to a screen reader.
+  aboutLink: "About this case",
+  // REQ-064 (slice C3): beside the name of the case the person last opened.
+  lastOpened: "You last opened this case",
   caption: "Your cases",
-  columns: ["Case", "Your level", "Domains", "Datasets", "Made"],
+  // The last column holds each case's About this case (R54), its own page: the name opens its graph.
+  columns: ["Case", "Reads dataset", "Author", "Your level", "Domains", "Made", "Details"],
+  // Group 2 (0.7.5; the prototype's Your cases): two tabs over the list, and the Author column. The list sends the reader's own level on
+  // each case and no name for anyone else, so the Author is said as the reader ("You") or as another analyst: never a name the route
+  // does not send.
+  tabsLabel: "Which cases",
+  // The search's two tabs (group 2; the prototype's Search results), seen from the cases page: the case last opened is where "In this case" goes.
+  searchTabsLabel: "Where to search",
+  searchTabHere: "In this case",
+  searchTabAcross: "Across your cases",
+  tabAll: (n: number): string => `All you can open (${n})`,
+  tabMine: (n: number): string => `You're the Author (${n})`,
+  authorYou: "You",
+  authorOther: "Another analyst",
+  noneAuthored: "You are not the Author of any case you can open.",
   closed: "You closed this case's tab",
   noCases: "You have no cases to show.",
+  /** The context bar's search of your cases (0.7.5 group 4, the owner's ruling (a)): what the Conduit's filter kept, and the way back. */
+  searched: (kept: number, words: string): string =>
+    kept === 0 ? `None of your cases has “${words}” in its name.` : `${kept} ${kept === 1 ? "case has" : "cases have"} “${words}” in ${kept === 1 ? "its" : "their"} name.`,
+  showAll: "Show all your cases",
   // An empty list is said as none shown, never as "none": the route sends no dataset to a reader holding no right (ADR-099
   // Amendment 11, `services/api/datasets.py`), so the page cannot tell a case that reads none from one whose datasets are withheld.
   noDatasets: "None shown",
@@ -56,11 +87,13 @@ export const CASES_WORDS = {
   attached: "Attached to it",
   contentsTitle: "Contents",
   // The case page's parts, in order: each an address on the page (its heading's id) and the words of its link.
+  // The page is titled About this case (R54), so the section of its facts is named for what it holds.
+  facts: "Case details",
   contents: [
-    { href: "#about", text: "About this case" },
+    { href: "#about", text: "Case details" },
+    { href: "#parts", text: "What you can do in this case" },
     { href: "#brief", text: "Brief" },
     { href: "#history", text: "History" },
-    { href: "#saved-views", text: "Saved views" },
   ],
   history: "History",
   historyLede: "This page only shows the steps. It restores none.",
@@ -73,7 +106,7 @@ export const CASES_WORDS = {
   unreadableList: "Your cases could not be read just now. Nothing is shown, and nothing has changed. Try again in a few minutes.",
   unreadableCase: "This case could not be read just now. Nothing is shown, and nothing has changed. Try again in a few minutes.",
   // The case's drawing boards (slice GG4a; scenario BD): a link to the boards page, which reads the boards' own route.
-  boards: "Drawing boards in this case",
+  boards: "Whiteboards in this case",
   // The case's timeline (slice GG3c; scenario TL): a link to the timeline page, which reads the case's own counts.
   timeline: "The case's timeline",
   // The case's settings and access (slice GR1f1): a link with the case's facts, after its boards.
@@ -90,51 +123,69 @@ export const CASES_WORDS = {
   // New case (slice GR1b). The two refusals, "You cannot make cases", the banner and the data question's two choices are the owner's
   // ruled words (26 November 2026) and `spec/02`'s.
   newCase: "New case",
+  // izi 018 (p12): the analyst's own explainer, by its own heading and its own section (`explainerWords.ts`), no new help text.
+  howLink: "How cases and data work",
+  howHref: "/how-this-works#analyst",
   rightsUnread: "Whether you can make cases could not be read just now, so New case is not offered.",
+  // The review's M1 (R54): About this case reads the case's brief, which needs the right to investigate; it is offered only to a holder
+  // of the right, and a reader without it is told which right (REQ-044). Said in the list and in the case bar alike.
+  aboutNeedsRight: "About this case needs the right to investigate, which your account does not hold. Ask an administrator to give it to you.",
+  aboutUnread: "Whether you may read About this case could not be read just now, so it is not offered.",
   cannot: "You cannot make cases",
   caseName: "Case name",
   caseNameHint: `Left empty, the case is called ${UNTITLED_CASE}.`,
-  dataQuestion: "What data does this case read?",
-  makeNew: "Make a new dataset — empty, loaded in the Ingest Studio",
-  useExisting: "Use an existing dataset…",
-  newDatasetName: "Name of the new dataset",
-  newDatasetHint: "Left empty, it takes the case's name.",
-  datasetLegend: "Existing dataset",
-  datasetHint: "The case reads this dataset only; its Author can change it later.",
+  // R86 (the owner's ruling, 5 December 2026): a new case reads one existing dataset of the person's unit, and never makes one: new
+  // datasets come only through Load data.
+  dataQuestion: "Which dataset does this case read?",
+  datasetHint: "One of your unit's datasets. The case reads this dataset only; its Author can change it later.",
+  unitOf: (unit: string): string => `Unit: ${unit}`,
+  noDatasetToRead: "Your unit has no dataset yet. A data engineer loads data in Load data; then you can start a case on it.",
   domainsLegend: "Domain models",
   // Said when the form is drawn with no box ticked, and true whatever is ticked afterwards: there is no script to take it away.
   noneTicked: `With no box ticked: ${POLE_LABEL}`,
   createButton: "Create case",
   errorTitle: "There is a problem",
   errorPrefix: "Error:",
-  nameRefused: "A dataset with that name may already exist. Choose another name",
+  chooseDataset: "Choose the dataset this case reads",
   datasetRefused: "That dataset cannot be used for a new case",
+  // 0.7.5 group 2 (R97; the prototype's New case): an optional purpose and questions, written with the case.
+  purposeHeading: "Purpose (optional)",
+  purposeLede: "You can add or change these later in Case settings. Dossiers can say which question they address.",
+  purposeLabel: "What is this case for?",
+  purposeHint: `At most ${PURPOSE_MAX_CHARS.toLocaleString("en-GB")} characters.`,
+  questionsLabel: "Questions this case should answer",
+  questionsHint: `One per box, up to ${QUESTIONS_MAX}. A person marks each one answered, never a model.`,
+  questionBox: (n: number): string => `Question ${n}`,
+  addQuestion: "Add another question",
+  questionsFull: `A case can have at most ${QUESTIONS_MAX} questions.`,
+  purposeRefused: `The purpose and each question must be at most ${PURPOSE_MAX_CHARS.toLocaleString("en-GB")} characters, and a case holds at most ${QUESTIONS_MAX} questions.`,
   formUnreadable: "The new case form could not be read just now. Nothing has changed. Try again in a few minutes.",
   notMadeTitle: "The case was not made",
   // The owner's ruling: a lost or failed answer says nothing was made. The list of cases is linked under it.
   notMade: "The case could not be made just now. Nothing was made. Try again in a few minutes.",
   bannerTitle: "Success",
-  caseMade: "Case made. Its data is loaded in the Ingest Studio",
-  openStudio: "Open the Ingest Studio",
+  caseMade: "Case made.",
 } as const;
 
 /** The address of the New case form, and where it posts (one page is one row in a tree: `pages.ts`). */
 export const NEW_CASE_HREF = "/cases?new=1";
+/** Start a drawing (0.7.5 group 7; the prototype's New case, Start a drawing): the same page family, one query key more. */
+export const NEW_DRAWING_HREF = "/cases?new=1&drawing=1";
 /** The right that offers *New case*: `Right.CREATE_CASE`, which the create's route asks for. */
 export const CREATE_CASE = "create_case";
 /** The code of the create's one dataset refusal, which carries no detail (`_dataset_refused_handler`). */
 export const DATASET_REFUSED = "dataset_refused";
 /** The fields of `CreateInvestigationInput` the page sends: `createCaseBody` sends no other. */
-export const CREATE_FIELDS = ["name", "dataset_ids", "new_dataset_name", "domains"] as const;
+export const CREATE_FIELDS = ["name", "dataset_ids", "domains", "purpose", "questions"] as const;
 
 /** `Dataset` as the new case form reads it: the fields it draws (the id as a radio's value only) and those it leaves out. */
 export const NEW_CASE_CENSUS = {
-  Dataset: { drawn: ["id", "name", "kind", "members"], left: ["owning_unit", "created_at", "created_by", "egress", "layer_of", "highest_marking", "promotion_policy"] },
+  Dataset: { drawn: ["id", "name", "kind", "members", "owning_unit"], left: ["created_at", "created_by", "egress", "layer_of", "highest_marking", "promotion_policy"] },
 } as const;
 
 /** Each model the page reads: the fields it draws and the fields it leaves out (Scenario CS names the same). */
 export const CENSUS = {
-  InvestigationListing: { drawn: ["id", "name", "level", "created_at", "domains", "tab_hidden", "datasets"], left: ["created_by", "dataset_ids"] },
+  InvestigationListing: { drawn: ["id", "name", "level", "created_at", "created_by_name", "domains", "tab_hidden", "datasets"], left: ["created_by", "dataset_ids"] },
   Investigation: { drawn: ["name", "created_at", "domains"], left: ["id", "created_by", "owning_unit", "domains_chosen"] },
   CaseBrief: { drawn: ["priority", "requirements"], left: [] },
   BriefRequirement: { drawn: ["text", "status", "answered_at", "attachments"], left: ["id"] },
@@ -161,7 +212,7 @@ export const KINDS = ["trend", "pattern", "assessment", "view"] as const;
 // The labels `GET /history` can send: `history_labels.py`'s fixed labels and `Changed`, which the route sends for any stored label that is
 // not one of them. The page draws a label as sent and never in words of its own; a label outside this list is a body it does not draw
 // from (could not be read). The scenario test holds this list to that file.
-export const HISTORY_LABELS: readonly string[] = ["Seeded", "Expanded", "Showed links among the view", "Removed", "Ran a starter question", "Showed two who share contacts", "Opened from an alert", "Showed an ownership structure", "Opened an alert", "Edited the brief", "Changed"];
+export const HISTORY_LABELS: readonly string[] = ["Seeded", "Expanded", "Showed links among the view", "Removed", "Ran a starter question", "Showed two who share contacts", "Opened from an alert", "Showed an ownership structure", "Opened an alert", "Edited the brief", "Edited the purpose or questions", "Changed"];
 export const DATASET_KINDS = ["source", "composite", "analyst_layer", "drawn"] as const;
 
 type Level = (typeof LEVELS)[number];
@@ -172,6 +223,10 @@ export interface CaseRow {
   name: string;
   closed: boolean;
   level: string;
+  /** Whether the reader holds the Author level on this case (the list sends the reader's own level, never another person's). */
+  isAuthor: boolean;
+  /** The Author's display name, where the directory has one (never an account id). */
+  authorName: string | undefined;
   domains: string;
   datasets: string[];
   made: string;
@@ -239,6 +294,18 @@ const isTime = (value: unknown): value is string => isText(value) && !Number.isN
 
 /** The address of a case's page: one page with the case in its query (a page's path is a plain path: `pages.ts`). */
 export const caseHref = (id: string): string => `/cases?case=${encodeURIComponent(id)}`;
+/** Where a case is opened (the owner's ruling R54, as in 0.7.0): its graph. The case's own page, `caseHref`, is About this case. */
+export const caseGraphHref = (id: string): string => `/cases/graph?case=${encodeURIComponent(id)}`;
+
+/** The owner's R121 (6 December 2026): a case opens on its reports for a reader who may read reports but not investigate (a Reports
+ * viewer: the graph asks investigate, R103). Rights that cannot be read (`null`), or any other reader: the graph, as R54 has it. */
+export function opensOnReports(rights: ReadonlySet<string> | null | undefined): boolean {
+  return rights !== null && rights !== undefined && !rights.has("investigate") && rights.has("read_reports");
+}
+
+/** Where opening a case goes for a reader with these rights: its reports (R121), else its graph (R54). */
+export const caseOpenHref = (id: string, rights: ReadonlySet<string> | null | undefined): string =>
+  opensOnReports(rights) ? `/reports?case=${encodeURIComponent(id)}` : caseGraphHref(id);
 /** The address of a case's drawing boards (slice GG4a): the boards page, under the cases page, in the same query form. */
 export const caseBoardsHref = (id: string): string => `/cases/boards?case=${encodeURIComponent(id)}`;
 /** The address of a case's timeline (slice GG3c): the timeline page, under the cases page, in the same query form. */
@@ -255,13 +322,15 @@ export const caseConnectionsHref = (id: string): string => `/cases/connections?c
 
 /** One row of `GET /v1/investigations`, read strictly; `undefined` when it is not one. */
 function listingOf(row: unknown):
-  | { id: string; name: string; level: Level; created_at: string; domains: DomainPack[]; tab_hidden: boolean; datasets: string[] }
+  | { id: string; name: string; level: Level; created_at: string; domains: DomainPack[]; tab_hidden: boolean; datasets: string[]; authorName: string | undefined }
   | undefined {
   if (!isObject(row)) return undefined;
-  const { id, name, level, created_at, created_by, domains, tab_hidden, datasets, dataset_ids } = row;
+  const { id, name, level, created_at, created_by, created_by_name, domains, tab_hidden, datasets, dataset_ids } = row;
   if (!isText(id) || !isText(name) || !isLevel(level) || !isTime(created_at) || !isText(created_by)) return undefined;
   if (!isPacks(domains) || typeof tab_hidden !== "boolean" || !isTexts(datasets) || !isTexts(dataset_ids)) return undefined;
-  return { id, name, level, created_at, domains, tab_hidden, datasets };
+  // The Author's display name (0.7.5 group 2): a name, or null where the directory has none; anything else is not this route's answer.
+  if (created_by_name !== null && !isText(created_by_name)) return undefined;
+  return { id, name, level, created_at, domains, tab_hidden, datasets, authorName: typeof created_by_name === "string" ? created_by_name : undefined };
 }
 
 /** `GET /v1/investigations` as rows, every one in the order sent; `undefined` when it is not a list of listings. The settings page
@@ -278,17 +347,20 @@ export function listingsOf(body: unknown): NonNullable<ReturnType<typeof listing
 }
 
 /** The list page's view, or `undefined` when the body is not the route's (said as a failure). */
-export function listView(body: unknown): ListView | undefined {
+export function listView(body: unknown, rights: ReadonlySet<string> | null = null): ListView | undefined {
   const listings = listingsOf(body);
   if (listings === undefined) return undefined;
   if (listings.length === 0) return { kind: "empty" };
   return {
     kind: "table",
     rows: listings.map((row) => ({
-      href: caseHref(row.id),
+      href: caseOpenHref(row.id, rights),
+      aboutHref: caseHref(row.id),
       name: caseLabel(row),
       closed: row.tab_hidden,
       level: LEVEL_WORDS[row.level].name,
+      isAuthor: row.level === "author",
+      authorName: row.authorName,
       domains: domainLabels(row.domains),
       datasets: row.datasets,
       made: utcStampOf(row.created_at),
@@ -421,6 +493,8 @@ export const isDatasetRefusal = (body: unknown): boolean => isObject(body) && bo
 export interface DatasetOption {
   value: string;
   label: string;
+  /** The dataset's unit, said beside it (R89: every dataset shows its unit). */
+  unit: string;
 }
 
 /** One row of `GET /v1/datasets`, read strictly, as a choice; `undefined` when it is not a `Dataset`. */
@@ -430,7 +504,7 @@ function datasetOptionOf(row: unknown): DatasetOption | undefined {
   if (!isText(id) || !isText(name) || !isText(owning_unit) || !isTime(created_at) || !isText(created_by) || !isText(egress)) return undefined;
   if (!DATASET_KINDS.some((known) => known === kind) || !isTexts(members) || !isText(promotion_policy)) return undefined;
   if (!(layer_of === null || isText(layer_of)) || !(highest_marking === null || isText(highest_marking))) return undefined;
-  return { value: id, label: datasetChoiceLabel({ id, name, owning_unit, kind: kind === "composite" ? "composite" : "source", members }) };
+  return { value: id, unit: owning_unit, label: datasetChoiceLabel({ id, name, owning_unit, kind: kind === "composite" ? "composite" : "source", members }) };
 }
 
 /** `GET /v1/datasets` as choices, every one in the order sent; `undefined` when it is not a list of datasets (never none). */
@@ -448,89 +522,183 @@ export function datasetsOf(body: unknown): DatasetOption[] | undefined {
 /** What the form holds: as typed and chosen, so that a refused form is drawn again with it. */
 export interface NewCaseFields {
   name: string;
-  data: "new" | "existing";
-  newDatasetName: string;
   datasetId: string;
   domains: string[];
+  /** The optional purpose, as typed (R97). */
+  purpose: string;
+  /** The question boxes as typed, empty ones included (they keep their places when the form is drawn again). */
+  questions: string[];
+  /** "Add another question" was pressed: the form is drawn again with one more box, and nothing is sent to the Conduit. */
+  more: boolean;
 }
 
-export const BLANK_FIELDS: NewCaseFields = { name: "", data: "new", newDatasetName: "", datasetId: "", domains: [] };
+export const BLANK_FIELDS: NewCaseFields = { name: "", datasetId: "", domains: [], purpose: "", questions: [], more: false };
 
 const typed = (value: unknown): string => (isText(value) ? value : "");
 
-/** The posted form's fields; `undefined` when it chooses neither new nor existing data, which no post of the page's form can. */
+/** The posted form's fields; `undefined` when the dataset comes in a shape no post of the page's form sends (sent twice). */
 export function newCaseFields(posted: unknown): NewCaseFields | undefined {
   if (!isObject(posted)) return undefined;
-  const data = posted["data"];
-  if (data !== "new" && data !== "existing") return undefined;
+  const chosen = posted["dataset_id"];
+  if (chosen !== undefined && !isText(chosen)) return undefined;
   const domains = posted["domains"];
+  const asked = posted["questions"];
   return {
+    purpose: typed(posted["purpose"]),
+    questions: isText(asked) ? [asked] : isTexts(asked) ? asked : [],
+    more: posted["add_question"] !== undefined,
     name: typed(posted["name"]),
-    data,
-    newDatasetName: typed(posted["new_dataset_name"]),
-    datasetId: typed(posted["dataset_id"]),
+    datasetId: typed(chosen),
     // A box ticked once arrives as a text, several as a list. What was ticked is sent as it came: the route refuses what is no pack.
     domains: isText(domains) ? [domains] : isTexts(domains) ? domains : [],
   };
 }
 
 /**
- * The body of `POST /v1/investigations`, from the form's fields: the case's name (left empty, the route's own default), exactly one of
- * `dataset_ids` and `new_dataset_name` by the choice made (the other choice's field is not read), a new dataset's empty name taking the
- * case's, and the packs as ticked, an empty list included (a list, empty included, is a choice). An existing dataset asked for with none
- * chosen sends an empty list, which the route refuses after it has judged the right.
+ * The body of `POST /v1/investigations`, from the form's fields: the case's name (left empty, the route's own default), the one dataset
+ * chosen (`dataset_ids`; R86: never a new one), and the packs as ticked, an empty list included (a list, empty included, is a choice).
  */
 export function createCaseBody(fields: NewCaseFields): Record<string, unknown> {
-  const name = fields.name.trim() || UNTITLED_CASE;
-  const reads =
-    fields.data === "existing"
-      ? { dataset_ids: fields.datasetId === "" ? [] : [fields.datasetId] }
-      : { new_dataset_name: fields.newDatasetName.trim() || name };
-  return { name, ...reads, domains: fields.domains };
+  // R97: the purpose and the questions are optional and sent only when written; an empty box is no question, and the route refuses an
+  // empty one, so none is sent.
+  const questions: string[] = [];
+  for (const box of fields.questions) if (box.trim() !== "") questions.push(box.trim());
+  const purpose = fields.purpose.trim();
+  return {
+    name: fields.name.trim() || UNTITLED_CASE,
+    dataset_ids: [fields.datasetId],
+    domains: fields.domains,
+    ...(purpose === "" ? {} : { purpose }),
+    ...(questions.length === 0 ? {} : { questions }),
+  };
 }
+
+/** Whether a 422's or a 409's body is a refusal of the purpose or the questions, as against the dataset's or the body's. */
+export const isPurposeRefusal = (body: unknown): boolean => isObject(body) && PURPOSE_REFUSALS.some((code) => code === body["error"]);
 
 export interface Choice {
   htmlId: string;
   value: string;
   label: string;
   checked: boolean;
+  /** Said beside a dataset's radio, as its hint: its unit. */
+  hint?: string;
 }
 
 export interface NewCaseView {
   kind: "new";
   action: string;
   name: string;
-  existing: boolean;
-  newDatasetName: string;
   datasets: Choice[];
   packs: Choice[];
   noneTicked: boolean;
-  /** The route's dataset refusal, said by which data choice the page sent: against the new dataset's name, or against the choice. */
-  error: { against: "name" | "choice"; says: string; href: string } | undefined;
+  /** No dataset chosen (said by the page, nothing sent) or the route's dataset refusal, said against the choice. */
+  error: { says: string; href: string } | undefined;
+  /** The purpose as typed, and the question boxes (at least two; one more after "Add another question"; at most twenty). */
+  purpose: string;
+  questions: { htmlId: string; label: string; value: string }[];
+  /** Whether another box may be added (fewer than twenty). */
+  mayAddQuestion: boolean;
+  /** The route's refusal of the purpose or a question, said once in the page's words. */
+  purposeError: { says: string; href: string } | undefined;
 }
 
-/** The New case form: blank, or drawn again with the person's words after the route refused the dataset (`refused`). */
-export function newCaseView(offered: DatasetOption[], fields: NewCaseFields, refused: boolean): NewCaseView {
+/** The New case form: blank, or drawn again with the person's words after no dataset was chosen (`problem` "none") or the route refused the
+ * one chosen ("refused"). With no dataset to offer it has no radios and no button (the template says why). */
+export function newCaseView(offered: DatasetOption[], fields: NewCaseFields, problem: "none" | "refused" | "purpose" | undefined): NewCaseView {
   // A radio's id is its place in the list, never the dataset's id: an id is on the page in a radio's value alone.
-  const datasets = offered.map((option, index) => ({ ...option, htmlId: `dataset-${index + 1}`, checked: option.value === fields.datasetId }));
+  const datasets = offered.map((option, index) => ({
+    htmlId: `dataset-${index + 1}`,
+    value: option.value,
+    label: option.label,
+    hint: CASES_WORDS.unitOf(option.unit),
+    checked: option.value === fields.datasetId,
+  }));
   const packs = DOMAIN_PACKS.map((pack) => ({ htmlId: `domains-${pack.name}`, value: pack.name, label: pack.label, checked: fields.domains.includes(pack.name) }));
-  const existing = fields.data === "existing";
-  const choiceHref = datasets.length > 0 ? "#dataset-1" : "#data-new";
-  const error = !refused
-    ? undefined
-    : existing
-      ? { against: "choice" as const, says: CASES_WORDS.datasetRefused, href: choiceHref }
-      : { against: "name" as const, says: CASES_WORDS.nameRefused, href: "#new-dataset-name" };
+  const says = problem === "none" ? CASES_WORDS.chooseDataset : problem === "refused" ? CASES_WORDS.datasetRefused : undefined;
   return {
     kind: "new",
     action: NEW_CASE_HREF,
     name: fields.name,
-    // With no dataset to offer, only a new one is offered, and it is the one checked.
-    existing: existing && datasets.length > 0,
-    newDatasetName: fields.newDatasetName,
     datasets,
     packs,
     noneTicked: !packs.some((pack) => pack.checked),
-    error,
+    error: says === undefined ? undefined : { says, href: "#dataset-1" },
+    purpose: fields.purpose,
+    questions: Array.from({ length: Math.min(QUESTIONS_MAX, Math.max(2, fields.questions.length + (fields.more ? 1 : 0))) }, (_, i) => ({
+      htmlId: `question-${i + 1}`,
+      label: CASES_WORDS.questionBox(i + 1),
+      value: fields.questions[i] ?? "",
+    })),
+    mayAddQuestion: Math.max(2, fields.questions.length + (fields.more ? 1 : 0)) < QUESTIONS_MAX,
+    purposeError: problem === "purpose" ? { says: CASES_WORDS.purposeRefused, href: "#purpose" } : undefined,
   };
+}
+
+// ------------------------------------------------------------------------------------------------ Start a drawing (0.7.5 group 7)
+
+/** The words of Start a drawing (R87: no drawn datasets: it makes a case on a chosen dataset, with the person as its Author, and that case's board). */
+export const DRAWING_WORDS = {
+  title: "Start a drawing",
+  pagerNew: "New case",
+  pagerLabel: "New case or drawing",
+  lede: "Sketch people, places and links freely, then turn any of them into case data. A drawing always belongs to a case, so it needs a dataset.",
+  label: "What are you drawing?",
+  hint: "It names the case, as “Drawing: …”, and its board.",
+  datasetLegend: "Which dataset is this about?",
+  datasetHint: "One of your unit's datasets. The drawing's case reads this dataset only.",
+  button: "Start drawing",
+  titleError: "Enter what you are drawing",
+  tooLong: "Say what you are drawing in fewer words",
+  caseName: (title: string): string => "Drawing: " + title,
+} as const;
+
+/** A name the case's route accepts holds 200 characters at most; the prefix is part of it. */
+export const DRAWING_TITLE_MAX = 180;
+
+export interface NewDrawingFields {
+  title: string;
+  datasetId: string;
+}
+export const BLANK_DRAWING: NewDrawingFields = { title: "", datasetId: "" };
+
+/** The posted form: its two fields and the token only; `undefined` for any other shape (nothing is sent). */
+export function newDrawingFields(posted: unknown): NewDrawingFields | undefined {
+  if (!isObject(posted)) return undefined;
+  for (const key of Object.keys(posted)) if (key !== "_csrf" && key !== "title" && key !== "dataset_id") return undefined;
+  const title = posted["title"];
+  const chosen = posted["dataset_id"];
+  if ((title !== undefined && !isText(title)) || (chosen !== undefined && !isText(chosen))) return undefined;
+  return { title: typed(title), datasetId: typed(chosen) };
+}
+
+/** The body of `POST /v1/investigations` for a drawing: the case is called by what is drawn, reads the one dataset, and no domain pack. */
+export function drawingCaseBody(fields: NewDrawingFields): Record<string, unknown> {
+  return { name: DRAWING_WORDS.caseName(fields.title.trim()), dataset_ids: [fields.datasetId], domains: [] };
+}
+
+export interface NewDrawingView {
+  kind: "new-drawing";
+  action: string;
+  title: string;
+  datasets: Choice[];
+  /** The problem, said against its field and in the error summary. */
+  error: { field: "title" | "dataset"; says: string; href: string } | undefined;
+}
+
+export function newDrawingView(offered: DatasetOption[], fields: NewDrawingFields, problem: "title" | "none" | "refused" | "long" | undefined): NewDrawingView {
+  const datasets = offered.map((option, index) => ({
+    htmlId: "dataset-" + String(index + 1),
+    value: option.value,
+    label: option.label,
+    hint: CASES_WORDS.unitOf(option.unit),
+    checked: option.value === fields.datasetId,
+  }));
+  const error =
+    problem === "title" ? { field: "title" as const, says: DRAWING_WORDS.titleError, href: "#drawing-title" }
+    : problem === "long" ? { field: "title" as const, says: DRAWING_WORDS.tooLong, href: "#drawing-title" }
+    : problem === "none" ? { field: "dataset" as const, says: CASES_WORDS.chooseDataset, href: "#dataset" }
+    : problem === "refused" ? { field: "dataset" as const, says: CASES_WORDS.datasetRefused, href: "#dataset" }
+    : undefined;
+  return { kind: "new-drawing", action: NEW_DRAWING_HREF, title: fields.title, datasets, error };
 }

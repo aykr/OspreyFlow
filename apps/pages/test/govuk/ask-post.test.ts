@@ -48,6 +48,7 @@ import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { askConduit, askWorld } from "./askConduit.js";
 import type { AskConduit, AskConduitOptions, World } from "./askConduit.js";
+import { withoutCaseBar } from "../support/caseBar.js";
 
 // The compiled service is checked against `server/types/glassShared.d.ts`: this holds the two declarations the ask added to the package's
 // own, so that a shape the package changes and the stub still has as it was fails `npm run typecheck`.
@@ -84,7 +85,7 @@ const W = {
   pending: "proposed by the model, not yet reviewed",
   proposed: "Proposed by the model",
   willRead: "Will read: 2 matches found in the case: 1 document whole and 1 other record",
-  answeredBy: "Will be answered by This deployment's own model (qwen2.5-case-test)",
+  answeredBy: "Will be answered by This deployment's own model (granite4-case-test)",
   unusable: "Anthropic: This case holds material that may not leave this deployment.",
   signIn: /sign in again/i,
 };
@@ -149,7 +150,8 @@ const posts = (c: AskConduit): Call[] =>
 
 // ------------------------------------------------------------------------------------------------ reading a page
 
-const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
+// The case bar is the frame's, as the sign-out is (0.7.5 batch 8): this page's own checks are of its own content.
+const strip = (html: string): string => withoutCaseBar(html).replace(/<!--[\s\S]*?-->/g, "");
 const attr = (tag: string, name: string): string | undefined => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 const unescape = (s: string): string => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
 const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(strip(html))?.[1] ?? "";
@@ -173,7 +175,10 @@ function focusable(html: string): Stop[] {
     if (tag === "a" && attr(attrs, "href") === undefined) continue;
     if (attr(attrs, "tabindex") === "-1" || /\sdisabled\b/.test(attrs)) continue;
     const href = attr(attrs, "href");
-    stops.push({ tag, href: href === undefined ? undefined : unescape(href), text: tag === "textarea" ? `textarea:${attr(attrs, "name") ?? ""}` : unescape(textOf(m[3] ?? "")).replace(/\s+:/g, ":") });
+    // As a screen reader names it: its own label first (0.7.5 slice A1: the pack's button takes its words as text, so a control's
+    // question is in its `aria-label`, where a visually hidden part of its words was before).
+    const named = attr(attrs, "aria-label");
+    stops.push({ tag, href: href === undefined ? undefined : unescape(href), text: tag === "textarea" ? `textarea:${attr(attrs, "name") ?? ""}` : unescape(named ?? textOf(m[3] ?? "")).replace(/\s+:/g, ":") });
   }
   return stops;
 }
@@ -194,14 +199,17 @@ function formProblems(html: string, offered: boolean): string[] {
   // No address of its own: it posts to the page's own (the case's id is said once, in the link back: AC12).
   if (attr(attrs as string, "action") !== undefined) found.push(`the form posts to ${attr(attrs as string, "action") ?? ""}, not the page's own address`);
   if (!new RegExp(`<input type="hidden" name="_csrf" value="[^"]+">`).test(body as string)) found.push("the form has no anti-forgery token");
-  if (!/<label\b[^>]*\sfor="question"[^>]*>Your question<\/label>/.test(body as string)) found.push("the question's field has no label");
+  // The pack's components (0.7.5 slice A1) pad a label's and a button's words with white space, and write a button's attributes in
+  // their own order.
+  if (!/<label\b[^>]*\sfor="question"[^>]*>\s*Your question\s*<\/label>/.test(body as string)) found.push("the question's field has no label");
   if (!/<textarea\b[^>]*\sid="question"[^>]*\sname="question"/.test(body as string)) found.push("the form has no question field");
   for (const [value, words] of [["check", W.check], ["ask", W.ask]] as const) {
-    if (!new RegExp(`<button type="submit" class="[^"]*" name="action" value="${value}">${words}</button>`).test(body as string)) found.push(`the form has no ${words} button`);
+    if (!new RegExp(`<button\\b(?=[^>]*\\stype="submit")(?=[^>]*\\sname="action")(?=[^>]*\\svalue="${value}")[^>]*>\\s*${words}\\s*</button>`).test(body as string)) found.push(`the form has no ${words} button`);
   }
   const text = unescape(textOf(body as string));
   if (!text.includes(W.wait)) found.push("the form does not say the model may take 15 minutes, nor to press Ask once");
-  if (!text.includes(W.about)) found.push("the form does not say it reads the whole case");
+  // What the question is asked about is the help beside the form, not the form's own words (0.7.5 slice A1, REQ-034).
+  if (!mainText(html).includes(W.about)) found.push("the page does not say the question reads the whole case");
   if (/<script\b(?![^>]*type="application\/json")/.test(page) || /\son[a-z]+\s*=/i.test(page) || /\sstyle\s*=/i.test(page)) found.push("the page needs a script or an inline style");
   return found;
 }
@@ -210,8 +218,12 @@ function formProblems(html: string, offered: boolean): string[] {
 // The world's one pending proposal carries its two review buttons (slice GA1c), before the question's form.
 // Then each answer's actions that stands for items (slice GA1e): *Show all on graph*, the view's name and *Save as a view*. A pin added
 // to, not rewritten (the owner's rule 5 widening).
-const ACTIONS = (question: string): string[] => [`Show all on graph for “${question}”`, "", `Save as a view for “${question}”`];
-const EDITOR_STOPS = ["#main", ...GLASS_PLACE_HREFS, "Sign out", "/account", "Accept as inferred Person · MERCER, Dana · 82%", "Reject Person · MERCER, Dana · 82%", ...ACTIONS("Who is Vance linked to?"), ...ACTIONS("Where is the Kestrel mentioned?"), "textarea:question", W.check, W.ask, `/cases?case=${CASE}`, "/", ...FOOTER_HREFS];
+// 0.7.5 slice A1: the view's name is named for a screen reader by its question too (the pack's field, its `aria-label`).
+// FC1 (C-0154, Q1 (a)): *Show all on graph* alone; *Save as a view* is the cap page's.
+const ACTIONS = (question: string): string[] => [`Show all on graph for “${question}”`];
+// 0.7.5 slice A3 (REQ-004): each answer's marker that acts is a link, before its answer's actions.
+const MARKER = (answer: string, code: string): string => `/cases/ask?case=${CASE}&answer=${answer}&marker=${code}#marker`;
+const EDITOR_STOPS = ["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", "Accept as inferred Person · MERCER, Dana · 82%", "Reject Person · MERCER, Dana · 82%", MARKER("q-graph-in", "g1"), ...ACTIONS("Who is Vance linked to?"), MARKER("q-case", "s1"), ...ACTIONS("Where is the Kestrel mentioned?"), "textarea:question", W.check, W.ask, `/cases?case=${CASE}`, "/", ...FOOTER_HREFS];
 const stopProblems = (html: string): string[] => {
   const made = focusable(html).map((s) => s.href ?? s.text);
   return JSON.stringify(made) === JSON.stringify(EDITOR_STOPS) ? [] : [`the page's stops are ${JSON.stringify(made)}, not ${JSON.stringify(EDITOR_STOPS)}`];
@@ -583,7 +595,8 @@ describe("asking a question on a case's GOV.UK Ask & Chat page, scripts off (sce
     const checked = await postAs(w, { question: QUESTION, action: "check" });
     expect(stopProblems(checked.text)).toEqual([]);
     // The plants: a button out of the tab order, a script, a form that posts elsewhere.
-    expect(stopProblems(planted(page.text, 'value="check">', 'value="check" tabindex="-1">'))).not.toEqual([]);
+    // The plant in the pack's button's own shape (0.7.5 slice A1: its value is followed by its class).
+    expect(stopProblems(planted(page.text, 'value="check"', 'value="check" tabindex="-1"'))).not.toEqual([]);
     expect(formProblems(planted(page.text, "</main>", '<script src="/x.js"></script></main>'), true)).not.toEqual([]);
     expect(formProblems(planted(page.text, '<form method="post" novalidate>\n', '<form method="post" action="/elsewhere" novalidate>\n'), true)).not.toEqual([]);
   });

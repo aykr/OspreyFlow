@@ -2,6 +2,7 @@
 // GOV.UK tree over the golden Conduit (`../support/goldenConduit.ts`), the data feeds route's and the rights route's own answers for
 // the official editor, and the tab order the two specs walk.
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
+import { reportTabStops } from "../support/placeTree.js";
 import { generateSecret } from "../support/secret.js";
 import { goldenConduit } from "../support/goldenConduit.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
@@ -12,9 +13,12 @@ import type { Assets } from "./helpServer.js";
 export const FEEDS_CASE = "case-wing";
 
 // GR6a1's Published place comes before Data feeds once its page is served (the REP1 review: the two streams met).
-/** The page's own stops, in its own order: the skip link, the layout's sign-out, the Reports places but the one shown, the way back. */
+/** The page's own stops, in its own order: the skip link, the layout's sign-out, Rules and alerts' tree (batch 9; Data feeds current, the
+ * Reports leaves the reader's rights hold), the way back. */
 /** With the frame's stops (FRM1): the reader's place (HM2), the account link (SI1) and the footer. */
-export const FEEDS_TAB_ORDER = ["a: Skip to main content", "a: The Glass", "button: Sign out", "a: Your account", "a: Figures", "a: Published", "a: Back to Home", ...FOOTER_TAB_STOPS];
+/** Each feed with counts has a "full count" fold (hand-off 030): one stop each, before the way back. */
+export const FULL_COUNT_STOPS = ["summary: The full count", "summary: The full count"];
+export const FEEDS_TAB_ORDER = ["a: Skip to main content", "a: Home", "a: Analyse networks", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out", "a: Analyse networks", ...reportTabStops(FEEDS_CASE, "feeds", ["canvas", "published", "dashboards"]), "div: Data feeds table", ...FULL_COUNT_STOPS, "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 const READERS = ["secret-editor", "official-viewer", "colleague", "no-right", "outsider", "analyst", "data-engineer"];
 

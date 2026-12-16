@@ -3,8 +3,12 @@
 // (`panelFrameStore.ts`); the clicks, the keys and the data attributes are `attachPanelFrame`'s. What is left, and is here:
 //
 //   the controls      the server writes none (with scripts off a page has no control), so they are made here, from the
-//                     markup's words and the tree's classes, before the attach draws on them. *Arrange* is a native
-//                     `details`, which opens and closes with no listener of ours.
+//                     markup's words and the tree's classes, before the attach draws on them. *Arrange the column* is one
+//                     native `details` at the column's top (0.7.5 P5, the owner's 7c), which opens and closes with no listener
+//                     of ours and holds each panel's *Move up* and *Move down*.
+//   the panels drawn  a page may draw fewer than the four panels the workspace orders (the live graph draws two). The store's
+//                     order is of all four, so a move of the one beside a panel not drawn would change nothing seen: the panels
+//                     not drawn are kept last in the order, so the drawn ones are always each other's neighbours.
 //   what is shown     which of Hide, Show, Full width and Normal width, which of the timeline's two, and which sashes.
 //                     When the control that was just pressed goes, focus goes to the one that undoes it: after the column's
 //                     *Hide* that is *Show*, or *Details* where the closed column is not drawn.
@@ -16,10 +20,12 @@
 //
 // A page with no `[data-panel-frame]` gets nothing: no store is made, so this browser's storage is not even read, and the
 // module may be loaded on every page of a family. It reads and writes this browser's storage only and makes no request.
+import { focusUndo, makeSideColumnBar } from "./side-column-bar.js";
 import {
   attachPanelFrame,
   containInnerScroll,
   createPanelFrameStore,
+  SIDE_PANEL_IDS,
   setFrameSize,
   shownSize,
   type PanelFrameRoot,
@@ -43,8 +49,6 @@ const COUNTERPART: Record<string, string> = {
 };
 
 const find = (within: Element, selector: string): HTMLElement | null => within.querySelector<HTMLElement>(selector);
-/** Whether the page draws a control now. One in a box the stylesheet does not draw takes no focus. */
-const drawn = (control: HTMLElement | null): boolean => (control?.getClientRects().length ?? 0) > 0;
 const slotsOf = (side: Element): HTMLElement[] => Array.from(side.querySelectorAll<HTMLElement>(":scope > [data-panel-slot]"));
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, attributes: Record<string, string>, text = ""): HTMLElementTagNameMap[K] {
@@ -90,7 +94,7 @@ function chevron(): SVGElement {
   return mark;
 }
 
-/** One panel's header: its name folds it, *Arrange* holds *Move up* and *Move down*, and its sash stands below it. */
+/** One panel's header: its name folds it, and its sash stands below it. Its moves are the column's one *Arrange* control's. */
 function addPanelControls(root: Element, slot: HTMLElement): void {
   const id = slot.getAttribute("data-panel-slot") ?? "";
   const header = find(slot, ":scope > [data-panel-header]");
@@ -106,34 +110,86 @@ function addPanelControls(root: Element, slot: HTMLElement): void {
     fold.prepend(chevron());
     title.replaceChildren(fold);
   }
-  const label = header.getAttribute("data-label-arrange") ?? "";
-  const menu = element("details", { class: "panel-frames__arrange" });
+  slot.append(sash(header, "panel-height", "horizontal", { "data-panel": id }));
+}
+
+/**
+ * The column's one *Arrange* control (0.7.5 P5): a native `details` whose summary is the control, holding every panel's *Move up* and
+ * *Move down*, each worded by its panel's header (`data-name-up`, `data-name-down`), which a button shows in full because the menu
+ * holds more than one panel's.
+ */
+function arrangeMenu(root: Element, side: HTMLElement): HTMLElement {
+  const label = side.getAttribute("data-label-arrange") ?? "";
+  // `data-column-control`: the menu stands in the first panel's heading (N1) but is the column's, so the header's Alt+Arrow keys leave it alone.
+  const menu = element("details", { class: "panel-frames__arrange", "data-column-control": "arrange" });
   const summary = element(
     "summary",
-    { class: root.getAttribute("data-button-class") ?? "", "aria-label": header.getAttribute("data-name-arrange") ?? label },
+    { class: root.getAttribute("data-button-class") ?? "", ...(side.getAttribute("data-name-arrange") === label ? {} : { "aria-label": side.getAttribute("data-name-arrange") ?? label }) },
     label,
   );
   const moves = element("div", { class: "panel-frames__moves" });
-  moves.append(
-    button(root, header, "up", { "data-action": "move-side-panel-up", "data-panel": id }),
-    button(root, header, "down", { "data-action": "move-side-panel-down", "data-panel": id }),
-  );
+  for (const slot of slotsOf(side)) {
+    const id = slot.getAttribute("data-panel-slot") ?? "";
+    const header = find(slot, ":scope > [data-panel-header]");
+    if (!header) continue;
+    for (const [key, action] of [["up", "move-side-panel-up"], ["down", "move-side-panel-down"]] as const) {
+      const name = header.getAttribute(`data-name-${key}`) ?? header.getAttribute(`data-label-${key}`) ?? "";
+      moves.append(element("button", { type: "button", class: root.getAttribute("data-button-class") ?? "", "data-action": action, "data-panel": id }, name));
+    }
+  }
   menu.append(summary, moves);
-  header.append(menu);
-  slot.append(sash(header, "panel-height", "horizontal", { "data-panel": id }));
+  return menu;
+}
+
+/** The panels this page draws, as the store names them. */
+function drawnIds(side: Element): SidePanelId[] {
+  return slotsOf(side).map((slot) => slot.getAttribute("data-panel-slot") as SidePanelId);
+}
+
+/** Keeps the panels this page does not draw last in the store's order, so the drawn panels are each other's neighbours. */
+function keepUndrawnLast(side: Element, store: ReturnType<typeof createPanelFrameStore>, busy: { on: boolean }): void {
+  if (busy.on) return;
+  const drawn = drawnIds(side);
+  if (drawn.length === 0 || drawn.length === SIDE_PANEL_IDS.length) return;
+  busy.on = true;
+  try {
+    for (const id of SIDE_PANEL_IDS) {
+      if (drawn.includes(id)) continue;
+      const last = store.getState().order.at(-1);
+      if (last !== undefined && last !== id) store.actions.dropSidePanelOn(id, last);
+    }
+  } finally {
+    busy.on = false;
+  }
 }
 
 function addControls(root: Element): void {
   const side = find(root, SIDE);
   if (side) {
     const controls = find(side, '[data-panel-controls="side"]');
-    controls?.append(
-      button(root, side, "full", { "data-action": "open-side-panel-full-width" }),
-      button(root, side, "normal", { "data-action": "return-side-panel-to-normal-width" }),
-      button(root, side, "hide", { "data-action": "hide-side-panel", "aria-expanded": "true" }),
-      button(root, side, "show", { "data-action": "show-side-panel", "aria-expanded": "false" }),
-    );
+    // 0.7.5 N2: one row, made by the code the case map's side column shares (`side-column-bar.ts`): the column's title, the width as one
+    // segmented control, then Hide; Show stands apart, where the column was. ADR-082 Amendment 1: Narrow, where the frame names it
+    // (`data-label-narrow`), a toggle beside Full width.
+    const word = (key: string): { label: string; name: string } => {
+      const label = side.getAttribute(`data-label-${key}`) ?? "";
+      return { label, name: side.getAttribute(`data-name-${key}`) ?? label };
+    };
+    const made = makeSideColumnBar({
+      title: side.getAttribute("data-label-title") ?? "",
+      segmentsName: side.getAttribute("data-name-width") ?? "",
+      buttonClass: root.getAttribute("data-button-class") ?? "",
+      segments: [
+        ...(side.hasAttribute("data-label-narrow") ? [{ action: "toggle-narrow", toggle: true, ...word("narrow") }] : []),
+        { action: "open-side-panel-full-width", ...word("full") },
+        { action: "return-side-panel-to-normal-width", ...word("normal") },
+      ],
+      hide: { action: "hide-side-panel", ...word("hide") },
+      show: { action: "show-side-panel", ...word("show") },
+    });
+    controls?.append(made.bar, made.show);
     for (const slot of slotsOf(side)) addPanelControls(root, slot);
+    // 0.7.5 N1: Arrange is a small link on the first panel's heading (drawSide keeps it on whichever panel is first).
+    side.append(arrangeMenu(root, side));
     // On the column's left edge, and before its buttons in the tab order.
     side.prepend(sash(side, "side-width", "vertical"));
   }
@@ -167,12 +223,29 @@ function measure(slot: HTMLElement, state: PanelFrameState): void {
   if (now !== undefined) handle.setAttribute("aria-valuenow", String(Math.round(now)));
 }
 
+/**
+ * 0.7.5 N1: the column's one Arrange stands on the first panel's heading, at its right, wherever the moves put that panel. A move made
+ * from inside it carries the focus with it: the control that was pressed is focused again once the details has been set in its new place.
+ */
+function placeArrange(side: HTMLElement): void {
+  const menu = find(side, ":scope > .panel-frames__arrange") ?? find(side, ".panel-frames__arrange");
+  const header = find(side, ":scope > [data-panel-slot] > [data-panel-header]");
+  if (!menu || !header || menu.parentElement === header) return;
+  const held = document.activeElement as HTMLElement | null;
+  header.append(menu);
+  if (held && menu.contains(held)) held.focus();
+}
+
 function drawSide(root: Element, side: HTMLElement, state: PanelFrameState): void {
   const mode = state.sideMode;
   shows(side, "open-side-panel-full-width", mode === "normal");
+  shows(side, "toggle-narrow", mode === "normal");
   shows(side, "return-side-panel-to-normal-width", mode === "full");
   shows(side, "hide-side-panel", mode !== "collapsed");
   shows(side, "show-side-panel", mode === "collapsed");
+  // The row goes with the column: closed, the strip holds Show alone.
+  const row = find(side, ".side-column-bar");
+  if (row) row.hidden = mode === "collapsed";
   const edge = find(side, ':scope > [data-sash="side-width"]');
   if (edge) edge.hidden = mode !== "normal";
   // At the full width the column lies over the whole work area: what is under it takes no focus (WCAG 2.4.11).
@@ -196,6 +269,13 @@ function drawSide(root: Element, side: HTMLElement, state: PanelFrameState): voi
     if (height === null) slot.removeAttribute("data-panel-height");
     else slot.setAttribute("data-panel-height", String(height));
   }
+  placeArrange(side);
+  // The moves of the drawn panels: the first cannot go up, the last cannot go down (the attach's own reading is of all four panels).
+  for (const [index, slot] of slots.entries()) {
+    const id = slot.getAttribute("data-panel-slot");
+    side.querySelector(`[data-action="move-side-panel-up"][data-panel="${id}"]`)?.setAttribute("aria-disabled", String(index === 0));
+    side.querySelector(`[data-action="move-side-panel-down"][data-panel="${id}"]`)?.setAttribute("aria-disabled", String(index === slots.length - 1));
+  }
   // Measured once every size is in place.
   for (const slot of slots) measure(slot, state);
 }
@@ -216,11 +296,49 @@ function draw(root: HTMLElement, state: PanelFrameState): void {
   if (focused && focused.hidden && root.contains(focused)) {
     const other = COUNTERPART[focused.getAttribute("data-action") ?? ""];
     if (other) {
-      const next = find(root, `[data-action="${other}"]`);
       // Below 1200px a closed column on a page with *Details* is not drawn, nor its *Show*: *Details* undoes *Hide* there.
-      (drawn(next) ? next : find(root, '[data-action="toggle-details"]'))?.focus();
+      focusUndo(focused, find(root, `[data-action="${other}"]`), find(root, '[data-action="toggle-details"]'));
     }
   }
+}
+
+/**
+ * PV-ASK (the owner, 6 December): a panel the page's address asked for (the server marks it `data-open-asked`: Ask beside the graph on
+ * `&ask=open`) is shown on load: the side column if hidden, its slot if folded, then focus on what it marks `autofocus` (the question),
+ * which the browser could not focus while the column was hidden. Once, on load; the reader's own hide and folds otherwise stand.
+ */
+function openAsked(root: HTMLElement, store: ReturnType<typeof createPanelFrameStore>): void {
+  // FC2: more than one may be asked for (Ask, and the Analyse panel on `&analyse=…`): each is unfolded, and focus goes to the first's.
+  const side = root.querySelector(SIDE);
+  const asked = Array.from(root.querySelectorAll<HTMLElement>("[data-open-asked]")).filter((el) => side?.contains(el));
+  if (asked.length === 0) return;
+  if (store.getState().sideMode === "collapsed") store.actions.showSidePanel();
+  for (const panel of asked) {
+    const id = panel.closest("[data-panel-slot]")?.getAttribute("data-panel-slot") as SidePanelId | null;
+    if (id && store.getState().folded.includes(id)) store.actions.toggleFold(id);
+  }
+  // F10 (the owner's R208): a panel asked for with nothing marked `autofocus` (Analyse on `&analyse=…`) is landed on by its heading,
+  // its own fold control, scrolled into view, so the page opens on the panel the address names and not as the plain graph.
+  const marked = asked.map((panel) => panel.querySelector<HTMLElement>("[autofocus]")).find((el) => el !== null);
+  if (marked) {
+    marked.focus();
+    return;
+  }
+  const title = asked[0]?.closest("[data-panel-slot]")?.querySelector<HTMLElement>(".panel-frames__title");
+  if (!title) return;
+  const land = (): void => {
+    // F10 (review): only while focus is still on nothing. A reader who has pressed Tab before the load is not pulled back to the panel.
+    const held = document.activeElement;
+    if (held !== null && held !== document.body && held !== document.documentElement) return;
+    // The heading's own control (the frame draws a panel's name as its fold button), else the heading itself.
+    const target = title.querySelector<HTMLElement>("button") ?? title;
+    if (target === title) title.setAttribute("tabindex", "-1");
+    target.focus();
+    target.scrollIntoView({ block: "nearest" });
+  };
+  // After the page has loaded: the browser's own scroll to the address's `#analyse` comes then, and takes focus from what was focused.
+  if (document.readyState === "complete") requestAnimationFrame(land);
+  else window.addEventListener("load", () => requestAnimationFrame(land), { once: true });
 }
 
 function mount(): void {
@@ -234,10 +352,18 @@ function mount(): void {
   const store = createPanelFrameStore();
   for (const root of Array.from(roots)) {
     addControls(root);
+    const busy = { on: false };
+    const sideNow = find(root, SIDE);
+    if (sideNow) keepUndrawnLast(sideNow, store, busy);
     attachPanelFrame(root as unknown as PanelFrameRoot, store);
-    // After the attach's own listener, so each draw here is on the attributes and the order it has just written.
-    store.subscribe((state) => draw(root, state));
+    // After the attach's own listener, so each draw here is on the attributes and the order it has just written. A move that swapped a
+    // drawn panel with one not drawn (Alt+Arrow on a header) is put right first, so the next draw is of the drawn panels' order alone.
+    store.subscribe(() => {
+      if (sideNow) keepUndrawnLast(sideNow, store, busy);
+      if (!busy.on) draw(root, store.getState());
+    });
     draw(root, store.getState());
+    openAsked(root, store);
     containInnerScroll(root);
     // A panel's height may have changed with no change of the store's (a window made narrower): measured again as a sash
     // takes focus, before any key reaches it.

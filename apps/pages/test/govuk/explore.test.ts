@@ -25,7 +25,7 @@
  *  - each check above shown red against the real page with one thing changed                                               -> EX21
  *  - a field neither drawn nor named as left out, a left-out field that changes the page                                    -> EX22
  */
-import { FRAME_READS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
 import { GLASS_PLACE_STOPS } from "../support/frameRead.js";
 import { readFileSync } from "node:fs";
@@ -34,10 +34,12 @@ import { fileURLToPath } from "node:url";
 
 import type * as Real from "@ospreyflow/glass-shared";
 import { afterEach, describe, expect, it } from "vitest";
+import { casePartLinks } from "../../server/views/casePartsWords.js";
 
 import { PAGES } from "../../server/pageList.js";
 import { caseView } from "../../server/views/casesWords.js";
 import { CENSUS, REQUIRED } from "../../server/views/exploreWords.js";
+import { NOT_FOUND } from "../../server/views/notFoundWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { sharedPackageEntries } from "../../scripts/sharedEntries.mjs";
@@ -46,6 +48,7 @@ import { wireNode } from "./exploreConduit.js";
 import type { Canned, ExploreConduitOptions } from "./exploreConduit.js";
 import { CASE, CLEARANCE, GROUPS_ANSWER, NOWHERE, UNIT, calls, depotCase, getAs, routeCase, stopAll, world } from "./exploreWorld.js";
 import type { World, WorldOptions } from "./exploreWorld.js";
+import { checkPage } from "../kit/pageRules.js";
 import {
   closedAddress,
   focusable,
@@ -94,7 +97,9 @@ const READS = (caseId: string, o: { top?: number; type?: string; typeOffset?: nu
   `GET ${ex(caseId, "busiest-days")}?limit=10&offset=${o.days ?? 0}`,
   `GET ${ex(caseId, "groups")}`,
   `GET ${ex(caseId, "whats-new")}`,
-  ...FRAME_READS,
+  // Batch 2 (REQ-035): the starter questions, Where to start's own block.
+  `GET ${ex(caseId, "starter-questions")}`,
+  ...CASE_FRAME_READS,
 ];
 
 // ------------------------------------------------------------------------------------------------ what each block must be
@@ -119,6 +124,10 @@ function holdsProblems(html: string, expected: { entities: [string, string][]; l
 const textOf2 = (html: string): string => mainText(`<main>${html}</main>`);
 
 /** A ranking block: its sentence, its rows in order, its links (EX2 to EX4). */
+/** The block's own links: the paging and the types, never an item of a ranking (batch 2, REQ-065: each item is a link that opens it
+ * in the Inspector). */
+const blockLinks = (block: string): { text: string; href: string }[] => linksOf(`<main>${block}</main>`).filter((l) => !l.href.includes("item="));
+
 function rankingProblems(block: string, expected: { said: string; rows: string[]; start: number; next: string | null; first: string | null }): string[] {
   const found: string[] = [];
   const words = paragraphsOf(block);
@@ -143,6 +152,97 @@ const TOP_FIRST = [
 ];
 
 describe("the Explore page on the GOV.UK tree (scenario EX)", () => {
+  it("B2E3: the page keeps every every-page rule (batch 2, the kit's checkPage)", async () => {
+    const w = await world();
+    const res = await getAs(w, pageOf(CASE));
+    await checkPage({ html: res.text, url: pageOf(CASE) });
+  });
+
+  // ---------------------------------------------------------------------------------------------- REQ-065 (batch 2; the owner's R24)
+  // ---------------------------------------------------------------------------------------------- REQ-035 (batch 2; the owner's R24)
+  it("B2W1: the starter questions are listed against how many suit the case; an Editor puts one's answer on the graph by a form", async () => {
+    const starters = [{ id: "q-supply", question: "Supplier → Order, by “Placed with”" }, { id: "q-mail", question: "Endpoint → Endpoint, by “Communicated with”" }];
+    const editor = await world({ cases: [depotCase({ starters })], levels: { [CASE]: "editor" } });
+    const res = await getAs(editor, pageOf(CASE));
+    expect(res.status).toBe(200);
+    await checkPage({ html: res.text, url: pageOf(CASE) });
+    const block = sectionOf(res.text, "starters");
+    expect(paragraphsOf(block)).toContain("2 starter questions suit this case.");
+    const forms = [...block.matchAll(/<form method="post" action="([^"]*)"[^>]*>([\s\S]*?)<\/form>/g)];
+    expect(forms.map((f) => f[1])).toEqual([`/cases/graph?case=${CASE}`, `/cases/graph?case=${CASE}`]);
+    expect(forms.map((f) => /name="starter" value="([^"]*)"/.exec(f[2] as string)?.[1])).toEqual(["q-supply", "q-mail"]);
+    expect(forms[0]?.[2]).toContain("Put its answer on the graph");
+    expect(block).toContain("Supplier → Order, by “Placed with”");
+    // A Viewer is shown the questions, and told who may run them, with no form.
+    const viewer = await world({ cases: [depotCase({ starters })] });
+    const seen = sectionOf((await getAs(viewer, pageOf(CASE))).text, "starters");
+    expect(seen).not.toContain("<form");
+    expect(paragraphsOf(seen)).toContain("An Editor of the case can put a question's answer on the graph.");
+  });
+
+  it("B2W2: with no starter question for the case's types, it says so and offers the query builder", async () => {
+    const w = await world();
+    const block = sectionOf((await getAs(w, pageOf(CASE))).text, "starters");
+    expect(paragraphsOf(block).join(" ")).toContain("No starter question suits this case's types.");
+    expect(block).toContain(`href="/cases/patterns?case=${CASE}"`);
+  });
+
+  it("B2X1: each item of a ranking is a link that opens it in the Inspector, by the product's own id in the address alone", async () => {
+    const w = await world();
+    const res = await getAs(w, pageOf(CASE));
+    const top = mainOf(res.text).slice(mainOf(res.text).indexOf('id="top"'));
+    const first = /<li><a href="([^"]*)">([^<]*)<\/a><\/li>/.exec(top);
+    expect(first?.[1]).toBe(`/cases/explore?case=${CASE}&amp;item=n-supplier#inspector`);
+    expect(first?.[2]).toContain("Ashby Packaging");
+    // The id is the address's alone: never in the words a person reads.
+    expect(strip(res.text).replace(/href="[^"]*"/g, "")).not.toContain("n-supplier");
+  });
+
+  it("B2X2: an item chosen is shown in the Inspector: its name, type, marking and its links to items the reader can see", async () => {
+    const w = await world();
+    const res = await getAs(w, pageOf(CASE, "&item=n-supplier"));
+    expect(res.status).toBe(200);
+    await checkPage({ html: res.text, url: pageOf(CASE, "&item=n-supplier") });
+    const inspector = /<section[^>]*id="inspector"[\s\S]*?<\/section>/.exec(mainOf(res.text))?.[0] ?? "";
+    expect(inspector).toContain("<h2 id=\"inspector-heading\">Inspector</h2>");
+    expect(inspector).toContain("Ashby Packaging");
+    expect(inspector).toContain("Supplier");
+    // The same figure the ranking's row says: the route's own degree, of items the reader can see.
+    const row = /Ashby Packaging · Supplier · ([\d,]+) links/.exec(strip(res.text))?.[1];
+    expect(row).toBeDefined();
+    expect(inspector).toMatch(new RegExp(`Links to items you can see</dt>\\s*<dd[^>]*>${row}<`));
+    expect(inspector).toContain(`href="/cases/explore?case=${CASE}#top"`);
+  });
+
+  it("B2X3: an item the reader may not see is never named or counted: the same words as an id that is no item at all", async () => {
+    const w = await world();
+    const hidden = await getAs(w, pageOf(CASE, "&item=n-hidden"));
+    const none = await getAs(w, pageOf(CASE, "&item=n-no-such-item"));
+    expect(hidden.status).toBe(200);
+    expect(none.status).toBe(200);
+    const said = (html: string): string => /<section[^>]*id="inspector"[\s\S]*?<\/section>/.exec(mainOf(html))?.[0] ?? "";
+    expect(said(hidden.text)).toContain("That item is not among those Explore shows you here.");
+    expect(said(hidden.text).replace(/n-hidden/g, "X")).toBe(said(none.text).replace(/n-no-such-item/g, "X"));
+    expect(strip(hidden.text)).not.toContain("Marlow Holdings");
+  });
+
+  it("B2X4: neighbourhood risk is offered from the Inspector to a holder of trace_ownership alone", async () => {
+    const tracer = await world({ rights: ["investigate", "trace_ownership"] });
+    const may = await getAs(tracer, pageOf(CASE, "&item=n-supplier"));
+    expect(may.text).toContain(`href="/cases/risk?case=${CASE}&amp;node=n-supplier&amp;name=Ashby%20Packaging"`);
+    const reader = await world();
+    const mayNot = await getAs(reader, pageOf(CASE, "&item=n-supplier"));
+    expect(mayNot.text).not.toContain("/cases/risk?");
+  });
+
+  it("B2X5: an item asked twice, empty or with a slash is the page of a path nothing serves, and nothing is asked", async () => {
+    const w = await world();
+    for (const extra of ["&item=n-supplier&item=n-northgate", "&item=", "&item=a%2Fb"]) {
+      const res = await getAs(w, pageOf(CASE, extra));
+      expect(res.status, extra).toBe(404);
+    }
+  });
+
   it("EX1: what the case holds: each entity and link type with its count, none left in, no total, and when it was counted", async () => {
     const w = await world();
     const res = await getAs(w, pageOf(CASE));
@@ -203,12 +303,12 @@ describe("the Explore page on the GOV.UK tree (scenario EX)", () => {
     const small = await world({ cases: [routeCase({ id: CASE })] });
     const all = await getAs(small, pageOf(CASE));
     expect(paragraphsOf(sectionOf(all.text, "top"))).toContain("All 7 shown.");
-    expect(linksOf(`<main>${sectionOf(all.text, "top")}</main>`)).toEqual([]);
+    expect(blockLinks(sectionOf(all.text, "top"))).toEqual([]);
     // Past the total: the route is asked and what it sends is said, with no next link.
     const past = await getAs(w, pageOf(CASE, "&more=top&offset=5000"));
     expect(past.status).toBe(200);
     expect(paragraphsOf(sectionOf(past.text, "top"))).toContain("None past the first 3,204.");
-    expect(linksOf(`<main>${sectionOf(past.text, "top")}</main>`).map((l) => l.text)).toEqual(["Show the first 10 most connected"]);
+    expect(blockLinks(sectionOf(past.text, "top")).map((l) => l.text)).toEqual(["Show the first 10 most connected"]);
   });
 
   it("EX4: by entity type each type is a link; one opened asks its type with limit 5, draws its five most connected, and pages the same way", async () => {
@@ -235,14 +335,14 @@ describe("the Explore page on the GOV.UK tree (scenario EX)", () => {
       }),
     ).toEqual([]);
     // The opened type is said, not linked; another type's link still opens it.
-    expect(linksOf(`<main>${block}</main>`).map((l) => l.text)).toEqual(["Endpoint · 2", "Site · 1", "Supplier · 1", "Show the next 5 most connected of Order"]);
+    expect(blockLinks(block).map((l) => l.text)).toEqual(["Endpoint · 2", "Site · 1", "Supplier · 1", "Show the next 5 most connected of Order"]);
     w.conduit.calls.splice(0);
     const paged = await getAs(w, pageOf(CASE, "&type=Order&more=type&offset=5"));
     expect(calls(w.conduit)).toEqual(READS(CASE, { type: "Order", typeOffset: 5 }));
     expect(paragraphsOf(sectionOf(paged.text, "types"))).toContain("Most connected 6 to 10 of 3,200.");
     // Paging another block keeps the opened type, at its first page.
     const top = await getAs(w, pageOf(CASE, "&type=Order"));
-    expect(linksOf(`<main>${sectionOf(top.text, "top")}</main>`)[0]?.href).toBe(`${pageOf(CASE)}&type=Order&more=top&offset=10#top`);
+    expect(blockLinks(sectionOf(top.text, "top"))[0]?.href).toBe(`${pageOf(CASE)}&type=Order&more=top&offset=10#top`);
   });
 
   it("EX5: busiest links name both ends from the ranking's own source and target, the type in words and the count by what it counts", async () => {
@@ -274,14 +374,14 @@ describe("the Explore page on the GOV.UK tree (scenario EX)", () => {
   });
 
   it("EX7: groups past the cap say both figures and offer nothing; every other block is still drawn", async () => {
-    const w = await world({ answers: { groups: { status: 409, body: { error: "limit_exceeded", cap_kind: "edges", cap: 250000, would_be: 300000, options: ["save_as_view", "filter", "promote_to_batch"] } } } });
+    const w = await world({ answers: { groups: { status: 409, body: { error: "limit_exceeded", cap_kind: "edges", cap: 250000, would_be: 300000, options: ["filter", "promote_to_batch"] } } } });
     const res = await getAs(w, pageOf(CASE));
     expect(res.status).toBe(200);
     const groups = sectionOf(res.text, "groups");
     expect(cappedProblems(groups, "Too large to group here: 300,000 links, more than 250,000.")).toEqual([]);
     expect(mainText(res.text)).not.toMatch(/save as a view|promote|batch|filter/i);
     for (const id of ["holds", "top", "types", "links", "days", "news"]) expect(sectionOf(res.text, id), id).not.toBe("");
-    const nodes = await world({ answers: { groups: { status: 409, body: { error: "limit_exceeded", cap_kind: "nodes", cap: 50000, would_be: 61234, options: ["save_as_view", "filter", "promote_to_batch"] } } } });
+    const nodes = await world({ answers: { groups: { status: 409, body: { error: "limit_exceeded", cap_kind: "nodes", cap: 50000, would_be: 61234, options: ["filter", "promote_to_batch"] } } } });
     expect(paragraphsOf(sectionOf((await getAs(nodes, pageOf(CASE))).text, "groups"))).toEqual(["Too large to group here: 61,234 entities, more than 50,000."]);
   });
 
@@ -437,10 +537,18 @@ describe("the Explore page on the GOV.UK tree (scenario EX)", () => {
       expect(scriptsOffProblems(res.text), extra).toEqual([]);
     }
     const res = await getAs(w, pageOf(CASE));
+    // Batch 2 (REQ-065): the ten most connected, each a link that opens it in the Inspector, come first in the page's order.
+    const items = linksOf(`<main>${sectionOf(res.text, "top")}</main>`).filter((l) => l.href.includes("item=")).map((l) => `a: ${l.text}`);
+    expect(items).toHaveLength(10);
     expect(focusable(res.text).map((s) => `${s.tag}: ${s.text}`)).toEqual([
       "a: Skip to main content",
-      "button: Sign out",
+      "a: Home",
+      ...GLASS_PLACE_STOPS,
       "a: Your account",
+      "button: Sign out",
+      // Batch 2 (REQ-035): with no starter question, the way to the query builder.
+      "a: Build a query of your own in the query builder",
+      ...items,
       "a: Show the next 10 most connected",
       "a: Order · 3,200",
       "a: Endpoint · 2",
@@ -454,6 +562,7 @@ describe("the Explore page on the GOV.UK tree (scenario EX)", () => {
       ...FOOTER_TAB_STOPS,
     ]);
     expect(mainOf(res.text).match(/<h2 id="[a-z]+">[^<]+<\/h2>/g)).toEqual([
+      '<h2 id="starters">Starter questions</h2>',
       '<h2 id="holds">What this case holds</h2>',
       '<h2 id="top">Most connected</h2>',
       '<h2 id="types">By entity type</h2>',
@@ -464,12 +573,7 @@ describe("the Explore page on the GOV.UK tree (scenario EX)", () => {
     ]);
   });
 
-  it("EX19: the GOV.UK tree serves the page and the Default tree does not; the lists and the case page name it", async () => {
-    const d = await world({ tree: "default" });
-    const res = await getAs(d, pageOf(CASE));
-    expect(res.status).toBe(404);
-    expect(withoutNonce(res.text)).toBe(withoutNonce((await getAs(d, NOWHERE)).text));
-    expect(calls(d.conduit)).toEqual([]);
+  it("EX19: the GOV.UK tree serves the page; the lists and the case page name it", async () => {
     const page = PAGES.find((p) => p.path === PATH);
     expect(page?.id).toBe("graph-extras");
     expect(page?.trees).toEqual(["govuk"]);
@@ -482,10 +586,11 @@ describe("the Explore page on the GOV.UK tree (scenario EX)", () => {
       { id: CASE, name: "Depot deliveries", created_at: "2026-10-02T09:05:00Z", created_by: "acct", owning_unit: UNIT, domains: [], datasets: [] },
       { priority: "", requirements: [] },
       [],
-      [{ id: CASE, name: "Depot deliveries", created_at: "2026-10-02T09:05:00Z", created_by: "acct", domains: [], tab_hidden: false, datasets: [], dataset_ids: [], level: "viewer" }],
+      [{ id: CASE, name: "Depot deliveries", created_at: "2026-10-02T09:05:00Z", created_by: "acct", created_by_name: null, domains: [], tab_hidden: false, datasets: [], dataset_ids: [], level: "viewer" }],
     );
     expect(view?.explore).toBe(pageOf(CASE));
-    expect(read(PAGES_DIR, "tree-govuk", "cases.njk")).toContain('<p><a href="{{ view.explore }}">{{ words.explore }}</a></p>');
+    // Slice C1: the case page's link comes from casePartsWords.ts and the pages served (case-parts.test.ts).
+    expect(casePartLinks("c", new Set(["/cases/explore"])).flatMap((g) => g.links.map((l) => l.href))).toEqual(["/cases/explore?case=c"]);
     const g = await world();
     for (const method of ["post", "put", "patch", "delete"] as const) {
       const r = await request(g.app)[method](pageOf(CASE)).set("Cookie", g.cookie).set("X-CSRF-Token", g.csrf).type("form").send({ _csrf: g.csrf });
@@ -501,7 +606,8 @@ describe("the Explore page on the GOV.UK tree (scenario EX)", () => {
     depot.nodes[3]!.properties["name"] = "<b>Ashby</b> & <script>x()</script>";
     const w = await world({ cases: [depot] });
     const res = await getAs(w, pageOf(CASE)).set("Origin", "http://example.invalid").set("Referer", "http://example.invalid/x").set("X-Forwarded-For", "203.0.113.9");
-    expect(w.conduit.calls).toHaveLength(6 + FRAME_READS.length);
+    // Batch 2 (REQ-035): the starter questions are the seventh read.
+    expect(w.conduit.calls).toHaveLength(7 + CASE_FRAME_READS.length);
     for (const call of w.conduit.calls) {
       expect(call.headers["authorization"]).toBe(`Bearer ${w.reader.token}`);
       for (const header of ["cookie", "origin", "referer", "x-csrf-token", "x-forwarded-for"]) expect(call.headers[header], header).toBeUndefined();
@@ -575,7 +681,12 @@ describe("the Explore page on the GOV.UK tree (scenario EX)", () => {
       const refused = await getAs(w, pageOf(CASE));
       expect(refusalProblems(refused, unknown)).toEqual([]);
       expect(refusalProblems({ status: 403, text: refused.text }, unknown)).not.toEqual([]);
-      expect(refusalProblems({ status: 404, text: refused.text.replace("could not be found", "is not yours") }, unknown)).not.toEqual([]);
+      // The planted words are the service's own 404 words, taken from the one place they are written, so a change to them cannot leave this plant
+      // changing nothing (rule 15): the plant must change the page, or the check below has been shown red by nothing.
+      expect(refused.text).toContain(NOT_FOUND.message);
+      const planted = refused.text.replace(NOT_FOUND.message, "This is not yours.");
+      expect(planted).not.toBe(refused.text);
+      expect(refusalProblems({ status: 404, text: planted }, unknown)).not.toEqual([]);
       const failed = await world({ answers: { counts: { status: 500, body: {} } } });
       const res = await getAs(failed, pageOf(CASE));
       expect(failedProblems(res.text)).toEqual([]);
@@ -587,7 +698,8 @@ describe("the Explore page on the GOV.UK tree (scenario EX)", () => {
       const w = await world();
       const real = (await getAs(w, pageOf(CASE))).text;
       expect(structureProblems(real)).toEqual([]);
-      expect(structureProblems(real.replace('<h2 id="holds">', '<h3 id="holds">').replace("What this case holds</h2>", "What this case holds</h3>"))).not.toEqual([]);
+      // The page's first second-level heading (batch 2: the starter questions) made a third: a level skipped after the h1.
+      expect(structureProblems(real.replace('<h2 id="starters">', '<h3 id="starters">').replace("Starter questions</h2>", "Starter questions</h3>"))).not.toEqual([]);
       expect(structureProblems(real.replace(/<caption\b[^>]*>[^<]*<\/caption>/, ""))).not.toEqual([]);
       expect(scriptsOffProblems(real.replace("<ol", '<ol style="color: red"'))).not.toEqual([]);
       expect(scriptsOffProblems(real.replace("<a href=", '<a tabindex="2" href='))).not.toEqual([]);
@@ -671,7 +783,8 @@ function cappedProblems(block: string, said: string): string[] {
 
 /** No id of the world's nodes, links, groups, loads or people anywhere in the page (EX9). */
 function idProblems(html: string): string[] {
-  const page = strip(html);
+  // R24 (2 December 2026): an item's own id may be in an address, as `item=` or `node=`, and nowhere else.
+  const page = strip(html).replace(/(item|node)=[A-Za-z0-9._-]+/g, "$1=…");
   const found: string[] = [];
   for (const id of ["n-supplier", "n-northgate", "n-halloran", "n-clearwater", "n-order-0002", "e-mail", "e-supplies", "g-orders", "g-mail", "load-1", "recipe-orders", "acct-person-7", "acct-person-9", "acct-fixture"]) {
     if (page.includes(id)) found.push(`the page shows the id ${JSON.stringify(id)}`);

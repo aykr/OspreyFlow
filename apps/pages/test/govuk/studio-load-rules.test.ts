@@ -10,15 +10,16 @@
  *  - a table or Save drawn with no rule                                                           -> CH4
  *  - a refusal said as "try again", the ticks lost                                                -> CH5
  *  - a rule shown to someone the Conduit refused, two refusals told apart                         -> CH6
- *  - the registry shown unfiltered                                                                 -> CH7
+ *  - the registry shown unfiltered, or the bare page not the first pipeline's rules (dfl 001, p58)   -> CH7
  *  - a save not checked for its anti-forgery token                                                 -> CH8
+ *  - a pattern rule said to run "after each load commits", not R117's "after each load is saved"           -> CH9
  * The fake Conduit refuses as the routes do, in their order (`./loadRulesConduit.ts`, rule 15).
  */
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ALL_RIGHTS, CASE_ID, DATASET, caseRow, person, textOf, world } from "../support/studioWorld.js";
 import type { World } from "../support/studioWorld.js";
-import { COMPOSITE_CASE_WORDS, RULES, VIEWER_WORDS, seedLoadRules } from "./loadRulesConduit.js";
+import { COMPOSITE_CASE_WORDS, RULES, seedLoadRules } from "./loadRulesConduit.js";
 import type { FakeRule } from "./loadRulesConduit.js";
 
 const PIPELINES = [
@@ -44,18 +45,20 @@ afterEach(async () => {
   while (open.length > 0) await open.pop()?.stop();
 });
 
-const LIST = `/studio/load-rules?case=${CASE_ID}`;
+const LIST = `/studio/load-rules?dataset=${DATASET}`;
 const PAGE = `${LIST}&pipeline=r1`;
+/** The rules' form, as a rule's Change opens it (hand-off dfl 001, p58: the page itself is the settings list). */
+const FORM = `${PAGE}&view=change`;
 const REFUSED = "Reading the load rules is not available to you: it needs rights you do not hold, or the dataset is not one of yours.";
 const SAVED = (n: number): string => `Saved: ${n} rule(s) attached to this pipeline. Run Test to see the alerts its sample would raise.`;
 
-const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\/div>\s*<\/main>/.exec(html)?.[1] ?? html;
+const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\/div>\s*<div class="studio-after">/.exec(html)?.[1] ?? html;
 const summaryOf = (html: string): string => textOf(/<div class="govuk-error-summary__body">([\s\S]*?)<\/div><\/div>/.exec(html)?.[1] ?? "");
 const bannerOf = (html: string): string => textOf(/<div class="govuk-notification-banner__content">([\s\S]*?)<\/div>/.exec(html.slice(html.indexOf("<main")))?.[1] ?? "");
 const puts = (w: World) => w.conduit.calls.filter((c) => c.method === "PUT" && c.path.endsWith("/checks"));
 const reads = (w: World) => w.conduit.calls.filter((c) => c.method === "GET" && c.path.endsWith("/checks"));
 const save = (w: World, pairs: [string, string][], csrf?: string | false) =>
-  w.postPairs("/studio/load-rules", [["case", CASE_ID], ["pipeline", "r1"], ...pairs], csrf);
+  w.postPairs("/studio/load-rules", [["dataset", DATASET], ["pipeline", "r1"], ...pairs], csrf);
 
 interface Row {
   html: string;
@@ -64,7 +67,7 @@ interface Row {
 }
 function rowsOf(html: string): Row[] {
   const body = /<tbody class="govuk-table__body">([\s\S]*?)<\/tbody>/.exec(html)?.[1] ?? "";
-  return [...body.matchAll(/<tr class="govuk-table__row">([\s\S]*?)<\/tr>/g)].map((m) => {
+  return [...body.matchAll(/<tr class="govuk-table__row"[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => {
     const row = m[1] as string;
     return {
       html: row,
@@ -79,12 +82,15 @@ const radio = (row: Row, value: string): string => new RegExp(`<input class="gov
 describe("load rules on the GOV.UK tree (Scenario CH)", () => {
   it("CH1: the intro, the not-chosen sentence, and a table with four columns and a row a rule, every rule ticked while nothing is chosen", async () => {
     const w = await make();
-    const res = await w.get(PAGE);
+    const res = await w.get(FORM);
     expect(res.status).toBe(200);
     const place = placeOf(res.text);
-    expect(place).toMatch(/<h2 class="govuk-heading-l">Load rules <span class="govuk-caption-m">Calls into events<\/span><\/h2>/);
+    // One heading, as the prototype draws it (C-2314 review S3): the page is Load rules, the pipeline named under it, not "Load rules"
+    // again.
+    expect(res.text.match(/>\s*Load rules\s*(?:<span[^>]*>[^<]*<\/span>)?\s*<\/h[1-6]>/g)).toHaveLength(1);
+    expect(place).toMatch(/<h2 class="govuk-heading-l">Calls into events<\/h2>/);
     expect(textOf(place)).toContain(
-      "Choose which rules judge this pipeline's loads and what a hit does here. Rules are written by analysts in Monitoring; here you attach them. A rule for the whole deployment applies to every pipeline. Nothing has been chosen yet, so every rule of the case judges these loads.",
+      "Choose which rules judge this pipeline's loads and what a hit does here. Rules are written by analysts in Monitoring; here you attach them. A rule for the whole deployment applies to every pipeline. Nothing has been chosen yet, so every rule offered here judges these loads.",
     );
     expect([...place.matchAll(/<th scope="col" class="govuk-table__header">([^<]*)<\/th>/g)].map((m) => m[1])).toEqual(["Apply", "Rule", "Runs", "A hit here"]);
     const rows = rowsOf(place);
@@ -104,11 +110,21 @@ describe("load rules on the GOV.UK tree (Scenario CH)", () => {
     expect(place).toContain('<label class="govuk-label govuk-checkboxes__label" for="apply-rule-dupe"><span class="govuk-visually-hidden">Apply Repeated caller</span></label>');
     // Once something is chosen, the sentence goes and only what was chosen is ticked.
     const chosen = await make({}, RULES(), { checks: [{ rule_id: "rule-dupe", on_hit: "hold" }], set_by: "dave-4", set_at: "2026-11-20T09:00:00Z" });
-    const after = placeOf((await chosen.get(PAGE)).text);
+    const after = placeOf((await chosen.get(FORM)).text);
     expect(textOf(after)).not.toContain("Nothing has been chosen yet");
     const afterRows = rowsOf(after);
     expect(afterRows.map((r) => box(r).includes(" checked"))).toEqual([true, false, true]);
     expect(radio(afterRows[0] as Row, "hold")).toContain(" checked");
+  });
+
+  it("CH9 (R117; the S4 review's S1): a pattern rule runs after each load is saved, in R117's words, never 'after each load commits'", async () => {
+    const pattern: FakeRule = { rule_id: "rule-ring", name: "The ring", words: "Matches of the drawn pattern, up to 200 items, after each load is saved.", scope: "this_case", trigger: "post_commit", severity: "high", status: "active", can_hold: false, always_applies: false, authors_on_hit: "alert", kind: "pattern" };
+    const w = await make({}, [...RULES(), pattern]);
+    const rows = rowsOf(placeOf((await w.get(FORM)).text));
+    const ring = rows.find((r) => r.name === "The ring");
+    expect(ring?.cells[2]).toBe("after each load is saved");
+    // Every other rule after commit keeps its words.
+    expect(rows.find((r) => r.name === "Late-night calls")?.cells[2]).toBe("after each load commits");
   });
 
   it("CH2: saving sends exactly the ticked rules and their hits, an after-commit rule as an alert, and the banner says how many", async () => {
@@ -117,7 +133,7 @@ describe("load rules on the GOV.UK tree (Scenario CH)", () => {
     expect(done.status).toBe(303);
     expect(done.headers["location"]).toBe(PAGE);
     expect(puts(w).map((c) => [c.path, JSON.parse(c.body)])).toEqual([
-      [`/v1/investigations/${CASE_ID}/ingest/recipes/r1/checks`, { checks: [{ rule_id: "rule-dupe", on_hit: "hold" }] }],
+      [`/v1/datasets/${DATASET}/ingest/recipes/r1/checks`, { checks: [{ rule_id: "rule-dupe", on_hit: "hold" }] }],
     ]);
     expect(puts(w)[0]?.headers["authorization"]).toBe(`Bearer ${w.me.token}`);
     const after = await w.get(PAGE);
@@ -131,7 +147,7 @@ describe("load rules on the GOV.UK tree (Scenario CH)", () => {
 
   it("CH3: a whole-deployment rule is a ticked, disabled box with its reason, sent only when its hit is to hold here; an author's hold is kept", async () => {
     const w = await make();
-    const rows = rowsOf(placeOf((await w.get(PAGE)).text));
+    const rows = rowsOf(placeOf((await w.get(FORM)).text));
     const wide = rows[2] as Row;
     expect(box(wide)).toMatch(/ checked disabled aria-describedby="scope-rule-wide"/);
     expect(wide.html).toContain('<span class="govuk-body-s" id="scope-rule-wide">Whole deployment · applies to every pipeline');
@@ -144,7 +160,7 @@ describe("load rules on the GOV.UK tree (Scenario CH)", () => {
     // A whole-deployment rule its author set to hold keeps the hold: its radios are disabled, and it is sent as a hold.
     const authored = RULES().map((r) => (r.rule_id === "rule-wide" ? { ...r, authors_on_hit: "hold" as const } : r));
     const held = await make({}, authored);
-    const heldRow = rowsOf(placeOf((await held.get(PAGE)).text))[2] as Row;
+    const heldRow = rowsOf(placeOf((await held.get(FORM)).text))[2] as Row;
     expect(radio(heldRow, "hold")).toMatch(/ checked disabled/);
     expect(radio(heldRow, "alert")).toMatch(/ disabled/);
     await save(held, [["hit-rule-wide", "alert"]]);
@@ -153,8 +169,8 @@ describe("load rules on the GOV.UK tree (Scenario CH)", () => {
 
   it("CH4: a pipeline no rule judges says so, with no table and no Save", async () => {
     const w = await make({}, []);
-    const place = placeOf((await w.get(PAGE)).text);
-    expect(textOf(place)).toContain("No rule of this case or the deployment judges loads yet.");
+    const place = placeOf((await w.get(FORM)).text);
+    expect(textOf(place)).toContain("No rule of the deployment judges loads yet.");
     expect(place).not.toContain("<table");
     expect(place).not.toContain("Save the load rules");
   });
@@ -165,7 +181,7 @@ describe("load rules on the GOV.UK tree (Scenario CH)", () => {
     const refused = await save(racing, [["apply", "rule-dupe"], ["hit-rule-dupe", "hold"]]);
     expect(puts(racing)).toHaveLength(1);
     expect(refused.status).toBe(422);
-    expect(summaryOf(refused.text)).toBe("There is no rule “rule-dupe” in this case to attach.");
+    expect(summaryOf(refused.text)).toBe("There is no rule “rule-dupe” to attach to this pipeline.");
     expect(textOf(refused.text)).not.toContain("Try again");
     const kept = rowsOf(placeOf(refused.text));
     expect(kept.map((r) => box(r).includes(" checked"))).toEqual([true, false, true]);
@@ -184,23 +200,22 @@ describe("load rules on the GOV.UK tree (Scenario CH)", () => {
     expect(rowsOf(placeOf(no.text)).map((r) => box(r).includes(" checked"))).toEqual([true, false, true]);
   });
 
-  it("CH6: without the right, at a viewer's level, for a case not theirs, another unit's pipeline and none, one sentence and no rule; a save posted is refused", async () => {
+  it("CH6: without the right, for a dataset the Conduit no longer opens, another unit's pipeline and none, one sentence and no rule; a save posted is refused", async () => {
     const noRight = await make({ rights: ALL_RIGHTS.filter((r) => r !== "edit_pipelines") });
-    const viewer = await make({ cases: [caseRow({ level: "viewer" })] });
-    const denied = await make({ casesDenied: [CASE_ID] });
+    // Through the dataset's own route no case level is asked (R102, FC14): a viewer's level is not a refusal any more.
+    const denied = await make({ datasetsDenied: [DATASET] });
     const both = await make();
     const pages = {
       noRight: await noRight.get(PAGE),
-      viewer: await viewer.get(PAGE),
       theirs: await denied.get(PAGE),
       otherUnit: await both.get(`${LIST}&pipeline=r-elsewhere`),
       nowhere: await both.get(`${LIST}&pipeline=r-none`),
     };
-    expect(Object.values(pages).map((p) => p.status)).toEqual([403, 403, 404, 404, 404]);
+    expect(Object.values(pages).map((p) => p.status)).toEqual([403, 404, 404, 404]);
     for (const p of Object.values(pages)) {
       expect(textOf(placeOf(p.text))).toContain(REFUSED);
       expect(p.text).not.toContain("<table");
-      for (const word of ["Repeated caller", "Blocked numbers", "Missing right", "edit_pipelines", VIEWER_WORDS, "investigation_not_found", "studio_recipe_not_found"]) {
+      for (const word of ["Repeated caller", "Blocked numbers", "Missing right", "edit_pipelines", "not_found", "studio_recipe_not_found"]) {
         expect(p.text).not.toContain(word);
       }
     }
@@ -223,20 +238,33 @@ describe("load rules on the GOV.UK tree (Scenario CH)", () => {
     expect(forged.text).not.toContain("Repeated caller");
   });
 
-  it("CH7: with no pipeline chosen, the dataset's pipelines are links, none of another dataset and no previous version", async () => {
+  it("CH7b: a pipeline labelled as the demo's recipes are, name then sentence, is chosen by its name alone (hand-off 007, p58; dfl 001)", async () => {
+    const sentence = "One row per place: the establishments, wings, landings, cells, yards, halls";
+    const w = await make({ registryScope: "none", pipelines: PIPELINES.map((p) => (p.recipe_id === "r2" ? { ...p, label: "Establishment plan (estates). " + sentence } : p)) } as never);
+    const html = placeOf((await w.get(LIST)).text);
+    expect(html).toMatch(/<label class="govuk-label govuk-radios__label" for="pipeline-2">\s*Establishment plan \(estates\)\s*<\/label>/);
+    expect(html).not.toContain(sentence);
+  });
+
+  it("CH7: with no pipeline chosen, one Pipeline choice of the dataset's pipelines (none of another dataset, no previous version), the first chosen and its rules read", async () => {
     const w = await make({ registryScope: "none" });
     const res = await w.get(LIST);
     expect(res.status).toBe(200);
-    const links = [...placeOf(res.text).matchAll(/<li><a class="govuk-link" href="([^"]*)">([^<]*)<\/a><\/li>/g)].map((m) => [m[1], m[2]]);
-    expect(links).toEqual([
-      [`/studio/load-rules?case=${CASE_ID}&amp;pipeline=r1`, "Calls into events"],
-      [`/studio/load-rules?case=${CASE_ID}&amp;pipeline=r2`, "Subscribers"],
+    const choice = /<form method="get" action="\/studio\/load-rules"[\s\S]*?<\/form>/.exec(placeOf(res.text))?.[0] ?? "";
+    const offered = [...choice.matchAll(/<input class="govuk-radios__input"[^>]*value="([^"]*)"([^>]*)>/g)].map((m) => [m[1], / checked/.test(m[2] ?? "")]);
+    expect(offered).toEqual([
+      ["r1", true],
+      ["r2", false],
     ]);
     expect(res.text).not.toContain("Another dataset's pipeline");
     expect(res.text).not.toContain("Calls, an older version");
-    expect(reads(w)).toEqual([]);
+    // The first pipeline's rules, read once, as the person.
+    expect(reads(w).map((c) => c.path)).toEqual([`/v1/datasets/${DATASET}/ingest/recipes/r1/checks`]);
+    expect(reads(w)[0]?.headers["authorization"]).toBe(`Bearer ${w.me.token}`);
     // Pipelines is the open place.
-    expect(res.text).toMatch(/aria-current="page">3 Pipelines<\/a>/);
+    expect(res.text).toContain('<strong class="app-side-nav__current" aria-current="page">Load rules</strong>');
+    // One heading (C-2314 review S3): the frame's "Load rules", not again over the list.
+    expect(res.text.match(/>\s*Load rules\s*<\/h[1-6]>/g)).toHaveLength(1);
   });
 
   it("CH8: a save without its anti-forgery token is refused, and the Conduit is never asked", async () => {

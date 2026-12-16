@@ -46,6 +46,7 @@ from ports.graph import (
     DatasetFootprint,
     FindLimitExceeded,
     LinkCloned,
+    NodeIdHeld,
     NodeSuggestions,
     NotPromotable,
     PromotionReverted,
@@ -55,6 +56,7 @@ from ports.graph import (
     StoredNode,
     SubgraphTooLarge,
     SuggestOptions,
+    check_reach,
 )
 from ports.index_feed import PendingIndex
 from schemas.compute import LinkStructure, StructureEdge, StructureNode
@@ -98,7 +100,7 @@ from schemas.explore import (
     SharedContacts,
     TypeCounts,
 )
-from schemas.ingest import LinkPriorState, stored_digest
+from schemas.ingest import LinkPriorState, RowTemplate, StoreCommands, stored_digest
 from schemas.mapconfig import GAZETTEER_ONLY_IDENTIFIERS
 from schemas.merge import merge_datasets, merge_interval, merge_properties, merge_provenance
 from schemas.strength import (
@@ -117,6 +119,8 @@ from schemas.strength import (
 
 from .access_filter import AccessFilter
 from .builders import (
+    EXPAND_SEEDS_PARAM,
+    REACH_RECORDS_PARAM,
     BusiestLinksBuilder,
     ExpandBuilder,
     FindByIdentifierBuilder,
@@ -137,8 +141,10 @@ from .builders import (
     render_field_record_id_lookup_sql,
     render_get_edges_gremlin,
     render_get_nodes_gremlin,
+    render_items_by_load_gremlin,
     render_link_structure_gremlin,
     render_live_node_ids_sql,
+    render_reach_step_gremlin,
     render_recent_loads_gremlin,
     render_recently_confirmed_gremlin,
     render_record_id_lookup_sql,
@@ -192,6 +198,10 @@ from .weight import compute_weight
 #: parameter however many ids a caller asks for.
 _ID_CHUNK = 1000
 
+#: Subjects per query for `reaching` (R254). A query already sent runs to its end in the store (the
+#: HTTP command API has no cancel), so this bounds how much work a cancelled caller leaves running.
+_REACH_CHUNK = 500
+
 #: The type of what a drawn item cites (ADR-143 decision 4): the one type its batched read asks.
 _DOCUMENT_TYPE = "Document"
 
@@ -244,14 +254,14 @@ def _utc_text(at: datetime | None) -> str:
     return (at or datetime.now(UTC)).astimezone(UTC).isoformat()
 
 
-def _id_chunks(ids: Sequence[str]) -> list[list[str]]:
-    """`ids` without repeats, in the order given, in lists of at most `_ID_CHUNK`. No ids give no
-    lists, so an empty read sends no query. A bare `str` is refused: it is a sequence of
-    characters, and `get_nodes("01ABC")` would look up five one-character ids."""
+def _id_chunks(ids: Sequence[str], *, size: int = _ID_CHUNK) -> list[list[str]]:
+    """`ids` without repeats, in the order given, in lists of at most `size` (`_ID_CHUNK` unless
+    said). No ids give no lists, so an empty read sends no query. A bare `str` is refused: it is a
+    sequence of characters, and `get_nodes("01ABC")` would look up five one-character ids."""
     if isinstance(ids, str):
         raise TypeError("ids must be a sequence of ids, not a single string")
     unique = list(dict.fromkeys(ids))
-    return [unique[start : start + _ID_CHUNK] for start in range(0, len(unique), _ID_CHUNK)]
+    return [unique[start : start + size] for start in range(0, len(unique), size)]
 
 
 #: How many nodes sharing one identifier value `find_node(also=...)` reads to choose among. Two
@@ -334,6 +344,18 @@ class GraphArcadeDBAdapter:
         rid_lit = groovy_string_literal(found[node_id][0])
         results = await self._client.gremlin(f"g.V({rid_lit}).elementMap()", session_id=session_id)
         return results[0] if results else None
+
+    async def insert_nodes(self, nodes: Sequence[NodeWrite], tx: TxId) -> list[NodeId]:
+        """The create-only write (the port's docstring). The call's ids are looked up in this
+        transaction through every vertex type's unique `id` index, the same unfiltered lookup
+        `upsert_nodes` makes before it writes, so a node any reader holds (superseded or reverted
+        included) is found; one found, or one id given twice, refuses the call before any write.
+        Then `upsert_nodes` creates each. Two transactions inserting one id at once are left to
+        the type's unique `id` index, which refuses the second at commit."""
+        ids = [str(write.id) for write in nodes]
+        if len(set(ids)) != len(ids) or await self._vertex_records(ids, tx=tx):
+            raise NodeIdHeld
+        return await self.upsert_nodes(nodes, tx)
 
     async def upsert_nodes(self, nodes: Sequence[NodeWrite], tx: TxId) -> list[NodeId]:
         """A real upsert, keyed on `write.id` — select-then-branch (`UPDATE ... WHERE id = :id`
@@ -1250,14 +1272,17 @@ class GraphArcadeDBAdapter:
 
     async def expand(self, req: ExpandRequest, principal: Principal) -> Subgraph:
         builder = ExpandBuilder(req)
+        # The seed ids are bound, never written into the text (EXPAND_SEEDS_PARAM): the scripts
+        # stay the same for every set of ids, so ArcadeDB compiles them once.
+        seeds = {EXPAND_SEEDS_PARAM: list(req.node_ids)}
         seed_records = await self._client.gremlin(
-            builder.render_seed_nodes_gremlin(self._access, principal)
+            builder.render_seed_nodes_gremlin(self._access, principal), params=seeds
         )
         node_records = await self._client.gremlin(
-            builder.render_nodes_gremlin(self._access, principal)
+            builder.render_nodes_gremlin(self._access, principal), params=seeds
         )
         edge_records = await self._client.gremlin(
-            builder.render_edges_gremlin(self._access, principal)
+            builder.render_edges_gremlin(self._access, principal), params=seeds
         )
         documents = await self._cited_for([*seed_records, *node_records, *edge_records], principal)
         nodes_by_id = {
@@ -1268,6 +1293,83 @@ class GraphArcadeDBAdapter:
             nodes=list(nodes_by_id.values()),
             edges=[edge_from_element_map(r, principal, documents) for r in edge_records],
         )
+
+    async def reaching(
+        self,
+        node_ids: Sequence[NodeId],
+        steps: int,
+        target_type: str,
+        principal: Principal,
+    ) -> dict[NodeId, Node]:
+        """R254: each chunk of `_REACH_CHUNK` ids is resolved to record ids through each vertex
+        type's unique `id` index (as `get_nodes` is), then stepped outward `steps` times, one
+        Gremlin query a step over the chunk's distinct frontier, with the record ids bound, never
+        written into the text (`render_reach_step_gremlin`). Which subject reached which node is
+        kept here: a subject is answered at the first step that reaches a node of `target_type`
+        (nearest, then the smallest id), and a node it has already passed is not stepped from again
+        for it, which is what a simple path is for the nearest. Every step's query is sent for
+        every chunk, an empty frontier included, so the round trips depend on how many ids were
+        asked and on `steps`, never on which of them the reader may see (rule 3). The queries go
+        one after another, so a cancelled caller stops before the next; the one in flight runs to
+        its end in the store. The nodes reached are read once, at the end, as the reader."""
+        check_reach(node_ids, steps)
+        chunks = _id_chunks(node_ids, size=_REACH_CHUNK)
+        if not chunks:
+            return {}
+        types = await self._types_with_unique_id("vertex")
+        label = physical_type_name(target_type)
+        query = {
+            (last, found): render_reach_step_gremlin(
+                self._access, principal, target_type=target_type, last=last, any_record=found
+            )
+            for last in (True, False)
+            for found in (True, False)
+        }
+        nearest: dict[NodeId, NodeId] = {}
+        for chunk in chunks:
+            asked = set(chunk)
+            frontier = sorted(set(await self._record_ids(types, chunk)))
+            at: dict[str, set[NodeId]] = {}  # frontier record id -> the subjects standing there
+            passed: dict[NodeId, set[str]] = {}  # subject -> the record ids it has stood on
+            for step in range(1, steps + 1):
+                last = step == steps
+                rows = await self._client.gremlin(
+                    query[(last, bool(frontier))],
+                    params={REACH_RECORDS_PARAM: frontier} if frontier else None,
+                )
+                found: dict[NodeId, NodeId] = {}
+                onward: dict[str, set[NodeId]] = {}
+                for row in rows:
+                    here, there = str(row["u"]), str(row["v"])
+                    if step == 1:
+                        subject = str(row["w"])
+                        if subject not in asked:
+                            continue
+                        passed.setdefault(subject, {here})
+                        standing = {subject}
+                    else:
+                        standing = at.get(here, set())
+                    for subject in standing:
+                        if there in passed[subject]:
+                            continue
+                        if row["l"] == label:
+                            reached = str(row["i"])
+                            if subject not in found or reached < found[subject]:
+                                found[subject] = reached
+                        elif not last:
+                            onward.setdefault(there, set()).add(subject)
+                nearest.update(found)
+                at = {}
+                for there, standing in onward.items():
+                    still = standing - found.keys()
+                    if still:
+                        at[there] = still
+                        for subject in still:
+                            passed[subject].add(there)
+                frontier = sorted(at)
+        named = await self.get_nodes(sorted(set(nearest.values())), principal)
+        by_id = {n.id: n for n in named}
+        return {s: by_id[t] for s, t in sorted(nearest.items()) if t in by_id}
 
     async def edges_among(
         self,
@@ -1446,6 +1548,23 @@ class GraphArcadeDBAdapter:
 
         found = await asyncio.gather(*(one(d) for d in asked))
         return dict(zip(asked, found, strict=True))
+
+    async def dataset_items_by_load(
+        self, dataset_id: str, principal: Principal
+    ) -> dict[str | None, int]:
+        """`GraphPort.dataset_items_by_load` (FC15): one query, `render_items_by_load_gremlin`; the
+        empty key is what no load wrote. A load with nothing readable is in no group, so it is not
+        answered."""
+        rows = await self._client.gremlin(
+            render_items_by_load_gremlin(self._access, principal, dataset_id)
+        )
+        found: dict[str | None, int] = {}
+        for row in rows:
+            for key, count in (row or {}).items():
+                found[key if key != "" else None] = found.get(key if key != "" else None, 0) + int(
+                    count
+                )
+        return found
 
     async def type_counts(self, principal: Principal) -> TypeCounts:
         nodes_query, edges_query = render_type_counts_gremlin(self._access, principal)
@@ -1977,6 +2096,53 @@ class GraphArcadeDBAdapter:
                 )
                 for r in await self._client.gremlin(queries["edges"])
             ],
+        )
+
+    # --- the database commands view (ADR-003 Amendment 2) --------------------
+
+    #: What `upsert_nodes` sets on every node beside the type's own properties
+    #: (`serialization.node_write_to_properties`), in its order.
+    _NODE_KEYS_BEFORE = (
+        "id", "handling_classification", "handling_code", "owning_unit", "originator", "reverted",
+        "datasets",
+    )  # fmt: skip
+    _NODE_KEYS_AFTER = ("properties", "provenance", "handling", "resolution", "audit")
+    #: And on every link beside its own (`serialization.edge_write_to_properties`).
+    _EDGE_KEYS = (
+        "id", "source", "target", "handling_classification", "handling_code", "owning_unit",
+        "originator", "reverted", "datasets", "properties", "occurrences", "weight",
+        "weight_components", "provenance", "handling", "audit",
+    )  # fmt: skip
+
+    def describe_load(self, template: RowTemplate) -> StoreCommands:
+        """The commands `upsert_nodes` and `upsert_edges` send for one row of `template`, as they
+        build them: an item is written by ArcadeDB SQL, a new one by `INSERT` and one already held
+        by `UPDATE` on its id; a link by a Gremlin `addE` between its two ends. Every value is a
+        named parameter (`:name` in SQL, `prop_name` in Gremlin), never a row's value, and a column
+        a property is bound to is not named. Read-only and pure: nothing is sent (ADR-003
+        Amendment 2)."""
+        lines: list[str] = []
+        for entity in template.entities:
+            type_name = groovy_identifier(physical_type_name(entity.type))
+            keys = [*self._NODE_KEYS_BEFORE, *sorted(entity.properties), *self._NODE_KEYS_AFTER]
+            set_clause = ", ".join(f"{key} = :{key}" for key in keys)
+            lines += [
+                f"-- {entity.type} “{entity.ref}”: a new record, or the one already held, by id",
+                f"INSERT INTO {type_name} SET {set_clause}",
+                f"UPDATE {type_name} SET {set_clause} WHERE id = :id",
+                "",
+            ]
+        for edge in template.edges:
+            type_name = groovy_identifier(physical_type_name(edge.type))
+            keys = [*self._EDGE_KEYS[:9], *sorted(edge.properties), *self._EDGE_KEYS[9:]]
+            steps = "".join(f".property({key!r}, prop_{key})" for key in keys)
+            lines += [
+                f"// {edge.type} from “{edge.from_ref}” to “{edge.to_ref}”",
+                f'g.V(src).as("__src").V(tgt).addE("{type_name}").from("__src"){steps}',
+                "",
+            ]
+        return StoreCommands(
+            language="ArcadeDB SQL for items, Gremlin for links", text="\n".join(lines).rstrip()
         )
 
     # --- schema ------------------------------------------------------------

@@ -1,6 +1,6 @@
 // Playback of the graph's emergence on the live page, with scripts on (slice GG3i; scenario GW119 to GW125): Play runs the shared clock
 // across the window, each item drawn quiet until the clock passes when it was first seen, from one first-seen read; the speed; Pause and
-// Back to the start; reduced motion stepped a day at a time; the day said at most once a second; a case with no dated events offered no
+// Play from the start; reduced motion stepped a day at a time; the day said at most once a second; a case with no dated events offered no
 // playback. The page's clock is Playwright's fake one (`page.clock`), so each figure is measured, not waited for. Against the real page
 // service and forwarder, the fixture stream and the expansion fixture's first-seen route. Synthetic throughout (rule 9).
 import { expect, test } from "@playwright/test";
@@ -41,7 +41,22 @@ const canvasOf = (page: Page): Locator => page.getByRole("application", { name: 
 const at = async (page: Page): Promise<number> => Date.parse((await canvasOf(page).getAttribute("data-playback-at")) ?? "");
 const shown = (page: Page): Promise<string | null> => canvasOf(page).getAttribute("data-playback-shown");
 
-function run(body: (page: Page, server: LiveServer) => Promise<void>, options: { path?: string; seen?: Record<string, string>[]; reduced?: boolean } = {}) {
+// The case's own count over time, as the histogram route answers it: three dated events in March (the timeline's summary reads it), or
+// none. The sweep's F02 (9 December 2026): the summary said "Timeline 1,074 dated events" while playback said the case had none.
+const DAY_MS = 86_400_000;
+const dayBucket = (day: number, count: number) => ({ start: new Date(Date.UTC(2026, 2, day)).toISOString(), end: new Date(Date.UTC(2026, 2, day) + DAY_MS).toISOString(), weekday: null, hour: null, label: null, count });
+const weekBuckets = (count: number) => Array.from({ length: 168 }, (_, i) => ({ start: null, end: null, weekday: Math.floor(i / 24), hour: i % 24, label: null, count: i === 32 ? count : 0 }));
+const DATED = {
+  day: { bucketing: "fixed_interval", buckets: [dayBucket(2, 2), dayBucket(3, 0), dayBucket(10, 1)], total: 3 },
+  week: { bucketing: "weekday_hour", buckets: weekBuckets(3), total: 3 },
+};
+const UNDATED = { day: { bucketing: "fixed_interval", buckets: [], total: 0 }, week: { bucketing: "weekday_hour", buckets: weekBuckets(0), total: 0 } };
+const EMPTY = { seq: 1, op: "snapshot", withheld: false, nodes: [], edges: [] };
+
+function run(
+  body: (page: Page, server: LiveServer) => Promise<void>,
+  options: { path?: string; seen?: Record<string, string>[]; reduced?: boolean; histogram?: typeof DATED; snapshot?: unknown } = {},
+) {
   return async ({ page }: { page: Page }) => {
     if (options.reduced) await page.emulateMedia({ reducedMotion: "reduce" });
     await page.clock.install({ time: new Date("2026-11-29T10:00:00Z") });
@@ -52,7 +67,7 @@ function run(body: (page: Page, server: LiveServer) => Promise<void>, options: {
         await expect(page.locator(READY)).toHaveCount(1);
         await body(page, server);
       },
-      { snapshots: [SNAPSHOT], world: { around: {}, firstSeen: options.seen ?? SEEN } },
+      { snapshots: [options.snapshot ?? SNAPSHOT], world: { around: {}, firstSeen: options.seen ?? SEEN }, ...(options.histogram ? { histogram: options.histogram } : {}) },
     );
   };
 }
@@ -80,6 +95,21 @@ test.describe("playback on the live graph", () => {
     await expect(page.getByRole("button", { name: "Play" })).toHaveAttribute("aria-pressed", "false");
   }));
 
+  test("GW176: once Play has run, the dock's status line counts the items the clock has not reached yet (the owner's ruling of 12 December 2026)", run(async (page) => {
+    await expect(canvasOf(page)).toHaveAttribute("data-playback", "ready");
+    const unseen = page.locator("#graph-timeline-status [data-dock-dimmed]");
+    await expect(unseen).toHaveText(/dimmed by the timeline$/);
+    await page.clock.pauseAt(new Date("2026-11-29T10:01:00Z"));
+    await play(page);
+    await page.clock.runFor(msToDay(5));
+    await expect.poll(() => shown(page)).toBe("2");
+    // Four items: the supplier and the order shown, the pier office and the undated depot not yet.
+    await expect(unseen).toHaveText("2 not yet seen at this date");
+    await page.clock.runFor(msToDay(12) - msToDay(5));
+    await expect.poll(() => shown(page)).toBe("3");
+    await expect(unseen).toHaveText("1 not yet seen at this date");
+  }));
+
   test("GW120: at 8 times the clock runs eight times as fast as at 1 time", run(async (page) => {
     await expect(canvasOf(page)).toHaveAttribute("data-playback", "ready");
     await page.clock.pauseAt(new Date("2026-11-29T10:01:00Z"));
@@ -88,9 +118,12 @@ test.describe("playback on the live graph", () => {
     await page.clock.runFor(2000);
     await play(page);
     const slow = (await at(page)) - from;
-    await page.getByRole("button", { name: "Back to the start" }).focus();
+    // Play from the start is under the dock's More (the last UX round).
+    await page.locator("#graph-timeline-more > summary").click();
+    await page.getByRole("button", { name: "Play from the start" }).focus();
     await page.keyboard.press("Enter");
-    await page.getByLabel("Speed").selectOption("8");
+    // Batch 2 (REQ-006): five speeds, radios.
+    await page.getByRole("radio", { name: "8 times" }).check();
     await play(page);
     await page.clock.runFor(250);
     await play(page);
@@ -99,7 +132,7 @@ test.describe("playback on the live graph", () => {
     expect(Math.abs(fast - slow) / slow).toBeLessThan(0.1);
   }));
 
-  test("GW121: Pause stops the clock; Back to the start puts it at the window's first day, everything drawn quiet", run(async (page) => {
+  test("GW121: Pause stops the clock; Play from the start puts it at the window's first day, everything drawn quiet", run(async (page) => {
     await expect(canvasOf(page)).toHaveAttribute("data-playback", "ready");
     await page.clock.pauseAt(new Date("2026-11-29T10:01:00Z"));
     await play(page);
@@ -108,7 +141,9 @@ test.describe("playback on the live graph", () => {
     const paused = await at(page);
     await page.clock.runFor(3000);
     expect(await at(page)).toBe(paused);
-    await page.getByRole("button", { name: "Back to the start" }).focus();
+    // Play from the start is under the dock's More (the last UX round).
+    await page.locator("#graph-timeline-more > summary").click();
+    await page.getByRole("button", { name: "Play from the start" }).focus();
     await page.keyboard.press("Enter");
     await expect(canvasOf(page)).toHaveAttribute("data-playback-at", "2026-03-01T00:00:00.000Z");
     await expect(canvasOf(page)).toHaveAttribute("data-playback-shown", "0");
@@ -146,11 +181,47 @@ test.describe("playback on the live graph", () => {
 
   test("GW124: a case with no dated events says so and offers no playback", run(
     async (page) => {
+      // The case's own count says none, so the summary and playback say the same.
+      await expect(page.locator("#graph-timeline-fold > summary")).toHaveText("Timeline · no dated events");
       await expect(canvasOf(page)).toHaveAttribute("data-playback", "none");
       await expect(page.locator("#live-graph-playback-none")).toHaveText("This case has no dated events, so there is nothing to play.");
       await expect(page.locator("#live-graph-playback")).toBeHidden();
     },
-    { path: `/cases/graph?case=${CASE}`, seen: [{}] },
+    { path: `/cases/graph?case=${CASE}`, seen: [{}], histogram: UNDATED },
+  ));
+
+  // F02: the sentence beside the strip reads the case's own count, as its summary does: a case with dated events never says it has none.
+  test("GW170: a case with dated events and nothing on its graph says the graph is empty, not that the case has no dated events", run(
+    async (page, server) => {
+      await expect(page.locator("#graph-timeline-fold > summary")).toHaveText("Timeline 3 dated events · 2 to 10 March 2026 Shown: the whole case.");
+      await expect(canvasOf(page)).toHaveAttribute("data-playback", "none");
+      await expect.poll(() => server.writes.filter((w) => w.path === "/v1/analytics/first-seen").length).toBe(1);
+      await expect(page.locator("#live-graph-playback-none")).toHaveText("Nothing is on the graph yet, so there is nothing to play.");
+      await expect(page.locator("#live-graph-playback")).toBeHidden();
+    },
+    // The first-seen answer names the case's items, none of them drawn: what the route answers for a case whose graph opens empty.
+    { path: `/cases/graph?case=${CASE}`, snapshot: EMPTY, seen: SEEN, histogram: DATED },
+  ));
+
+  test("GW171: a case with dated events whose drawn items are all undated says so of the graph, not of the case", run(
+    async (page) => {
+      await expect(page.locator("#graph-timeline-fold > summary")).toHaveText("Timeline 3 dated events · 2 to 10 March 2026 Shown: the whole case.");
+      await expect(canvasOf(page)).toHaveAttribute("data-playback", "none");
+      await expect(page.locator("#live-graph-playback-none")).toHaveText("Nothing on the graph has a dated event, so there is nothing to play.");
+    },
+    { path: `/cases/graph?case=${CASE}`, seen: [{}], histogram: DATED },
+  ));
+
+  test("GW172: items with dated events drawn after the graph opened empty bring Play, from the same one first-seen read", run(
+    async (page, server) => {
+      await expect(page.locator("#live-graph-playback-none")).toHaveText("Nothing is on the graph yet, so there is nothing to play.");
+      server.push({ op: "add", nodes: SNAPSHOT.nodes, edges: SNAPSHOT.edges });
+      await expect(canvasOf(page)).toHaveAttribute("data-playback", "ready");
+      await expect(page.locator("#live-graph-playback")).toBeVisible();
+      await expect(page.locator("#live-graph-playback-none")).toBeHidden();
+      expect(server.writes.filter((w) => w.path === "/v1/analytics/first-seen")).toHaveLength(1);
+    },
+    { path: `/cases/graph?case=${CASE}`, snapshot: EMPTY, seen: SEEN, histogram: DATED },
   ));
 
   test("GW125: the playback ids offered are the registry's, and every other id of it is listed as not yet offered", () => {

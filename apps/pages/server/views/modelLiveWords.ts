@@ -6,6 +6,7 @@
  */
 
 import type { ModelImpact } from "./modelImpact.js";
+import { LIST_KINDS } from "./modelPageWords.js";
 
 const listed = (items: readonly string[]): string => (items.length === 0 ? LIVE_WORDS.none : items.join(", "));
 
@@ -54,17 +55,33 @@ export const LIVE_WORDS = {
   // --- the reference lists (slice IS2c2)
   listsLink: "Reference lists",
   listsHeading: "Reference lists",
+  // R125: the leaf's own page title, as the prototype draws it.
+  listsTitle: "Load data · Reference lists",
   listsIntro:
     "The lists this dataset's pipelines look values up in. A list is added here without making the domain model live, and given its rows from one of the dataset's own files in the ingest folder.",
   listsCaption: "The dataset's own lists",
-  listsColumns: ["Name", "Key column", "Version"],
+  // R125: the prototype's Reference lists, its four columns.
+  listsColumns: ["List", "Kind", "Rows", "Used by", "Changed"],
+  /** What kind of list a dataset's own list is: from which list it is, never read (`LIST_KINDS`). */
+  listKind: LIST_KINDS.reference,
   noRows: "No rows yet",
+  usedBy: (names: readonly string[]) =>
+    names.length === 0 ? "No pipeline" : `${names.length} ${names.length === 1 ? "pipeline" : "pipelines"}: ${names.join(", ")}`,
+  usedByWithheld: "Not shown: reading pipelines needs the right to edit pipelines",
+  notChanged: "Not yet",
+  changedOn: (iso: string) => {
+    const at = new Date(iso);
+    const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    return Number.isNaN(at.getTime()) ? iso : `${at.getUTCDate()} ${months[at.getUTCMonth()] as string} ${at.getUTCFullYear()}`;
+  },
   noLists: "This dataset has no lists of its own yet.",
   subscribed: (names: readonly string[]) =>
     names.length === 0 ? "It subscribes to no deployment-wide list." : `It also reads the deployment-wide lists it subscribes to: ${names.join(", ")}.`,
   subscribedRefused: "The deployment-wide lists this dataset subscribes to are not shown: reading them needs the right to edit pipelines.",
   subscribedUnreadable: "The deployment-wide lists this dataset subscribes to could not be read just now.",
   addLegend: "Add a list",
+  addOpen: "Add a reference list",
+  addCancel: "Cancel",
   nameLabel: "Name",
   keyLabel: "Key column (the column that identifies a row)",
   addButton: "Add a list",

@@ -12,6 +12,7 @@ import {
   FILTER_CHOICES,
   ONE_INPUT,
   SETTABLE,
+  columnInto,
   columnsOf,
   editAsSql,
   sqlCheckOf,
@@ -36,7 +37,7 @@ import type { Columns, Edited, Gate, OfferedList, Source } from "./pipelineEditi
 import { KIND_NAMES } from "./views/datasetMapWords.js";
 import { DERIVE_OPERATIONS, FUZZY_BLOCKS, FUZZY_METHODS, KEY_LABELS, SETTING_LABELS, drawerOf } from "./views/pipelineWords.js";
 import { readPipeline } from "./views/pipelinesWords.js";
-import { canvasOf, withArticle } from "./views/pipelineCanvasWords.js";
+import { ITEM_TIP, LINK_TIP, SOURCE_TIP, STEP_TIPS, canvasOf, readinessOf, withArticle } from "./views/pipelineCanvasWords.js";
 import type { CanvasView } from "./views/pipelineCanvasWords.js";
 import type { DrawnStep } from "./views/pipelinesWords.js";
 import { TARGET_WORDS, addTargetItem, addTargetLink, applyItem, chooseLink, lineIntoTargets, modelOf, readTemplate, removeTarget, tableName, templateIn, writesSomething } from "./pipelineTargets.js";
@@ -45,6 +46,76 @@ import { actionsView } from "./pipelineActions.js";
 import { catalogueOf, columnsOf as mapColumnsOf, handlingOf, mapActionOf, mapCarried, mapViewOf, readUnmapped } from "./mapStep.js";
 import type { MapState, MapView, Template as MapTemplate } from "./mapStep.js";
 import type { ActionsView } from "./pipelineActions.js";
+import { PREVIEW_WORDS, previewOf } from "./pipelinePreview.js";
+import { ConduitUnreachable, v1 } from "./conduit.js";
+import { readProfile } from "./views/sourcePageWords.js";
+
+/**
+ * A box's columns as the person may read them, as its drawing lists them (batch 1, slice 10; dfl 016): a source's own profile, else
+ * its registered source's profile; a step's staging preview, or the first source's sample. Null when none is read. A line from a
+ * column's dot is judged against these (dfl 017).
+ */
+async function knownColumnsOf(
+  conduit: Conduit,
+  where: { datasetId: string; pipelineId: string },
+  graph: Graph,
+  id: string,
+  draft: { file: string; sources: readonly Source[] | null },
+): Promise<string[] | null> {
+  const n = (graph.nodes ?? []).find((m) => m.id === id);
+  if (n === undefined) return null;
+  if (n.kind === "source") {
+    const first = (graph.nodes ?? []).find((m) => m.kind === "source")?.id === id;
+    const own = first ? await ownProfileColumns(conduit, where) : null;
+    if (own !== null) return own;
+    const sourceId = registeredSourceOf(n, first, draft);
+    const registered = sourceId === "" ? null : await profileColumns(conduit, where.datasetId, sourceId);
+    if (registered !== null) return registered;
+  }
+  const c = await columnsOf(conduit, where, graph as Parameters<typeof columnsOf>[2], id);
+  return c.kind === "known" ? c.columns : null;
+}
+
+/** The pipeline's own source's columns, from its own profile (`GET …/profile`) as the person may read it (slice 10); null when not read. */
+async function ownProfileColumns(conduit: Conduit, at: { datasetId: string; pipelineId: string }): Promise<string[] | null> {
+  try {
+    const reply = await conduit({ path: v1("datasets", at.datasetId, "ingest", "recipes", at.pipelineId, "profile") });
+    const json = reply.json as { columns?: unknown } | undefined;
+    if (reply.status !== 200 || !Array.isArray(json?.columns)) return null;
+    const names = (json.columns as unknown[]).map((c) => (c as { name?: unknown } | null)?.name).filter((n): n is string => typeof n === "string");
+    return names.length > 0 ? names : null;
+  } catch (error) {
+    if (error instanceof ConduitUnreachable) return null;
+    throw error;
+  }
+}
+
+/**
+ * The registered source a source box reads: its own `source_id`; else (dfl 019) the dataset's registered source whose location is the
+ * box's file, the node's own or, for the first source, the draft's. The demo's drafts (`seed_pid.starting_pipeline`) and a v1 draft's
+ * chain (`pipeline_from_recipe`) name no `source_id`, and their source node names no file: the file is the draft's `source_location`.
+ * Matched on the location exactly, as the Conduit's listing names a file; `""` when none matches, and nothing is guessed.
+ */
+function registeredSourceOf(n: { config?: Record<string, unknown> }, first: boolean, draft: { file: string; sources: readonly Source[] | null }): string {
+  const own = typeof n.config?.["source_id"] === "string" ? (n.config["source_id"] as string) : "";
+  if (own !== "") return own;
+  const file = (typeof n.config?.["source_location"] === "string" ? (n.config["source_location"] as string) : "") || (first ? draft.file : "");
+  if (file === "" || draft.sources === null) return "";
+  return draft.sources.find((r) => r.location === file)?.id ?? "";
+}
+
+/** A registered source's columns, from its profile as the person may read it (batch 1, slice 10); null when not read. */
+async function profileColumns(conduit: Conduit, datasetId: string, sourceId: string): Promise<string[] | null> {
+  try {
+    const reply = await conduit({ path: v1("datasets", datasetId, "sources", sourceId, "profile") });
+    const profile = reply.status === 200 ? readProfile(reply.json) : undefined;
+    return profile === undefined ? null : profile.columns.map((c) => c.name);
+  } catch (error) {
+    if (error instanceof ConduitUnreachable) return null;
+    throw error;
+  }
+}
+import type { PreviewView } from "./pipelinePreview.js";
 
 type Graph = { nodes?: { id: string; kind: string; label: string; config?: Record<string, unknown> }[]; edges?: { source: string; target: string }[] };
 
@@ -61,6 +132,8 @@ export type Field =
 
 export interface EditView {
   heading: string;
+  /** Back to the dataset map (batch 1, slice 8; ruling R9): the map of the pipeline's own dataset, with the pipeline chosen. */
+  backToMapHref: string;
   notSaved: string;
   working: string;
   base: string;
@@ -70,6 +143,8 @@ export interface EditView {
   notice: string | null;
   /** A save refused, each line one of the Conduit's words. */
   problems: string[];
+  /** dfl 021: the one error summary, a change refused then the gate's refusals, each a link to what it names (`summaryOf`). */
+  summary?: { text: string; href: string }[];
   steps: (DrawnStep & { action: string; slug: string })[];
   add: { sources: { value: string; label: string }[] | null; sourcesWords: string | null; steps: { value: string; label: string }[] };
   reads: { value: string; label: string }[];
@@ -86,7 +161,17 @@ export interface EditView {
     editAsSql: boolean;
     /** An SQL step's Check SQL, for a holder alone. */
     checkSql: boolean;
+    /** The window's preview at this step (batch 1, slice 17): of the working copy, as the person may read it. */
+    preview: PreviewView;
+    /** The pipeline's definition, folded away beneath the window: its own view. */
+    definitionHref: string;
+    /** A step with nothing to set by form here (the source, its profile, the map, the load): where it is set (dfl 009). */
+    whereSet?: WhereSet | null;
   } | null;
+  /** What takes the focus after a posted change (dfl 009): the problem, the Map step, the drawer, or the words saying what changed. */
+  focus?: "problem" | "map" | "drawer" | "said" | null;
+  /** In Expert with the canvas drawn, the drawers and How to build a pipeline are drawn beside the canvas (dfl 009). */
+  side?: boolean;
   /** What Check SQL said: the sandbox's gate's words, or that it refuses nothing, or why it could not be asked. */
   sqlCheck: { problems: string[]; clean: boolean; refused: string | null } | null;
   /** The line form (slice IS4c2): from any source or step, into any step, with the side for a Join. */
@@ -99,6 +184,25 @@ export interface EditView {
   discardHref: string;
   /** The canvas of the working copy (slice IS4g2a), its boxes naming the buttons above that open and remove each. */
   canvas: CanvasView | "tooLarge" | null;
+  /**
+   * The editor's mode (0.7.5 group 1; `spec/09_INGEST_STUDIO.md` §1.5, "Guided and expert mode"): **guided**, every person's default,
+   * is the steps as a numbered list, each opening its form, beside a picture of the pipeline with nothing to press; **expert** is the
+   * canvas as the editor (its palette, its dragging). The mode is only how the page is laid out: both edit the same working copy through
+   * the same forms, and what a person may edit is the Conduit's rule and their right's, never the mode's. It is carried in the address
+   * and in every form, and is not kept anywhere on the server (the spec's browser-kept preference is owed).
+   */
+  mode: "guided" | "expert";
+  /** The switch's two links, each the editor on the same pipeline in that mode (the working copy is not carried: a link opens the saved one). */
+  modeLinks: { guided: string; expert: string };
+  /**
+   * The browser keeps the mode (`modules/pipeline-mode.ts`; spec/09 §1.5: a per-person preference in the browser, no server preference).
+   * `chosen` is true when the address or the form named a mode, which the browser then keeps; `restoreHref` is the page's own address in
+   * expert mode, set only on a plain GET that named none and holds no changes, where a kept Expert is taken up. Never on a post, so a
+   * working copy is never navigated away from. With no script neither is read: the address alone decides.
+   */
+  keep: { chosen: boolean; restoreHref: string | null };
+  /** The prototype's readiness line under Finish (dfl 006), from the canvas drawn; null where none is drawn. */
+  readiness?: string | null;
   /** The columns ignored, carried in every form (slice IS4m1a), and the Map step when it is open. */
   unmapped: string;
   map: MapView | null;
@@ -315,9 +419,8 @@ function fieldsOf(node: NonNullable<Graph["nodes"]>[number], graph: Graph, lists
 
 interface At {
   conduit: Conduit;
-  caseId: string;
-  pipelineId: string;
   datasetId: string;
+  pipelineId: string;
   /** The pipeline as the Conduit's own read answered it: its name, status and graph. */
   body: Record<string, unknown>;
   name: string;
@@ -326,14 +429,42 @@ interface At {
   datasetName: string;
   /** The Map step a GET asks for (`&view=map&item=<ref>`, slice IS4m1a), or `null`. */
   mapAsked: MapState | null;
+  /** The Sources and Load rules pages of this tree, where the steps with nothing to set here are set (dfl 009). */
+  sourcesPath?: string | undefined;
+  loadRulesPath?: string | undefined;
 }
 
 /** A canvas box's key as the tail of an HTML id, as `pipelineCanvasWords.ts` makes it. */
 const slugOf = (key: string): string => key.replace(/[^A-Za-z0-9_-]/g, "-");
 
+/**
+ * The editor's one error summary (dfl 021): a change refused (the Conduit's words, then the editor's notice), then what the save gate
+ * refuses, each a link. A line naming a box in quotes ("step 'Derive': …", "source 'Intelligence reports' …", the gate's own form)
+ * links to that box: on the canvas in Expert (`#box-…`, the canvas's own ids), to its entry in the steps list in Guided. A line naming
+ * none links to the drawing in Expert, the editor's forms in Guided. Matched on the label, then the id; nothing is guessed past that.
+ */
+function summaryOf(view: EditView, graph: Graph, side: boolean): { text: string; href: string }[] {
+  const nodes = graph.nodes ?? [];
+  const hrefOf = (line: string): string => {
+    const named = /'([^']+)'/.exec(line)?.[1];
+    const n = named === undefined ? undefined : (nodes.find((m) => m.label === named) ?? nodes.find((m) => m.id === named));
+    if (n === undefined) return side ? "#pipeline-drawing" : "#editor";
+    return side ? `#box-${slugOf(`${n.kind === "load" ? "end" : "step"}:${n.id}`)}` : `#edit-${slugOf(`step:${n.id}`)}`;
+  };
+  const lines = [...view.problems, ...(view.notice !== null ? [view.notice] : []), ...(view.gate.kind === "list" ? view.gate.problems : [])];
+  return lines.map((text) => ({ text, href: hrefOf(text) }));
+}
+
 /** The editor: the working copy read back, the action applied, the gate asked, the page drawn; or the save, or a refusal. */
 export async function editorPage(req: Request, at: At, posted: boolean): Promise<EditorAnswer> {
   const form = (posted ? req.body : {}) as Record<string, unknown>;
+  // The editor's mode (0.7.5 group 1): the address on a GET, the form's own field on a post; anything else is the default, guided.
+  const modeNamed = str(posted ? form["mode"] : req.query["mode"]);
+  const mode: EditView["mode"] = modeNamed === "expert" ? "expert" : "guided";
+  // The Pipeline editor leaf opens in Expert (dfl 006: the canvas as the editor, the prototype's one editor) without it counting as the
+  // person's own choice: their kept preference is not overwritten by following the menu, and the page does not move itself.
+  const fromMenu = !posted && str(req.query["from"]) === "menu";
+  const chosen = (modeNamed === "expert" || modeNamed === "guided") && !fromMenu;
   const stored = JSON.stringify(at.body["pipeline"] ?? { nodes: [], edges: [] });
   const working = posted ? readWorking(form["working"]) : readWorking(stored);
   const baseOk = posted ? readWorking(form["base"]) !== undefined : true;
@@ -342,7 +473,7 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
   const changesIn = posted ? Number(str(form["changes"])) : 0;
   const changes = Number.isInteger(changesIn) && changesIn >= 0 && changesIn < 100_000 ? changesIn : 0;
   const action = posted ? str(form["action"]) : "";
-  const where = { caseId: at.caseId, pipelineId: at.pipelineId };
+  const where = { datasetId: at.datasetId, pipelineId: at.pipelineId };
   // The template, carried beside the graph and re-read as it is (slice IS4c3).
   const storedTemplate = JSON.stringify(templateIn(at.body));
   const template = posted ? readTemplate(form["template"] ?? storedTemplate) : readTemplate(storedTemplate);
@@ -354,7 +485,7 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
   if (unmapped === undefined) return { kind: "tampered" };
   let mapState: MapState | null = posted ? mapCarried(form) : at.mapAsked;
   let mapSaid: string | null = null;
-  const model = await modelOf(at.conduit);
+  const model = await modelOf(at.conduit, at.datasetId);
   let targeted: TargetEdit = { template, changed: false, notice: null, open: null };
 
   const rights = (await rightsOf(at.conduit)) ?? [];
@@ -363,6 +494,8 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
   let sqlCheck: EditView["sqlCheck"] = null;
   const sourcesRead = await sourcesOf(at.conduit, at.datasetId, rights);
   const sources: Source[] | null = Array.isArray(sourcesRead) ? sourcesRead : null;
+  // The draft's own file and the dataset's sources: how a source box with no `source_id` finds its registered source (dfl 019).
+  const draftFiles = { file: typeof at.body["source_location"] === "string" ? (at.body["source_location"] as string) : "", sources };
 
   let edited: Edited = { graph: working, changed: false, notice: null, open: null, refused: false };
   let problems: string[] = [];
@@ -371,11 +504,14 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
   let savedBase = base;
   // An item whose choice is not made is never saved with one made for the person (slice IS4g2c): the save is refused in words.
   const unchosen = template.entities.filter((e) => !["reference", "reference_only", "create"].includes(str((e as { on_match?: unknown }).on_match)));
-  if (action === "save" && unchosen.length > 0) {
+  // Finish and return to the dataset map (dfl 006; the prototype's): the same save, through the same gates, then the map with this
+  // pipeline chosen; refused in the same words as Save.
+  const saving = action === "save" || action === "finish";
+  if (saving && unchosen.length > 0) {
     problems = unchosen.map((e) => TARGET_WORDS.choiceMissing(e.ref));
-  } else if (action === "save") {
+  } else if (saving) {
     const said = await savePipeline(at.conduit, where, working, base, { now: template, base: baseTemplate, unmapped });
-    if (said.kind === "saved") return { kind: "saved", location: `${at.here}&saved=1` };
+    if (said.kind === "saved") return { kind: "saved", location: action === "finish" ? mapBackOf(at) : `${at.here}&saved=1` };
     problems = said.kind === "stepsOnly" ? [TARGET_WORDS.stepsSavedOnly, ...said.problems] : said.problems;
     // The steps are stored now: what the next save is held to is what this one wrote.
     if (said.kind === "stepsOnly") savedBase = JSON.stringify(working);
@@ -410,6 +546,31 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
   } else if (action.startsWith("remove-item:") || action.startsWith("remove-link:")) {
     targeted = removeTarget(template, action.slice(7));
     if (targeted.changed) edited = { ...edited, said: EDIT_WORDS.removed(targetName(template, action.slice(7))) };
+  } else if (action === "line" && form["to"] === "targets" && str(form["from_column"]) !== "") {
+    // A column's line into an item (dfl 017): the line as below, then the item's Match on field bound to the column through the
+    // Map step's own bind, with its adapter; any refusal changes nothing.
+    const column = str(form["from_column"]);
+    const ref = str(form["to_item"]);
+    const line = lineIntoTargets(working, str(form["from"]));
+    const item = template.entities.find((e) => e.ref === ref);
+    const matchOn = str((item as { match_on?: unknown } | undefined)?.match_on);
+    const refuse = (words: string): void => void (edited = { ...edited, notice: words, refused: true });
+    if (line.refused) refuse(line.words);
+    else if (ref === "") refuse(TARGET_WORDS.whichItem);
+    else if (item === undefined) refuse(TARGET_WORDS.notInTemplate);
+    else if (!((await knownColumnsOf(at.conduit, where, working as Graph, str(form["from"]), draftFiles)) ?? []).includes(column)) refuse(EDIT_WORDS.noSuchColumn(nameIn(working as Graph, str(form["from"])), column));
+    else if (matchOn === "") refuse(TARGET_WORDS.matchOnFirst(ref));
+    else {
+      const columns = await mapColumnsOf(at.conduit, where);
+      const state: MapState = { target: { kind: "item", ref }, row: mapState?.row ?? 0, field: null, adapter: null, held: column };
+      const done = mapActionOf(`bindhere:${matchOn}`, {}, { template: template as MapTemplate, unmapped, state, model, columns: Array.isArray(columns) ? columns : null, catalogue: await catalogueOf(at.conduit) });
+      if (done === null || !done.changed) refuse(done?.notice ?? TARGET_WORDS.notInTemplate);
+      else {
+        targeted = { template: done.template as unknown as typeof template, changed: true, notice: null, open: null };
+        unmapped = done.unmapped;
+        edited = { ...edited, said: TARGET_WORDS.matchedOn(ref, matchOn, column) };
+      }
+    }
   } else if (action === "line" && form["to"] === "targets") {
     const line = lineIntoTargets(working, str(form["from"]));
     edited = line.refused ? { ...edited, notice: line.words, refused: true } : { ...edited, said: line.words };
@@ -417,8 +578,24 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
     edited = addTo(working, form["add"], form["reads"], sources, form["reads2"]);
     if (edited.changed) edited = { ...edited, said: addedWords(working, edited.graph as Graph, form) };
   } else if (action === "line") {
-    edited = lineTo(working, form["from"], form["to"], form["side"]);
-    if (edited.changed && edited.said === undefined) edited = { ...edited, said: EDIT_WORDS.lined(nameIn(working as Graph, str(form["from"])), nameIn(working as Graph, str(form["to"]))) };
+    // A line from a column's dot (dfl 017) carries `from_column`: a column the box has, or nothing changes; then the line, and the
+    // column set on the step it feeds where that step reads one column.
+    const column = str(form["from_column"]);
+    const fromName = nameIn(working as Graph, str(form["from"]));
+    const known = column === "" ? null : await knownColumnsOf(at.conduit, where, working as Graph, str(form["from"]), draftFiles);
+    if (column !== "" && !(known ?? []).includes(column)) {
+      edited = { ...edited, notice: EDIT_WORDS.noSuchColumn(fromName, column), refused: true };
+    } else {
+      edited = lineTo(working, form["from"], form["to"], form["side"]);
+      const toName = nameIn(working as Graph, str(form["to"]));
+      if (edited.changed && column !== "") {
+        const into = columnInto(edited.graph, str(form["to"]), column);
+        edited = into.set
+          ? { ...edited, graph: into.graph, said: EDIT_WORDS.readsColumn(toName, fromName, column) }
+          : { ...edited, said: `${edited.said ?? EDIT_WORDS.lined(fromName, toName)} ${EDIT_WORDS.setColumnsInSettings}` };
+      }
+      if (edited.changed && edited.said === undefined) edited = { ...edited, said: EDIT_WORDS.lined(fromName, toName) };
+    }
   } else if (action.startsWith("unline:")) {
     const [to = "", from = ""] = action.slice(7).split(":");
     edited = unlineFrom(working, to, from);
@@ -450,6 +627,8 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
   const open = edited.open === null ? null : (graph.nodes ?? []).find((n) => n.id === edited.open) ?? null;
   if (open?.kind === "lookup" && lists === null) lists = await offeredOf(at.conduit, at.datasetId);
   const gate = await gateOf(at.conduit, where, edited.graph);
+  // The chosen step's preview, of the working copy the person is editing, never the saved pipeline (batch 1, slice 17).
+  const preview = open === null ? null : await previewOf(at.conduit, where, { pipeline: edited.graph }, { at: "step", id: open.id });
   const total = changes + (edited.changed ? 1 : 0) + (targeted.changed ? 1 : 0);
   const kept = targeted.template;
   const named = (ref: string): string => kept.entities.find((e) => e.ref === ref)?.ref ?? ref;
@@ -518,6 +697,7 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
         : fieldsOf(open, graph, lists, sides, targeted.template.entities.map((e) => e.ref));
   const view: EditView = {
     heading: EDIT_WORDS.heading(at.name),
+    backToMapHref: mapBackOf(at),
     notSaved: EDIT_WORDS.notSaved(total),
     working: JSON.stringify(edited.graph),
     base: savedBase,
@@ -546,6 +726,9 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
             checkSql: expert && open.kind === "sql",
             words: fields.words,
             lines: linesInto(edited.graph, open.id).map((l) => ({ ...l, action: `unline:${open.id}:${l.from}` })),
+            preview: preview ?? { kind: "words", words: PREVIEW_WORDS.noPreview, alert: false },
+            definitionHref: `/studio/pipelines?${new URLSearchParams({ dataset: at.datasetId, pipeline: at.pipelineId, view: "definition" }).toString()}`,
+            whereSet: whereSetOf(open.kind, at, targeted.template.entities),
           },
     line: {
       from: boxes.map((n) => ({ value: n.id, label: `${n.label || n.id} (${KIND_NAMES[n.kind] ?? n.kind})` })),
@@ -560,6 +743,9 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
     sqlCheck,
     discardHref: at.here,
     canvas: null,
+    mode,
+    modeLinks: { guided: at.here + "&view=edit&mode=guided#editor", expert: at.here + "&view=edit&mode=expert#editor" },
+    keep: { chosen, restoreHref: posted || chosen || fromMenu ? null : at.here + "&view=edit&mode=expert#editor" },
     unmapped: JSON.stringify(unmapped),
     map: null,
   };
@@ -581,21 +767,102 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
         : openLink !== undefined
           ? `link:${Number(openTarget?.slice(5)) + 1}`
           : null;
+  // Each box's columns as the person may read them (batch 1, slice 10): the pipeline's own source's sample, a registered source's
+  // profile, a Join's output once both its sides are joined. A read refused or failed lists none; nothing is guessed.
+  const boxColumns: Record<string, string[]> = {};
+  for (const n of graph.nodes ?? []) {
+    if (n.kind === "source") {
+      const first = (graph.nodes ?? []).find((m) => m.kind === "source")?.id === n.id;
+      // The pipeline's own profile (not a sample row, which the Map step reads and counts as its own); where it reads nothing, its
+      // registered source's profile, as for every other source (dfl 016: the demo's drafts took no profile of their own).
+      const own = first ? await ownProfileColumns(at.conduit, where) : null;
+      const registered = registeredSourceOf(n, first, draftFiles);
+      if (own !== null) {
+        boxColumns[n.id] = own;
+      } else if (registered !== "") {
+        const named = await profileColumns(at.conduit, at.datasetId, registered);
+        if (named !== null) boxColumns[n.id] = named;
+      }
+    } else if (n.kind === "join" && str(n.config?.["left"]) !== "" && str(n.config?.["right"]) !== "") {
+      const c = await columnsOf(at.conduit, where, edited.graph, n.id);
+      if (c.kind === "known") boxColumns[n.id] = c.columns;
+    }
+  }
   const nouns: Record<string, string> = {};
   for (const s of view.add.sources ?? []) nouns[s.value] = withArticle(s.label).replace(/^an? /, "the source ");
   for (const s of view.add.steps) nouns[s.value] = withArticle(s.label);
   for (const g of targets.types ?? []) for (const o of g.options) nouns[o.value] = withArticle(o.label);
+  // What each is, for its tooltip in the palette (batch 1, slice 9).
+  const tips: Record<string, string> = { link: LINK_TIP };
+  for (const s of view.add.sources ?? []) tips[s.value] = SOURCE_TIP(s.label);
+  for (const s of view.add.steps) tips[s.value] = STEP_TIPS[s.value.slice(5)] ?? s.label;
+  for (const g of targets.types ?? []) for (const o of g.options) tips[o.value] = ITEM_TIP(o.label, g.group);
   view.canvas = canvasOf(
     { ...at.body, pipeline: graph, row_template: kept },
     {
       here: at.here,
       datasetName: at.datasetName,
       chosen: chosenKey,
-      edit: { expertRight: expert, named: nouns, focus: focusAfter(action, edited, targeted, working as Graph, chosenKey), inputs: inputsOf(edited.graph as Graph), linkTypes: linkTypesOf(kept, model) },
+      edit: { expertRight: expert, named: nouns, tips, columns: boxColumns, focus: focusAfter(action, edited, targeted, working as Graph, chosenKey), inputs: inputsOf(edited.graph as Graph), linkTypes: linkTypesOf(kept, model) },
     },
   );
+  // Guided mode draws the picture with nothing to press: the same canvas without its editing module's data (the numbered list's forms are
+  // the way to edit); expert mode is the canvas as the editor.
+  if (view.canvas !== null && view.canvas !== "tooLarge" && mode === "guided") view.canvas = { ...view.canvas, editing: null };
+  // dfl 009: after a posted change the page gives the focus to what changed, with no script, in Guided and Expert alike (trial 92: it
+  // went to the top of the page). A drawer opened takes it, its box still the canvas's chosen one (PC14b: only an add moves the canvas's
+  // own focus, `data-focus`, which then follows). In Expert the words saying what changed do not take it: the canvas keeps its own
+  // place (its module, izi's), and the drawing is above them. A plain arrival takes none.
+  const drawerOpen = view.open !== null || view.targets.open !== null || view.targets.newLink !== null;
+  view.focus = !posted
+    ? null
+    : view.problems.length > 0 || view.notice !== null
+      ? "problem"
+      : view.map !== null && MAP_ACTION.test(action)
+        ? "map"
+        : drawerOpen
+          ? "drawer"
+          : view.said !== null && mode !== "expert"
+            ? "said"
+            : null;
+  if (view.open !== null && view.open.whereSet) view.open = { ...view.open, words: view.open.words === EDIT_WORDS.noSettings ? null : view.open.words };
+  view.side = mode === "expert" && view.canvas !== null && view.canvas !== "tooLarge" && view.canvas.editing !== null;
+  view.summary = summaryOf(view, edited.graph as Graph, view.side);
+  // The readiness line under Finish (dfl 006), the canvas's own count; none where no canvas is drawn.
+  view.readiness = view.canvas !== null && view.canvas !== "tooLarge" ? readinessOf(view.canvas) : null;
   const refused = edited.refused || problems.length > 0 || (targeted.notice !== null && !(targeted.newLink !== undefined && targeted.notice === TARGET_WORDS.noLinkType));
   return { kind: "page", status: refused ? 422 : 200, view };
+}
+
+/** Where a step with nothing to set here is set (dfl 009; trial 92: the Source and Map steps offered only Remove from the canvas). */
+export interface WhereSet {
+  words: string;
+  link: { text: string; href: string } | null;
+  /** The Map step: each item, by its reference, with the button that opens its mapping. */
+  maps: { ref: string; name: string }[];
+}
+function whereSetOf(kind: string, at: At, entities: readonly { ref: string; type: string }[]): WhereSet | null {
+  const ofDataset = (path: string | undefined, more: Record<string, string> = {}): string | null =>
+    path === undefined ? null : `${path}?${new URLSearchParams({ dataset: at.datasetId, ...more }).toString()}`;
+  const sources = ofDataset(at.sourcesPath);
+  const rules = ofDataset(at.loadRulesPath, { pipeline: at.pipelineId });
+  switch (kind) {
+    case "source":
+      return { words: EDIT_WORDS.whereSource, link: sources === null ? null : { text: EDIT_WORDS.sourcesLink, href: sources }, maps: [] };
+    case "profile":
+      return { words: EDIT_WORDS.whereProfile, link: sources === null ? null : { text: EDIT_WORDS.sourcesLink, href: sources }, maps: [] };
+    case "map":
+      return { words: entities.length > 0 ? EDIT_WORDS.whereMap : EDIT_WORDS.whereMapNone, link: null, maps: entities.map((e) => ({ ref: e.ref, name: `${e.type} (${e.ref})` })) };
+    case "load":
+      return { words: EDIT_WORDS.whereLoad, link: rules === null ? null : { text: EDIT_WORDS.loadRulesLink, href: rules }, maps: [] };
+    default:
+      return null;
+  }
+}
+
+/** The dataset map with this pipeline chosen: Back to the dataset map, and where Finish returns (dfl 006). */
+function mapBackOf(at: Pick<At, "datasetId" | "pipelineId">): string {
+  return `/studio/dataset-map?${new URLSearchParams({ dataset: at.datasetId, chosen: `pipeline:${at.pipelineId}` }).toString()}#detail`;
 }
 
 /** The Map step's own actions (slice IS4m1a): `mapStep.ts`'s `mapActionOf` takes each. */

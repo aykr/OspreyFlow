@@ -8,7 +8,7 @@
  *
  * The surface is 960 by 480: a stored place is a fraction of its width and height, and is kept within 0.05 and 0.95, as the React board
  * draws it (`apps/workspace/src/boards/boards.css`, `.board__surface` 480 high; `boardModel.ts`, `placed` and `clamp`). An item with no
- * stored place is put on a grid, columns 160 apart and rows 120 apart, below the lowest stored place; the surface grows taller when the
+ * stored place is put on a grid, columns 192 apart and rows 120 apart, below the lowest stored place; the surface grows taller when the
  * grid does not fit (the conductor's two answers of 28 November 2026).
  *
  * Which test fails if the invariant is broken (rule 12):
@@ -37,13 +37,14 @@ import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { BOARDS_WORDS, CENSUS, boardView } from "../../server/views/boardsWords.js";
 import { testClock } from "../support/clock.js";
-import { FRAME_READS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { boardsConduit, openedOf } from "./boardsConduit.js";
 import type { Board, BoardsConduit, BoardsConduitOptions, Item, Link, Marking, Reader } from "./boardsConduit.js";
 import type * as BoardPictureModule from "../../server/views/boardPicture.js";
+import { withoutCaseBar } from "../support/caseBar.js";
 
 /** Case 10's fault, off unless BD55 turns it on: the view model reads the layout's keys rather than the items the route sent. It stands
  * at the view model's one real call (`boardView`'s, which the served page goes through); off, every call is the real one, unchanged. */
@@ -216,13 +217,14 @@ function pictureOf(html: string): Picture {
   expect(found, "the page holds exactly one SVG picture").toHaveLength(1);
   const svg = found[0] as string;
   const open = /^<svg\b[^>]*>/.exec(svg)?.[0] ?? "";
-  const items = [...svg.matchAll(/(<rect\b[^>]*\bclass="board-picture__item\b[^>]*>)(?:<\/rect>)?\s*(<text\b[^>]*>)([^<]*)<\/text>/g)].map((m) => {
+  const items = [...svg.matchAll(/(<rect\b[^>]*\bclass="board-picture__item\b[^>]*>)(?:<\/rect>)?\s*(<text\b[^>]*>)([^<]*)<\/text>(?:<text\b[^>]*>[^<]*<\/text>)?/g)].map((m) => {
     const box = m[1] as string;
     const width = Number(attr(box, "width"));
     const height = Number(attr(box, "height"));
     const x = Number(attr(box, "x")) + width / 2;
     const y = Number(attr(box, "y")) + height / 2;
-    expect([Number(attr(m[2] as string, "x")), Number(attr(m[2] as string, "y"))], "the label is written on its item").toEqual([x, y]);
+    // The name stands above the item's centre, its type line below (the prototype's box).
+    expect([Number(attr(m[2] as string, "x")), Number(attr(m[2] as string, "y"))], "the label is written on its item").toEqual([x, y - 8]);
     return { x, y, width, height, drawn: classesOf(box).includes("board-picture__item--drawn"), label: unescape(m[3] as string) };
   });
   expect(items.length, "every item's box has its label").toBe([...svg.matchAll(/class="board-picture__item\b(?!_)/g)].length);
@@ -357,14 +359,14 @@ function scriptsOffProblems(html: string): string[] {
 
 const tableRows = (html: string, caption: string): number => {
   const table = [...html.matchAll(/<table\b[^>]*>[\s\S]*?<\/table>/g)].map((m) => m[0]).find((t) => t.includes(`>${caption}</caption>`));
-  return table === undefined ? 0 : [...(/<tbody>([\s\S]*?)<\/tbody>/.exec(table)?.[1] ?? "").matchAll(/<tr\b/g)].length;
+  return table === undefined ? 0 : [...(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(table)?.[1] ?? "").matchAll(/<tr\b/g)].length;
 };
 
 /** The board's own reads, once each and nothing written: the board, then GG4f1's matches, drawn watches and `/v1/me`, GG4f2's pictures and
  * GG4f3's promotions (BD9). */
 const BOARD_READ = `GET /v1/investigations/${CASE}/boards/b-picture`;
-const BOARD_READS = [BOARD_READ, `${BOARD_READ}/matches`, `GET /v1/investigations/${CASE}/drawn-watches`, "GET /v1/me", `${BOARD_READ}/pictures`, `${BOARD_READ}/promotions`];
-const boardCalls = (made: string[]): string[] => (JSON.stringify(made) === JSON.stringify([...BOARD_READS, ...FRAME_READS]) ? [] : [`the page asked ${JSON.stringify(made)}, not the board's reads`]);
+const BOARD_READS = [BOARD_READ, `${BOARD_READ}/matches`, `GET /v1/investigations/${CASE}/drawn-watches`, "GET /v1/me", `${BOARD_READ}/pictures`, `${BOARD_READ}/promotions`, `GET /v1/investigations/${CASE}/submissions`, `GET /v1/investigations/${CASE}/documents`];
+const boardCalls = (made: string[]): string[] => (JSON.stringify(made) === JSON.stringify([...BOARD_READS, ...CASE_FRAME_READS]) ? [] : [`the page asked ${JSON.stringify(made)}, not the board's reads`]);
 
 /** A board of `count` loaded references and no stored place, as a board made from a selection is. */
 function selection(count: number): WorldOf {
@@ -433,7 +435,7 @@ describe("a board drawn as a picture on its GOV.UK page (scenario BD)", () => {
     // A stored place is kept within the React board's 0.05 to 0.95, and 0, 0 is a stored place, never one for the grid.
     const edge = await world({ board: { layout: { ...PLACES, "node-ledger-a": { x: 0, y: 0 }, "node-drawn-e": { x: 1.4, y: 1 } } } });
     const clamped = pictureOf(await page(edge));
-    expect(clamped.items.map(mark)).toEqual(["Morning Star at 48,24 loaded", ...EXPECTED_ITEMS.slice(1, 4), "Night crew at 912,456 drawn"]);
+    expect(clamped.items.map(mark)).toEqual(["Morning Star at 80,26 loaded", ...EXPECTED_ITEMS.slice(1, 4), "Night crew at 880,454 drawn"]);
     expect(clamped.viewBox).toEqual([0, 0, 960, 480]);
     expect(crowdingProblems(clamped)).toEqual([]);
     // A board with no item draws no picture.
@@ -455,7 +457,7 @@ describe("a board drawn as a picture on its GOV.UK page (scenario BD)", () => {
     const low = pictureOf(await page(lower));
     const high = pictureOf(await page(higher));
     expect(drawingProblems(low, EXPECTED_ITEMS, EXPECTED_LINES)).toEqual([]);
-    expect(drawingProblems(high, [...EXPECTED_ITEMS, "Hidden source at 480,456 drawn"], [...EXPECTED_LINES, "192,360 to 480,456 drawn", "192,120 to 480,120 drawn"])).toEqual([]);
+    expect(drawingProblems(high, [...EXPECTED_ITEMS, "Hidden source at 480,454 drawn"], [...EXPECTED_LINES, "192,360 to 480,454 drawn", "192,120 to 480,120 drawn"])).toEqual([]);
     expect(looseLines(low)).toEqual([]);
     expect(low.svg).not.toContain("Hidden");
     // No gap: the lower reader's picture is the very picture of a board the hidden item and its links were never on.
@@ -475,13 +477,13 @@ describe("a board drawn as a picture on its GOV.UK page (scenario BD)", () => {
 
   it("BD50: each label is written as text, escaped, a long one cut with a mark and whole in its table, and no id is anywhere in the picture", async () => {
     const long = "A very long label that no box could ever hold";
-    const astral = `${"𝔸".repeat(14)}𝔹𝔹`;
+    const astral = `${"𝔸".repeat(21)}𝔹𝔹`;
     const items = ITEMS.map((i) =>
       i.id === "node-drawn-c" ? drawn(i.id, "<script>") : i.id === "node-drawn-d" ? drawn(i.id, long) : i.id === "node-drawn-e" ? drawn(i.id, astral) : i.id === "node-ledger-b" ? loaded(i.id, 'Heron "&" <b>') : i,
     );
     const html = await page(await world({ items }));
     const picture = pictureOf(html);
-    expect(picture.items.map((i) => i.label)).toEqual(["Morning Star", 'Heron "&" <b>', "<script>", "A very long la…", `${"𝔸".repeat(14)}…`]);
+    expect(picture.items.map((i) => i.label)).toEqual(["Morning Star", 'Heron "&" <b>', "<script>", "A very long label t…", `${"𝔸".repeat(19)}…`]);
     expect(picture.svg).toContain("&lt;script&gt;");
     expect(markupProblems(picture)).toEqual([]);
     // Fifteen characters are written whole.
@@ -505,8 +507,6 @@ describe("a board drawn as a picture on its GOV.UK page (scenario BD)", () => {
     expect(named.size).toBeGreaterThanOrEqual(6);
     const selectors = rulesOf(css).map(([s]) => s);
     for (const name of named) expect(selectors, name).toContain(`.${name}`);
-    // The React board's drawn colour, dashed: the page uses the same token.
-    expect(read(CORE, "apps", "workspace", "src", "boards", "boards.css")).toContain(".board__line--drawn { stroke: var(--warning); stroke-width: 2; stroke-dasharray: 6 4; }");
     // And the rules are in the stylesheet the service links.
     const out = mkdtempSync(join(tmpdir(), "ospreyflow-pages-picture-assets-"));
     try {
@@ -520,35 +520,35 @@ describe("a board drawn as a picture on its GOV.UK page (scenario BD)", () => {
   });
 
   it("BD52: items with no stored place stand on a grid below the stored places, none on another, the surface growing taller, and nothing is written", async () => {
-    // A board made from a selection: references and no layout. Six to a row, 160 apart; rows 120 apart.
+    // A board made from a selection: references and no layout. Five to a row, 192 apart (a box is 160 wide); rows 120 apart.
     const six = await world(selection(8));
     const html = await page(six);
     const grid = pictureOf(html);
     expect(grid.viewBox).toEqual([0, 0, 960, 480]);
-    expect(grid.items.map((i) => at(i.x, i.y))).toEqual(["80,60", "240,60", "400,60", "560,60", "720,60", "880,60", "80,180", "240,180"]);
+    expect(grid.items.map((i) => at(i.x, i.y))).toEqual(["96,60", "288,60", "480,60", "672,60", "864,60", "96,180", "288,180", "480,180"]);
     expect(looseLines(grid)).toEqual([]);
     expect(grid.lines).toHaveLength(7);
     expect(boardCalls(six.conduit.calls.map((c) => `${c.method} ${c.url}`))).toEqual([]);
     // Below the lowest stored place: the lowest of these is at 360, so the grid begins at 480, which does not fit: the surface grows.
     const mixed = await world({ board: { layout: Object.fromEntries(Object.entries(PLACES).filter(([id]) => id.startsWith("node-drawn"))) } });
     const below = pictureOf(await page(mixed));
-    expect(below.items.map(mark)).toEqual(["Morning Star at 80,480 loaded", "Grey Heron at 240,480 loaded", ...EXPECTED_ITEMS.slice(2)]);
+    expect(below.items.map(mark)).toEqual(["Morning Star at 96,480 loaded", "Grey Heron at 288,480 loaded", ...EXPECTED_ITEMS.slice(2)]);
     expect(below.viewBox).toEqual([0, 0, 960, 540]);
     expect(crowdingProblems(below)).toEqual([]);
     expect(boardCalls(mixed.conduit.calls.map((c) => `${c.method} ${c.url}`))).toEqual([]);
-    // Twenty-four fit the surface; more than fit are all drawn, with none on another (the conductor's answer of 28 November).
-    expect(pictureOf(await page(await world(selection(24)))).viewBox).toEqual([0, 0, 960, 480]);
+    // Twenty fit the surface; more than fit are all drawn, with none on another (the conductor's answer of 28 November).
+    expect(pictureOf(await page(await world(selection(20)))).viewBox).toEqual([0, 0, 960, 480]);
     const many = pictureOf(await page(await world(selection(61))));
     expect(many.items).toHaveLength(61);
     expect(new Set(many.items.map((i) => i.label)).size).toBe(61);
     expect(crowdingProblems(many)).toEqual([]);
-    expect(many.viewBox).toEqual([0, 0, 960, 1320]);
+    expect(many.viewBox).toEqual([0, 0, 960, 1560]);
     // With a stored place near the foot of the surface too.
     const low = await world({ ...selection(40), board: { references: selection(40).board?.references as string[], drawn: [], layout: { "node-ref-3": { x: 0.5, y: 0.95 } } } });
     const footed = pictureOf(await page(low));
     expect(footed.items).toHaveLength(40);
-    expect(footed.items[3]).toMatchObject({ x: 480, y: 456 });
-    expect(Math.min(...footed.items.filter((_, i) => i !== 3).map((i) => i.y))).toBe(576);
+    expect(footed.items[3]).toMatchObject({ x: 480, y: 454 });
+    expect(Math.min(...footed.items.filter((_, i) => i !== 3).map((i) => i.y))).toBe(574);
     expect(crowdingProblems(footed)).toEqual([]);
   });
 
@@ -577,8 +577,8 @@ describe("a board drawn as a picture on its GOV.UK page (scenario BD)", () => {
     expect(nameProblems(pictureOf(html))).toEqual([]);
     expect(unescape(attr(pictureOf(html).open, "aria-label") ?? "")).toBe(PICTURE_NAME);
     // A reader offered no write has no control in the main landmark, picture and all.
-    const main = /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(html)?.[1] ?? "";
-    expect(main).not.toMatch(/<(?:form|button|input|select|textarea)\b|\stabindex=/);
+    const main = /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(withoutCaseBar(html))?.[1] ?? ""; // the case bar is the frame's (0.7.5 batch 8)
+    expect(main.replace(/(<div class="app-(?:list-table|table-region)" role="(?:region|group)") tabindex="0"/g, "$1")).not.toMatch(/<(?:form|button|input|select|textarea)\b|\stabindex=/);
   });
 
   it("BD55: each check of BD48 to BD54 is red against the real page or view with one thing changed", { timeout: 120_000 }, async () => {
@@ -610,7 +610,7 @@ describe("a board drawn as a picture on its GOV.UK page (scenario BD)", () => {
     expect(sheetProblems(css.replace("stroke: var(--warning)", "stroke: var(--amber)"), TOKENS()).join()).toContain("not a token");
     expect(sheetProblems(css.replaceAll("stroke-dasharray: 6 4", "stroke-dasharray: none"), TOKENS()).join()).toContain("is not dashed");
     // 6: a write of the layout on a render.
-    const made = [...BOARD_READS, ...FRAME_READS];
+    const made = [...BOARD_READS, ...CASE_FRAME_READS];
     expect(boardCalls(made)).toEqual([]);
     expect(boardCalls([...made, `PUT /v1/investigations/${CASE}/boards/b-picture/layout`]).join()).toContain("/layout");
     // 7: the first 500 of 501 drawn.
@@ -630,7 +630,7 @@ describe("a board drawn as a picture on its GOV.UK page (scenario BD)", () => {
     try {
       expect(await layoutKeyProblems()).toEqual([
         "a place for an item not sent changes the view",
-        'a place for an item not sent changes the picture served, adding items at ["480,456"]',
+        'a place for an item not sent changes the picture served, adding items at ["480,454"]',
       ]);
     } finally {
       planted.itemsFromLayoutKeys = false;

@@ -1,0 +1,623 @@
+# The Prison Intelligence walkthrough's pictures (DEMO_GUIDE.md part 1), one entry a step.
+# Played on `sweep` by the capture (scripts/capture_walkthrough.py) with Playwright, as the persona, at 1440 by 900.
+#
+# Each callout has:
+# - its number, the same as in the step's text;
+# - a target: an accessible role and name, or a CSS selector when the element has no name;
+# - its words.
+# At most four callouts a picture. Boxes and circles are drawn in #d4351c, at least 3:1 on the page.
+#
+# The check fails, naming the shot and the callout, when a target is not found, or is found but not visible. No picture is written
+# for that shot.
+#
+# Every page is one the GOV.UK tree serves (`apps/pages/tree-govuk/routes.yaml`); a page reached by its own link is reached by
+# clicking it, as a person would.
+# Actions: goto <path>; click <role> <name>; fill <label> <text>; press <key>; wait <selector>; select <label> <option>.
+# {case} is Fenwick Moor's id, {home} the home case's and {ds} the dataset's. The capture reads them through the routes before the
+# first shot.
+
+viewport: {width: 1440, height: 900}
+callout_colour: "#d4351c"
+personas: [admin, analyst, engineer]
+
+# The video's storyline (the owner, 13 December 2026; the brief's "A silent walkthrough video"): one clip a chapter, in this order.
+# A shot's chapter is its part's. The caption bar reads "Chapter N · <step> <title>".
+chapters:
+  - {n: "1", title: "The data arrives", parts: [1, 2]}
+  - {n: "2", title: "Opening the case", parts: [3]}
+  - {n: "3", title: "The network", parts: [4]}
+  - {n: "4", title: "When and where", parts: [5]}
+  - {n: "5", title: "What the search found", parts: [6, 7]}
+  - {n: "6", title: "An alert fires", parts: [8]}
+  - {n: "7", title: "Building the case", parts: [9]}
+  - {n: "8", title: "Who did what", parts: [10]}
+
+shots:
+  - id: p1-signin
+    step: "1.2"
+    prototype: home
+    title: 'Sign in'
+    persona: admin
+    page: /
+    actions: []
+    callouts:
+      - {n: 1, target: {role: banner}, words: "The marking strip"}
+      - {n: 2, target: {role: link, name: "Your account"}, words: "Your account and Sign out"}
+    alt: "Home after signing in as the administrator. 1: the marking strip. 2: Your account."
+
+  - id: p1-maps-default
+    step: "1.3"
+    prototype: admin
+    title: 'Choose the basemap'
+    persona: admin
+    page: /admin?section=maps&provider=osm-local-great-britain
+    actions: []
+    callouts:
+      - {n: 1, target: {role: link, name: "Check now"}, words: "Its health: ready"}
+      - {n: 2, target: {text: "This is the default map."}, words: "The default map (or Make this the default map)"}
+    alt: "Admin › Maps, the Great Britain basemap. 1: its health, with Check now. 2: This is the default map."
+
+  - id: p1-maps-places
+    step: "1.4"
+    prototype: admin
+    title: 'Load the place names for the map''s place search'
+    persona: admin
+    page: /admin
+    actions: ["click link Maps"]
+    callouts:
+      - {n: 1, target: {text: "by its own command"}, words: "Built on the server, by its own command"}
+    alt: "Admin › Maps. 1: the local basemap is built on the server by its own command, which the page names."
+
+  - id: p2-model
+    step: "2.1"
+    prototype: model
+    title: 'The live model and its diagram'
+    persona: engineer
+    page: /studio/model?dataset={ds}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: heading, level: 1}, words: "Domain model for the dataset"}
+      - {n: 2, target: {text: "Live: version 4"}, words: "The live version"}
+      - {n: 3, target: {text: "Draft open: version 5"}, words: "The open draft"}
+      - {n: 4, target: {selector: "svg.model-diagram"}, words: "The diagram"}
+    alt: "Load data › Domain model. 1: the heading. 2: the live version. 3: the draft. 4: the diagram."
+
+  - id: p2-model-add
+    step: "2.2"
+    prototype: model
+    title: 'Add an entity type and a link type'
+    persona: engineer
+    page: /studio/model?dataset={ds}
+    actions: ["click button Add an entity type"]
+    callouts:
+      - {n: 1, target: {role: button, name: "Add an entity type"}, words: "Add an entity type"}
+      - {n: 2, target: {role: button, name: "Add a link type"}, words: "Add a link type"}
+    alt: "The Domain model's Add buttons. 1: Add an entity type. 2: Add a link type."
+
+  - id: p2-model-impact
+    step: "2.3"
+    prototype: model
+    title: 'Inspect, Organise, See the impact'
+    persona: engineer
+    page: /studio/model?dataset={ds}
+    actions: ["click button Organise"]
+    callouts:
+      - {n: 1, target: {role: button, name: "Back to columns by kind"}, words: "Organise the diagram"}
+      - {n: 2, target: {role: button, name: "See the impact"}, words: "See the impact"}
+    alt: "The diagram's tools. 1: Organise (now Back to columns by kind). 2: See the impact."
+
+  - id: p2-model-live
+    step: "2.4"
+    prototype: model
+    title: 'Make live; Versions'
+    persona: engineer
+    page: /studio/model?dataset={ds}
+    actions: ["click button See the impact"]
+    callouts:
+      - {n: 1, target: {role: button, name: "Make live"}, words: "Make the draft live"}
+    alt: "The impact page. 1: Make live."
+
+  - id: p2-sources
+    step: "2.5"
+    prototype: studio
+    title: 'The sources, and the files not registered yet'
+    persona: engineer
+    page: /studio/sources?dataset={ds}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: table}, words: "The registered sources, and the files not registered yet"}
+      - {n: 2, target: {role: button, name: "Register"}, words: "Register a file that no source reads yet"}
+    alt: "Load data › Data sources › Sources. 1: the dataset's sources and the files not registered yet, in one table. 2: Register, on a file not registered yet."
+
+  - id: p2-connect
+    step: "2.5a"
+    prototype: connect
+    title: 'Connect a source: its name, then its kind'
+    persona: engineer
+    page: /studio/connect?dataset={ds}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: heading, level: 1}, words: "Connect a source"}
+      - {n: 2, target: {role: textbox, name: "Name"}, words: "Its name first"}
+      - {n: 3, target: {text: "What kind of source is it?"}, words: "Then its kind; a file from your computer is one of them"}
+    alt: "Load data › Data sources › Connect a source. 1: the heading. 2: the name. 3: what kind of source it is."
+
+  - id: p2-cloud-storage
+    step: "2.5b"
+    prototype: external
+    title: 'Cloud storage and other services: read-only'
+    persona: engineer
+    page: /studio/cloud-storage?dataset={ds}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: heading, level: 1}, words: "Cloud storage and other services"}
+      - {n: 2, target: {text: "Only services your administrator has declared"}, words: "Only declared services can be reached; keys are set in Admin › Connections and never shown back"}
+    alt: "Load data › Data sources › Cloud storage and other services. 1: the heading. 2: the line that says only declared services can be reached."
+
+  - id: p2-source-settings
+    step: "2.6"
+    prototype: studio
+    title: 'A source and its settings; its profile (the leaf opens on the first source)'
+    persona: engineer
+    page: /studio/sources?dataset={ds}&view=settings
+    actions: []
+    callouts:
+      - {n: 1, target: {role: link, name: "Change source"}, words: "Change source lists the dataset's sources"}
+      - {n: 2, target: {selector: "#source-settings"}, words: "Its settings: kind, marking, legal basis, refresh, the pipelines that read it"}
+      - {n: 3, target: {role: link, name: "See its profile"}, words: "Its profile"}
+    alt: "Load data › Data sources › A source and its settings, open on the first source. 1: Change source. 2: its settings. 3: See its profile."
+
+  - id: p2-pipeline
+    step: "2.7"
+    prototype: mappings
+    hold: "after the canvas fixes"
+    title: 'The dataset map; a pipeline in the editor (Guided, Expert)'
+    persona: engineer
+    page: /studio/pipelines?dataset={ds}
+    actions: ["click link Intelligence reports"]
+    callouts:
+      - {n: 1, target: {role: link, name: "Test before loading"}, words: "The pipeline's steps, then Test before loading"}
+    alt: "The pipeline editor on Intelligence reports. 1: Test before loading."
+
+  - id: p2-pipeline-test
+    step: "2.8"
+    prototype: mappings
+    hold: "after the canvas fixes"
+    title: 'Test before loading; Deploy'
+    persona: engineer
+    page: /studio/pipelines?dataset={ds}
+    actions: ["click link Intelligence reports"]
+    callouts:
+      - {n: 1, target: {role: link, name: "Test before loading"}, words: "Test before loading"}
+    alt: "The pipeline editor. 1: Test before loading."
+
+  - id: p2-lists
+    step: "2.9"
+    prototype: lists
+    title: 'The Wings and Watched numbers lists; add a value'
+    persona: engineer
+    page: /studio/screening-lists?dataset={ds}
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Watched numbers"}, words: "The Watched numbers screening list"}
+    alt: "Load data › Lists. 1: Watched numbers."
+
+  - id: p2-runs
+    step: "2.10"
+    prototype: loaddata
+    title: 'Runs and their results'
+    persona: engineer
+    page: /studio/runs?dataset={ds}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: table}, words: "The runs and their results"}
+      - {n: 2, target: {role: link, name: "One run, and undoing it"}, words: "One run opens on the latest run, with how to undo it"}
+      - {n: 3, target: {role: link, name: "Run now and schedules"}, words: "Run now and schedules"}
+    alt: "Load data › Runs and schedules › Runs. 1: the runs. 2: One run, and undoing it. 3: Run now and schedules."
+
+  - id: p2-run-now
+    step: "2.10a"
+    prototype: load
+    title: 'Run now and schedules: test, then load; a schedule'
+    persona: engineer
+    page: /studio/publish?dataset={ds}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: heading, level: 1}, words: "Run now and schedules"}
+      - {n: 2, target: {role: button, name: "Test, then load"}, words: "Test, then load"}
+      - {n: 3, target: {text: "Schedule"}, words: "A schedule"}
+    alt: "Load data › Runs and schedules › Run now and schedules. 1: the heading. 2: Test, then load. 3: the schedule."
+
+  - id: p3-cases
+    step: "3.1"
+    prototype: yourcases
+    title: 'Home and Your cases'
+    persona: analyst
+    page: /cases
+    actions: []
+    callouts:
+      - {n: 1, target: {role: link, name: "You're the Author"}, words: "The cases you are the Author of"}
+      - {n: 2, target: {role: link, name: "Fenwick Moor throw-overs"}, words: "Open the case"}
+    alt: "Your cases. 1: the second tab. 2: Fenwick Moor throw-overs."
+
+  - id: p3-case-about
+    step: "3.2"
+    prototype: casesettings
+    title: 'Open Fenwick Moor throw-overs'
+    persona: analyst
+    page: /cases?case={case}&settings=1
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Find who organises the throw-overs"}, words: "The case's purpose"}
+      - {n: 2, target: {text: "Who orchestrates the throw-overs?"}, words: "Its questions"}
+    alt: "About this case. 1: the purpose. 2: the four questions."
+
+  - id: p3-new-case
+    step: "3.3"
+    prototype: newcase
+    title: 'Create a case with a purpose and two questions'
+    persona: analyst
+    page: /cases
+    actions: ["click button New case", "fill What is this case for? = Walkthrough: a case of my own", "click button Add another question"]
+    callouts:
+      - {n: 1, target: {role: textbox, name: "What is this case for?"}, words: "A purpose"}
+      - {n: 2, target: {role: button, name: "Add another question"}, words: "Questions"}
+      - {n: 3, target: {role: button, name: "Create case"}, words: "Create"}
+    alt: "New case. 1: the purpose. 2: Add another question. 3: Create case."
+
+  - id: p4-graph
+    step: "4.1"
+    prototype: graph
+    title: 'The graph opens linked'
+    persona: analyst
+    page: /cases/graph?case={case}
+    actions: ["wait #graph[data-drawn-links]"]
+    callouts:
+      - {n: 1, target: {selector: "#graph"}, words: "The case's graph, linked"}
+      - {n: 2, target: {selector: "#live-graph-legend"}, words: "The legend: items and links by type"}
+    alt: "Fenwick Moor's graph. 1: people, phones, calls and visits, linked. 2: the legend."
+
+  - id: p4-start
+    step: "4.2"
+    prototype: graph
+    title: 'Where to start; expand'
+    persona: analyst
+    page: /cases/graph?case={empty}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: heading, name: "Where to start"}, words: "Where to start"}
+      - {n: 2, target: {text: "Most connected"}, words: "The most connected items, each with Add…"}
+    alt: "A new case's empty graph. 1: Where to start. 2: Most connected."
+
+  - id: p4-selection
+    step: "4.3"
+    prototype: graph
+    title: 'The selection bar'
+    persona: analyst
+    page: /cases/search?case={case}&q=Vance
+    # A second item is chosen only by a Shift-click on the drawn canvas (finding 40): the page names no control for it, so the picture shows one.
+    actions: ["click link Show Vance, Ryan on the graph"]
+    callouts:
+      - {n: 1, target: {text: "The selected item"}, words: "The chosen item"}
+    alt: "Ryan Vance chosen on the graph. 1: the chosen item."
+
+  - id: p4-inspector
+    step: "4.4"
+    prototype: graph
+    title: 'Inspector and Provenance'
+    persona: analyst
+    page: /cases/search?case={case}&q=Vance
+    actions: ["click link Show Vance, Ryan on the graph"]
+    callouts:
+      - {n: 1, target: {text: "Inspector"}, words: "The Inspector"}
+      - {n: 2, target: {role: link, name: "Provenance"}, words: "Provenance"}
+    alt: "The Inspector on Ryan Vance. 1: his facts. 2: Provenance, how each reached the dataset."
+
+  - id: p4-communities
+    step: "4.5"
+    prototype: graph
+    title: 'Communities; fold one'
+    persona: analyst
+    page: /cases/graph?case={case}
+    actions: ["wait #graph[data-drawn-links]", "click button Communities"]
+    callouts:
+      - {n: 1, target: {role: button, name: "Communities"}, words: "Communities"}
+      - {n: 2, target: {selector: "#live-graph-groups-key"}, words: "Each group's colour and size"}
+    alt: "Communities on. 1: the button. 2: the group key."
+
+  - id: p4-layout
+    step: "4.6"
+    prototype: graph
+    title: 'Bubbles by type and by community; Ranking'
+    persona: analyst
+    page: /cases/graph?case={case}
+    actions: ["select Layout Bubbles by type", "click button Ranking"]
+    callouts:
+      - {n: 1, target: {role: combobox, name: "Layout"}, words: "Layout"}
+      - {n: 2, target: {role: button, name: "Ranking"}, words: "Ranking sizes the items"}
+    alt: "Bubbles by type, sized by rank. 1: Layout. 2: Ranking."
+
+  - id: p4-legend
+    step: "4.7"
+    prototype: graph
+    title: 'The legend''s link tick boxes; zoom; full screen; the matrix view'
+    persona: analyst
+    page: /cases/graph?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: button, name: "Zoom in"}, words: "Zoom"}
+      - {n: 2, target: {role: button, name: "Fit to view"}, words: "Fit to view"}
+    alt: "The zoom. 1: Zoom in. 2: Fit to view."
+
+  - id: p5-timeline
+    step: "5.1"
+    prototype: timeline
+    title: 'The dock and the Timeline page; filter; swimlanes; choose an event'
+    persona: analyst
+    page: /cases/timeline?case={case}&view=lanes
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Events by kind"}, words: "Swimlanes: events by kind"}
+      - {n: 2, target: {selector: "[data-timeline-rail]"}, words: "Filter: window, kinds, item"}
+    alt: "The Timeline as swimlanes. 1: the view. 2: the filter rail."
+
+  - id: p5-map
+    step: "5.2"
+    prototype: map
+    title: 'The case map''s tabs; Throw-overs at Yards 03 and 04; Places'
+    persona: analyst
+    page: /cases/map?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Throw-overs by place"}, words: "The Throw-overs tab"}
+      - {n: 2, target: {text: "Yard 03"}, words: "Counts by yard"}
+    alt: "The case map's Throw-overs. 1: the tab. 2: the yards and their counts."
+
+  - id: p5-site
+    step: "5.3"
+    prototype: mapx
+    title: 'Add a site by three points; the Site plan layer'
+    persona: analyst
+    page: /cases/map?case={case}
+    actions: ["click link Layers"]
+    callouts:
+      - {n: 1, target: {text: "Site plan"}, words: "The Site plan layer, on by default"}
+    alt: "The case map with Fenwick Moor's site plan. 1: the Site plan layer."
+
+  - id: p5-trail
+    step: "5.4"
+    prototype: map
+    title: 'The grey van''s trail'
+    persona: analyst
+    page: /cases/map?case={case}
+    actions: ["click link Trail"]
+    callouts:
+      - {n: 1, target: {role: heading, name: "Trail"}, words: "Trail"}
+      - {n: 2, target: {role: button, name: "Play"}, words: "Play the van's sightings"}
+    alt: "The grey van's trail. 1: Trail. 2: Play."
+
+  - id: p5-search
+    step: "5.5"
+    prototype: search
+    title: 'Search "Vance" in this case and across your cases; Show; Where from; Add to the graph'
+    persona: analyst
+    page: /cases/search?case={case}&q=Vance
+    actions: []
+    callouts:
+      - {n: 1, target: {role: link, name: "Across your cases"}, words: "This case, or across your cases"}
+      - {n: 2, target: {role: heading, name: "Person"}, words: "Results grouped by type"}
+    alt: "Search for Vance. 1: the two tabs. 2: the people."
+
+  - id: p6-note
+    step: "6.1"
+    prototype: document
+    title: 'The case''s documents; the Wing F search note''s findings'
+    persona: analyst
+    # The document's findings page lists findings only to a holder of extract_files, and the analyst holds none (finding 37): the
+    # findings the analyst places are the board's "Suggested from documents".
+    page: /cases/boards?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Suggested from documents"}, words: "Findings from the case's documents"}
+      - {n: 2, target: {role: link, name: "Place on the board"}, words: "Place a finding"}
+    alt: "Findings from the case's documents, on the Wing F phones board. 1: the suggestions. 2: Place on the board."
+
+  - id: p6-board
+    step: "6.2"
+    prototype: board
+    title: 'The Wing F phones board'
+    persona: analyst
+    page: /cases/boards?case={case}
+    actions: ["click link Wing F phones"]
+    callouts:
+      - {n: 1, target: {text: "Suggested from documents"}, words: "Suggested from documents"}
+      - {n: 2, target: {text: "Your board"}, words: "Your board, boxes by state"}
+    alt: "The Wing F phones board. 1: suggestions. 2: the board."
+
+  - id: p6-board-add
+    step: "6.3"
+    prototype: board
+    title: 'Add an item and a link; drop a file'
+    persona: analyst
+    page: /cases/boards?case={case}
+    actions: ["click link Wing F phones"]
+    callouts:
+      - {n: 1, target: {role: button, name: "Add an item"}, words: "Add an item"}
+      - {n: 2, target: {text: "Double-click to add an item"}, words: "Double-click to add; drop a file to attach a picture"}
+    alt: "Adding to the board. 1: Add an item. 2: the board's hint: double-click to add, drag from an item to link it."
+
+  - id: p6-submitted
+    step: "6.4"
+    prototype: submitted
+    title: 'Submitted data''s tabs; a second person verifies'
+    persona: admin
+    page: /cases/submitted?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: link, name: "Added"}, words: "The tabs by state"}
+      - {n: 2, target: {role: link, name: "Verify"}, words: "A second person verifies"}
+    alt: "Submitted data. 1: the tabs. 2: Verify."
+
+  - id: p7-review
+    step: "7.1"
+    prototype: review
+    title: 'Review submitted data: dry run, merge one, reject one'
+    persona: engineer
+    page: /studio/review-submitted?dataset={ds}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: button, name: "Dry run"}, words: "A dry run first"}
+      - {n: 2, target: {role: button, name: "Merge"}, words: "Merge"}
+      - {n: 3, target: {role: link, name: "Reject"}, words: "Reject, with a reason"}
+    alt: "Review submitted data. 1: Dry run. 2: Merge. 3: Reject."
+
+  - id: p8-rules
+    step: "8.1"
+    prototype: rules
+    title: 'Each kind of rule, read'
+    persona: analyst
+    page: /rules?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "One kind of item"}, words: "A sentence"}
+      - {n: 2, target: {text: "Several items"}, words: "A watched pattern"}
+      - {n: 3, target: {text: "Hotlists"}, words: "Hotlists"}
+      - {n: 4, target: {text: "Screening lists"}, words: "Screening lists"}
+    alt: "The Rules page's kinds. 1: one kind of item. 2: several items. 3: hotlists. 4: screening lists."
+
+  - id: p8-rule-new
+    step: "8.2"
+    prototype: rules
+    title: 'Create a rule as a sentence; preview, Test, Deploy'
+    persona: admin
+    page: /rules?case={case}
+    actions: ["click link One kind of item"]
+    callouts:
+      - {n: 1, target: {role: heading, name: "Write a new rule"}, words: "Write the rule"}
+      - {n: 2, target: {text: "The rule, as a sentence"}, words: "The rule, as a sentence"}
+    alt: "Write a new rule. 1: the page. 2: the rule as a sentence."
+
+  - id: p8-queue
+    step: "8.3"
+    prototype: rules
+    title: 'The queue; claim; open an alert'
+    persona: analyst
+    page: /alert-queue?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: table}, words: "The queue, with severity"}
+      - {n: 2, target: {text: "Claimed by"}, words: "Who has claimed an alert"}
+    alt: "The alert queue. 1: the alerts. 2: who has claimed one."
+
+  - id: p8-alert-graph
+    step: "8.4"
+    prototype: rules
+    title: 'Show on the graph; the map and timeline; Add to a dossier'
+    persona: analyst
+    page: /alert-queue?case={case}
+    actions: ["click link ~called from a handset seized on Wing F"]
+    callouts:
+      - {n: 1, target: {role: link, name: "Show on the graph"}, words: "Show on the graph"}
+    alt: "An alert. 1: Show on the graph."
+
+  - id: p8-close
+    step: "8.5"
+    prototype: rules
+    title: 'Close an alert; a high alert waiting for a second person; a withheld item'
+    persona: analyst
+    page: /alert-queue?case={case}&status=all
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Closing"}, words: "A high alert waits for a second person"}
+    alt: "The queue with every state. 1: the alert waiting for a second person."
+
+  - id: p9-report
+    step: "9.1"
+    prototype: reportcanvas
+    title: '"Throw-over weeks", read; Figures and Trends'
+    persona: analyst
+    page: /reports/canvas?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {text: "Throw-over weeks"}, words: "A published report"}
+      - {n: 2, target: {role: link, name: "Edit"}, words: "Edit it"}
+    alt: "The Throw-over weeks report. 1: its title. 2: Edit."
+
+  - id: p9-report-new
+    step: "9.2"
+    prototype: reportcanvas
+    title: 'Create a report; add, move and resize blocks; cite a block; publish'
+    persona: analyst
+    page: /reports/canvas?case={case}
+    actions: ["click button Create a new report"]
+    callouts:
+      - {n: 1, target: {text: "This report has no blocks yet."}, words: "A new report"}
+      - {n: 2, target: {role: button, name: "Add the block"}, words: "Add a block"}
+    alt: "A new report. 1: it has no blocks yet. 2: Add the block."
+
+  - id: p9-dossiers
+    step: "9.3"
+    prototype: dossier
+    title: 'The three dossiers; one citing a block, one citing an alert'
+    persona: analyst
+    page: /cases/graph?case={case}
+    actions: ["click link Dossiers"]
+    callouts:
+      - {n: 1, target: {text: "Ryan Vance runs the handset supply on Wing F"}, words: "The handset dossier: it cites the journey alert"}
+    alt: "The case's three dossiers. 1: the handset dossier."
+
+  - id: p9-dossier-new
+    step: "9.4"
+    prototype: dossier
+    title: 'Create a dossier; add items for and against; comment; a version; Compare; mark answered'
+    persona: analyst
+    page: /cases/graph?case={case}
+    actions: ["click link Dossiers", "click button Start a dossier"]
+    callouts:
+      - {n: 1, target: {role: textbox, name: "Hypothesis"}, words: "A dossier for a question"}
+      - {n: 2, target: {text: "Hypothesis"}, words: "Every change is a version; Compare shows two"}
+    alt: "A new dossier. 1: the hypothesis. 2: its field's label."
+
+  - id: p10-provenance
+    step: "10.1"
+    prototype: provrep
+    title: 'The dataset''s provenance report'
+    persona: engineer
+    page: /studio/provenance?dataset={ds}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: heading, level: 1}, words: "The dataset's provenance report"}
+    alt: "Load data › Provenance reports › Provenance report. 1: the report."
+
+  - id: p10-item
+    step: "10.2"
+    prototype: graph
+    title: 'An item''s provenance'
+    persona: analyst
+    page: /cases/search?case={case}&q=Vance
+    actions: ["click link Show Vance, Ryan on the graph", "click link Provenance"]
+    callouts:
+      - {n: 1, target: {text: "How it reached the dataset"}, words: "How the item reached the dataset"}
+    alt: "An item's provenance. 1: how it reached the dataset."
+
+  - id: p10-history
+    step: "10.3"
+    prototype: casesettings
+    title: 'Case settings'' history, with names'
+    persona: admin
+    page: /cases/history?case={case}
+    actions: []
+    callouts:
+      - {n: 1, target: {role: table}, words: "Who did what, by name"}
+    alt: "Case settings › History. 1: the case's history with names."
+
+  - id: p10-audit
+    step: "10.4"
+    prototype: admin
+    title: 'Your account; Admin › Audit'
+    persona: admin
+    page: /admin
+    actions: ["click link Audit"]
+    callouts:
+      - {n: 1, target: {role: table}, words: "Every action, by person"}
+    alt: "Admin › Audit. 1: the audit log."

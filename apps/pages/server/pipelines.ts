@@ -2,18 +2,19 @@
  * The Ingest Studio's Pipelines page, read-only, as a server-rendered page of both trees (slice IS4a; ADR-140 Amendment 22 items 1
  * and 2; ADR-152 decisions 6, 7 and 12; FUNCTIONS row `studio-pipelines-place`; scenario PP of `spec/08_ACCEPTANCE_SCENARIOS.md`):
  *
- *   GET  /studio/pipelines?case=<case>[&dataset=<dataset>]   the pipelines that load the dataset
- *   GET  /studio/pipelines?case=<case>&pipeline=<pipeline>   one pipeline's steps, in order, left to right
- *   GET  /studio/pipelines                                   GOV.UK tree: the cases the person holds, each a link to its pipelines
+ *   GET  /studio/pipelines?dataset=<dataset>                       the pipelines that load the dataset
+ *   GET  /studio/pipelines?dataset=<dataset>&pipeline=<pipeline>   one pipeline's steps, in order, left to right
+ *   GET  /studio/pipelines                                         the unit's datasets, each a link to its pipelines
  *
  * On the Default tree the page stands in the Studio's frame (its dataset switch, readiness strip and five places). The GOV.UK tree
  * has the Studio frame too (slice GS0), and its 3 Pipelines place links to this page. The page itself still stands on its own there,
- * as that tree's other pages do, and the case is chosen on it: its dataset is the one the case loads into, as the frame's is.
+ * as that tree's other pages do, and the dataset is chosen on it: one of the person's unit's (`GET /v1/datasets`), as the frame's is
+ * (owner's ruling R102; FC14). No case is read: every read and write is the dataset's own twin route.
  *
  * **Access control is the Conduit's, and this page adds none and takes none away** (rules 3, 4 and 7). Every read is made as the
- * person (`conduit.ts`: their bearer and nothing the browser sent): the case's list of pipelines (`.../ingest/recipe-registry`) and
- * one pipeline's own read (`.../ingest/recipes/{recipe_id}`), each of which asks Edit pipelines and reads only the person's unit's
- * pipelines in the case's datasets. A pipeline is asked for only when that list holds it as one of this dataset's, so an identifier
+ * person (`conduit.ts`: their bearer and nothing the browser sent): the dataset's list of pipelines (`/v1/datasets/{id}/ingest/recipe-registry`)
+ * and one pipeline's own read (`…/ingest/recipes/{recipe_id}`), each of which asks Edit pipelines and reads only the person's unit's
+ * pipelines in the dataset. A pipeline is asked for only when that list holds it as one of this dataset's, so an identifier
  * out of an address that the list did not give is never sent on. A pipeline that is not there and one the person may not see get one
  * answer: the same words and status (the Default tree), or the page of a path nothing serves (the GOV.UK tree). A read that fails is
  * said, never drawn as an empty list or a pipeline with no steps (rule 2).
@@ -23,13 +24,14 @@
  *
  * **A step's drawer, on the GOV.UK tree** (slice IS4b; `spec/09_INGEST_STUDIO.md` §1.5; Scenario PD):
  *
- *   GET  /studio/pipelines?case=<case>&pipeline=<pipeline>&step=<step id>|&item=<n>|&link=<n>
+ *   GET  /studio/pipelines?dataset=<dataset>&pipeline=<pipeline>&step=<step id>|&item=<n>|&link=<n>
  *
  * Each step, and each item and link the pipeline makes, is a link to the same page with it chosen, and the chosen one's settings are
  * said in a drawer beside the steps (`views/pipelineWords.ts`). The drawer is drawn from the pipeline's own read, which the page has
  * already made, so it asks the Conduit for nothing more and its access control is that read's. The Default tree's page has none of
  * it until its twin (0.7.5).
  */
+import { ROW_OUTCOME_WORDS } from "./views/verifyWords.js";
 import type { Request, Response } from "express";
 
 import { SessionEnded } from "./accessToken.js";
@@ -40,9 +42,12 @@ import { MAX_FORM_BYTES } from "./pages.js";
 import type { PageModule } from "./pages.js";
 import { identifier } from "./plainName.js";
 import { context, loadFrame, one, pagePathOf } from "./studio.js";
+import { STEP_GUIDE_WORDS } from "./views/stepGuide.js";
+import { LOAD_DATA_NAV_WORDS, loadDataNav } from "./views/loadDataNav.js";
 import type { Frame } from "./studio.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import { VERIFY_WORDS } from "./views/verifyWords.js";
+import { STATUS_WORDS } from "./views/datasetMapWords.js";
 import { PIPELINES_PATH, PIPELINES_WORDS, isListed, pipelineHref, pipelineLinks, readPipeline, readRegistry } from "./views/pipelinesWords.js";
 import type { DrawnPipeline, DrawnStep, PipelineLink } from "./views/pipelinesWords.js";
 import { DEFINITION_WORDS, definitionOf, saveDefinition } from "./pipelineDefinition.js";
@@ -60,8 +65,7 @@ import { PREVIEW_WORDS, previewGraphData, previewOf } from "./pipelinePreview.js
 import type { PreviewView } from "./pipelinePreview.js";
 import { DRAWER_WORDS, KEY_LABELS, chosenOf, drawerOf, isWholePipeline, madeThings } from "./views/pipelineWords.js";
 import type { Chosen, DrawerView, MadeThing } from "./views/pipelineWords.js";
-import { currentDataset, studioDatasets, workspaceStudioHref } from "./views/studioWords.js";
-import type { CaseListing } from "./views/studioWords.js";
+import { stateLine, STUDIO_WORDS, unitDatasets } from "./views/studioWords.js";
 
 /** The page's identity, the same in both trees: a page and its twin are one function (`pages.ts`). */
 // The page names its Studio place (slice F1), as Model and Releases do: the frame's Pipelines tab is read from it, in each tree.
@@ -70,7 +74,7 @@ const PAGE = { id: "studio-pipelines-place", path: "/studio/pipelines", methods:
 /** What the Conduit's reads come to, before either tree draws it. */
 type Outcome =
   | { kind: "list"; caption: string; rows: PipelineLink[] }
-  | { kind: "empty" }
+  | { kind: "empty"; noneOpen?: string }
   | { kind: "pipeline"; pipeline: DrawnPipeline; body: unknown }
   | { kind: "refused" }
   | { kind: "unreadable" }
@@ -82,13 +86,13 @@ type Asked = { id: string | undefined } | null;
 const askedOf = (req: Request): Asked => askedIn(req.query);
 const askedIn = (q: Record<string, unknown>): Asked => (q["pipeline"] === undefined ? null : { id: identifier(q["pipeline"]) });
 
-/** What a POST of the GOV.UK tree's page asks (slice IS4d): its form's case and pipeline, on the definition's view. */
+/** What a POST of the GOV.UK tree's page asks (slice IS4d): its form's dataset and pipeline, on the definition's view. */
 function postedQuery(req: Request): Record<string, unknown> {
   const body = (req.body ?? {}) as Record<string, unknown>;
   // A form that carries a working copy is the editor's (slice IS4c1); any other is the definition's save (slice IS4d).
   // A form naming one of the editor's three actions is that action (slice IS4e).
-  if (body["working"] === undefined && isAction(body["action"])) return { case: body["case"], pipeline: body["pipeline"], view: "actions" };
-  return { case: body["case"], pipeline: body["pipeline"], view: body["working"] === undefined ? "definition" : "edit" };
+  if (body["working"] === undefined && isAction(body["action"])) return { dataset: body["dataset"], pipeline: body["pipeline"], view: "actions" };
+  return { dataset: body["dataset"], pipeline: body["pipeline"], view: body["working"] === undefined ? "definition" : "edit" };
 }
 
 interface Answer {
@@ -116,7 +120,6 @@ function failed(status: number): Outcome {
 
 interface Place {
   conduit: Conduit;
-  caseId: string;
   datasetId: string;
   datasetName: string;
 }
@@ -130,76 +133,17 @@ async function outcomeOf(place: Place, registry: Answer, asked: Asked): Promise<
   const listed = readRegistry(registry.json);
   if (listed === undefined) return { kind: "unreadable" };
   if (asked === null) {
-    const rows = pipelineLinks(listed, place.datasetId, place.caseId);
+    const rows = pipelineLinks(listed, place.datasetId);
     return rows.length === 0 ? { kind: "empty" } : { kind: "list", caption: PIPELINES_WORDS.caption(place.datasetName), rows };
   }
   if (asked.id === undefined || !isListed(listed, place.datasetId, asked.id)) return { kind: "refused" };
-  const reply = await readAs(place.conduit, v1("investigations", place.caseId, "ingest", "recipes", asked.id));
+  const reply = await readAs(place.conduit, v1("datasets", place.datasetId, "ingest", "recipes", asked.id));
   if (reply.status !== 200) return failed(reply.status);
   const pipeline = readPipeline(reply.json, place.datasetId, asked.id);
   if (pipeline === "refused") return { kind: "refused" };
   // The body is kept for the GOV.UK tree's drawer (slice IS4b), which reads the chosen step from it; no template is given it.
   return pipeline === "unreadable" ? { kind: "unreadable" } : { kind: "pipeline", pipeline, body: reply.json };
 }
-
-// ------------------------------------------------------------------------------------------------- the Default tree
-
-/** What the Default tree's template draws in the frame's place: `none` when the frame has already said why there is nothing. */
-type StudioView = Exclude<Outcome, { kind: "refused" | "unreadable" | "ended" }> | { kind: "none" } | { kind: "message"; words: string; alert: boolean };
-
-/** The words and status of an outcome in the Studio's frame. Every refusal of a pipeline has one status, whatever its reason. */
-function inFrame(outcome: Outcome, asked: Asked): { view: StudioView; status: number } {
-  if (outcome.kind === "refused") {
-    const words = asked === null ? PIPELINES_WORDS.listRefused : PIPELINES_WORDS.oneRefused;
-    return { view: { kind: "message", words, alert: false }, status: asked === null ? 403 : 404 };
-  }
-  if (outcome.kind === "unreadable") {
-    const words = asked === null ? PIPELINES_WORDS.listUnreadable : PIPELINES_WORDS.oneUnreadable;
-    return { view: { kind: "message", words, alert: true }, status: 502 };
-  }
-  if (outcome.kind === "ended") return { view: { kind: "message", words: PIPELINES_WORDS.ended, alert: true }, status: 401 };
-  // The Default tree draws no drawer (its twin is owed for 0.7.5), so the pipeline's body goes no further.
-  return { view: outcome.kind === "pipeline" ? { ...outcome, body: undefined } : outcome, status: 200 };
-}
-
-async function studioView(frame: Frame, asked: Asked): Promise<{ view: StudioView; status: number }> {
-  if (frame.caseId === null || frame.casesProblem !== null) return { view: { kind: "none" }, status: 200 };
-  // A dataset asked for that no case of the person's loads into, a case that is not theirs or loads into none: refused.
-  if (frame.switchProblem !== null || frame.datasetId === null || frame.conduit === undefined || frame.registry === null) {
-    const refused = inFrame({ kind: "refused" }, asked);
-    // The list's refusal keeps the frame's own status here, as the dataset map's does; a pipeline's has its one status.
-    return asked === null ? { view: refused.view, status: 200 } : refused;
-  }
-  const place = { conduit: frame.conduit, caseId: frame.caseId, datasetId: frame.datasetId, datasetName: frame.datasetName };
-  return inFrame(await outcomeOf(place, { status: frame.registry.status, json: frame.registry.list }, asked), asked);
-}
-
-async function studioPipelinesGet(req: Request, res: Response): Promise<void> {
-  const wanted = one(req.query["dataset"]);
-  const frame = await loadFrame(req, res, {
-    path: PIPELINES_PATH,
-    place: "pipelines",
-    caseId: one(req.query["case"]),
-    ...(wanted === undefined ? {} : { wantsDataset: wanted }),
-  });
-  if (frame === "sent") return;
-  // The frame's own note about a pipelines read that did not work is this page's to say, once.
-  frame.pipelinesProblem = null;
-  const { view, status } = await studioView(frame, askedOf(req));
-  res.status(status).render(
-    "studio/pipelines",
-    context(req, frame, {
-      title: PIPELINES_WORDS.title,
-      pv: view,
-      pw: PIPELINES_WORDS,
-      listHref: frame.caseId === null ? null : pipelineHref(frame.caseId),
-      workspaceHref: frame.caseId === null ? null : workspaceStudioHref(frame.caseId),
-    }),
-  );
-}
-
-// The Studio place each tree's page is (slice F1: a place is said on its page's module; the merge of IS4a with GS0 and F1).
-export const studioPipelines: PageModule = { ...PAGE, place: { area: "studio", id: "pipelines" }, handler: studioPipelinesGet };
 
 // ------------------------------------------------------------------------------------------------- the GOV.UK tree
 
@@ -236,6 +180,12 @@ interface GovukPipeline {
   editWords: string | null;
   editHref: string | null;
   savedBanner: string | null;
+  /** Why a pipeline that is not a draft is read here, not edited (dfl 006). */
+  readOnlyWhy?: string;
+  /** Reopen for editing, offered on a deployed pipeline's page (dfl 009): what it does, and the button's words. */
+  reopen?: { why: string; button: string };
+  /** What *Build the next pipeline for me* did for the person, said once (sol 020): its words and each binding it applied. */
+  built: { title: string; words: string; heading: string; lede: string; head: { text: string; hidden?: boolean }[]; rows: Record<string, unknown>[][] } | null;
   /** Whether the pipeline makes no item and no link yet: the finish rule's warning (slice IS4c3). */
   writesNothing: boolean;
   /** What an action from the editor came to (slice IS4e): Test's report, or the deploy's and the run's words. */
@@ -244,19 +194,19 @@ interface GovukPipeline {
   canvas: CanvasView | "tooLarge" | null;
 }
 
-/** Whether the Conduit would let a person at this level save this pipeline: the editor's level or above, and a draft. */
-const may = (level: string | undefined, status: unknown): boolean => level !== undefined && level !== "viewer" && status === "draft";
+/** Whether the Conduit would let the person save this pipeline: a draft (its rights are the Conduit's to say; no case level is asked). */
+const may = (status: unknown): boolean => status === "draft";
 
 type GovukView =
   | Extract<Outcome, { kind: "list" | "empty" }>
   | GovukPipeline
-  | { kind: "cases"; cases: { name: string; href: string }[] }
+  | { kind: "datasets"; datasets: { name: string; href: string }[] }
   | { kind: "message"; words: string; alert?: boolean };
 
 /** A refusal of any kind: the words and the status of a path nothing serves, the same page for every reason (rule 7). */
 const notFound = (res: Response): void => void res.status(404).render("error", { ...NOT_FOUND });
 
-function draw(res: Response, status: number, view: GovukView, caseId: string | null): void {
+function draw(res: Response, status: number, view: GovukView, datasetId: string | null, datasetName?: string): void {
   res.status(status).render("pipelines", {
     title: view.kind === "pipeline" ? `${view.pipeline.name} · ${PIPELINES_WORDS.heading}` : PIPELINES_WORDS.heading,
     page: "pipelines",
@@ -264,6 +214,7 @@ function draw(res: Response, status: number, view: GovukView, caseId: string | n
     pw: PIPELINES_WORDS,
     dw: DRAWER_WORDS,
     prw: PREVIEW_WORDS,
+    row_outcome_words: ROW_OUTCOME_WORDS,
     dfw: DEFINITION_WORDS,
     ew: EDIT_WORDS,
     tw: TARGET_WORDS,
@@ -276,25 +227,26 @@ function draw(res: Response, status: number, view: GovukView, caseId: string | n
     previewData: view.kind === "pipeline" && view.preview?.kind === "graph" && view.preview.drawing.nodes.length > 0 ? previewGraphData(view.preview.drawing) : null,
     vw: VERIFY_WORDS,
     kl: KEY_LABELS,
-    caseId,
+    datasetId,
     pipelineId: view.kind === "pipeline" ? view.pipelineId : null,
     backHref: view.kind === "pipeline" ? view.backHref : null,
-    listHref: caseId === null ? null : pipelineHref(caseId),
-    workspaceHref: caseId === null ? null : workspaceStudioHref(caseId),
+    listHref: datasetId === null ? null : `${pipelineHref(datasetId)}&view=list`,
     pagePath: PIPELINES_PATH,
+    // Load data's strip, menu and tabs (Amendment 29): from the pages this tree serves, asking the Conduit nothing; the same for everyone.
+    ...(datasetId === null
+      ? {}
+      : {
+          // The step bar with its statuses where the frame read them (dfl 004), else the steps alone, which ask the Conduit nothing.
+          f: {
+            nav: (res.locals["pipelineNav"] as ReturnType<typeof loadDataNav> | undefined) ?? loadDataNav((res.app.locals["pagePathsById"] as ReadonlyMap<string, string> | undefined) ?? new Map<string, string>(), datasetId, PIPELINES_PATH),
+            ...(datasetName === undefined ? {} : { datasetName, changeHref: PIPELINES_PATH }),
+            stateLine: typeof res.locals["pipelineState"] === "string" ? (res.locals["pipelineState"] as string) : null,
+          },
+          // The bar's crumb, "Load data › {dataset}" (`places.ts`), as the other Load data pages hand it over (dfl 004).
+          ...(datasetName === undefined ? {} : { datasetName }),
+          navWords: LOAD_DATA_NAV_WORDS,
+        }),
   });
-}
-
-const isTextList = (value: unknown): boolean => value === undefined || (Array.isArray(value) && value.every((v) => typeof v === "string"));
-
-/** The cases the person holds, as the Conduit sent them, or `undefined` when the answer is not a list of cases. */
-function casesOf(body: unknown): CaseListing[] | undefined {
-  if (!Array.isArray(body)) return undefined;
-  const sound = (body as unknown[]).every((item) => {
-    const row = item as Partial<CaseListing> | null;
-    return typeof row === "object" && row !== null && typeof row.id === "string" && typeof row.name === "string" && isTextList(row.datasets) && isTextList(row.dataset_ids);
-  });
-  return sound ? (body as CaseListing[]) : undefined;
 }
 
 async function govukPipelinesGet(req: Request, res: Response): Promise<void> {
@@ -304,14 +256,14 @@ async function govukPipelinesGet(req: Request, res: Response): Promise<void> {
     res.status(503).render("error", { ...PIPELINES_WORDS.unavailable });
     return;
   }
-  // A POST is the definition's save (slice IS4d): its case and pipeline are its form's, and it always names both.
+  // A POST is the definition's save (slice IS4d): its dataset and pipeline are its form's, and it always names both.
   const posted = req.method === "POST";
   const q: Record<string, unknown> = posted ? postedQuery(req) : req.query;
-  const wanted: unknown = q["case"];
-  const caseId = wanted === undefined || wanted === "" ? null : identifier(wanted);
+  const wanted: unknown = q["dataset"];
+  const datasetId = wanted === undefined || wanted === "" ? null : identifier(wanted);
   const asked = askedIn(q);
-  // A case that is not one plain name, or a pipeline with no case, is no page here: nothing is asked.
-  if (caseId === undefined || (caseId === null && asked !== null) || (posted && asked === null)) return notFound(res);
+  // A dataset that is not one plain name, or a pipeline with no dataset, is no page here: nothing is asked.
+  if (datasetId === undefined || (datasetId === null && asked !== null) || (posted && asked === null)) return notFound(res);
   let conduit: Conduit;
   try {
     conduit = await conduitFor(settings.forward, auth, settings.log);
@@ -321,110 +273,156 @@ async function govukPipelinesGet(req: Request, res: Response): Promise<void> {
     res.status(502).render("error", { ...PIPELINES_WORDS.unavailable });
     return;
   }
-  const answer = await readAs(conduit, v1("investigations"));
-  const cases = answer.status === 200 ? casesOf(answer.json) : undefined;
-  if (cases === undefined) {
+  // The unit's datasets (`GET /v1/datasets`): Load data's own list, never the person's cases (R102).
+  const answer = await readAs(conduit, v1("datasets"));
+  const datasets = answer.status === 200 ? unitDatasets(answer.json) : undefined;
+  if (datasets === undefined) {
     const why = answer.status === 200 ? { kind: "unreadable" as const } : failed(answer.status);
     if (why.kind === "refused") return notFound(res);
     const ended = why.kind === "ended";
-    return draw(res, ended ? 401 : 502, { kind: "message", words: ended ? PIPELINES_WORDS.ended : PIPELINES_WORDS.casesUnreadable }, null);
+    return draw(res, ended ? 401 : 502, { kind: "message", words: ended ? PIPELINES_WORDS.ended : PIPELINES_WORDS.datasetsUnreadable }, null);
   }
-  if (caseId === null) {
+  if (datasetId === null) {
     const view: GovukView =
-      cases.length === 0
-        ? { kind: "message", words: PIPELINES_WORDS.noCases }
-        : { kind: "cases", cases: cases.map((c) => ({ name: c.name, href: pipelineHref(c.id) })) };
+      datasets.length === 0
+        ? { kind: "message", words: PIPELINES_WORDS.noDatasets }
+        : { kind: "datasets", datasets: datasets.map((d) => ({ name: d.name, href: pipelineHref(d.id) })) };
     return draw(res, 200, view, null);
   }
-  // A case the person does not hold is never asked about.
-  if (!cases.some((c) => c.id === caseId)) return notFound(res);
-  const datasetId = currentDataset(cases, caseId);
-  if (datasetId === null) {
-    if (asked !== null) return notFound(res);
-    return draw(res, 200, { kind: "message", words: PIPELINES_WORDS.noDataset }, caseId);
-  }
-  // The open case's dataset comes first.
-  const datasetName = studioDatasets(cases, caseId)[0]?.name ?? datasetId;
-  const registry = await readAs(conduit, v1("investigations", caseId, "ingest", "recipe-registry"));
-  const outcome = await outcomeOf({ conduit, caseId, datasetId, datasetName }, registry, asked);
+  // A dataset that is not one of the unit's is never asked about: the same words for another unit's and one that does not exist.
+  const open = datasets.find((d) => d.id === datasetId);
+  if (open === undefined) return draw(res, 404, { kind: "message", words: STUDIO_WORDS.switchRefused }, null);
+  const datasetName = open.name;
+  // dfl 004 (trial 90, leaf14): the step bar's statuses are the shared frame's, read as the person for this dataset of their unit, as
+  // every other Load data page reads them (`loadFrame`); the page keeps its own refusals above, so the frame is asked only of a dataset
+  // already found in the unit's list (`pipeline-editor-frame.test.ts` DF2, DF3).
+  const frame = await loadFrame(req, res, { path: PIPELINES_PATH, place: "pipelines", dataset: datasetId });
+  if (frame === "sent") return;
+  if (frame.nav !== undefined && frame.nav !== null) res.locals["pipelineNav"] = frame.nav;
+  // dfl 021: the editor's intro above the tabs, as the prototype's: the dataset's state in one line, from the same frame's read.
+  if (frame.strip !== null && frame.strip !== undefined) res.locals["pipelineState"] = stateLine(frame.strip, frame.typesMapped);
+  // The frame's own read of the pipelines, where it made one and it was a list, is the page's (one read, not two); else the page asks.
+  const registry: Answer =
+    frame.registry !== null && frame.registry.status === 200 && frame.registry.list !== undefined
+      ? { status: 200, json: frame.registry.list }
+      : await readAs(conduit, v1("datasets", datasetId, "ingest", "recipe-registry"));
+  const outcome = await outcomeOf({ conduit, datasetId, datasetName }, registry, asked);
   if (outcome.kind === "refused") return notFound(res);
-  if (outcome.kind === "ended") return draw(res, 401, { kind: "message", words: PIPELINES_WORDS.ended }, caseId);
+  if (outcome.kind === "ended") return draw(res, 401, { kind: "message", words: PIPELINES_WORDS.ended }, datasetId, datasetName);
+  // izi 052 (p49 to p52; the prototype's Pipeline editor): the editor opens on a pipeline's steps, the first by name, as the prototype's does; the table of
+  // them is `&view=list`, the pipeline's own "All pipelines of this dataset" link. A dataset with none draws its page.
+  // dfl 006 (the owner, 15 December: the editor is critical): a draft, which the Conduit would let the person save, opens in the editor
+  // with the canvas editing (Expert, named by the menu, not kept as their choice), at the page's top so the canvas is ahead of the
+  // keyboard (not `#editor`, past it: PC22m); any other opens its read-only page, saying why.
+  if (outcome.kind === "list" && !posted && q["view"] !== "list" && outcome.rows[0] !== undefined) {
+    // dfl 009: the first draft, which the person can edit, before any deployed one (trial 92: the leaf landed on a deployed pipeline
+    // while drafts existed); with no draft, the first pipeline, read-only, offering Reopen for editing.
+    const first = outcome.rows.find((r) => r.status === STATUS_WORDS["draft"]) ?? outcome.rows[0];
+    return void res.redirect(303, first.status === STATUS_WORDS["draft"] ? `${first.href}&view=edit&mode=expert&from=menu` : first.href);
+  }
+  // The leaf with no pipeline to open says so, as the prototype does, with its way to the dataset map (the table's own page keeps its words).
+  if (outcome.kind === "empty" && !posted && q["view"] !== "list") return draw(res, 200, { kind: "empty", noneOpen: `/studio/dataset-map?${new URLSearchParams({ dataset: datasetId }).toString()}` }, datasetId, datasetName);
   // A drawer asked for (slice IS4b) says a pipeline that could not be read in an alert.
   // The Map step's address names its item or link (`&view=map&item=<ref>`, slice IS4m1a): that is the editor's, not a drawer.
   const chosen = asked === null ? null : q["view"] === "map" ? null : chosenOf(q);
   if (outcome.kind === "unreadable") {
     const words = asked === null ? PIPELINES_WORDS.listUnreadable : PIPELINES_WORDS.oneUnreadable;
-    return draw(res, 502, chosen === null ? { kind: "message", words } : { kind: "message", words, alert: true }, caseId);
+    return draw(res, 502, chosen === null ? { kind: "message", words } : { kind: "message", words, alert: true }, datasetId, datasetName);
   }
-  if (outcome.kind !== "pipeline") return draw(res, 200, outcome, caseId);
+  if (outcome.kind !== "pipeline") return draw(res, 200, outcome, datasetId, datasetName);
   // A drawer asked for reads the pipeline as a whole: an answer missing a field a pipeline must have is said, never drawn (rule 2).
-  if (chosen !== null && !isWholePipeline(outcome.body)) return draw(res, 502, { kind: "message", words: DRAWER_WORDS.unreadable, alert: true }, caseId);
+  if (chosen !== null && !isWholePipeline(outcome.body)) return draw(res, 502, { kind: "message", words: DRAWER_WORDS.unreadable, alert: true }, datasetId, datasetName);
   const pipelineId = (asked as { id: string }).id;
-  const where = { caseId, pipelineId, datasetName, loadRulesPath: pagePathOf(req, "studio-checks"), preview: q["view"] === "preview" };
+  const where = { datasetId, pipelineId, datasetName, loadRulesPath: pagePathOf(req, "studio-checks"), sourcesPath: pagePathOf(req, "studio-sources"), preview: q["view"] === "preview" };
   const view = govukPipeline(outcome, chosen, where);
-  const level = cases.find((c) => c.id === caseId)?.level;
   const status = (outcome.body as Record<string, unknown>)["status"];
   // The editor (slice IS4c1): drawn only where the Conduit would let the person save; a form carrying a working copy is always
   // taken, so that a forged save is sent and its refusal said, never guessed.
   if ((q["view"] === "edit" || q["view"] === "map") && chosen === null) {
-    if (!posted && !may(level, status)) {
-      view.editWords = level === "viewer" || level === undefined ? EDIT_WORDS.viewer : EDIT_WORDS.deployed;
-      return draw(res, 200, view, caseId);
+    if (!posted && !may(status)) {
+      view.editWords = EDIT_WORDS.deployed;
+      return draw(res, 200, view, datasetId, datasetName);
     }
-    const here = pipelineHref(caseId, pipelineId);
+    const here = pipelineHref(datasetId, pipelineId);
     const recipe = outcome.body as Record<string, unknown>;
-    const answer = await editorPage(req, { conduit, caseId, pipelineId, datasetId, body: recipe, name: outcome.pipeline.name, here, datasetName, mapAsked: mapAsked(q) }, posted);
-    if (answer.kind === "tampered") return draw(res, 400, { kind: "message", words: EDIT_WORDS.tampered, alert: true }, caseId);
+    const answer = await editorPage(
+      req,
+      { conduit, datasetId, pipelineId, body: recipe, name: outcome.pipeline.name, here, datasetName, mapAsked: mapAsked(q), sourcesPath: where.sourcesPath, loadRulesPath: where.loadRulesPath },
+      posted,
+    );
+    if (answer.kind === "tampered") return draw(res, 400, { kind: "message", words: EDIT_WORDS.tampered, alert: true }, datasetId, datasetName);
     if (answer.kind === "saved") return void res.redirect(303, answer.location);
     view.editor = answer.view;
     // In the editor the canvas is the working copy's (slice IS4g2a), not the stored pipeline's.
     view.canvas = answer.view.canvas;
-    return draw(res, answer.status, view, caseId);
+    return draw(res, answer.status, view, datasetId, datasetName);
   }
   // Test, Deploy, or Deploy and run now (slice IS4e): the Test and Deploy pages' own action, its outcome on the pipeline's page.
   if (posted && q["view"] === "actions") {
-    const outcome = await runAction(conduit, caseId, pipelineId, (req.body as Record<string, unknown>)["action"] as Action);
+    const outcome = await runAction(conduit, datasetId, pipelineId, (req.body as Record<string, unknown>)["action"] as Action);
     view.actionOutcome = outcome;
-    return draw(res, outcome.kind === "report" ? 200 : outcome.status, view, caseId);
+    return draw(res, outcome.kind === "report" ? 200 : outcome.status, view, datasetId, datasetName);
   }
   if (q["saved"] === "1" && q["view"] === undefined) view.savedBanner = EDIT_WORDS.saved;
+  // *Build the next pipeline for me* (sol 020): what it did, once, and each binding it applied, as the person's own, to change or remove.
+  const stepBuilt = req.session.stepBuilt;
+  if (stepBuilt !== undefined && stepBuilt.datasetId === datasetId && stepBuilt.pipelineId === pipelineId && q["view"] === undefined) {
+    delete req.session.stepBuilt;
+    const here = pipelineHref(datasetId, pipelineId);
+    view.built = {
+      title: STEP_GUIDE_WORDS.builtTitle,
+      words: stepBuilt.words,
+      heading: STEP_GUIDE_WORDS.appliedHeading,
+      lede: STEP_GUIDE_WORDS.appliedLede,
+      head: [{ text: "Field" }, { text: "Column" }, { text: "Adapter and match" }, { text: "Action", hidden: true }],
+      rows: stepBuilt.applied.map((a) => [
+        { text: a.field },
+        { text: a.column },
+        { text: `${a.adapter} (${Math.round(a.rate * 100)}%)` },
+        { actions: [{ text: "Change or remove", href: `${here}&view=map&item=${encodeURIComponent(a.ref)}`, hiddenText: ` the binding of ${a.field}` }] },
+      ]),
+    };
+  }
   // The finish rule (slice IS4c3; ADR-140 Amendment 23 point 4), said on the pipeline's own page too.
   view.writesNothing = !writesSomething(templateIn(outcome.body as Record<string, unknown>));
-  if (may(level, status)) view.editHref = `${pipelineHref(caseId, pipelineId)}&view=edit#editor`;
+  if (may(status)) view.editHref = `${pipelineHref(datasetId, pipelineId)}&view=edit#editor`;
+  else view.readOnlyWhy = PIPELINES_WORDS.onlyDraft(STATUS_WORDS[String(status)] ?? String(status));
+  // dfl 009: a deployed pipeline, or one that needs attention, offers Reopen for editing here, saying what it does; it lands in the
+  // editor. The Conduit decides whether the person may (the Deploy page's own action, `publish.ts`; PB25).
+  if (status === "published" || status === "flagged") view.reopen = { why: PIPELINES_WORDS.reopenWhy, button: PIPELINES_WORDS.reopen };
   // The definition (slice IS4d): read, or saved and then read again; a refused save keeps what was typed.
   if (q["view"] === "definition" && chosen === null) {
     const recipe = outcome.body as Record<string, unknown>;
     const at = {
-      caseId,
+      datasetId,
       pipelineId,
       name: outcome.pipeline.name,
       version: String(recipe["version"] ?? ""),
-      level: cases.find((c) => c.id === caseId)?.level,
       status: recipe["status"],
     };
     if (posted) {
       const form = req.body as Record<string, unknown>;
       const text = typeof form["text"] === "string" ? form["text"] : "";
       const base = typeof form["base"] === "string" ? form["base"] : undefined;
-      const problems = await saveDefinition(conduit, { caseId, pipelineId }, text, base);
-      if (problems === null) return void res.redirect(303, `${pipelineHref(caseId, pipelineId)}&view=definition&saved=1#definition`);
+      const problems = await saveDefinition(conduit, { datasetId, pipelineId }, text, base);
+      if (problems === null) return void res.redirect(303, `${pipelineHref(datasetId, pipelineId)}&view=definition&saved=1#definition`);
       view.definition = await definitionOf(conduit, at, { saved: false, typed: text, problems, ...(base === undefined ? {} : { base }) });
-      return draw(res, 422, view, caseId);
+      return draw(res, 422, view, datasetId, datasetName);
     }
     view.definition = await definitionOf(conduit, at, { saved: q["saved"] === "1" });
   }
   // The drawer's Preview (slice PV1): asked of the Conduit only once the drawer is drawn, so only for a step, item or link it holds.
-  if (where.preview && view.drawer !== null && chosen) view.preview = await previewOf(conduit, { caseId, pipelineId }, outcome.body as Record<string, unknown>, chosen);
-  draw(res, 200, view, caseId);
+  if (where.preview && view.drawer !== null && chosen) view.preview = await previewOf(conduit, { datasetId, pipelineId }, outcome.body as Record<string, unknown>, chosen);
+  draw(res, 200, view, datasetId, datasetName);
 }
 
 /** The GOV.UK tree's pipeline: each step a link to its drawer, what the pipeline makes, and the chosen one's drawer (slice IS4b). */
 function govukPipeline(
   outcome: Extract<Outcome, { kind: "pipeline" }>,
   chosen: Chosen | null | undefined,
-  at: { caseId: string; pipelineId: string; datasetName: string; loadRulesPath: string | undefined; preview: boolean },
+  at: { datasetId: string; pipelineId: string; datasetName: string; loadRulesPath: string | undefined; preview: boolean },
 ): GovukPipeline {
-  const here = pipelineHref(at.caseId, at.pipelineId);
+  const here = pipelineHref(at.datasetId, at.pipelineId);
   const steps = (outcome.pipeline.drawing?.steps ?? []).map((step) => ({
     ...step,
     // A step whose id is not one plain name cannot be asked for again by its address, so it links to its own place, as IS4a's did.
@@ -436,7 +434,7 @@ function govukPipeline(
   const chosenKey = chosen === null || chosen === undefined ? null : chosen.at === "step" ? `step:${chosen.id}` : `${chosen.at}:${chosen.n}`;
   const body = outcome.body;
   const canvas = typeof body === "object" && body !== null ? canvasOf(body as Record<string, unknown>, { here, datasetName: at.datasetName, chosen: chosenKey }) : null;
-  const view: GovukPipeline = { kind: "pipeline", pipeline: outcome.pipeline, steps, made, drawer: null, notice: null, previewAsked: at.preview, preview: null, definition: null, definitionHref: `${here}&view=definition#definition`, pipelineId: at.pipelineId, backHref: here, editor: null, editWords: null, editHref: null, savedBanner: null, writesNothing: false, actionOutcome: null, canvas };
+  const view: GovukPipeline = { kind: "pipeline", pipeline: outcome.pipeline, steps, made, drawer: null, notice: null, previewAsked: at.preview, preview: null, definition: null, definitionHref: `${here}&view=definition#definition`, pipelineId: at.pipelineId, backHref: here, editor: null, editWords: null, editHref: null, savedBanner: null, built: null, writesNothing: false, actionOutcome: null, canvas };
   if (chosen === null) return view;
   const stepAnchor = (id: string): string => `step-${steps.find((s) => s.id === id)?.number ?? ""}`;
   const drawer =
@@ -446,7 +444,7 @@ function govukPipeline(
           pipelineHref: here,
           datasetName: at.datasetName,
           loadRulesHref:
-            at.loadRulesPath === undefined ? undefined : `${at.loadRulesPath}?${new URLSearchParams({ case: at.caseId, pipeline: at.pipelineId }).toString()}`,
+            at.loadRulesPath === undefined ? undefined : `${at.loadRulesPath}?${new URLSearchParams({ dataset: at.datasetId, pipeline: at.pipelineId }).toString()}`,
           anchor: chosen.at === "step" ? stepAnchor(chosen.id) : `${chosen.at}-${chosen.n}`,
         });
   // One notice for every reason a drawer is not drawn: a step, item or link the pipeline does not hold, or an address naming none.
@@ -456,15 +454,15 @@ function govukPipeline(
 /**
  * The canvas's own address (slice IS4g2c; `FUNCTIONS.yaml` `studio-pipeline-canvas`): two rows may not share a route, and the
  * canvas is the editor's, so this page reads nothing and sends the person on to the pipeline's editor, where every check is the
- * editor's own (a viewer is told why there is none). A case or a pipeline that is not one plain name goes to the Pipelines page.
+ * editor's own. A dataset or a pipeline that is not one plain name goes to the Pipelines page.
  */
 function canvasAddress(req: Request, res: Response): void {
   const q = req.query as Record<string, unknown>;
-  const caseId = identifier(q["case"]);
+  const datasetId = identifier(q["dataset"]);
   const pipelineId = identifier(q["pipeline"]);
-  if (caseId === undefined) return void res.redirect(303, PAGE.path);
-  if (pipelineId === undefined) return void res.redirect(303, `${PAGE.path}?${new URLSearchParams({ case: caseId }).toString()}`);
-  res.redirect(303, `${pipelineHref(caseId, pipelineId)}&view=edit#editor`);
+  if (datasetId === undefined) return void res.redirect(303, PAGE.path);
+  if (pipelineId === undefined) return void res.redirect(303, `${PAGE.path}?${new URLSearchParams({ dataset: datasetId }).toString()}`);
+  res.redirect(303, `${pipelineHref(datasetId, pipelineId)}&view=edit#editor`);
 }
 /**
  * The Map step's own address (slice IS4m2b; `FUNCTIONS.yaml` `studio-map-step`), as the canvas's: two rows may not share a route,
@@ -472,14 +470,14 @@ function canvasAddress(req: Request, res: Response): void {
  */
 function previewAddress(req: Request, res: Response): void {
   const q = req.query as Record<string, unknown>;
-  const caseId = identifier(q["case"]);
+  const datasetId = identifier(q["dataset"]);
   const pipelineId = identifier(q["pipeline"]);
-  if (caseId === undefined) return void res.redirect(303, PAGE.path);
-  if (pipelineId === undefined) return void res.redirect(303, `${PAGE.path}?${new URLSearchParams({ case: caseId }).toString()}`);
+  if (datasetId === undefined) return void res.redirect(303, PAGE.path);
+  if (pipelineId === undefined) return void res.redirect(303, `${PAGE.path}?${new URLSearchParams({ dataset: datasetId }).toString()}`);
   const step = identifier(q["step"]);
   const n = (key: string): string | undefined => (typeof q[key] === "string" && /^\d{1,3}$/.test(q[key] as string) ? (q[key] as string) : undefined);
   const which = step !== undefined ? `&step=${encodeURIComponent(step)}` : n("item") !== undefined ? `&item=${n("item")}` : n("link") !== undefined ? `&link=${n("link")}` : null;
-  res.redirect(303, which === null ? pipelineHref(caseId, pipelineId) : `${pipelineHref(caseId, pipelineId)}${which}&view=preview#drawer`);
+  res.redirect(303, which === null ? pipelineHref(datasetId, pipelineId) : `${pipelineHref(datasetId, pipelineId)}${which}&view=preview#drawer`);
 }
 /** The preview's own address (slice PV2; `FUNCTIONS.yaml` `studio-preview`), as the canvas's and the Map step's: it reads nothing. */
 export const studioPreviewGovuk: PageModule = {
@@ -492,15 +490,16 @@ export const studioPreviewGovuk: PageModule = {
 
 function mapAddress(req: Request, res: Response): void {
   const q = req.query as Record<string, unknown>;
-  const caseId = identifier(q["case"]);
+  const datasetId = identifier(q["dataset"]);
   const pipelineId = identifier(q["pipeline"]);
-  if (caseId === undefined) return void res.redirect(303, PAGE.path);
-  if (pipelineId === undefined) return void res.redirect(303, `${PAGE.path}?${new URLSearchParams({ case: caseId }).toString()}`);
+  if (datasetId === undefined) return void res.redirect(303, PAGE.path);
+  // Hand-off 030 (p51): Data mappings with a dataset and no pipeline is the Dataset map, the prototype's first tab of the step.
+  if (pipelineId === undefined) return void res.redirect(303, `/studio/dataset-map?${new URLSearchParams({ dataset: datasetId }).toString()}`);
   const item = identifier(q["item"]);
   const link = typeof q["link"] === "string" && /^\d{1,3}$/.test(q["link"]) ? q["link"] : undefined;
-  if (item !== undefined) return void res.redirect(303, `${pipelineHref(caseId, pipelineId)}&view=map&item=${encodeURIComponent(item)}#map`);
-  if (link !== undefined) return void res.redirect(303, `${pipelineHref(caseId, pipelineId)}&view=map&link=${link}#map`);
-  res.redirect(303, `${pipelineHref(caseId, pipelineId)}&view=edit#editor`);
+  if (item !== undefined) return void res.redirect(303, `${pipelineHref(datasetId, pipelineId)}&view=map&item=${encodeURIComponent(item)}#map`);
+  if (link !== undefined) return void res.redirect(303, `${pipelineHref(datasetId, pipelineId)}&view=map&link=${link}#map`);
+  res.redirect(303, `${pipelineHref(datasetId, pipelineId)}&view=edit#editor`);
 }
 export const studioMapStepGovuk: PageModule = {
   id: "studio-map-step",

@@ -5,10 +5,12 @@
     person proposed and ticked, and a team). A problem is an error summary; a refusal is one sentence. Complete without a script. The
     words are `server/views/modelLiveWords.ts`'s. -#}
 {% extends "studio/frame.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/emptyState.njk" import emptyState %}
 {% macro names(items, empty) %}{% if items | length %}<ul class="govuk-list govuk-list--bullet">
 {% for item in items %}<li>{{ item }}</li>
 {% endfor %}</ul>
-{% else %}<p class="govuk-body">{{ empty }}</p>
+{% else %}{{ emptyState({ text: empty }) }}
 {% endif %}{% endmacro %}
 {% block place %}
 {% if problem %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><ul class="govuk-list govuk-error-summary__list"><li>{% if lv.kind == "impact" and lv.askOwners and not lv.readOnly %}<a href="#owners">{{ problem }}</a>{% else %}{{ problem }}{% endif %}</li></ul></div></div>
@@ -31,7 +33,7 @@
 <dd class="govuk-summary-list__value">{{ row.value }}</dd>
 </div>
 {% endfor %}</dl>
-{% if lv.pipelines | length %}<table class="govuk-table">
+{% if lv.pipelines | length %}{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--s">{{ liveWords.pipelinesCaption }}</caption>
 <thead class="govuk-table__head">
 <tr class="govuk-table__row">{% for column in liveWords.pipelineColumns %}<th scope="col" class="govuk-table__header">{{ column }}</th>{% endfor %}
@@ -41,7 +43,7 @@
 {% for p in lv.pipelines %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ p.label }}</th><td class="govuk-table__cell">{{ p.writes }}</td><td class="govuk-table__cell">{{ p.what }}</td>
 </tr>
 {% endfor %}</tbody>
-</table>
+</table>{% endcall %}
 {% else %}<p class="govuk-body">{{ liveWords.noPipelines }}</p>
 {% endif %}
 <h3 class="govuk-heading-s">{{ liveWords.casesHeading }}</h3>
@@ -51,7 +53,7 @@
 <p class="govuk-body">{{ liveWords.never }}</p>
 {% if not lv.readOnly %}<form method="post" action="/studio/model" id="make-live" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="action" value="make-live">
 <input type="hidden" name="version" value="{{ lv.version }}">
 {% if lv.askOwners %}<input type="hidden" name="owners_asked" value="1">

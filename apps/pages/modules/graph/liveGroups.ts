@@ -9,11 +9,17 @@ export const GROUP_WORDS = {
   open: (label: string): string => `Open ${label}`,
   finding: "Finding groups…",
   none: "No groups: no items here are closely linked.",
+  summary: (n: number, folded: number): string => `${n} ${n === 1 ? "group" : "groups"}, ${folded} folded`,
   found: (n: number): string => `${n} ${n === 1 ? "group" : "groups"} found.`,
   failed: "The groups could not be found just now.",
+  // The prototype's own sentence, said beside the canvas as the colours change.
+  coloured: "Communities colour the items by the groups they form.",
   bubble: (name: string, n: number): string => `${name} (${n})`,
   community: (i: number): string => `Community ${i}`,
 } as const;
+
+/** The colour channels the groups take in turn: the design tokens `--ch-<name>`, never a colour of the page's own. */
+export const GROUP_CHANNELS = ["indigo", "ochre", "jade", "rose", "azure", "violet", "moss", "plum", "cyan"] as const;
 
 export type BubblesBy = "type" | "community";
 

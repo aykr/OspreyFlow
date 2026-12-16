@@ -4,6 +4,7 @@
     token, the case and that row's version, unless a draft is open, which a sentence says. A problem is an error summary; a refusal is
     one sentence. Complete without a script. The words are `server/views/modelLiveWords.ts`'s. -#}
 {% extends "studio/frame.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block place %}
 {% if problem %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><ul class="govuk-list govuk-error-summary__list"><li>{{ problem }}</li></ul></div></div>
 {% endif %}
@@ -17,7 +18,7 @@
 <p class="govuk-body">{{ liveWords.historyIntro }}</p>
 {% if vv.draftOpen %}<p class="govuk-body">{{ liveWords.draftOpen(vv.draftOpen) }}</p>
 {% endif %}
-{% if vv.rows | length %}<table class="govuk-table">
+{% if vv.rows | length %}{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--s">{{ liveWords.historyCaption }}</caption>
 <thead class="govuk-table__head">
 <tr class="govuk-table__row">{% for column in liveWords.historyColumns %}<th scope="col" class="govuk-table__header">{{ column }}</th>{% endfor %}
@@ -27,10 +28,10 @@
 {% for row in vv.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ row.name }}</th><td class="govuk-table__cell">{{ row.state }}</td><td class="govuk-table__cell">{{ row.by }}</td><td class="govuk-table__cell">{{ row.when }}</td><td class="govuk-table__cell">{{ row.holds }}</td>
 </tr>
 {% endfor %}</tbody>
-</table>
+</table>{% endcall %}
 {% if not vv.draftOpen and not vv.readOnly %}{% for row in vv.rows %}{% if row.previous %}<form method="post" action="/studio/model" class="revert">
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="case" value="{{ f.caseId }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="action" value="revert">
 <input type="hidden" name="version" value="{{ row.version }}">
 <button type="submit" class="govuk-button govuk-button--secondary">{{ liveWords.openFrom(row.version) }}</button>
