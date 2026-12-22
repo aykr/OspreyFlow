@@ -231,9 +231,9 @@ export function whenWords(iso: string | null): string {
 
 export const sourceName = (s: SourceRow): string => (s.kind === "pipeline" ? (s.name ?? "") : PROVENANCE_WORDS.kinds[s.kind]);
 
-/** One CSV cell: quoted where it must be, and never read by a spreadsheet as a formula (a leading `=`, `+`, `-` or `@` is quoted
+/** One CSV cell: quoted where it must be, and never read by a spreadsheet as a formula (a leading `=`, `+`, `-`, `@`, tab or carriage return (OWASP) is quoted
  * after a `'`). */
 export function csvCell(value: string): string {
-  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }

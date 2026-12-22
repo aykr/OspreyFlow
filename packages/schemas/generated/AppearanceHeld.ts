@@ -17,6 +17,10 @@ export type Phase = "alpha" | "beta" | "live" | "none";
  */
 export type BannerText = string | null;
 /**
+ * Default: none (the install's, `markings.label`). The single marking's label, on the strip at the top of every page.
+ */
+export type MarkingLabel = string | null;
+/**
  * Default: none. At most 8 links after the places in the GOV.UK header: text 1 to 60 characters, a / path or an https:// address.
  */
 export type HeaderLinks = ThemeLink[] | null;
@@ -58,6 +62,7 @@ export interface AppearanceHeld {
   organisation?: Organisation;
   phase?: Phase;
   banner_text?: BannerText;
+  marking_label?: MarkingLabel;
   header_links?: HeaderLinks;
   footer_links?: FooterLinks;
   footer_statement?: FooterStatement;

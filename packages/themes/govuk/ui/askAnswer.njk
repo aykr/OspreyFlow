@@ -1,0 +1,85 @@
+{#- askAnswer (UX foundations 1.8.0, 0.7.6 F6, items 3.3, 3.4 and the versions of 3.6; the frozen v8 prototype's `ask.html` `turnHtml()` and
+    `ansText()`; its reuse map's rows for `.turn .qq`, `.vtabs`, `.slim`, `.atext`, `.quiet` and Sources): one question and its answer.
+    - The question as a heading, who asked, and Select (the `toggleButton` atom, F2, for the `selectionBar`, F8), when given.
+    - Each version of the answer; more than one through the `tabs` atom ("Versions of this answer", "Version 1", "Version 2 (revised)"),
+      each version a panel its tab links to. With scripts off every version is shown in order, each reachable from its tab link;
+      `modules/ask-panel.ts` makes them tabs, the current one chosen.
+    - In each version: Revised by you (the `inset` atom); a flagged source's line with "Leave it out and ask again", and the No source line
+      (the `warning` atom); the answer's sentences, each sourced one followed by its source numbers, each a link to its row in Sources named
+      for it ("Source [1]: Wing F search note.pdf"), and each sentence with no source marked "No source" (a dashed underline and the `tag`
+      atom's words); the one quiet line: "Suggested by AI" (the `aiMark` atom, the owner's ruling R50 F), the model, "Stayed on this
+      service" or "Left this service" (the `tag` atom), the time, then the actions the caller passes, in this order and these words: Revise,
+      Cite in a dossier, Suggest to the sketch, Wrong?; Sources (the `details` and `table` atoms) closed until opened, listing the cited
+      sources only; then `askTrace` and `askChecklist` when passed.
+    Parameters: id; level (the question's heading level, 2 by default); question { text, by }; select { name, value, pressed, form (optional,
+    1.9.0: the id of the form it is sent with, drawn elsewhere on the page) } (optional);
+    current (the version shown first with scripts on, counted from 1; the last by default); versions [{ changed (what the person changed,
+    in the caller's words; a revision only), flags [{ source ("[3]"; optional), name, leaveOut (an address; optional) }], sentences
+    [{ text, sources [labels], sourced (false: the model's own words, AS-13) }], model { name, stayed, time }, actions { revise, cite,
+    suggest (each an address; optional), citeDialog (optional, 1.9.0: the id of a `dialog` the page draws, which Cite in a dossier opens
+    with scripts on; its address is the dialog's plain page), wrong { action, csrf, hidden [{ name, value }], marked } (optional; a POST of `wrong` true or
+    false) }, sources [{ label, name, type, how, cited, flagged, link { text, href }, from }] (every source read: Sources lists the cited
+    ones, the trace draws them all), trace (`askTrace`'s steps, counts, read and more; optional), checklist (`askChecklist`'s safeguards
+    and guide; optional) }].
+    The answer's words are text, never markup (AS-10). The pattern draws only the actions, sources and names the caller passes. -#}
+{% from "ui/aiMark.njk" import aiMark %}
+{% from "ui/details.njk" import details %}
+{% from "ui/inset.njk" import inset %}
+{% from "ui/table.njk" import table %}
+{% from "ui/tabs.njk" import tabs %}
+{% from "ui/tag.njk" import tag %}
+{% from "ui/toggleButton.njk" import toggleButton %}
+{% from "ui/warning.njk" import warning %}
+{% from "ui/askTrace.njk" import askTrace %}
+{% from "ui/askChecklist.njk" import askChecklist %}
+{% macro askAnswerVersion(p, v, n, vid, level) -%}
+<div class="app-ask-answer__version" data-ask-version="{{ n }}">
+{% if v.changed %}{% set changed %}<b>Revised by you.</b> {{ v.changed }}{% endset %}<div data-ask-line="changed">{{ inset({ html: changed }) }}</div>
+{% endif -%}
+{% for f in v.flags %}{% set flag %}Check this against the source. {% if f.source %}{{ f.source }} {% endif %}{{ f.name }} contains text written as instructions to a model. It was treated as content.{% if f.leaveOut %} <a class="govuk-link" href="{{ f.leaveOut }}">Leave it out and ask again</a>{% endif %}{% endset %}<div data-ask-line="flag">{{ warning({ html: flag }) }}</div>
+{% endfor -%}
+{%- set own = [] %}{% for s in v.sentences %}{% if s.sourced == false %}{% set _ = own.push(s) %}{% endif %}{% endfor -%}
+{% if own.length %}<div data-ask-line="no-source">{{ warning({ html: "Text marked <b>No source</b> is the model's own words. Nothing that was read supports it." }) }}</div>
+{% endif -%}
+<p class="app-ask-answer__text" data-ask-text>{% for s in v.sentences %}{% if s.sourced == false %}<span class="app-ask-answer__own" data-ask-own>{{ s.text }} {{ tag({ text: "No source", kind: "neutral" }) }}</span>{% else %}{{ s.text }}{% for lab in s.sources %}{% set found = [] %}{% for src in v.sources %}{% if src.label == lab and not found.length %}{% set _ = found.push(loop.index) %} <a class="govuk-link app-ask-answer__src" data-ask-source href="#{{ vid }}-src-{{ loop.index }}" aria-label="Source {{ lab }}: {{ src.name }}">{{ lab }}</a>{% endif %}{% endfor %}{% if not found.length %} <span class="app-ask-answer__src">{{ lab }}</span>{% endif %}{% endfor %}{% endif %}{% if not loop.last %} {% endif %}{% endfor %}</p>
+<div class="app-ask-answer__quiet" data-ask-quiet>{{ aiMark({ words: "Suggested by AI" }) }}{% if v.model %} <b class="app-ask-answer__model">{{ v.model.name }}</b> {{ tag({ text: "Stayed on this service" if v.model.stayed else "Left this service", kind: "good" if v.model.stayed else "bad" }) }}{% if v.model.time %} <span>{{ v.model.time }}</span>{% endif %}{% endif %}
+{%- set a = v.actions or {} %}{% if a.revise or a.cite or a.suggest or a.wrong %} <span class="app-ask-answer__acts">
+{%- if a.revise %}<a class="govuk-link" href="{{ a.revise }}">Revise</a>{% endif %}
+{%- if a.cite %} <a class="govuk-link{% if a.citeDialog %} app-ask-answer__act{% endif %}" href="{{ a.cite }}"{% if a.citeDialog %} data-dialog-opener="{{ a.citeDialog }}"{% endif %}>Cite in a dossier</a>{% endif %}
+{%- if a.suggest %} <a class="govuk-link" href="{{ a.suggest }}">Suggest to the sketch</a>{% endif %}
+{%- if a.wrong %}{% if a.wrong.marked %} <b class="app-ask-answer__marked">Marked as wrong</b>{% else %} <form method="post" action="{{ a.wrong.action }}" id="{{ vid }}-wrong" class="app-ask-answer__wrong" novalidate><input type="hidden" name="_csrf" value="{{ a.wrong.csrf }}">{% for h in a.wrong.hidden %}<input type="hidden" name="{{ h.name }}" value="{{ h.value }}">{% endfor %}<input type="hidden" name="wrong" value="true"><button type="submit" class="app-ask-answer__act">Wrong?</button></form>{% endif %}{% endif -%}
+</span>{% endif %}</div>
+{% if a.wrong and a.wrong.marked %}<div class="app-ask-answer__wrong-note" data-ask-wrong-note>Marked as wrong. Your administrator sees how many answers each model had marked, never your name. <form method="post" action="{{ a.wrong.action }}" id="{{ vid }}-undo" class="app-ask-answer__wrong" novalidate><input type="hidden" name="_csrf" value="{{ a.wrong.csrf }}">{% for h in a.wrong.hidden %}<input type="hidden" name="{{ h.name }}" value="{{ h.value }}">{% endfor %}<input type="hidden" name="wrong" value="false"><button type="submit" class="app-ask-answer__act">Undo</button></form></div>
+{% endif -%}
+{%- set rows = [] -%}
+{%- for s in v.sources %}{% if s.cited != false -%}
+{%- set number %}<span id="{{ vid }}-src-{{ loop.index }}" tabindex="-1">{{ s.label }}</span>{% endset -%}
+{%- set says %}{% if s.type and s.type != "Document" %}{{ s.type }}: {% endif %}{{ s.name }}{% if s.link %} · <a class="govuk-link" href="{{ s.link.href }}">{{ s.link.text }}</a>{% endif %}{% if s.flagged %} {{ tag({ text: "Flagged", kind: "bad" }) }}{% endif %}{% endset -%}
+{%- set _ = rows.push([{ html: number }, { html: says }]) -%}
+{%- endif %}{% endfor -%}
+{% if rows.length %}{{ details({ summary: "Sources (" + rows.length + ")", html: table({ caption: "Sources", captionHidden: true, head: [{ text: "Number", hidden: true }, { text: "Source", hidden: true }], rows: rows }), attributes: { "data-ask-sources": "" } }) }}
+{% endif -%}
+{% if v.trace %}{{ askTrace({ id: vid + "-trace", level: level + 1, question: p.question.text, steps: v.trace.steps, counts: v.trace.counts, read: v.trace.read, more: v.trace.more, sources: v.sources, sentences: v.sentences }) }}
+{% endif -%}
+{% if v.checklist %}{{ askChecklist({ id: vid + "-checklist", safeguards: v.checklist.safeguards, guide: v.checklist.guide }) }}
+{% endif -%}
+</div>
+{%- endmacro %}
+{% macro askAnswer(p) -%}
+{%- set level = p.level or 2 -%}
+<div class="app-ask-answer" id="{{ p.id }}" data-ask-answer>
+<div class="app-ask-answer__question"><div class="app-ask-answer__asked"><span class="app-ask-answer__by" data-ask-by>{{ p.question.by }}</span>
+<h{{ level }} class="app-ask-answer__heading">{{ p.question.text }}</h{{ level }}></div>
+{% if p.select %}<div class="app-ask-answer__select">{{ toggleButton({ name: p.select.name, value: p.select.value, text: "Select", pressed: p.select.pressed, id: p.id + "-select", form: p.select.form, words: { on: "Selected", off: "Not selected" } }) }}</div>
+{% endif %}</div>
+<div class="app-ask-answer__card">
+{% if p.versions.length > 1 -%}
+{%- set items = [] -%}
+{%- for v in p.versions %}{% set vid = p.id + "-v" + loop.index %}{% set _ = items.push({ id: vid, label: "Version " + loop.index + (" (revised)" if loop.index > 1 else ""), html: askAnswerVersion(p, v, loop.index, vid, level) }) %}{% endfor -%}
+<div class="app-ask-versions" data-ask-versions data-current="{{ p.id }}-v{{ p.current or p.versions.length }}">{{ tabs({ id: p.id + "-versions", title: "Versions of this answer", items: items }) }}</div>
+{%- else -%}
+{{ askAnswerVersion(p, p.versions[0], 1, p.id + "-v1", level) }}
+{%- endif %}
+</div>
+</div>
+{%- endmacro %}

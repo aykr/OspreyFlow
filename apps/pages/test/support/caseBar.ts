@@ -43,43 +43,59 @@ export function withoutCaseBar(served: string): string {
  * what a reader without a script is offered; `scripts-off/canvas-zoom-pages.spec.ts` (CZ6) proves that none of it is. */
 export const ZOOM_TOOLS = /<div class="canvas-region__tools" hidden>[\s\S]*?<\/div><\/div>/g;
 
-/** The frame's Search in the service navigation row (FE1, R96: `views/nav-search.njk`), the frame's as the context bar is. */
-const NAV_SEARCH = /(?:<a class="app-nav-search-link"[^>]*>[^<]*<\/a>\s*)?<form class="app-nav-search(?: app-nav-search--here)?" data-frame-search[\s\S]*?<\/form>\s*/;
+/** The frame's Search (`views/frame-search.njk`), in the row under the navigation since UX foundations 3.0.0 (v9; adviser 045 item 2), the
+ * frame's as the context bar is. (`withoutCaseBar` takes the whole row out, so it goes with it; this is kept for a page served before.) */
+const NAV_SEARCH = /<form class="app-search-ask__search" data-frame-search[\s\S]*?<\/form>\s*/;
 
 /** The context bar's first stop on a case's page: "Where you are"'s parent crumb, the place, a link to its first page (FRAME_SKETCH_v3). */
 export const CRUMB_STOP = "a: Analyse networks";
 /**
- * The frame's Search, in the service navigation row before Your account and Sign out (FE1, R96): on a case's page the case's search (its
- * words box, named by `aria-label` or its text, so empty, then Search); outside a case, the search of your cases. Each family's walk says
- * the box its own way. Proved by `keyboard/case-bar.spec.ts`.
+ * The service navigation row's Search stops: none since UX foundations 3.0.0. The frozen v9 prototype draws the Search in the row under
+ * the navigation (adviser hand-off 045 item 2, settling seat 1's S.8a question), so the walks that spread these between the places and
+ * Your account now spread nothing there, and meet the Search in the row's stops below (`CASE_BAR_STOPS*`, `FRAME_SEARCH_STOPS*`). Until
+ * 3.0.0 they were FE1's (R96) and R223's plain Search link, the box and its button.
  */
-// R223 (P2): a walk with no pack stylesheet (the scratch assets) draws both the Search link and the box, so the link is a stop before the box.
-export const NAV_SEARCH_STOPS = ["a: Search", "input: ", "button: Search"];
+export const NAV_SEARCH_STOPS: string[] = [];
 /** The same, as the cases pages' walk says a field (its id, then its label). */
-// R223 (P2): a walk with no pack stylesheet (the scratch assets) draws both the Search link and the box, so the link is a stop before the box.
-export const NAV_SEARCH_STOPS_BY_ID = ["a: Search", "input#case-bar-q: Search this case", "button: Search"];
+export const NAV_SEARCH_STOPS_BY_ID: string[] = [];
 /** The same, as the cases pages' step-by-step walk names a field (by its label). */
-export const NAV_SEARCH_STOPS_BY_LABEL = ["a: Search", "input: Search this case", "button: Search"];
+export const NAV_SEARCH_STOPS_BY_LABEL: string[] = [];
 /** The same, as the document pages' walk past their controls says a field (its id alone). */
-export const NAV_SEARCH_STOPS_BY_ID_ONLY = ["a: Search", "input#case-bar-q", "button: Search"];
+export const NAV_SEARCH_STOPS_BY_ID_ONLY: string[] = [];
+
+/** The row's Search outside a case (the search of your cases), as a walk that names a field by its aria-label or text (so empty) says it:
+ * after "Where you are" (and its crumb's link, where it has one), before the page's own stops. */
+export const FRAME_SEARCH_STOPS = ["input: ", "button: Search"];
+/** The same, as a walk that names a field by its label. */
+export const FRAME_SEARCH_STOPS_BY_LABEL = ["input: Search your cases", "button: Search"];
+/** The row's Search inside a case (the case's search), by each walk's way of saying a field. */
+const CASE_SEARCH = ["input: ", "button: Search"];
+const CASE_SEARCH_BY_ID = ["input#case-bar-q: Search this case", "button: Search"];
+const CASE_SEARCH_BY_LABEL = ["input: Search this case", "button: Search"];
+const CASE_SEARCH_BY_ID_ONLY = ["input#case-bar-q", "button: Search"];
+/** Ask AI alone: the Ask safeguards guide left the row (adviser hand-off 051 item 4: v9's row has none; the Ask page's composer links
+ * "How Ask AI is kept safe" to the guide, `ask-page.test.ts` P2). */
+const ASK_STOPS = ["a: AI Ask AI about this case"];
 /**
- * The context bar's tab stops on a case's page, after the frame's "Sign out" and before the page's own: the crumb's place link first, then
- * Ask (its text: the AI mark, then its words) and About this case (R54). Its search is the service navigation's since FE1 (above).
+ * The context bar's tab stops on a case's page, after the frame's "Sign out" and before the page's own, in the frozen v9 prototype's order
+ * (UX foundations 3.0.0): the crumb's place link, About this case (R54), the row's Search (the case's: its box, then Search), then Ask
+ * (its text: the AI mark, then its words). No Ask safeguards guide (0.7.6 F4 drew it here; adviser 051 item 4 took it out of the row).
  */
-export const CASE_BAR_STOPS = [CRUMB_STOP, "a: AI Ask AI about this case", "a: About this case"];
-/** The same, for the walks that say the frame's search by its id (the bar's own stops have no field since FE1). */
-export const CASE_BAR_STOPS_BY_ID = CASE_BAR_STOPS;
+export const CASE_BAR_STOPS = [CRUMB_STOP, "a: About this case", ...CASE_SEARCH, ...ASK_STOPS];
+/** The same, for the walks that say the frame's search by its id. */
+export const CASE_BAR_STOPS_BY_ID = [CRUMB_STOP, "a: About this case", ...CASE_SEARCH_BY_ID, ...ASK_STOPS];
 /** The same, for the walks that say the frame's search by its label. */
-export const CASE_BAR_STOPS_BY_LABEL = CASE_BAR_STOPS;
+export const CASE_BAR_STOPS_BY_LABEL = [CRUMB_STOP, "a: About this case", ...CASE_SEARCH_BY_LABEL, ...ASK_STOPS];
 /** The same, for the walks that say the frame's search by its id alone. */
-export const CASE_BAR_STOPS_BY_ID_ONLY = CASE_BAR_STOPS;
-/** On the search page the frame draws no search box (the page's box is the one): the bar's Ask alone. The search page is answered on the
- * case's level alone before its words, so its bar offers no About this case (the R54 review's M1, `server/caseBar.ts` `holderOnly`). */
-export const SEARCH_PAGE_BAR_STOPS = [CRUMB_STOP, "a: AI Ask AI about this case"];
+export const CASE_BAR_STOPS_BY_ID_ONLY = [CRUMB_STOP, "a: About this case", ...CASE_SEARCH_BY_ID_ONLY, ...ASK_STOPS];
+/** On the search page the row's box is the search (the page has no words box of its own, and holds the words searched): the crumb, the box,
+ * Search, then the bar's Ask. The search page is answered on the case's level alone before its words, so its bar offers no About this case
+ * (the R54 review's M1, `server/caseBar.ts` `holderOnly`). Its walk names a field by its label. */
+export const SEARCH_PAGE_BAR_STOPS = [CRUMB_STOP, ...CASE_SEARCH_BY_LABEL, ...ASK_STOPS];
 /** The bar on a page the Conduit answers on the case's level alone, which reads no rights: no About this case (the R54 review's M1). */
-export const CASE_BAR_STOPS_LEVEL_ALONE = [CRUMB_STOP, "a: AI Ask AI about this case"];
+export const CASE_BAR_STOPS_LEVEL_ALONE = [CRUMB_STOP, ...CASE_SEARCH, "a: AI Ask AI about this case"];
 /** The same, for the walks that say the frame's search by its id alone. */
-export const CASE_BAR_STOPS_BY_ID_ONLY_LEVEL_ALONE = CASE_BAR_STOPS_LEVEL_ALONE;
+export const CASE_BAR_STOPS_BY_ID_ONLY_LEVEL_ALONE = [CRUMB_STOP, ...CASE_SEARCH_BY_ID_ONLY, "a: AI Ask AI about this case"];
 
 /**
  * The case's own navigation's stops (FE2; P3, R225: one row, the frame's, at the top of a case page's main landmark, after the case bar's):
@@ -87,11 +103,11 @@ export const CASE_BAR_STOPS_BY_ID_ONLY_LEVEL_ALONE = CASE_BAR_STOPS_LEVEL_ALONE;
  * (Reports read_reports, Dossiers investigate: R54, R100), then Case's summary, closed (its pages are not stops until it is opened). Case
  * is drawn while it holds a page the reader may open: Site plans asks no right, so always where the sites' page is served.
  */
-export function caseNavStops(current: "Graph" | "Map" | "Timeline" | "Board" | null, rights: { investigate?: boolean; reports?: boolean; analyse?: boolean; submitted?: boolean } = {}): string[] {
+export function caseNavStops(current: "Graph" | "Map" | "Timeline" | "Field intelligence" | null, rights: { investigate?: boolean; reports?: boolean; analyse?: boolean; submitted?: boolean } = {}): string[] {
   // `analyse` is kept for the callers' shapes: Analyse left the row for the graph toolbar's Tools (P3).
   const { investigate = true, reports = false } = rights;
   return [
-    ...["Graph", "Map", "Timeline", "Board"].filter((v) => v !== current).map((v) => `a: ${v}`),
+    ...["Graph", "Map", "Timeline", "Field intelligence"].filter((v) => v !== current).map((v) => `a: ${v}`),
     // C3: the case's Submitted data tab, after the views, offered with `investigate` as its list route asks; a fixture whose reader
     // holds it and whose tree serves the page passes `submitted: true`.
     ...(rights.submitted === true ? ["a: Submitted data"] : []),

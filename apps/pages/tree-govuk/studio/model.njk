@@ -8,7 +8,9 @@
 {% extends "studio/frame.njk" %}
 {% from "ui/listTable.njk" import listTableFrame %}
 {% from "ui/emptyState.njk" import emptyState %}
-{% macro problemSummary(text) %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ text }}</p></div></div>{% endmacro %}
+{% macro problemSummary(text, reasons, after) %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ text }}</p>{% if reasons and reasons | length %}
+<ul class="govuk-list govuk-list--bullet">{% for r in reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+<p class="govuk-body">{{ after }}</p>{% endif %}</div></div>{% endmacro %}
 {% macro types(caption, rows, empty, columns) %}{% if rows | length %}{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--s">{{ caption }}</caption>
 <thead class="govuk-table__head">
@@ -35,7 +37,7 @@
 {% set fieldErrors = (addType.errorList if addType else []).concat(addLink.errorList if addLink else []) %}
 {% if fieldErrors.length %}{{ errorSummary({ errors: fieldErrors }) }}
 {% endif %}
-{% if problem %}{{ problemSummary(problem) }}
+{% if problem %}{{ problemSummary(problem, problemReasons, removeWords.firstThose if removeWords else "") }}
 {% endif %}
 {% if mv.kind == "model" %}
 {% set pg = pageWords %}
@@ -44,13 +46,36 @@
 {% if mv.draft %}<strong class="govuk-tag govuk-tag--yellow">{{ pg.draftTag(mv.draft.version) }}</strong>{% else %}<strong class="govuk-tag govuk-tag--grey">{{ pg.noDraftTag }}</strong>{% endif %}</p>
 <p class="govuk-body">{{ pg.intro }}</p>
 {#- The packs the model is built on, as a row on the page's face (hand-off 029, the prototype's "Built on:"): the draft's, or the live version's when there is no draft. -#}
-{% if mv.draft %}<p class="govuk-body studio-model-built-on">{{ mv.draft.builtOn }}</p>{% elif mv.live %}<p class="govuk-body studio-model-built-on">{{ mv.live.builtOn }}</p>{% endif %}
+{% if mv.draft and mv.draft.mine %}{# the holder has v9's row of tick boxes under the actions (model-panels) #}{% elif mv.draft %}<p class="govuk-body studio-model-built-on">{{ mv.draft.builtOn }}</p>{% elif mv.live %}<p class="govuk-body studio-model-built-on">{{ mv.live.builtOn }}</p>{% endif %}
 {% if madeLive %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="made-live-title">
 <div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="made-live-title">{{ liveWords.bannerTitle }}</h2></div>
 <div class="govuk-notification-banner__content"><p class="govuk-notification-banner__heading">{{ madeLive }}</p></div>
 </div>
 {% endif %}{% if notice %}<div class="govuk-inset-text" role="status">{{ notice }}</div>{% endif %}
-{% if f.proposed > 0 and f.datasetId %}{% set proposalsPage = pageHref("studio-model-proposals") %}<p class="govuk-body">{{ modelWords.proposals(f.proposed) }} {% if proposalsPage %}<a class="govuk-link" href="{{ proposalsPage }}">{{ modelWords.proposalsLink }}</a>{% endif %}</p>
+{#- Hand-off 079: the confirm step for removing a type the draft adds, reached by its Remove link (a plain GET), before anything is sent. It
+    names what depends on the type and offers no Remove while anything does; the Conduit's store refuses such a removal regardless. -#}
+{% if removeConfirm %}{% set rc = removeConfirm %}{% set rw = removeWords %}<section class="studio-model-remove-confirm" id="remove-type" aria-labelledby="remove-type-heading">
+<h2 class="govuk-heading-m" id="remove-type-heading">{{ rw.heading(rc.name) }}</h2>
+{% if not rc.removable %}<p class="govuk-body">{{ rw.notRemovable(rc.name) }}</p>
+{% elif rc.reasons | length %}<p class="govuk-body">{{ rw.inUse(rc.name) }}</p>
+<ul class="govuk-list govuk-list--bullet">{% for r in rc.reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+<p class="govuk-body">{{ rw.firstThose }}</p>
+{% else %}{% if rc.pipelinesUnread %}<p class="govuk-body">{{ rw.pipelinesUnread(rc.name) }}</p>{% else %}<p class="govuk-body">{{ rw.nothing(rc.name) }}</p>{% endif %}
+{% if rc.live %}<p class="govuk-body">{{ rw.liveRetired(rc.name, rc.version) }}</p>
+<p class="govuk-body">{{ rw.itemsRule }}</p>
+{% else %}<p class="govuk-body">{{ rw.draftOnly(rc.name, rc.version) }}</p>{% endif %}
+<form method="post" action="/studio/model" class="govuk-button-group">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
+<input type="hidden" name="action" value="remove-type">
+<input type="hidden" name="type_name" value="{{ rc.name }}">
+<input type="hidden" name="expected_version" value="{{ rc.version }}">
+<input type="hidden" name="expected_revision" value="{{ rc.revision }}">
+<button type="submit" class="govuk-button govuk-button--warning">{{ rw.button(rc.name) }}</button>
+</form>
+{% endif %}<p class="govuk-body"><a class="govuk-link" href="{{ rc.cancelHref }}">{{ rw.cancel }}</a></p>
+</section>
+{% endif %}{% if f.proposed > 0 and f.datasetId %}{% set proposalsPage = pageHref("studio-model-proposals") %}<p class="govuk-body">{{ modelWords.proposals(f.proposed) }} {% if proposalsPage %}<a class="govuk-link" href="{{ proposalsPage }}">{{ modelWords.proposalsLink }}</a>{% endif %}</p>
 {% endif %}
 {#- The actions, as buttons at the top (the prototype): See the impact and Make live open the impact page, which reads before anything changes and holds the Make live form; Discard draft is the draft's holder's form; Show YAML opens the model as YAML. -#}
 <div class="govuk-button-group studio-model-actions">

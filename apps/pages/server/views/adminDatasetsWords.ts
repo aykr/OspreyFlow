@@ -85,7 +85,7 @@ export const ADMIN_DATASETS_WORDS = {
   noCases: "No case reads this dataset.",
   open: "Open",
   removed: "Removed",
-  homeCase: "Home case",
+  homeCase: "The dataset's case",
   through: (composite: string): string => `Through ${composite}`,
   mergeDry: (name: string): string => `Merge ${name} into the dataset (dry run)`,
   deleteDry: (name: string): string => `Delete ${name}'s layer (dry run)`,
@@ -104,6 +104,25 @@ export const ADMIN_DATASETS_WORDS = {
   otherUnit: (name: string, unit: string): string =>
     `${name} is not one you can open here: only an administrator of ${unit}, the unit that holds it, may read its Authors or change its egress or promotion policy.`,
   nothingChanged: "Nothing was changed.",
+  // 0.7.6 item 5.2 (D-130 answers 6, 8 and 9): a dataset moved to another unit, its cases and records with it.
+  moveLink: (name: string): string => `Move ${name} to another unit`,
+  moveTitle: (name: string): string => `Admin: Move ${name} to another unit`,
+  moveLegend: (name: string, unit: string): string => `Which unit should hold ${name}? It is ${unit}'s now.`,
+  moveNote:
+    "Its cases move with it, and every record of it in the stores is rewritten to the new unit. Who made each record is kept. You are shown what the move touches before anything is changed, and the move is recorded in the audit log.",
+  moveContinue: "Continue",
+  moveMissing: "Choose the unit to move it to",
+  moveNoOther: "The organisation has no other unit to move it to.",
+  moveUnitsUnread: "The organisation's units cannot be read: choosing one needs Manage people, and moving a dataset needs Manage the organisation.",
+  moveNeedsRight: "Moving a dataset between units needs Manage the organisation.",
+  moveCheckTitle: "Check the move",
+  moveCheck: (name: string, p: DatasetMovePreview): string =>
+    `Moving ${name} from ${p.unitBefore} to ${p.unitAfter} moves ${p.cases === 1 ? "1 case" : `${p.cases} cases`} with it and rewrites ${p.records === 1 ? "1 record" : `${p.records} records`} here, and its records in the graph and analytics stores. ` +
+    (p.peopleLosing === 0 ? `No one of ${p.unitBefore} loses it.` : `${p.peopleLosing === 1 ? "1 person" : `${p.peopleLosing} people`} of ${p.unitBefore}, and of no unit of ${p.unitAfter}, will no longer see it or its cases.`),
+  moveConfirm: "Move it",
+  moved: (name: string, m: DatasetMoved): string =>
+    `${name} is now ${m.unitAfter}'s, with ${m.cases === 1 ? "1 case" : `${m.cases} cases`}. Rewritten: ${m.records} records here, ${m.graphNodes} graph items and ${m.graphEdges} links, ${m.events} events.` +
+    (m.graphShared > 0 ? ` ${m.graphShared} graph items another dataset also holds were left in ${m.unitBefore}.` : ""),
   backToDatasets: "Back to Datasets",
   errorTitle: "There is a problem",
   unreadable: "The datasets could not be read just now. Try again in a few minutes.",
@@ -118,6 +137,8 @@ export interface AdminDataset {
   marking: string | null;
   kind: Kind;
   policy: Policy;
+  /** D-208: what the page shows for `unit`, its display name (`unitNames.ts`); the key where unset or unread. Never sent back. */
+  unitShown?: string;
 }
 
 const isString = (v: unknown): v is string => typeof v === "string";
@@ -137,6 +158,62 @@ export function datasetOf(raw: unknown): AdminDataset | undefined {
 }
 
 /** `list[AdminDataset]`, whole or not at all: one unreadable row and the list is unreadable (rule 2: never a partial list). */
+/** 5.2: `DatasetMovePreview`, as a 409 `move_needs_confirming` carries it (`detail.preview`); `undefined` for anything else. */
+export interface DatasetMovePreview {
+  unitBefore: string;
+  unitAfter: string;
+  cases: number;
+  peopleLosing: number;
+  records: number;
+}
+
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const recordsTotal = (v: unknown): number | undefined =>
+  typeof v === "object" && v !== null && !Array.isArray(v) && Object.values(v).every(isCount) ? Object.values(v as Record<string, number>).reduce((a, b) => a + b, 0) : undefined;
+
+export function datasetMovePreviewOf(status: number, raw: unknown): DatasetMovePreview | undefined {
+  const detail = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>)["detail"] : undefined;
+  if (status !== 409 || typeof detail !== "object" || detail === null || (detail as Record<string, unknown>)["error"] !== "move_needs_confirming") return undefined;
+  const p = (detail as Record<string, unknown>)["preview"];
+  if (typeof p !== "object" || p === null) return undefined;
+  const q = p as Record<string, unknown>;
+  const records = recordsTotal(q["records"]);
+  if (!isString(q["unit_before"]) || !isString(q["unit_after"]) || !isCount(q["cases"]) || !isCount(q["people_losing"]) || records === undefined) return undefined;
+  return { unitBefore: q["unit_before"], unitAfter: q["unit_after"], cases: q["cases"], peopleLosing: q["people_losing"], records };
+}
+
+/** 5.2: `DatasetMoved`, strictly. */
+export interface DatasetMoved {
+  unitBefore: string;
+  unitAfter: string;
+  cases: number;
+  records: number;
+  graphNodes: number;
+  graphEdges: number;
+  graphShared: number;
+  events: number;
+}
+
+export function datasetMovedOf(raw: unknown): DatasetMoved | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const records = recordsTotal(r["records"]);
+  if (!isString(r["unit_before"]) || !isString(r["unit_after"]) || records === undefined) return undefined;
+  if (![r["cases"], r["graph_nodes"], r["graph_edges"], r["graph_shared"], r["events"]].every(isCount)) return undefined;
+  return {
+    unitBefore: r["unit_before"], unitAfter: r["unit_after"], cases: r["cases"] as number, records,
+    graphNodes: r["graph_nodes"] as number, graphEdges: r["graph_edges"] as number, graphShared: r["graph_shared"] as number, events: r["events"] as number,
+  };
+}
+
+/** 5.2: a refusal of the move in words (`{"detail": {"error", "message"}}`), as a sentence; `undefined` for any other answer. */
+export function moveRefusalOf(raw: unknown): string | undefined {
+  const detail = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>)["detail"] : undefined;
+  if (typeof detail !== "object" || detail === null) return undefined;
+  const message = (detail as Record<string, unknown>)["message"];
+  return isString(message) && message.trim() !== "" ? sentence(message) : undefined;
+}
+
 export function datasetsOf(raw: unknown): AdminDataset[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const rows = raw.map(datasetOf);

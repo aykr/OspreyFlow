@@ -22,6 +22,7 @@ export type IsDocument = boolean;
 export type Marking = string;
 export type OnGraph = "yes" | "no" | "added";
 export type Held = boolean;
+export type HowSure = number | null;
 
 export interface SearchResult {
   node_ids: NodeIds;
@@ -34,6 +35,7 @@ export interface SearchResult {
   marking: Marking;
   on_graph?: OnGraph;
   held?: Held;
+  how_sure?: HowSure;
   [k: string]: unknown;
 }
 export interface SearchMatch {

@@ -72,11 +72,39 @@ describe("The Studio's screening lists on the GOV.UK tree (Scenario SL)", () => 
     expect(placeOf((await w.get(`/studio/sources?dataset=${DATASET}`)).text)).toContain(`<a class="govuk-link" href="/studio/screening-lists?dataset=${DATASET}">Screening lists</a>`);
   });
 
-  it("SL2: no list imported is React's sentence, and no table", async () => {
+  it("SL2 (hand-off 055 item 2; v9 loaddata.html's empty state): no list is v9's inset, its words, and the green Add a screening list button to the import for a person who may import; no table", async () => {
     const w = await make({}, [], []);
     const place = placeOf((await w.get(PAGE)).text);
-    expect(textOf(place)).toContain("No screening list is imported for this deployment yet.");
+    // v9: <div class='inset'><p><b>No screening list is set up for this dataset.</b></p><p>A screening list checks …</p><a class='btn'>Add a screening list</a></div>
+    // (inset: margin 0 0 24px; the button's margin 0, inside it). The theme's inset, its top margin 0 and its foot 25px (the nearest step).
+    expect(place).toMatch(/<div class="govuk-inset-text govuk-!-margin-top-0 govuk-!-margin-bottom-5">\s*<p class="govuk-body"><strong>No screening list is set up for this dataset\.<\/strong><\/p>\s*<p class="govuk-body">A screening list checks loaded items against a list from outside, such as a licensed watch list\. Its rows are never exported or shown outside the matches they make\.<\/p>/);
+    const button = /<a [^>]*class="govuk-button[^"]*"[^>]*>\s*Add a screening list\s*<\/a>/.exec(place)?.[0] ?? "";
+    expect(button).toContain(`href="/studio/screening-lists?dataset=${DATASET}&amp;import=1"`);
+    expect(button).not.toContain("govuk-button--secondary");
+    expect(button).toContain("govuk-!-margin-bottom-0");
     expect(place).not.toContain("<table");
+    expect(textOf(place)).not.toContain("No screening list is imported");
+    expect(place).not.toContain(">Import a list</a>");
+    // D-225: a person the deployment read does not answer (no Load screening lists) is offered no button; the words stay.
+    const reader = await make({ rights: ALL_RIGHTS }, [], []);
+    const read = placeOf((await reader.get(PAGE)).text);
+    expect(textOf(read)).toContain("No screening list is set up for this dataset.");
+    expect(read).not.toContain("Add a screening list");
+  });
+
+  // 076 (p48, moved from seat 3's 063): with lists, v9's list pattern (lists.html, Reference lists: the table, then a grey "Add a
+  // reference list" button under it). The import is offered as "Add a screening list", a secondary button under the table, to the same
+  // import; never a link above it. Hidden for a person the deployment read does not answer (D-225), as SL2's button is.
+  it("SL2b (076 p48): with lists, Add a screening list is a secondary button under the table, to the import; no link above it", async () => {
+    const w = await make();
+    const place = placeOf((await w.get(PAGE)).text);
+    const button = /<a [^>]*class="govuk-button[^"]*"[^>]*>\s*Add a screening list\s*<\/a>/.exec(place);
+    expect(button?.[0] ?? "", "the button").toContain(`href="/studio/screening-lists?dataset=${DATASET}&amp;import=1"`);
+    expect(button?.[0] ?? "").toContain("govuk-button--secondary");
+    expect(button?.index ?? -1).toBeGreaterThan(place.indexOf("</table>"));
+    expect(place).not.toContain(">Import a list</a>");
+    const reader = await make({ rights: ALL_RIGHTS });
+    expect(placeOf((await reader.get(PAGE)).text)).not.toContain("Add a screening list");
   });
 
   it("SL3: Manage and a failure's own words are drawn only when the deployment read answered 200, never from the person's rights", async () => {

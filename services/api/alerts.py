@@ -370,10 +370,11 @@ def queue_scope(
     """ADR-133 decision 5, rule 3: which alerts the one queue may hold for `principal`, read in a
     case, as SQL (`AND (...)`, its parameters from `$position`). A typology alert is the case's
     members' (ADR-109 ruling 3); a hotlist or monitor alert is its owner's, and also their team's
-    — the people of the owner's organisational unit — when it is shared (`_SHARED_SQL`). The
-    dataset reach of the case applies to every kind (ADR-099 Amendment 3). Whether the reader may
-    open the case is the route's level check; whether they may read what an alert names is the
-    adapter's answer, read as them afterwards (`alert_queue.monitoring_queue`).
+    — the people of the owner's organisational unit, the reader in it among any of theirs (R92) —
+    when it is shared (`_SHARED_SQL`). The dataset reach of the case applies to every kind (ADR-099
+    Amendment 3). Whether the reader may open the case is the route's level check; whether they may
+    read what an alert names is the adapter's answer, read as them afterwards
+    (`alert_queue.monitoring_queue`).
 
     ADR-146 decision 8: a typology alert routed to a team is also the team's alone, and the home
     case's Authors' (`_routed_sql`). Decision 7: an analyst's alert to the case is the case's
@@ -387,7 +388,7 @@ def queue_scope(
     `with_reach=False` leaves the dataset reach clause (and its parameter) off, for the one caller
     that asks about the borrowed layer alone (`AlertStore.left_out_on_borrowed_layer`, SE8b); no
     read of alerts for a reader ever passes it."""
-    case, me, unit, teams, authored, datasets = (f"${position + i}" for i in range(6))
+    case, me, units, teams, authored, datasets = (f"${position + i}" for i in range(6))
     reach, extra = reach_clause(principal, position + 6) if with_reach else ("", [])
     watch = "typology IS NULL AND rule_id NOT LIKE 'analyst:%' AND rule_id NOT LIKE 'drawn_watch:%'"
     sql = (
@@ -402,13 +403,14 @@ def queue_scope(
         # One with no case at all (a watch made outside any case whose dataset has no home case)
         # is read as before, by its owner wherever they are.
         f"OR ({watch} AND {_IN_ITS_CASE.format(case=case)} AND owner_id = {me}) "
-        f"OR ({watch} AND {_IN_ITS_CASE.format(case=case)} AND team = {unit} AND {_SHARED_SQL})"
+        f"OR ({watch} AND {_IN_ITS_CASE.format(case=case)} AND team = ANY({units}::text[]) "
+        f"AND {_SHARED_SQL})"
         f"){reach}"
     )
     return sql, [
         investigation_id,
         principal.id,
-        principal.org_unit,
+        principal.units,
         reader_teams(principal),
         sorted(set(answers_for)),
         list(principal.datasets or []),
@@ -1159,10 +1161,11 @@ class AlertStore:
                 filters += f" AND (assignee IS NULL OR {_CITED_SQL})"
             elif show == "team":
                 params.append(reader_teams(principal))
-                params.append(principal.org_unit)
+                params.append(principal.units)
                 filters += (
                     f" AND (routed_team = ANY(${len(params) - 1}::text[]) "
-                    f"OR (routed_team IS NULL AND team = ${len(params)} AND {_SHARED_SQL}))"
+                    f"OR (routed_team IS NULL AND team = ANY(${len(params)}::text[]) "
+                    f"AND {_SHARED_SQL}))"
                 )
         if older_than_days is not None:
             params.append(datetime.now(UTC) - timedelta(days=older_than_days))

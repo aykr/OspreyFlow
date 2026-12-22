@@ -2,6 +2,7 @@
 // Source: packages/schemas/domain.py, analytics.py, ingest.py, profile.py, model.py and compute.py, via generate_ts.py
 export type NodeId = string;
 export type EdgeId = string;
+export type NodeIds = [NodeId, ...NodeId[]] | null;
 
 /**
  * *Add to the board* (FC9; R94 (2)): an existing item, or a relationship by its two ends,
@@ -11,4 +12,5 @@ export type EdgeId = string;
 export interface BoardReference {
   node_id?: NodeId | null;
   edge_id?: EdgeId | null;
+  node_ids?: NodeIds;
 }

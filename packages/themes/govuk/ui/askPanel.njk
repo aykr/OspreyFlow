@@ -1,0 +1,17 @@
+{#- askPanel (UX foundations 1.8.0, 0.7.6 F6; the frozen v8 prototype's `ask.html` `.ask-main`, its reuse map's "askPanel"): one Ask
+    conversation as one component, for the two places it is drawn (the Ask page now; the graph's side panel in round 2, group 3b, item
+    3b.1): a region named by the caller, its turns in order (each an `askAnswer`), then the `askComposer`. Nothing else: the page's heading,
+    the conversations list, Revise's form, Waiting for the model and Sent to a dossier are the page's (the reuse map's page-only and reuse
+    rows).
+    Parameters: id; label (the region's name: the conversation's title); turns [askAnswer's parameters]; composer (askComposer's; optional,
+    left out for a reader who may not ask). -#}
+{% from "ui/askAnswer.njk" import askAnswer %}
+{% from "ui/askComposer.njk" import askComposer %}
+{% macro askPanel(p) -%}
+<section class="app-ask-panel" id="{{ p.id }}" aria-label="{{ p.label }}" data-ask-panel>
+{% if p.turns and p.turns.length %}<ol class="app-ask-panel__turns">
+{% for t in p.turns %}<li class="app-ask-panel__turn">{{ askAnswer(t) }}</li>
+{% endfor %}</ol>
+{% endif %}{% if p.composer %}{{ askComposer(p.composer) }}
+{% endif %}</section>
+{%- endmacro %}

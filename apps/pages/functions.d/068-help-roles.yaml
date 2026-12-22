@@ -1,0 +1,11 @@
+# 068 (the owner's D-272): Help's reference (the places, the roles, the levels in a case, teams and Authors, what each right lets a person
+# do, and the canvas's keys) on a page of its own, behind one link on Help's landing. Static words; no right, no call to the Conduit.
+
+functions:
+  - id: help-roles
+    name: "Roles, teams and rights: Help's reference on a page of its own, behind one link on the landing"
+    where: "GOV.UK page apps/pages/server/helpRoles.ts, apps/pages/views/help-roles.njk"
+    slice: "068"
+    scenario: "HP16"
+    route: "/help/roles"
+    status: "planned"

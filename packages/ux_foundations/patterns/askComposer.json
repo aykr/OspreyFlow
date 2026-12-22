@@ -1,0 +1,54 @@
+{
+  "params": {
+    "id": "ask-composer",
+    "form": {
+      "action": "/sample/ask",
+      "csrf": "sample-anti-forgery-token",
+      "hidden": [{ "name": "conversation_id", "value": "conversation-1" }]
+    },
+    "model": {
+      "name": "engine",
+      "label": "Model",
+      "groups": [
+        { "label": "Recommended", "items": [
+          { "value": "recommended", "text": "Granite 4 Tiny", "hint": "Stays on this service. Chosen by your administrator. A general model for questions and for reading documents. Quick on an ordinary server.", "selected": true }
+        ] },
+        { "label": "On this service", "items": [
+          { "value": "granite-4-small", "text": "Granite 4 Small", "hint": "Stays on this service. Loads on first use, about a minute. A larger model for harder questions. Slower, and more careful with long documents." }
+        ] },
+        { "label": "Subscriptions", "items": [
+          { "value": "gemini", "text": "Gemini Flash", "disabled": true, "reason": "Leaves this service. Not for this case: a dataset in it does not allow data to leave this service." }
+        ] }
+      ]
+    },
+    "reads": {
+      "name": "read_from",
+      "label": "Reading",
+      "groups": [
+        { "label": "What it reads", "items": [
+          { "value": "selection", "text": "Your selection (3 items)", "hint": "The items you have selected on the graph, and one link around them.", "selected": true },
+          { "value": "graph", "text": "Everything on the graph (16 items)", "hint": "Every item, link and document on your graph." },
+          { "value": "case", "text": "The whole case", "hint": "Finds things by their names and words, then reads what it finds." },
+          { "value": "help", "text": "OspreyFlow help", "hint": "The help guides for analysts, data engineers and administrators. No case data is read." }
+        ] }
+      ]
+    },
+    "question": { "name": "question", "value": "" },
+    "limit": { "used": 6, "of": 40 },
+    "guide": "/sample/ask-safeguards-guide"
+  },
+  "shows": [
+    "Model",
+    "Granite 4 Tiny",
+    "Gemini Flash",
+    "Not for this case: a dataset in it does not allow data to leave this service.",
+    "Reading",
+    "Your selection (3 items)",
+    "Your question",
+    "Ask a follow-up, or a new question",
+    "Ask",
+    "A follow-up carries this conversation with it. A local model can take a few minutes: you can leave and the answer will be here. 6 of your 40 questions this hour.",
+    "Questions and answers are recorded and may be reviewed.",
+    "How Ask AI is kept safe"
+  ]
+}

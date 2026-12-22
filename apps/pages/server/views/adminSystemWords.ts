@@ -30,8 +30,17 @@ export const ADMIN_SYSTEM_WORDS = {
   release: (latest: string): string => `The ${latest} release`,
   whatIsNew: (latest: string): string => `What is new in ${latest}`,
   highestMarking: "Highest marking",
+  // D-217 (hand-off 060): the markings mode, read-only.
+  dataMarkings: "Data markings",
+  markingsOff: (label: string): string => `Off: one marking, ${label}, on every page and item. Data markings arrive in a later release.`,
   highestMarkingNote: (marking: string): string =>
     `The highest marking this deployment may hold. A load or an import marked above ${marking} is refused before anything is written.`,
+  // The owner's word of 18 December 2026 (D-159): the party who implements and supports the installation, set at installation and shown
+  // here read-only.
+  implementationParty: "Implementation party",
+  notRecorded: "Not recorded",
+  implementationPartyNote:
+    "Who implements and supports this installation, recorded when it was installed. It is changed on the deployment's host, by running the installer's settings step again, never here.",
   converted: "Cases converted to views",
   askAgain: "Ask again",
   owners: "Dataset owners",
@@ -70,6 +79,9 @@ export interface SystemView {
   version: string | null;
   update: { headline: string; detail: string; problem: boolean; release: { href: string; label: string } | null; notes: { summary: string; text: string } | null };
   highestMarking: string | null;
+  /** D-217: "Off: one marking, …", or null when the install named no mode. */
+  markingsMode: string | null;
+  implementationParty: string;
   converted: string[] | null;
 }
 
@@ -111,7 +123,7 @@ export function systemView(body: unknown): SystemView | undefined {
       contractWords(engine),
     ]);
   }
-  if (!optionalString(body["version"]) || !optionalString(body["model_notice"]) || !optionalString(body["highest_marking"])) return undefined;
+  if (!optionalString(body["version"]) || !optionalString(body["model_notice"]) || !optionalString(body["highest_marking"]) || !optionalString(body["implementation_party"])) return undefined;
   const update = body["update"];
   if (update !== undefined && update !== null && (!isObject(update) || !isString(update["current"]) || !isString(update["checked_at"]) || typeof update["update_available"] !== "boolean")) return undefined;
   const notice = updateWords(body["version"] as string | null | undefined, (update ?? null) as Update | null);
@@ -132,6 +144,11 @@ export function systemView(body: unknown): SystemView | undefined {
       notes: u?.update_available && isString(u.notes) && isString(u.latest) ? { summary: ADMIN_SYSTEM_WORDS.whatIsNew(u.latest), text: u.notes } : null,
     },
     highestMarking: isString(body["highest_marking"]) ? body["highest_marking"] : null,
+    markingsMode:
+      body["markings_mode"] === "off"
+        ? ADMIN_SYSTEM_WORDS.markingsOff(isString(body["marking_label"]) && body["marking_label"].trim() !== "" ? body["marking_label"] : "OFFICIAL")
+        : null,
+    implementationParty: isString(body["implementation_party"]) && body["implementation_party"].trim() !== "" ? body["implementation_party"] : ADMIN_SYSTEM_WORDS.notRecorded,
     converted: isObject(converted) ? convertedWords(converted as Converted) : null,
   };
 }

@@ -1,6 +1,6 @@
 {
   "administration-guide.md": {
-    "body": "d35ea98fbfebf99c0ea7f63131e9225ebb8e3fbb16b2ec517166017cfdf5d45d",
+    "body": "19a7dd932d042831e63f7e417512c772023b27b3bf6253bd5f381e881f001cf9",
     "images": {
       "images/admin/01-people.png": "bdda7d9a19128d656713cf2d1a4ce6ab450f25b72117587c73368f1018197ea2",
       "images/admin/02-access.png": "b00cb5f64cec12cd103401e64cfa8accc4a377e260a8b1ed2d6509b63021dbad",
@@ -14,22 +14,22 @@
       "images/architecture/level-0.svg": "5811becf732f55fa900f6c53301149d7e58e2681786d8b4d0c7c21032d8fcf58",
       "images/architecture/level-1.svg": "41a5da0ae39e0c7f9c3327ab45019b3905a24f53d45171807fdea501f0cc982c"
     },
-    "pdf": "e10694dd7634feb3d3a375c3f43ce06e1323fdd37d0b60e627c027781cd8f660",
-    "source": "fe6641cfd10954d32d203ab6c4881f19d76ad4b882da847a13e2645642059313",
-    "version": "2.89"
+    "pdf": "4cbb4b74352343057b6a1a889eae626cfd0f93afc863630ff8ac20da0aa84cc7",
+    "source": "78cb870589336b4595cdd7deaeae72e1f08d9f798165a5531c97f4801632c762",
+    "version": "2.105"
   },
   "architecture-guide.md": {
-    "body": "1d2875e2d73cb095704ab8ed83e6708e8d085df9e20a6cbaac491f85334d485f",
+    "body": "d4ead25f901d4e127ba22cd0db6653fa15d829b539f1c7e553d6fb440b74f527",
     "images": {
       "images/architecture/level-0.svg": "5811becf732f55fa900f6c53301149d7e58e2681786d8b4d0c7c21032d8fcf58",
       "images/architecture/level-1.svg": "41a5da0ae39e0c7f9c3327ab45019b3905a24f53d45171807fdea501f0cc982c"
     },
-    "pdf": "c3aaa966192d0785237b73f819eff2d4d1958882bde91d23258990e1c31014f5",
-    "source": "f6e1056abfb1fec7b2a4377e5e94151385b3ea4c818ef3b6857d77a2dbfe94e3",
-    "version": "1.25"
+    "pdf": "43cdda8af007690ac5032ee1a6f4e79dfaf80523785deaf924cdabb5b63ff43a",
+    "source": "cce64ce55695883d40489b39565523daa606441060c6f540c95dfd7a9909acb2",
+    "version": "1.27"
   },
   "developer-guide.md": {
-    "body": "bb3dc291e77abaf454db3e521f9d9d8d0e376a0fa45981aa9cd39d2405b29110",
+    "body": "57268b2d6d323b72373fadc9abb3121b210391761a070d16df40739d2efd7bda",
     "images": {
       "images/architecture/level-0.svg": "5811becf732f55fa900f6c53301149d7e58e2681786d8b4d0c7c21032d8fcf58",
       "images/developer/01-studio-pipelines.png": "d0a73b5151b1e8a8fba98680d92fb4e80fda084672b6a6f8ca69ebc133a04a6b",
@@ -44,12 +44,19 @@
       "images/developer/11-held-rows.png": "d206f5423859870510d96c94e34933df3797bf187cfd29a82373e37f44f88db7",
       "images/developer/13-checks-on-load.png": "0088097ecc5182823214033b3208da07c4ced137c2c88d2611e15981423f4e62"
     },
-    "pdf": "1970de2450585b151af9721cd186b23cccb83d9ca857922eac79a3c6f7dbe2fa",
-    "source": "2a2b4835b175f9958d1f8d17d315a9bae4ac45bb1a066c1f1312e6feb0885af1",
-    "version": "1.62"
+    "pdf": "a91076c83f61298943e7f64b50b0862fea512de078740731da8cadbbcbdcd22c",
+    "source": "a967e3dcb4d96c786ee431404a3f3923b50acbec1fd7703c1c607e56cea7a076",
+    "version": "1.64"
+  },
+  "dpia-template.md": {
+    "body": "04477873299e7ecf2c51f1e258b47c2f2e853ad78c86a71175b6e1151082dfe9",
+    "images": {},
+    "pdf": "154543a172301b3d24371919a472652cfa49c0795d21f3fe8d66dfdecbdcc600",
+    "source": "3914da63d68cb418ebe9f4ab0929ff1d7e7ee2508e768174de6fbb450764cd49",
+    "version": "1.0"
   },
   "user-guide.md": {
-    "body": "2c3e783e4bd94d9d57da86b3df36a04a2e38b7d424346f6c5f8dda42889df200",
+    "body": "5d0573aeb5ecd0d0d5d6c5ba5360139e2203cc2352fdad59ad858d527c365f68",
     "images": {
       "images/user/01-welcome.png": "738e05b7f71918086bc2dfacb1432de153c69427b69d21b75e72b52d624d4839",
       "images/user/02-sign-in.png": "331a7fc0959c49c157d6f349e2446242067e0a6c4c2fa06abe2c0f33d7cdeb86",
@@ -76,8 +83,8 @@
       "images/user/25-scheduled-rule.png": "fbb6518554c1f4184a6a14024208eaeb0f2a495993a73356312019eae5c2b06f",
       "images/user/26-second-person.png": "aa71187890cf4eae34112cc8ab3e8c3ede960e6652054743051c5bc92fddac94"
     },
-    "pdf": "95cf2d064bb8ce00dcb35d88b6fffc519b848ecb294909eed69c2d05c9789059",
-    "source": "52f1ec6fc796435e23eb12d145d10f335106619cc00a12e707856e4424b9df09",
-    "version": "2.11"
+    "pdf": "c48fff05f9b71020802acffb01df31a7a2ad75e32e4e23a8e5e0343b118616ab",
+    "source": "17608b68fb47cb753320c73c01009d5ff2c4e9c7599382d79084832c4a3e608e",
+    "version": "2.15"
   }
 }

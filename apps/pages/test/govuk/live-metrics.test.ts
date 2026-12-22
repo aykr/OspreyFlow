@@ -64,10 +64,11 @@ describe("the page the server draws", () => {
     const html = res.text;
     const region = /<div class="live-graph__graph" id="live-graph"[^>]*hidden>([\s\S]*?)<p id="live-graph-scripts-off">/.exec(html)?.[1] ?? "";
     expect(region).toContain('id="live-metrics"');
-    // The owner's answer 2 (5 December 2026): Ranking is a display option in the toolbar beside Layout, outside the region, its
-    // figures moved by the module to the side column's Metrics panel.
+    // The owner's answer 2 (5 December 2026): Ranking is a display option, outside the region, its figures moved by the module to the side
+    // column's Metrics panel; since 083 step 5 (v9's toolbar) it is in Tools with the rest of the display group.
     const toolbar = /<div class="live-graph__toolbar-canvas" id="live-graph-toolbar-canvas" hidden>([\s\S]*?)<p id="graph-draw-hint"/.exec(html)?.[1] ?? "";
-    expect(toolbar).toMatch(/<button type="button" class="live-graph__tool" data-action="ranking-fold" aria-expanded="false" aria-controls="live-metrics-body">Ranking<\/button>/);
+    const tools = /<div class="live-graph__more-items" id="live-graph-more-canvas"[^>]*>([\s\S]*?)<\/div>/.exec(toolbar)?.[1] ?? "";
+    expect(tools).toMatch(/<button type="button" class="govuk-button govuk-button--secondary live-graph__tool" data-action="ranking-fold" aria-expanded="false" aria-controls="live-metrics-body">Ranking<\/button>/);
     expect(region).not.toContain('data-action="ranking-fold"');
     expect(region).toMatch(/<div id="live-metrics-body" hidden>/);
     // Batch 2 (0.7.5, REQ-006 and REQ-021): each list is named by its fieldset's legend, its choices drawn by the module as radios

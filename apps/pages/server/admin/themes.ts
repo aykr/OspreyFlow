@@ -63,7 +63,7 @@ interface Extra {
   logoError?: string;
 }
 
-const SIMPLE_FIELDS = ["organisation", "service_name", "phase", "banner_text", "footer_statement", "sign_in_sentence", "accessibility_statement", "privacy_notice", "cookies"];
+const SIMPLE_FIELDS = ["organisation", "service_name", "phase", "banner_text", "marking_label", "footer_statement", "sign_in_sentence", "accessibility_statement", "privacy_notice", "cookies"];
 
 /**
  * A link list's filled pairs as the Conduit takes them (slice AD4e): only the filled pairs, in order, a pair with either half typed
@@ -208,6 +208,7 @@ async function save(req: Request, conduit: Conduit, fields: Record<string, strin
     service_name: fields["service_name"] ?? "",
     phase: fields["phase"] ?? "none",
     banner_text: fields["banner_text"] ?? "",
+    marking_label: fields["marking_label"] ?? "",
     header_links: pairsOf([1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ text: fields[`header_links-${n}-text`] ?? "", href: fields[`header_links-${n}-href`] ?? "" }))),
     footer_links: pairsOf([1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ text: fields[`footer_links-${n}-text`] ?? "", href: fields[`footer_links-${n}-href`] ?? "" }))),
     footer_statement: fields["footer_statement"] ?? "",
@@ -224,6 +225,8 @@ async function save(req: Request, conduit: Conduit, fields: Record<string, strin
     organisation: orNone(values.organisation),
     phase: values.phase,
     banner_text: orNone(values.banner_text),
+    // D-214: the strip's label; none when empty, so the install's stands.
+    marking_label: orNone(values.marking_label),
     header_links: header.links,
     footer_links: footer.links,
     footer_statement: orNone(values.footer_statement),

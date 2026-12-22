@@ -57,10 +57,13 @@ import { identifier } from "./plainName.js";
 import { DASHBOARDS_GONE } from "./views/dashboardsGoneWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import { PROBLEM_PAGE } from "./views/problemWords.js";
+import { YOU_SIGNED_OUT } from "./views/signedOutWords.js";
 import { newReference } from "./problemReference.js";
 import type { FrameSettings } from "./config.js";
 import { ABOUT_PATH, IDENTITY_PREFIX, STATEMENTS_PATH, frameView, govukIdentityFiles, withWider } from "./frame.js";
 import { statementsBeforeSignIn } from "./statements.js";
+import { areaViewFolders } from "./areaFolders.js";
+import { findHelp } from "../areas/shell/server/helpIndex.js";
 import type { FrameView } from "./frame.js";
 import { LOGO_PATH, settingsInForce } from "./appearance.js";
 import type { AppearanceAnswer, AppearanceSource } from "./appearance.js";
@@ -69,6 +72,7 @@ import { markingInFrame } from "./markingStrip.js";
 import { serviceNameInPages } from "./serviceName.js";
 import { homeHandler } from "./home.js";
 import { placesInFrame, servedRoutes } from "./places.js";
+import { frameColumnLocals } from "./frameColumn.js";
 import { requestReads } from "./requestReads.js";
 import { caseBarInFrame } from "./caseBar.js";
 import { wayBackInFrame } from "./wayBack.js";
@@ -289,6 +293,9 @@ export function createApp(deps: AppDeps): Express {
   // F1: the Studio places and Admin sections the pages of this tree name, each with its page's path, read once from the
   // checked list. The frame's tabs follow it; a place no page of this tree names opens the workspace.
   const places: Places = { studio: placesOf(deps.pages ?? [], tree, "studio"), admin: placesOf(deps.pages ?? [], tree, "admin") };
+  // S.7: the help index (the shell's, `areas/shell/server/helpIndex.ts`), read once here so a bad topic file stops the start; the pages that
+  // search reach it through this, never by an import of the shell's code.
+  app.locals["findHelp"] = findHelp;
   app.locals["places"] = places;
   // DM1: the tree this service draws, for a page whose reads differ by tree (the dataset map draws its lines on the GOV.UK tree).
   app.locals["tree"] = tree;
@@ -305,12 +312,16 @@ export function createApp(deps: AppDeps): Express {
   // holds its files. Read before the templates are configured, so its two templates are found only when it is on.
   const identity = tree === "govuk" && deps.frame?.govukIdentity !== undefined ? govukIdentityFiles(deps.identityDir) : undefined;
   // 0.7.5 (F4): on the GOV.UK tree the pack-neutral pages (`views/`) come first, then the design-system pack's own templates (its
-  // frame and its components), then the tree's pages not yet moved to `views/`.
-  const packed = tree === "govuk" ? [VIEWS_FOLDER, ...packTemplateFolders(DEFAULT_PACK)] : [];
+  // frame and its components), then the tree's pages not yet moved to `views/`. 0.7.6 (ADR-160, item 9.5): each area folder's own
+  // `views/` right after `views/`, so a page written in its area folder is found as a moved page is.
+  const packed = tree === "govuk" ? [VIEWS_FOLDER, ...areaViewFolders(), ...packTemplateFolders(DEFAULT_PACK)] : [];
   const templates = nunjucks.configure([...packed, deps.treeDir ?? treeFolder(tree), ...(identity ? [identity.templates] : []), ...(deps.viewDirs ?? [])], { autoescape: true, express: app, noCache: false });
   // A template that must not render (a panel frame given an id outside the workspace's four) fails in words: `refuse` throws its sentence,
   // which the render's error carries, never a call to a name nothing defines.
   templates.addGlobal("pipelineParts", pipelineParts);
+  // D-219 question 3 (b): a single-marking deployment's forms draw no marking or clearance choice (`markingSelect.njk`,
+  // `clearanceChoice.njk`), and its pages say so to their scripts (`<html data-single-marking>`, read by `modules/graph/choice.ts`).
+  templates.addGlobal("singleMarking", deps.frame?.singleMarking === true);
   templates.addGlobal("refuse", (sentence: string): never => {
     throw new Error(sentence);
   });
@@ -586,6 +597,8 @@ export function createApp(deps: AppDeps): Express {
     res.locals["csrfToken"] = req.session?.auth?.csrfToken;
     next();
   });
+  // Adviser hand-off 054 (D-215): the frame's column for the page, by its type (`frameColumn.ts`), on its own render; a refusal keeps the 404 page's.
+  app.use(frameColumnLocals());
   // WP-DEMO item 4 (R183 item 3): the demo walkthrough's panel on its screens, on a demo install only; hidden for a session by its form.
   if (tree === "govuk") {
     app.use(walkthroughLocals(deps.frame?.demoWalkthrough === true, deps.forward));
@@ -596,7 +609,7 @@ export function createApp(deps: AppDeps): Express {
     // The marking strip's scheme read (slice SB2), wrapped first so that the places' rights are read before it in each render.
     // What the request has read of the person's own case list, so the frame names the case without reading it twice (S2 (ii)).
     app.use(requestReads());
-    app.use(markingInFrame({ forward: deps.forward, floor: deps.frame?.marking ?? null }));
+    app.use(markingInFrame({ forward: deps.forward, floor: deps.frame?.marking ?? null, single: deps.frame?.singleMarking === true }));
     app.use(placesInFrame({ forward: deps.forward, served: servedRoutes(deps.treeDir ?? treeFolder(tree)), log: deps.log ?? ((): void => undefined) }));
     app.use(caseBarInFrame()); // "Search this case" and Ask on a case page's own render (0.7.5 batch 8, R50 B); reads nothing.
     // Outermost: the way back to the case for a reader without `investigate` (R151, R153), made on the html the page drew (`wayBack.ts`).
@@ -627,6 +640,25 @@ export function createApp(deps: AppDeps): Express {
     ...(deps.frame?.accountHelp === undefined ? {} : { accountHelp: deps.frame.accountHelp }),
     ...(deps.frame?.serviceStatus === undefined ? {} : { serviceStatus: deps.frame.serviceStatus }),
   };
+  // 095 (D-324; v9's errors.html > Signed out): a visit to the start with no session, straight after Sign out, is the signed-out page,
+  // once (the mark is cleared as it is read). Anyone else, never signed in, still has the Welcome.
+  if (tree === "govuk") {
+    app.get(["/", "/welcome"], (req, res, next) => {
+      const marked = (req.headers.cookie ?? "").split(";").some((c) => c.trim() === `${YOU_SIGNED_OUT.mark}=1`);
+      if (!marked || req.session.auth !== undefined) {
+        next();
+        return;
+      }
+      res.clearCookie(YOU_SIGNED_OUT.mark, COOKIE_OPTIONS);
+      res.status(200).render("session-ended", {
+        title: YOU_SIGNED_OUT.title,
+        message: YOU_SIGNED_OUT.message,
+        signIn: YOU_SIGNED_OUT.signIn,
+        signInHref: "/session/sign-in",
+        frameSignedOut: true,
+      });
+    });
+  }
   app.get("/", (req, res, next) => {
     if (govukHome) {
       govukHome(req, res).catch(next);
@@ -809,6 +841,9 @@ export function createApp(deps: AppDeps): Express {
     });
     if (token !== undefined) void sessionEvents?.report("sign_out", token);
     res.clearCookie(COOKIE_NAME, COOKIE_OPTIONS);
+    // 095 (D-324): a mark, HTTP-only, two minutes, carrying nothing of the person, so that the start they come back to (from the
+    // provider's own sign-out too, which returns to `/`) is v9's signed-out page, said once, and not the Welcome.
+    res.cookie(YOU_SIGNED_OUT.mark, "1", { ...COOKIE_OPTIONS, maxAge: YOU_SIGNED_OUT.markSeconds * 1000 });
     // Then the person's session at the provider (the owner's rule: "signed out" here must not leave them signed in there). The
     // provider's end-session address carries the ID token as its hint, so it is not sent in the answer to this form post (a
     // browser holds a redirect after a form post to `form-action 'self'`, and the token would be in a response): the answer is

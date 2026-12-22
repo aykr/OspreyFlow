@@ -334,7 +334,7 @@ describe("one rule's page and Changes on the GOV.UK tree", () => {
     expect(mine).not.toContain("a row the rule could not judge");
   });
 
-  it("RU22: access control: Changes is offered only to a holder of read_rule_audit; asked by hand without the right or the level, the unknown path's page", async () => {
+  it("RU22: access control: Changes is offered only to a holder of read_rule_audit; asked by hand without the right, or below the Author's level, the refusal said", async () => {
     const author = await visit();
     expect(linksOf((await author.get(rulePage(STRUCTURING))).text)).toContainEqual({ text: "Changes to this case's rules", href: changesPage() });
     for (const reader of ["rule-viewer", "rule-writer"]) {
@@ -346,9 +346,11 @@ describe("one rule's page and Changes on the GOV.UK tree", () => {
       const res = await v.get(changesPage());
       for (const leak of ["author access is needed", "right_required", "read_rule_audit"]) expect(res.text, reader).not.toContain(leak);
       if (reader === "rule-viewer") {
-        // The case's own level (the golden's "author access is needed"): the unknown path's page (rule 3).
-        expect(res.status, reader).toBe(404);
-        expect(sameFor(v.csrf, res.text), reader).toBe(await unknownPage(v));
+        // The case's own level (the golden's "author access is needed…; this account has viewer"), on a case the reader can open: the
+        // level said, a 403, never "Page not found" (0.7.6 item 8.27). A case they cannot see stays the unknown path's page (below).
+        expect(res.status, reader).toBe(403);
+        expect(words(res.text), reader).toContain("You need to be this case's Author to read the changes to rules.");
+        expect(res.text, reader).not.toContain("Page not found");
       } else {
         // Batch 4 (0.7.5), REQ-044: the right, refused before the case (the golden's right_required), is named.
         expect(res.status, reader).toBe(403);
@@ -356,6 +358,13 @@ describe("one rule's page and Changes on the GOV.UK tree", () => {
       }
       expect(v.conduit.calls.slice(before).map((c) => c.url), reader).toEqual([AUDIT]);
     }
+    // Rule 3: a case the reader holds no level on (the Conduit's 404) is the unknown path's page, byte for byte, naming no level.
+    const outside = await visit("rule-viewer");
+    outside.conduit.fault = { path: AUDIT, status: 404, body: { error: "investigation_not_found" } };
+    const hidden = await outside.get(changesPage());
+    expect(hidden.status).toBe(404);
+    expect(sameFor(outside.csrf, hidden.text)).toBe(await unknownPage(outside));
+    expect(hidden.text).not.toMatch(/You need to be|Author level/);
   });
 
   it("RU23: access control, the rules read: a rule of a dataset the reader may not read is not in their list, so its page is the unknown path's", async () => {

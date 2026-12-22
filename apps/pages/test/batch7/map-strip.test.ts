@@ -5,7 +5,8 @@
  * `map-dates.test.ts`), so the strip's form is a plain GET of those two fields back to the map: whole with scripts off.
  *
  * Which test fails if it is broken (rule 12):
- *  - the bars not one read of the case's events by day (`fixed_interval`, 86,400 s, the case alone, no window), or a day with no events not
+ *  - the bars not one read of the events by day at the places on the map (`fixed_interval`, 86,400 s, the case and the places' ids, no
+ *    window; 073), or a day with no events not
  *    drawn as a bar of its own; a bar's count wrong                                                                          -> MS1
  *  - the dates chosen not marking exactly the days in them                                                                  -> MS1
  *  - a read that fails drawn as "no events", a refused read not naming its right, a 401 not ending the session               -> MS2
@@ -31,6 +32,8 @@ afterEach(async () => {
   await closeAll();
 });
 
+// 073: the strip reads the events at the places the map draws (their ids, given unsorted and once twice; sent sorted, once each).
+const PLACES = ["p-2", "p-1", "p-2"];
 const ended = (): never => {
   throw new Error("ended");
 };
@@ -54,11 +57,11 @@ const words = (el: Element | null | undefined): string => (el?.textContent ?? ""
 describe("the strip's data side", () => {
   it("MS1: one read, by the day, over the case; a day between the first and last with no events is a bar of its own; the dates chosen mark their days", async () => {
     const conduit = stub(() => ok(histogram([["2026-03-08", 3], ["2026-03-10", 5], ["2026-03-12", 1]])));
-    const part = await stripPart(conduit.call, "case-1", { from: "2026-03-09", to: "2026-03-10" }, ended);
+    const part = await stripPart(conduit.call, "case-1", PLACES, { from: "2026-03-09", to: "2026-03-10" }, ended);
     // The last UX round (item 2): then one read by weekday and hour, the graph's own, for the dock's By day and hour.
     expect(conduit.calls).toEqual([
-      { method: "POST", path: "/v1/analytics/histogram", json: { filter: { investigation_scope: "case-1" }, bucketing: "fixed_interval", interval_seconds: 86_400 } },
-      { method: "POST", path: "/v1/analytics/histogram", json: { filter: { investigation_scope: "case-1" }, bucketing: "weekday_hour" } },
+      { method: "POST", path: "/v1/analytics/histogram", json: { filter: { investigation_scope: "case-1", node_ids: ["p-1", "p-2"] }, bucketing: "fixed_interval", interval_seconds: 86_400 } },
+      { method: "POST", path: "/v1/analytics/histogram", json: { filter: { investigation_scope: "case-1", node_ids: ["p-1", "p-2"] }, bucketing: "weekday_hour" } },
     ]);
     // The dock's chart of the same days: five bars, the two chosen marked; the zoom strip the whole case.
     expect(part.dock?.chart.bars.map((b) => [b.day, b.on])).toEqual([
@@ -76,25 +79,25 @@ describe("the strip's data side", () => {
       ["2026-03-11", 0, false],
       ["2026-03-12", 1, false],
     ]);
-    expect(part.says).toBe("9 dated events · 8 March 2026 to 12 March 2026");
+    expect(part.says).toBe("9 dated events at places on the map · 8 March 2026 to 12 March 2026");
     expect(part.problem).toBeUndefined();
   });
 
   it("MS2: a read that fails is said, never drawn as no events; a 403 names the right; a 401 ends the session", async () => {
-    const failed = await stripPart(stub(() => ({ status: 502, json: {} }) as Reply).call, "case-1", null, ended);
+    const failed = await stripPart(stub(() => ({ status: 502, json: {} }) as Reply).call, "case-1", PLACES, null, ended);
     expect(failed.bars).toBeUndefined();
     expect(failed.problem).toBe("The events by day could not be read just now, so the bars are not drawn. You can still choose dates in the boxes.");
-    const bad = await stripPart(stub(() => ok({ bucketing: "categorical", buckets: [], total: 0 })).call, "case-1", null, ended);
+    const bad = await stripPart(stub(() => ok({ bucketing: "categorical", buckets: [], total: 0 })).call, "case-1", PLACES, null, ended);
     expect(bad.problem).toBe(failed.problem);
-    const refused = await stripPart(stub(() => ({ status: 403, json: { detail: { error: "right_required", right: "investigate" } } }) as Reply).call, "case-1", null, ended);
+    const refused = await stripPart(stub(() => ({ status: 403, json: { detail: { error: "right_required", right: "investigate" } } }) as Reply).call, "case-1", PLACES, null, ended);
     expect(refused.problem).toBe("You need the right “Investigate” to see the events by day, so the bars are not drawn. You can still choose dates in the boxes.");
-    await expect(stripPart(stub(() => ({ status: 401, json: {} }) as Reply).call, "case-1", null, ended)).rejects.toThrow("ended");
+    await expect(stripPart(stub(() => ({ status: 401, json: {} }) as Reply).call, "case-1", PLACES, null, ended)).rejects.toThrow("ended");
   });
 
   it("MS3: a span past a year is drawn a bar a week, its Play a week a step (the owner's ruling of 12 December 2026); past seven years no bars, and it says so; a case with no dated events says that", async () => {
-    const wide = await stripPart(stub(() => ok(histogram([["2024-01-01", 2], ["2024-01-07", 4], ["2024-01-08", 1], ["2026-03-08", 1]]))).call, "case-1", { from: "2024-01-03", to: "2024-01-05" }, ended);
+    const wide = await stripPart(stub(() => ok(histogram([["2024-01-01", 2], ["2024-01-07", 4], ["2024-01-08", 1], ["2026-03-08", 1]]))).call, "case-1", PLACES, { from: "2024-01-03", to: "2024-01-05" }, ended);
     expect(wide.problem).toBeUndefined();
-    expect(wide.says).toBe("8 dated events · 1 January 2024 to 8 March 2026");
+    expect(wide.says).toBe("8 dated events at places on the map · 1 January 2024 to 8 March 2026");
     // 798 days from 1 January 2024: 114 weeks, each from the case's first day; the 7th falls in the first week, the 8th in the second.
     expect(wide.bars?.length).toBe(114);
     expect(wide.bars?.slice(0, 2).map((b) => [b.day, b.count, b.on])).toEqual([["2024-01-01", 6, true], ["2024-01-08", 1, false]]);
@@ -105,15 +108,15 @@ describe("the strip's data side", () => {
     expect(wide.dock?.scaleSays.startsWith("The scale is events in 7 days.")).toBe(true);
     expect(wide.dock?.desc).toBe("Each bar is one week, taller for more events. The dates chosen are the darker bars, outlined.");
     // A short case keeps a bar a day.
-    const short = await stripPart(stub(() => ok(histogram([["2026-03-01", 2], ["2026-03-08", 1]]))).call, "case-1", null, ended);
+    const short = await stripPart(stub(() => ok(histogram([["2026-03-01", 2], ["2026-03-08", 1]]))).call, "case-1", PLACES, null, ended);
     expect(short.dock?.step).toBe(1);
     expect(short.bars?.length).toBe(8);
-    const tooWide = await stripPart(stub(() => ok(histogram([["2018-01-01", 2], ["2026-03-08", 1]]))).call, "case-1", null, ended);
+    const tooWide = await stripPart(stub(() => ok(histogram([["2018-01-01", 2], ["2026-03-08", 1]]))).call, "case-1", PLACES, null, ended);
     expect(tooWide.bars).toBeUndefined();
     expect(tooWide.problem).toBe("The case's events run over more than seven years, so the bars are not drawn. Choose dates in the boxes.");
-    const none = await stripPart(stub(() => ok({ bucketing: "fixed_interval", buckets: [], total: 0 })).call, "case-1", null, ended);
+    const none = await stripPart(stub(() => ok({ bucketing: "fixed_interval", buckets: [], total: 0 })).call, "case-1", PLACES, null, ended);
     expect(none.bars).toBeUndefined();
-    expect(none.says).toBe("The case has no dated events.");
+    expect(none.says).toBe("No dated events at places on the map.");
     expect(none.problem).toBeUndefined();
   });
 });
@@ -138,7 +141,7 @@ describe("the strip on the page", () => {
     expect(before(d.querySelector("#case-map-layout") as Element, strip)).toBe(true);
     expect(before(strip, d.querySelector("#case-map-below") as Element)).toBe(true);
     expect(words(strip.querySelector("h2"))).toBe("Timeline");
-    expect(words(strip.querySelector("[data-strip-says]"))).toBe("9 dated events · 8 March 2026 to 12 March 2026");
+    expect(words(strip.querySelector("[data-strip-says]"))).toBe("9 dated events at places on the map · 8 March 2026 to 12 March 2026");
     expect(words(strip.querySelector("[data-strip-shown]"))).toBe("Shown: all dates");
     expect(strip.querySelectorAll("rect[data-day]")).toHaveLength(5);
     expect(strip.querySelectorAll("rect[data-on]")).toHaveLength(0);
@@ -168,7 +171,8 @@ describe("the strip on the page", () => {
     expect(s.querySelector("#case-map-strip-dates form#case-map-strip-form")).not.toBeNull();
     // The owner's ruling (12 December 2026): Play, Speed and Select what is shown on the map, drawn hidden (they need the module).
     expect(s.querySelector("#case-map-play[hidden] button[data-action='map-play']")).not.toBeNull();
-    expect(s.querySelectorAll("#case-map-play input[name='map-speed']")).toHaveLength(5);
+    // D-294 (hand-off 101): Speed is v9's drop-down, 0.5× to 8×, 1× chosen (REQ-006's radios set aside).
+    expect(Array.from(s.querySelectorAll("#case-map-play select[name='map-speed'] option")).map((o) => [o.getAttribute("value"), words(o), o.hasAttribute("selected")])).toEqual([["0.5", "0.5×", false], ["1", "1×", true], ["2", "2×", false], ["4", "4×", false], ["8", "8×", false]]);
     expect(s.querySelector("button[data-action='map-select'][hidden]")).not.toBeNull();
     expect(s.querySelector("svg#case-map-strip-bars[role='img'] .timeline-dock__count")).not.toBeNull();
     expect(s.querySelector("svg#case-map-strip-zoom [data-handle='0']")).not.toBeNull();

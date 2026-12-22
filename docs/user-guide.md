@@ -38,10 +38,14 @@ this way") gives the fullest account, with what holds each constraint today and 
 <!-- document-control:begin -->
 ## Document control
 
-**Version 2.11** · 2026-12-16 · For OspreyFlow v0.7.5 · Issued
+**Version 2.15** · 2026-12-22 · For OspreyFlow v0.7.6 · Issued
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 2.15 | 2026-12-22 | The 0.7.6 release cut: the guide is for OspreyFlow v0.7.6 (it named v0.7.5). |
+| 2.14 | 2026-12-21 | §5.2: the live graph as 0.7.6 draws it (toolbar, the Key, Find on the graph, the Analyse panel with From and To drop-downs; adviser 085, D-306). |
+| 2.13 | 2026-12-21 | §5.1, **Add many from a list** (D-298): the empty graph's **Where to start** holds the box in place, with **Add to the graph**; the page is **Add items from a list** (it was *Add many to the graph*); what may be pasted is said as the page says it, and a name finds nothing. Version set at merge. |
+| 2.12 | 2026-12-20 | A dataset's own case, where it said its home case (D-154): the words only, nothing changes in what it does. |
 | 2.11 | 2026-12-16 | The 0.7.5 release cut: the guide is for OspreyFlow v0.7.5 (it named v0.7.0). |
 | 2.10 | 2026-12-15 | The 0.7.5 documentation refresh (hand-off 082): the Glass is described as the service's pages, not a workspace; stale marks of the React era are gone. |
 | 2.09 | 2026-12-14 | Draft (hand-off 034): §3 and §5 describe the 0.7.5 pages' navigation (the header, Where you are, the case bar, the case tabs and the graph's toolbar, from `caseTabs.ts`, `caseBar.ts` and `liveGraph.ts`). **Not yet rewritten, and marked in the text:** §5.2's timeline strip, §6 (Ask & Chat, the rail and the drawer). Other sections were not walked against the pages. |
@@ -339,7 +343,7 @@ Everything happens inside a **case**. Your level on a case decides what you may 
 | --- | --- |
 | **Viewer** | Reads the case. Changes nothing in it. |
 | **Editor** | Works the case: adds, links, confirms and works its alerts, as their role allows. |
-| **Author** | Answers for the case: gives levels, and may remove it. A dataset's Authors are its home case's Authors. |
+| **Author** | Answers for the case: gives levels, and may remove it. A dataset's Authors are the Authors of the dataset's case. |
 
 Whoever creates a case is its first Author. **A level never widens what you can see**: a record above
 your clearance stays hidden in a case you author. A case you have no level on does not appear at all.
@@ -360,18 +364,18 @@ each place, role, right and level.
 
 **Starting a case.** **New case**, on **Your cases**, asks you to name the case ("Left empty, the case is called ‹Untitled case›") and to choose **Which dataset does this case read?**: one of your unit's datasets. A case reads one existing dataset and never makes one: new datasets come only through Load data, so where your unit has none yet the page says "A data engineer loads data in Load data; then you can start a case on it." You may tick the case's domain models here too; with no box ticked the page says what you get. **Create case** makes it. A third way starts from **Drawing board**: a drawing as a case of its own (section 5.14).
 
-**One dataset, and its home case.** A case reads one **dataset**: search, paths, Explore and watches
+**One dataset, and its own case.** A case reads one **dataset**: search, paths, Explore and watches
 all stay within it. A record can belong to more than one dataset; you may see it through the one the
 case reads, but what it says of where it came from (its sources) is shown only when the case reads
-all of them (section 5.6). Every dataset also has one **home case**, named for it, which holds the
+all of them (section 5.6). Every dataset also has one case of its own, named for it, which holds the
 dataset's own reports and its alerts that belong to no working case. A dataset's **Authors** are the
-Authors of its home case: they answer for the dataset. Owning is not acting: reviewing a promotion or
+Authors of the dataset's case: they answer for the dataset. Owning is not acting: reviewing a promotion or
 accepting a type also needs that right.
 
 **Teams.** A team is a set of people with a lead, made by an administrator. A dataset's Authors may
 be a team as well as people: its members answer for the dataset while they are in the team, and not
 after. A rule's alerts can go to one team (**‹Team› only**, under the rule's *Alert goes to*): only its
-members, and the Authors of the dataset's home case, read them, and its lead, or their cover, gives
+members, and the Authors of the dataset's case, read them, and its lead, or their cover, gives
 each to a member (**Give to**) or sets it aside with **Suppress until…**. *Coming:* a case level
 given to a team.
 
@@ -451,23 +455,32 @@ things and links in this case, follow a link to what is next to it, and add what
 to the case appears here without reloading the page." The graph is the case's own, shared by everyone
 working on it.
 
-**The live graph, as 0.7.5 draws it.** The graph's tools sit in one row above the canvas, in this order:
-**Layout**, **Strictness**, **Communities**, **Ranking**, **Grid**, **Labels**, **Icons** and **Tools ▾**. Beside the canvas
-the legend is short: it lists only the item types and link types that are on the graph.
+**The live graph, as 0.7.6 draws it.** The graph's tools sit in one row above the canvas, in this order:
+**Draw your graph**, **Layout**, **Strictness**, **Communities**, **Ranking**, **Grid**, **Labels**, **Icons** and **Tools ▾**.
+The legend is folded behind **Key**, a button at the canvas's top right, and **Find on the graph** looks an item up by name,
+number or place without leaving the graph.
 
+- **Draw your graph** opens a whiteboard: sketch people, places and links freely, then turn any of them into case data
+  (section 5.14).
 - **Layout** is a list of arrangements; for grouping it holds **Bubbles by type** and **Bubbles by community**. A
   bubble is a circle drawn round its items with its name and how many items it holds; the items inside keep their own links.
-- **Communities** colours the items by the groups they form, and the legend names each group with its colour and its item
+- **Communities** colours the items by the groups they form, and the Key names each group with its colour and its item
   count. Each group's boundary is a dashed outline with a small chip: press the chip, or Enter or Space on it, to fold the group
-  to one bubble and again to open it. The legend's **Collapse all** and **Expand all** do it for every group.
+  to one bubble and again to open it. The Key's **Collapse all** and **Expand all** do it for every group.
 - **Ranking** sizes the items by their rank: the more connected an item, the larger it is drawn, and a short message says so.
 - **Strictness** is how closely records must match to be drawn as one (**Records shown as one**, below). **Connection strength**
-  is a separate control, folded in the legend and opened when you want it.
+  is a separate control, in **Tools ▾**.
 - **Grid**, **Labels** and **Icons** are yours alone, kept in this browser and never sent (section 5.2's own paragraphs).
-- **Tools ▾** holds the graph's other pages and actions: **Analyse**, **Query builder**, **Find connections**, **Find paths**,
+- **Tools ▾** holds the graph's other pages and actions: **Query builder**, **Find connections**, **Find paths**,
   **Neighbourhood risk of an item**, **Connection strength** and **Clear the graph**.
-- **The legend** has a tick box for each link type on the graph (**Show ‹type› links**): clear one and that type is hidden, and
-  tick it to bring it back.
+- **Find on the graph** takes a name, number, registration or place, and shows the matching item on the graph. If nothing on
+  the graph matches, it says so and points to **Search this case** at the top, which looks further.
+- **The Key** is folded until you open it. It lists only the item types and link types that are on the graph, and has a tick box
+  for each link type (**Show ‹type› links**): clear one and that type is hidden, and tick it to bring it back.
+- **Analyse** opens a panel beside the graph, with three tabs. **How are these connected?** has **From** and **To**, each a
+  drop-down listing the items on the graph by name, **Up to** a number of steps, and **Find the connection**; Shift-click 2 to 25
+  items on the graph and it fills From and To for you. **Query** opens the query builder, and **Metrics** ranks what is drawn
+  (section 5.7). The panel opens on **How are these connected?**; a layout you have saved yourself is kept instead.
 
 **Zoom and full screen.** Every canvas in the service (the graph, the case map, the dataset map and the pipeline canvas in Load
 data) has the same control in its corner: **Zoom out** (−), the percentage, **Zoom in** (+), **Fit to view** and **Full screen**. In
@@ -815,7 +828,7 @@ page holds records, and where the search found more than 100, the last page's li
 first 100 matches are listed, and the filters apply to those alone.", even when a dataset or a group
 has narrowed the list.
 
-**Add many from a list.** **Add items from a list**, among the case's parts, opens the page **Add many to the graph**: it takes a list of identifiers and draws what is found. Adding needs Editor on the case and the right to investigate; without them, the page says so and nothing is added.
+**Add many from a list.** On an empty graph, **Where to start** has **Add many from a list**: paste prison numbers, National Insurance numbers, phone numbers or account references, one to a line, and choose **Add to the graph**. They are counted first on the page **Add items from a list**, which is also among the case's parts, and nothing is added until you say so. A name finds nothing there: to add a person by name, search the case. Adding needs Editor on the case and the right to investigate; without them, the page says so and nothing is added.
 
 1. Paste identifiers into the box **Identifiers** ("At most 5,000 at once."). They may be prison numbers, National Insurance numbers, phone numbers or account references, one a line or separated by commas or spaces. A number written with spaces, such as `+44 7700 900640`, is one number. A name or a record id finds nothing here: to add a person by name, search the case.
 2. Press **Count them**. It says, for example, "40 identifiers read. 37 found, naming 36 different records. 3 matched nothing you can see. 1 repeated." Nothing is on the graph yet. Changing the text clears the count, so a count is always of what you would add.
@@ -1359,7 +1372,7 @@ Who may see an alert is said at the top of its page, after its kind and severity
 
 - **The case team**: a rule's alert, and one raised to the case, reaches every member of the case.
 - **Team ‹name› only**: a rule whose alerts go to a team (§7.6). Only that team's members who hold the
-  case, and the Authors of the dataset's home case, read it. This is enforced in the query that reads the
+  case, and the Authors of the dataset's case, read it. This is enforced in the query that reads the
   queue, not by hiding rows: to anyone else, the alert is not there and is not counted.
 - **Shared with team …**: a watched pattern's alert, and a hotlist's alert when its owner has shared it,
   reach the owner and the people of the owner's **unit**.
@@ -1479,7 +1492,7 @@ this case may add a value to a hotlist here."). A hotlist takes one value at a t
 **Where its alerts are filed.** A hotlist's alerts, and a watched pattern's, are filed in the case where
 the value or the pattern was added, and only people who hold that case see them: someone without the case
 neither sees such an alert in their queue nor opens it by its address. Hotlists and watches made before
-0.7.5, which belonged to no case, had their alerts filed in their dataset's home case when the service was
+0.7.5, which belonged to no case, had their alerts filed in their dataset's case when the service was
 upgraded. A hotlist's alert is **high** as it is raised (section 7.2).
 
 **A match on something you may not see.** A hotlist matches inside what its owner may see, and a match on
@@ -1571,7 +1584,7 @@ watch yet."
   this dataset".
 - **… raise an alert of severity**: **Low**, **Medium** or **High**.
 - **… for**: **This case's team**, or a team by name; each says who will see its alerts ("Its alerts will
-  appear in Alerts, seen by the 6 members of ‹Team› and the home case's Authors.").
+  appear in Alerts, seen by the 6 members of ‹Team› and the Authors of the dataset's case.").
 - **It runs**: **After each load commits**, **Before each load commits** (then what a hit does: **Load the
   rows, with the alert**, or **Hold the rows for a person to review**, §7.7), or **On a schedule**
   (§7.11).

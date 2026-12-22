@@ -95,7 +95,7 @@ describe("Edit as SQL and the fuzzy match on the GOV.UK editor (Scenario PE, IS4
     expect(drawer).not.toContain("Remove from the canvas");
     expect(drawer).not.toContain("Apply step settings");
     const fuzzy = (await act(w, page, { action: "open:fuzzy_names" })).text;
-    expect(textOf(editorOf(fuzzy))).toContain("supplier with supplier_name: Name similarity (Jaro-Winkler)");
+    expect(textOf(editorOf(fuzzy))).toContain("supplier with supplier_name: Is similar (Jaro-Winkler)");
     expect(textOf(editorOf(fuzzy))).toContain("0.85");
   });
 

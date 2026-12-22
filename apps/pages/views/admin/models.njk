@@ -22,6 +22,7 @@
 {% from "ui/tag.njk" import tag %}
 {% from "ui/textField.njk" import textField %}
 {% from "ui/warning.njk" import warning %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% macro heads(columns) %}{% set head = [] %}{% for c in columns %}{% set head = (head.push({ text: c }), head) %}{% endfor %}{{ caller(head) }}{% endmacro %}
 {% macro contract(checked, reference) %}{{ checkboxes({ name: "privacy_contract", id: "privacy_contract", legend: words.contractLabel, items: [{ value: "yes", text: words.contractLabel, checked: checked }] }) }}
 {{ textField({ name: "contract_reference", label: words.referenceLabel, value: reference }) }}{% endmacro %}
@@ -34,16 +35,16 @@
 {% for line in view.declared %}<p>{{ line }}</p>
 {% endfor %}<h2>{{ words.onThisService }}</h2>
 <p>{{ words.onThisServiceNote }}</p>
-{% set rows = [] %}{% for m in view.local %}{% set nameCell %}<a href="{{ view.modelHref }}{{ m.name | urlencode }}">{{ m.name }}</a>{% if m.isDefault %} {{ tag({ text: words.defaultForAsk, kind: "info" }) }}{% endif %}{% endset %}{% set partyCell %}{{ m.cells[0] }}<br>{{ m.cells[1] }}{% endset %}{% set rows = (rows.push([{ html: nameCell }, { html: partyCell }, { text: m.cells[2] }, { text: m.cells[3] }]), rows) %}{% endfor %}
-{% call(head) heads(words.localColumns) %}{{ table({ caption: words.onThisService, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{% set rows = [] %}{% for m in view.local %}{% set nameCell %}<a href="{{ view.modelHref }}{{ m.name | urlencode }}">{{ m.name }}</a>{% if m.isDefault %} {{ tag({ text: words.defaultForAsk, kind: "info" }) }}{% endif %}<br><span class="app-hint">{{ m.description }}</span>{% endset %}{% set partyCell %}{{ m.cells[0] }}<br>{{ m.cells[1] }}{% endset %}{% set rows = (rows.push([{ html: nameCell }, { html: partyCell }, { text: m.cells[2] }, { text: m.cells[3] }]), rows) %}{% endfor %}
+{% call(head) heads(words.localColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.onThisService, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
 {{ details({ summary: words.installHowSummary, text: words.installHow }) }}
 <h2>{{ words.engines }}</h2>
 <p>{{ words.subscriptionsNote }}</p>
 {% set rows = [] %}{% for e in view.engines %}{% set nameCell %}{% if e.name %}<a href="/admin?section=models&amp;engine={{ e.name | urlencode }}">{{ e.cells[0] }}</a>{% else %}{{ e.cells[0] }}{% endif %}{% if e.address %}<br>{{ e.address }}{% endif %}{% endset %}{% set keyCell %}{{ e.cells[3] }}{% if e.keyNote %} {{ e.keyNote }}{% endif %}{% if e.notMade %}<br><span role="note">{{ e.notMade }}</span>{% endif %}{% endset %}{% set rows = (rows.push([{ html: nameCell }, { text: e.cells[1] }, { text: e.cells[2] }, { html: keyCell }, { text: e.cells[4] }]), rows) %}{% endfor %}
-{% call(head) heads(words.engineColumns) %}{{ table({ caption: words.engines, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{% call(head) heads(words.engineColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.engines, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
 {% if view.addable %}<p><a href="{{ view.newHref }}">{{ words.addEngine }}</a></p>
 {% endif %}{% if view.checks | length %}{% set rows = [] %}{% for c in view.checks %}{% set rows = (rows.push([{ text: c.name + " " + words.checkedNote }, { text: c.before }]), rows) %}{% endfor %}
-{% call(head) heads(words.checkedColumns) %}{{ table({ caption: words.checked, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{% call(head) heads(words.checkedColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.checked, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
 {% endif %}<h2>{{ words.jobsHeading }}</h2>
 <ul>{% for d in view.defaults %}<li>{{ d }}</li>{% endfor %}</ul>
 <p><a href="{{ view.askHref }}">{{ words.chooseAskLink }}</a></p>
@@ -53,16 +54,17 @@
 {% if view.usage %}{% if view.usage.rows | length == 0 %}<p>{{ words.noCalls }}</p>
 {% else %}{% set rows = [] %}{% for row in view.usage.rows %}{% set cells = [] %}{% for cell in row %}{% set cells = (cells.push({ text: cell }), cells) %}{% endfor %}{% set rows = (rows.push(cells), rows) %}{% endfor %}
 {% set totalRow = [{ text: words.usageTotal }, { text: "" }] %}{% for cell in view.usage.total %}{% set totalRow = (totalRow.push({ text: cell }), totalRow) %}{% endfor %}{% set rows = (rows.push(totalRow), rows) %}
-{% call(head) heads(words.usageColumns) %}{{ table({ caption: view.usage.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{% call(head) heads(words.usageColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: view.usage.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
 {% endif %}{% else %}<p role="status">{{ words.usageUnavailable }}</p>
 {% endif %}<h2>{{ words.history }}</h2>
 {% if view.history | length == 0 %}<p>{{ words.noHistory }}</p>
 {% else %}{% set rows = [] %}{% for row in view.history %}{% set rows = (rows.push([{ text: row[0] }, { text: row[1] }, { text: row[2] }, { text: row[3] }]), rows) %}{% endfor %}
-{% call(head) heads(words.historyColumns) %}{{ table({ caption: words.historyCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{% call(head) heads(words.historyColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.historyCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
 {% endif %}{% elif view.kind == "local-model" %}
 {% set m = view.page.model %}{% if m.askRunsOn %}<p>{{ tag({ text: words.defaultForAsk, kind: "info" }) }} {{ words.defaultForAskLine }}</p>
 {% endif %}{% set rows = [] %}{% for r in view.page.rows %}{% set rows = (rows.push({ key: r[0], value: r[1] }), rows) %}{% endfor %}{{ summaryList({ rows: rows }) }}
-{% if not m.mayAnswerAsk %}<p>{{ words.helperNote }}</p>
+{% if m.notReadyState %}<p>{{ words.notReadyNote }}</p>
+{% elif not m.mayAnswerAsk %}<p>{{ words.helperNote }}</p>
 {% elif not m.askRunsOn %}{% if view.keysWarning %}{{ warning({ text: view.keysWarning }) }}
 {% endif %}<p>{{ button({ text: words.makeDefault, href: view.confirmHref, kind: "secondary" }) }}</p>
 {% endif %}<p>{{ words.installedBy }}{% if m.askRunsOn %} {{ words.askCannotRemove }}{% endif %}</p>

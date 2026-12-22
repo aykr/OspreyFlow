@@ -2,6 +2,7 @@
  * The words of R125's **Who can work on this dataset** (the prototype's `loaddata`, its `rights` screen), and the plain logic from
  * `GET /v1/datasets/{id}/access`'s answer to them. Access is by unit and role: no person is named or counted, by the route or here.
  */
+import { ROLES } from "@ospreyflow/glass-shared";
 
 export const DATASET_ACCESS_WORDS = {
   title: "Load data · Who can work on this dataset",
@@ -15,15 +16,9 @@ export const DATASET_ACCESS_WORDS = {
   refusedWhat: "Seeing who can work on this dataset",
 } as const;
 
-/** The built-in roles by their names on screen; a role this page does not know is said as the Conduit names it. */
-const ROLE_NAMES: Record<string, string> = {
-  analyst: "Analyst",
-  data_engineer: "Data engineer",
-  reports_viewer: "Reports viewer",
-  "osprey-admin": "Administrator",
-  rule_author: "Rule author",
-};
-export const roleName = (role: string): string => ROLE_NAMES[role] ?? role;
+/** A built-in role by its name on screen: the shared role table's label (`packages/glass-shared/src/admin/roleTable.json`, F2), never a
+ * table of this page's own; a role the table does not know (a custom role) is said as the Conduit names it. */
+export const roleName = (role: string): string => ROLES.find((r) => r.id === role)?.label ?? role;
 
 export type Work = "load" | "cases" | "reports";
 export interface AccessRead {

@@ -397,6 +397,9 @@ class DrawnDatasetInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1)
+    #: R92 (D-130 answer 2): which of the maker's units the drawn dataset (and its home case)
+    #: belongs to; asked of a person in more than one unit, nothing asked of a person in one.
+    unit: str | None = Field(default=None, min_length=1, max_length=60)
     #: The starter pack the analyst picks; `None` for the POLE core alone.
     pack: DomainPack | None = None
     #: The highest marking the drawn dataset may hold, within the maker's own clearance (refused

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
@@ -33,6 +34,7 @@ from ports.graph import GraphPort
 from schemas.domain import Judgement, Node, Principal
 
 from .dossiers import (
+    AnswerNotFoundError,
     CitedDossierNotFoundError,
     ClosedStatus,
     DossierContent,
@@ -69,6 +71,9 @@ from .evidence_brief import display_name
 from .saved_results import SavedResult
 from .trends import highest
 
+if TYPE_CHECKING:
+    from .questions import CitedAnswer
+
 STATUS_WORDS: dict[str, str] = {
     "working": "Working",
     "supported": "Supported",
@@ -90,9 +95,12 @@ class DossierEntryView(BaseModel):
     title: str
     detail: str
     marking: str
-    #: A cited dossier's pin, and its newest version ("a newer version exists" when greater).
+    #: A cited dossier's pin, and its newest version ("a newer version exists" when greater); a
+    #: cited Ask answer's version (D-206).
     version: int | None = None
     latest_version: int | None = None
+    #: A cited Ask answer's (D-206): the names of what it cites, as its person sent it. Empty else.
+    sources: list[str] = Field(default_factory=list)
 
 
 class DossierGapView(BaseModel):
@@ -206,6 +214,15 @@ class CiteDossierBody(BaseModel):
     comment: str = ""
 
 
+class CiteAnswerBody(BaseModel):
+    """D-206: one of the person's own Ask answers, by its id; never its words, which are read again
+    as the person at the write."""
+
+    question_id: str
+    side: Side
+    comment: str = ""
+
+
 class CommentBody(BaseModel):
     comment: str
 
@@ -253,6 +270,9 @@ Names = Callable[[Iterable[str]], Awaitable[dict[str, str]]]
 #: `(case id, result id, reader) -> the saved result if this reader may read all of it`: the
 #: saved results' own two lines (`SavedResultService.readable`), FS3.
 ResultLookup = Callable[[str, str, Principal], Awaitable[SavedResult | None]]
+#: D-206: `(case id, question id, reader) -> the reader's own Ask answer, read as them, if they may
+#: still see everything it rests on, else None` (`QuestionsService.cited_answer`).
+AnswerLookup = Callable[[str, str, Principal], Awaitable["CitedAnswer | None"]]
 #: `case id -> the ids of its questions`: what a dossier may address. Built in `app.py`, so this
 #: module never reaches the case's purpose (FS5's rule-5 walk keeps that to its owners).
 QuestionIds = Callable[[str], Awaitable[set[str]]]
@@ -266,6 +286,10 @@ async def _no_results(_case: str, _result: str, _reader: Principal) -> SavedResu
     return None
 
 
+async def _no_answers(_case: str, _question: str, _reader: Principal) -> CitedAnswer | None:
+    return None
+
+
 # --- the service ----------------------------------------------------------------------------
 
 
@@ -275,11 +299,15 @@ class _Seen:
 
     def __init__(
         self,
+        reader: Principal,
         readable: set[str],
         nodes: dict[str, Node],
         results: dict[str, SavedResult],
         through: dict[str, int] | None = None,
+        answers: dict[str, str] | None = None,
     ) -> None:
+        #: Whose look this is: every store read made for it is made as them (0.2 (c2), rule 3).
+        self.reader = reader
         self.readable = readable
         #: R131 (S2): for each dossier, how many of its leading versions this reader may read; a
         #: publication is theirs when its version is within the run.
@@ -287,6 +315,9 @@ class _Seen:
         self.nodes = nodes
         #: The saved results cited, each as this reader may read it (FS3).
         self.results = results
+        #: D-206: each cited Ask answer's entry this reader is shown (every item and link it rests
+        #: on read again through the graph as them), with its marking as they read it now.
+        self.answers = answers if answers is not None else {}
 
 
 class DossierService:
@@ -300,6 +331,7 @@ class DossierService:
         questions: QuestionIds,
         names: Names = _no_names,
         results: ResultLookup = _no_results,
+        answers: AnswerLookup = _no_answers,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         new_id: Callable[[], str] = make_id,
     ) -> None:
@@ -310,6 +342,7 @@ class DossierService:
         self._questions = questions
         self._names = names
         self._results = results
+        self._answers = answers
         self._now = now
         self._new_id = new_id
 
@@ -330,7 +363,9 @@ class DossierService:
         # R131 (S2): the store's query says how many leading versions each dossier gives this
         # reader; a dossier is theirs to read whole when the run is every version it has.
         runs = await self.store.readable_through(case_id, reader, self._scheme)
-        histories = {d: await self.store.history(case_id, d) for d in runs}
+        whole = await self.store.readable_ids(case_id, reader, self._scheme)
+        # 0.2 (c2): each history holds only the versions within the reader's run, by the store.
+        histories = {d: await self.store.history(case_id, d, reader, self._scheme) for d in runs}
         refs = sorted(
             {
                 e.ref
@@ -360,11 +395,17 @@ class DossierService:
             if (found_result := await self._results(case_id, ref, reader)) is not None:
                 results[ref] = found_result
 
+        answers = await self._answers_seen(histories, reader)
+
         def shown(v: StoredVersion) -> bool:
             return all(
-                (e.ref in nodes) if e.kind == "item" else (e.ref in results)
+                (e.ref in nodes)
+                if e.kind == "item"
+                else (e.ref in results)
+                if e.kind == "result"
+                else (e.id in answers)
                 for e in v.content.entries
-                if e.kind in ("item", "result")
+                if e.kind in ("item", "result", "answer")
             )
 
         through: dict[str, int] = {}
@@ -377,9 +418,53 @@ class DossierService:
             if run:
                 through[d] = run
         readable = {
-            d for d, held in histories.items() if held and through.get(d) == held[-1].version
+            d
+            for d, held in histories.items()
+            if d in whole and held and through.get(d) == held[-1].version
         }
-        return _Seen(readable, nodes, results, through)
+        return _Seen(reader, readable, nodes, results, through, answers)
+
+    async def _answers_seen(
+        self, histories: dict[str, list[StoredVersion]], reader: Principal
+    ) -> dict[str, str]:
+        """D-206: each cited Ask answer's entry whose every item and link the graph gives this
+        reader now (rule 3, the adapter's access step, as an item's), with its marking: the highest
+        of its handlings as kept and of what it rests on as read now, so never lower than either.
+        One the reader is not given all of is left out, and so is every version citing it."""
+        cited = {
+            e.id: e
+            for held in histories.values()
+            for v in held
+            for e in v.content.entries
+            if e.kind == "answer"
+        }
+        if not cited:
+            return {}
+        node_ids = sorted({i for e in cited.values() for i in e.node_ids})
+        link_ids = sorted({i for e in cited.values() for i in e.link_ids})
+        nodes = {n.id: n for n in await self._graph.get_nodes(node_ids, reader)} if node_ids else {}
+        links = {e.id: e for e in await self._graph.get_edges(link_ids, reader)} if link_ids else {}
+        order = self._scheme.classification
+        out: dict[str, str] = {}
+        for entry_id, entry in cited.items():
+            if not (set(entry.node_ids) <= nodes.keys() and set(entry.link_ids) <= links.keys()):
+                continue
+            out[entry_id] = (
+                highest(
+                    [h.classification for h in entry.handlings]
+                    + [nodes[i].handling.classification for i in entry.node_ids]
+                    + [links[i].handling.classification for i in entry.link_ids],
+                    order,
+                    fold=self._scheme.fold,
+                )
+                or order[0]
+            )
+        return out
+
+    async def publications(self, case_id: str, reader: Principal) -> list[Publication]:
+        """The case's publications within this reader's run, withdrawn ones included, newest first:
+        decided in the store's query (0.2 (c2)). The case's History lists them."""
+        return await self.store.publications(case_id, reader, self._scheme)
 
     async def seen_by(self, case_id: str, reader: Principal) -> _Seen:
         """What this reader may read in the case, worked out once for a caller reading many
@@ -391,7 +476,7 @@ class DossierService:
     ) -> tuple[StoredVersion, _Seen]:
         if seen is None:
             seen = await self._seen(case_id, reader)
-        latest = await self.store.latest(case_id, dossier_id)
+        latest = await self.store.latest(case_id, dossier_id, reader, self._scheme)
         if latest is None or dossier_id not in seen.readable:
             raise DossierNotFoundError
         return latest, seen
@@ -430,9 +515,17 @@ class DossierService:
                     return None
             elif entry.ref not in seen.readable:
                 return None
-            pinned = await self.store.version(case_id, entry.ref, entry.version)
-            latest = await self.store.latest(case_id, entry.ref)
-            if pinned is None or latest is None:
+            pinned = await self.store.version(
+                case_id, entry.ref, entry.version, seen.reader, self._scheme
+            )
+            # A frozen read tells nothing of a later version (below), so it asks for none: the
+            # newest is given only to a reader who may read the whole cited dossier.
+            latest = (
+                None
+                if frozen
+                else await self.store.latest(case_id, entry.ref, seen.reader, self._scheme)
+            )
+            if pinned is None or (latest is None and not frozen):
                 return None
             return DossierEntryView(
                 id=entry.id, kind="dossier", side=entry.side, ref=entry.ref,
@@ -443,7 +536,16 @@ class DossierService:
                 marking=await self._marking(case_id, pinned.content, seen, frozen=frozen),
                 version=entry.version,
                 # Review S3 (R100): a published read tells nothing of a later version.
-                latest_version=None if frozen else latest.version,
+                latest_version=None if latest is None else latest.version,
+            )  # fmt: skip
+        if entry.kind == "answer":
+            marking = seen.answers.get(entry.id)
+            if marking is None:
+                return None
+            return DossierEntryView(
+                id=entry.id, kind="answer", side=entry.side, ref=entry.ref, comment=entry.comment,
+                title=entry.title, detail=entry.words, marking=marking, version=entry.version,
+                sources=list(entry.sources),
             )  # fmt: skip
         result = seen.results.get(entry.ref)
         if result is None:
@@ -452,8 +554,11 @@ class DossierService:
             id=entry.id, kind="result", side=entry.side, ref=entry.ref, comment=entry.comment,
             title=result.title, detail=result.summary,
             marking=highest(
-                [h.classification for h in result.handlings], self._scheme.classification
-            ) or self._scheme.classification[0],
+                [h.classification for h in result.handlings],
+                self._scheme.classification,
+                fold=self._scheme.fold,
+            )
+            or self._scheme.classification[0],
         )  # fmt: skip
 
     async def _entries(
@@ -467,7 +572,9 @@ class DossierService:
     ) -> str:
         entries = await self._entries(case_id, content, seen, frozen=frozen)
         return (
-            highest([e.marking for e in entries], self._scheme.classification)
+            highest(
+                [e.marking for e in entries], self._scheme.classification, fold=self._scheme.fold
+            )
             or self._scheme.classification[0]
         )
 
@@ -484,7 +591,9 @@ class DossierService:
             hypothesis=content.hypothesis,
             status=content.status,
             question_id=content.question_id,
-            marking=highest([e.marking for e in entries], self._scheme.classification)
+            marking=highest(
+                [e.marking for e in entries], self._scheme.classification, fold=self._scheme.fold
+            )
             or self._scheme.classification[0],
             entries=entries,
             gaps=[DossierGapView(id=g.id, text=g.text) for g in content.gaps],
@@ -507,7 +616,7 @@ class DossierService:
             # read, up to the version it sends; a working read, every live one.
             published=sorted(
                 p.version
-                for p in await self.store.publications(case_id)
+                for p in await self.store.publications(case_id, seen.reader, self._scheme)
                 if p.dossier_id == held.dossier_id
                 and p.withdrawn_at is None
                 and (
@@ -522,7 +631,11 @@ class DossierService:
     ) -> list[DossierSummary]:
         if seen is None:
             seen = await self._seen(case_id, reader)
-        rows = [v for v in await self.store.list_latest(case_id) if v.dossier_id in seen.readable]
+        rows = [
+            v
+            for v in await self.store.list_latest(case_id, reader, self._scheme)
+            if v.dossier_id in seen.readable
+        ]
         names = await self._names({who for v in rows for who in (v.started_by, v.made_by)})
         out: list[DossierSummary] = []
         for v in rows:
@@ -533,9 +646,12 @@ class DossierService:
                     hypothesis=v.content.hypothesis,
                     status=v.content.status,
                     question_id=v.content.question_id,
-                    # Cited analysis is its own section (the prototype): not counted here.
-                    for_count=sum(e.side == "for" and e.kind != "result" for e in entries),
-                    against_count=sum(e.side == "against" and e.kind != "result" for e in entries),
+                    # Cited analysis (a saved result, an Ask answer) is its own section (the
+                    # prototype): not counted here.
+                    for_count=sum(e.side == "for" and e.kind not in _ANALYSIS for e in entries),
+                    against_count=sum(
+                        e.side == "against" and e.kind not in _ANALYSIS for e in entries
+                    ),
                     versions=v.version,
                     started_by=v.started_by,
                     started_by_name=names.get(v.started_by),
@@ -553,7 +669,7 @@ class DossierService:
         latest, seen = await self._readable_latest(case_id, dossier_id, reader)
         held = latest
         if version is not None:
-            found = await self.store.version(case_id, dossier_id, version)
+            found = await self.store.version(case_id, dossier_id, version, reader, self._scheme)
             if found is None:
                 raise VersionNotFoundError
             held = found
@@ -563,7 +679,7 @@ class DossierService:
         self, case_id: str, dossier_id: str, reader: Principal, seen: _Seen | None = None
     ) -> list[DossierVersionRow]:
         _, seen = await self._readable_latest(case_id, dossier_id, reader, seen)
-        held = await self.store.history(case_id, dossier_id)
+        held = await self.store.history(case_id, dossier_id, reader, self._scheme)
         names = await self._names({v.made_by for v in held})
         rows: list[DossierVersionRow] = []
         before: list[DossierEntryView] = []
@@ -592,7 +708,7 @@ class DossierService:
         self, case_id: str, dossier_id: str, reader: Principal, version: int
     ) -> list[CompareRow]:
         latest, seen = await self._readable_latest(case_id, dossier_id, reader)
-        then = await self.store.version(case_id, dossier_id, version)
+        then = await self.store.version(case_id, dossier_id, version, reader, self._scheme)
         if then is None:
             raise VersionNotFoundError
         a = await self._lines(case_id, then.content, seen)
@@ -618,7 +734,7 @@ class DossierService:
                 for e in entries
                 if e.kind in ("item", "dossier")
             ],
-            "Analysis cited": [str(sum(e.kind == "result" for e in entries))],
+            "Analysis cited": [str(sum(e.kind in _ANALYSIS for e in entries))],
             "Gaps": [g.text for g in content.gaps],
             "Conclusion": [said],
         }
@@ -761,6 +877,35 @@ class DossierService:
             case_id, dossier_id, principal, self._plain(lambda c: with_entry(c, entry))
         )
 
+    async def cite_answer(
+        self,
+        case_id: str,
+        dossier_id: str,
+        principal: Principal,
+        question_id: str,
+        side: Side,
+        comment: str,
+    ) -> DossierView:
+        """D-206: one of the person's own Ask answers, read as them at the write
+        (`QuestionsService.cited_answer`): another's, one resting on anything they may no longer
+        see, and none at all are one `AnswerNotFoundError`. The handlings of everything it rests on
+        are copied into the entry (never fewer, so never a lower marking), so the store's query
+        decides who reads the dossier by them, and its items and links are read again as each
+        reader (`_answers_seen`)."""
+        await self._readable_latest(case_id, dossier_id, principal)
+        found = await self._answers(case_id, question_id, principal)
+        if found is None:
+            raise AnswerNotFoundError
+        entry = StoredEntry(
+            id=self._new_id(), kind="answer", side=side, ref=found.id, comment=comment,
+            handlings=list(found.handlings), node_ids=list(found.node_ids),
+            link_ids=list(found.link_ids), title=found.question, words=found.answer,
+            version=found.version, sources=list(found.sources),
+        )  # fmt: skip
+        return await self._change(
+            case_id, dossier_id, principal, self._plain(lambda c: with_entry(c, entry))
+        )
+
     async def take_out(
         self, case_id: str, dossier_id: str, principal: Principal, entry_id: str
     ) -> DossierView:
@@ -828,7 +973,9 @@ class DossierService:
     async def _published_row(
         self, case_id: str, publication: Publication, seen: _Seen
     ) -> PublishedDossier:
-        held = await self.store.version(case_id, publication.dossier_id, publication.version)
+        held = await self.store.version(
+            case_id, publication.dossier_id, publication.version, seen.reader, self._scheme
+        )
         if held is None:
             raise VersionNotFoundError
         names = await self._names({publication.published_by})
@@ -878,7 +1025,7 @@ class DossierService:
         seen = await self._seen(case_id, reader)
         return [
             await self._published_row(case_id, p, seen)
-            for p in await self.store.publications(case_id)
+            for p in await self.store.publications(case_id, reader, self._scheme)
             if p.withdrawn_at is None and p.version <= seen.through.get(p.dossier_id, 0)
         ]
 
@@ -891,7 +1038,7 @@ class DossierService:
         # before it. None: the one not-found answer for a dossier not theirs, else not published.
         live = [
             p.version
-            for p in await self.store.publications(case_id)
+            for p in await self.store.publications(case_id, reader, self._scheme)
             if p.dossier_id == dossier_id
             and p.withdrawn_at is None
             and p.version <= seen.through.get(dossier_id, 0)
@@ -900,7 +1047,7 @@ class DossierService:
             # The F2/C4 clearing review's S2: one answer on Published for a draft, a dossier this
             # reader may not read, and none at all, so no draft is told to exist (rule 3).
             raise NotPublishedError
-        held = await self.store.version(case_id, dossier_id, max(live))
+        held = await self.store.version(case_id, dossier_id, max(live), reader, self._scheme)
         if held is None:
             raise NotPublishedError
         return await self._view(case_id, held, held.version, seen, frozen=True)
@@ -915,7 +1062,7 @@ class DossierService:
         seen = await self._seen(case_id, reader)
         live = [
             p.version
-            for p in await self.store.publications(case_id)
+            for p in await self.store.publications(case_id, reader, self._scheme)
             if p.dossier_id == dossier_id
             and p.withdrawn_at is None
             and p.published_at <= at
@@ -923,7 +1070,7 @@ class DossierService:
         ]
         if not live:
             return None
-        held = await self.store.version(case_id, dossier_id, max(live))
+        held = await self.store.version(case_id, dossier_id, max(live), reader, self._scheme)
         if held is None:
             return None
         return await self._view(case_id, held, held.version, seen, frozen=True)
@@ -934,7 +1081,7 @@ class DossierService:
         _, seen = await self._readable_latest(case_id, dossier_id, principal)
         # The F2/C4 clearing review's S1: a restore is checked as citing is (`cite`): a version
         # citing a dossier this person may not read now is refused, and nothing is written.
-        then = await self.store.version(case_id, dossier_id, version)
+        then = await self.store.version(case_id, dossier_id, version, principal, self._scheme)
         if then is not None and any(
             e.kind == "dossier" and e.ref != dossier_id and e.ref not in seen.readable
             for e in then.content.entries
@@ -944,11 +1091,17 @@ class DossierService:
         return await self._view(case_id, held, held.version, await self._seen(case_id, principal))
 
 
+#: What the dossier draws as its cited analysis, apart from the evidence for and against.
+_ANALYSIS = ("result", "answer")
+
+
 def _named(entry: DossierEntryView) -> str:
     if entry.kind == "dossier":
         return f"the dossier “{entry.title}”"
     if entry.kind == "result":
         return f"the saved result “{entry.title}”"
+    if entry.kind == "answer":
+        return f"the Ask AI answer to “{entry.title}”"
     return entry.title
 
 
@@ -993,6 +1146,7 @@ def _changes(
 
 __all__ = [
     "AddItemBody",
+    "CiteAnswerBody",
     "CiteDossierBody",
     "CloseBody",
     "CommentBody",

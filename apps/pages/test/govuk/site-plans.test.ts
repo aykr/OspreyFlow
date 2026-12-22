@@ -42,9 +42,14 @@ import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { noSessionEvents } from "../support/noSessionEvents.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, textOf } from "../support/studioWorld.js";
-import { CLASSIFICATIONS, NEEDS_POINTS, NOT_A_PLAN, UNSUPPORTED, pngOf, sitesConduit } from "./sitesConduit.js";
+import { NEEDS_POINTS, NOT_A_PLAN, UNSUPPORTED, pngOf, sitesConduit } from "./sitesConduit.js";
 import type { SiteReader, SiteRecord, SitesConduit, SitesConduitOptions } from "./sitesConduit.js";
 
+/** The site form's marking choices (UX21 M8): each option's code, its words and whether it is chosen. */
+const siteMarkings = (html: string): [string, string, boolean][] => {
+  const select = /<select\b[^>]*name="marking"[^>]*>([\s\S]*?)<\/select>/.exec(html)?.[1] ?? "";
+  return [...select.matchAll(/<option value="([^"]*)"([^>]*)>([^<]*)<\/option>/g)].map((m) => [m[1] as string, (m[3] as string).trim(), /\sselected\b/.test(m[2] as string)]);
+};
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CASE = "c-yard";
 const UNIT = "supply-unit";
@@ -186,11 +191,16 @@ describe("site plans (scenario MP, GG5e1)", () => {
     expect(body).not.toContain("_csrf");
   });
 
-  it("MP49: the upload offers the scheme's markings; none chosen, one not in the scheme, or one above the clearance is said in words", async () => {
+  it("MP49: the upload offers the markings GET /v1/markings gives the reader; none chosen, one not in the scheme, or one above the clearance is said in words", async () => {
     const w = await world({ listRoute: true, readers: [{ clearance: "OFFICIAL" }] });
     // The upload is on its own page since 0.7.5 batch 6 (slice S2, `&add=1`), the list's main action.
     const list = await request(w.app).get(`/cases/sites?case=${CASE}&add=1`).set("Cookie", w.cookies[0] as string);
-    for (const m of CLASSIFICATIONS) expect(list.text).toContain(`name="marking" type="radio" value="${m}"`);
+    // UX21 M8 (ADR-157 decision 7): the shared drop-down, v8's "Marking" (mapx.html): the reader's choices by label, sending the code, the
+    // empty first choice chosen; never the scheme's whole list (OFFICIAL-SENSITIVE and SECRET are above this reader).
+    expect(siteMarkings(list.text)).toEqual([["", "Choose a marking", true], ["PUBLIC", "Public", false], ["OFFICIAL", "Official", false]]);
+    expect(list.text).toMatch(/<label[^>]*for="site-marking"[^>]*>\s*Marking\s*<\/label>/);
+    expect(list.text).not.toContain('type="radio" value="OFFICIAL"');
+    expect(w.conduit.calls.map((c) => `${c.method} ${c.url}`)).toContain("GET /v1/markings");
     const none = await upload(w, pngOf(800, 600), "yard.png", 0, true, null);
     expect(none.status).toBe(422);
     expect(mainText(none.text)).toContain(ADD_WORDS.noMarking);
@@ -203,6 +213,16 @@ describe("site plans (scenario MP, GG5e1)", () => {
     expect(mainText(high.text)).toContain(SITE_WORDS.markingTooHigh);
     expect(high.text).not.toContain("above your own clearance");
     expect(w.conduit.calls.filter((c) => c.method === "POST").length).toBe(2);
+  });
+
+  it("MP49 (UX21 M8): a retired marking is offered by no form, and the route's refusal of one is said at the drop-down", async () => {
+    const w = await world({ listRoute: true, retired: ["OFFICIAL"], readers: [{ clearance: "SECRET" }] });
+    const page = await request(w.app).get(`/cases/sites?case=${CASE}&add=1`).set("Cookie", w.cookies[0] as string);
+    expect(siteMarkings(page.text).map((o) => o[0])).toEqual(["", "PUBLIC", "OFFICIAL-SENSITIVE", "SECRET"]);
+    const retired = await upload(w, pngOf(800, 600), "yard.png", 0, true, "OFFICIAL");
+    expect(retired.status).toBe(422);
+    expect(mainText(retired.text)).toContain("That marking is retired. Choose another marking.");
+    expect(retired.text).not.toContain("no new site plan is given it");
   });
 
   it("MP49: a marking above this deployment's highest (the route's 422 above_the_deployments_highest_marking) is said as a marking refusal, not as a picture's", async () => {
@@ -225,7 +245,8 @@ describe("site plans (scenario MP, GG5e1)", () => {
   });
 
   it("MP49: a reader whose markings cannot be read is not offered the upload, in words", async () => {
-    const w = await world({ listRoute: true, answers: { "GET /v1/handling-scheme": { status: 503, body: {} } } });
+    // UX21 M8: the markings are `GET /v1/markings`'; the scheme is no longer read.
+    const w = await world({ listRoute: true, answers: { "GET /v1/markings": { status: 503, body: {} } } });
     const list = await request(w.app).get(`/cases/sites?case=${CASE}&add=1`).set("Cookie", w.cookies[0] as string);
     expect(mainText(list.text)).toContain(ADD_WORDS.markingsFailed);
     expect(list.text).not.toContain('data-site="upload"');
@@ -500,12 +521,13 @@ function planAt(bearing: number): typeof POINTS {
 
 describe("the crumb on the pages under Maps and sites (izi 039)", () => {
   const trailOf = (html: string): string => (/<[^>]*class="app-context-bar__where"[^>]*>([\s\S]*?)<\/(?:p|div|nav)>/.exec(html)?.[1] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").replace(/\s*,\s*/g, " ").trim();
-  it("WH1: a site's plan page and the Maps and sites list end their trail at Maps and sites, so the frame says where the person is", async () => {
+  it("WH1 (adviser 051 item 3): a site's plan page and the Maps and sites list end their trail at the case, as v9's; the page's own name is its h1", async () => {
     const w = await world();
     for (const path of [SITE_PATH, `/cases/sites?case=${CASE}`]) {
       const res = await getAs(w, path);
       expect(res.status, path).toBe(200);
-      expect(trailOf(res.text), path).toMatch(/Analyse networks › .+ › Maps and sites$/);
+      expect(trailOf(res.text), path).toMatch(/Analyse networks › [^›]+$/);
+      expect(trailOf(res.text), path).not.toContain("Maps and sites");
     }
   });
 });

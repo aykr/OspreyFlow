@@ -1,5 +1,5 @@
 {#- Admin › System (slice AD3n; scenario SY): each component asked now, the models, the engines (a key said as present, Yes or No, and
-    never the key), the version and the update notice, the highest marking, the cases converted to views, Ask again as a link, and who
+    never the key), the version and the update notice, the highest marking, the implementation party (read-only; "Not recorded" when none), the cases converted to views, Ask again as a link, and who
     may answer for a dataset as a plain form. A component's own failure text is never drawn (O-A6 (a)). The words are
     `server/views/adminSystemWords.ts`'s.
     0.7.5 batch 5 (slice A2): moved to `views/` on the design-system pack's named components; REQ-002: Save is the form's one green
@@ -13,6 +13,7 @@
 {% from "ui/radios.njk" import radios %}
 {% from "ui/table.njk" import table %}
 {% from "ui/tag.njk" import tag %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block section %}
 {% if view.kind == "system" %}
 {% if view.said %}{{ notification({ text: view.said, kind: "success" }) }}
@@ -21,10 +22,10 @@
 {% if view.modelNotice %}{{ inset({ text: view.modelNotice }) }}
 {% endif %}{% if view.models | length %}{% set rows = [] %}{% for m in view.models %}{% set modelCell %}{{ m.model }}{% if m.local %}<br>{{ m.local }}{% endif %}{% endset %}{% set rows = (rows.push([{ text: m.role }, { html: modelCell }, { text: m.runsAt }]), rows) %}{% endfor %}
 {% set head = [] %}{% for column in words.modelColumns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
-{{ table({ caption: words.models, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.models, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% endif %}{% if view.engines | length %}{% set rows = [] %}{% for row in view.engines %}{% set cells = [] %}{% for cell in row %}{% set cells = (cells.push({ text: cell }), cells) %}{% endfor %}{% set rows = (rows.push(cells), rows) %}{% endfor %}
 {% set head = [] %}{% for column in words.engineColumns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
-{{ table({ caption: words.engines, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.engines, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 <p>{{ words.enginesNote }}</p>
 {% endif %}<h2>{{ words.version }}</h2>
 {% if view.version %}<p>{{ words.versionLine(view.version) }}</p>
@@ -35,7 +36,12 @@
 {% endif %}{% if view.highestMarking %}<h2>{{ words.highestMarking }}</h2>
 <p>{{ view.highestMarking }}</p>
 <p>{{ words.highestMarkingNote(view.highestMarking) }}</p>
-{% endif %}{% if view.converted %}<h2>{{ words.converted }}</h2>
+{% endif %}{% if view.markingsMode %}<h2>{{ words.dataMarkings }}</h2>
+<p>{{ view.markingsMode }}</p>
+{% endif %}<h2>{{ words.implementationParty }}</h2>
+<p>{{ view.implementationParty }}</p>
+<p>{{ words.implementationPartyNote }}</p>
+{% if view.converted %}<h2>{{ words.converted }}</h2>
 {% for line in view.converted %}<p>{{ line }}</p>
 {% endfor %}{% endif %}<p><a href="{{ sectionHref }}">{{ words.askAgain }}</a></p>
 <h2>{{ words.owners }}</h2>

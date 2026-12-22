@@ -41,6 +41,7 @@ from pathlib import Path
 from pydantic import ValidationError
 from services.api.alerts import AlertStore, SupersedeJournal, supersede_journalled
 from services.api.list_connector import ListStore
+from services.api.load_rules import ChangesMeasured, LoadTerms
 from services.api.review import (
     RECOGNISE_OVERLAP_CHARS,
     RECOGNISE_WINDOW_CHARS,
@@ -86,7 +87,6 @@ from services.ingest.pipeline import (
     SUPPORTED_EXTRACT_LIBRARIES,
     SUPPORTED_EXTRACT_MEDIA,
     SUPPORTED_GEOCODERS,
-    WITHDRAWN_EXTRACT_LIBRARIES,
 )
 from services.ingest.recipe_rules import RecipeRuleError
 from services.ingest.reference_list_import import lists_for_run
@@ -136,20 +136,18 @@ OnlineGeocode = Callable[[str], Awaitable[tuple[float, float] | None]]
 
 def recogniser_for_deployment(stanza: RecognisePort) -> RecogniserFor:
     """The deployment's recogniser lookup: `stanza` is the ner sidecar the Conduit already runs
-    (ADR-098); `spacy` loads in process, lazily and once — its model weights are venv-pinned (ruling
-    Q3), so an import that fails means the deployment was built without the `extraction` extra, and
-    the stage refuses in words rather than the route failing. `transformers` does not load at all
-    (R273: W8b is out of 0.7.5; the adapter stays in the tree for 0.7.6)."""
+    (ADR-098); `spacy` and `transformers` load in process, lazily and once — spaCy's weights are
+    venv-pinned (ruling Q3), the transformers model is fetched at its pinned revision (the
+    register's W8c), so an import that fails means the deployment was built without the
+    `extraction` extra, and the stage refuses in words rather than the route failing.
+    (`transformers` was out of 0.7.5 by R273 and is back in 0.7.6, item 5.14.)"""
     cache: dict[str, RecognisePort | None] = {"stanza": stanza}
 
     def get(name: str) -> RecognisePort | None:
         if name not in cache:
             # The adapters import their libraries lazily, so it is the library that is looked for;
             # importing the adapter alone succeeded without it and the stage then crashed.
-            if name == "transformers":
-                cache[name] = None
-                return None
-            if name == "spacy" and importlib.util.find_spec(name) is None:
+            if name in ("spacy", "transformers") and importlib.util.find_spec(name) is None:
                 cache[name] = None
                 return None
             try:
@@ -157,6 +155,12 @@ def recogniser_for_deployment(stanza: RecognisePort) -> RecogniserFor:
                     from adapters.recognise_spacy.adapter import RecogniseSpacyAdapter
 
                     cache[name] = RecogniseSpacyAdapter()
+                elif name == "transformers":
+                    from adapters.recognise_transformers.adapter import (
+                        RecogniseTransformersAdapter,
+                    )
+
+                    cache[name] = RecogniseTransformersAdapter()
                 else:
                     cache[name] = None
             except ImportError:
@@ -291,9 +295,6 @@ async def _run_extract_stage(
         report.refusals.append(
             f"this runner extracts from text documents only; '{media_kind}' media comes later"
         )
-        return report, written_ids
-    if library in WITHDRAWN_EXTRACT_LIBRARIES:
-        report.refusals.append(WITHDRAWN_EXTRACT_LIBRARIES[library])
         return report, written_ids
     if library not in SUPPORTED_EXTRACT_LIBRARIES:
         report.refusals.append(
@@ -587,6 +588,7 @@ async def _run_staged_branch(
     list_store: ListStore | None = None,
     source_store: SourceStore | None = None,
     held_store: HeldRowSink | None = None,
+    terms: LoadTerms | None = None,
 ) -> BranchRunReport:
     """A staged pipeline's one load (ADR-140 Amendment 12): every source node's whole file read
     by a load of its own (`<load_id>:<node id>`), new for each run, so no two runs share a raw
@@ -651,6 +653,7 @@ async def _run_staged_branch(
             sink=sink,
             staged=prepared,
             held_store=held_store,
+            terms=terms,
         )
     except AboveTheDeploymentCeiling as refused:
         # ADR-148 Amendment 3 point 2: a marking a column sets is judged by `run_recipe`, after the
@@ -676,6 +679,14 @@ async def _run_staged_branch(
     )
     output = next(n for n in pipeline.nodes if n.id == prepared.table.name)
     return BranchRunReport(source_id=output.id, source_label=output.label, report=branch)
+
+
+#: ADR-140 Amendment 31: a snapshot of a pipeline whose dropped rows cannot be told apart.
+UNMARKED_WORDS = (
+    'Rows this snapshot no longer carries were kept but not marked "no longer in the source": '
+    "this pipeline reads more than one source, or reads through staging steps, so one source's "
+    "snapshot cannot tell which rows were dropped."
+)
 
 
 async def run_published_pipeline(
@@ -705,6 +716,7 @@ async def run_published_pipeline(
     list_store: ListStore | None = None,
     source_store: SourceStore | None = None,
     held_store: HeldRowSink | None = None,
+    terms: LoadTerms | None = None,
 ) -> PipelineRunReport:
     """The whole pipeline, in topological order: branches, then extracts, then enriches.
 
@@ -729,7 +741,12 @@ async def run_published_pipeline(
     an unmarked table to a marked one is refused (fail closed).
 
     `alerts`: the alerts' repoint journal, which each enrich stage's supersedes go through (ADR-109
-    Amendment 11), whether or not the run has a rule gate."""
+    Amendment 11), whether or not the run has a rule gate.
+
+    `terms` (ADR-140 Amendment 31): the dataset's load rules as the run applies them, handed to
+    every branch's load, so the change limit is judged on the run's rows so far. A snapshot under
+    *keep and mark* marks its dropped rows only where it may withdraw them: one source, no staging
+    steps; any other pipeline's are kept unmarked, and the run says so."""
     # The one choice of pipeline and of each branch's file Verify makes too (`run_source`, build
     # order step 30), so a run cannot read a file Verify did not check.
     pipeline = pipeline_of(draft, repo_root)
@@ -741,6 +758,10 @@ async def run_published_pipeline(
     sources = [n for n in ordered if n.kind is PipelineNodeKind.SOURCE]
     withdraw_dropped = withdraw_dropped or (refresh is not None and refresh.withdraws)
     staged = any(n.kind in STAGING_KINDS for n in pipeline.nodes)
+    mark_dropped = refresh is not None and refresh.marks
+    if mark_dropped and (staged or len(sources) > 1):
+        mark_dropped = False
+        report.rule_notes.append(UNMARKED_WORDS)
     if staged and (withdraw_dropped or (refresh is not None and refresh.incremental)):
         raise RecipeRuleError(
             [
@@ -792,8 +813,28 @@ async def run_published_pipeline(
                 list_store=list_store,
                 source_store=source_store,
                 held_store=held_store,
+                terms=terms,
             )
         )
+    if terms is not None and terms.change_limit is not None and not staged and len(sources) > 1:
+        # ADR-140 Amendment 31 (the owner's Q4): the run stops before it commits, so no branch may
+        # commit before a later one is found to take the run past the limit. Each branch is first
+        # loaded only to count what it would change, and rolled back (`ChangesMeasured`); past the
+        # limit, nothing is loaded. The loads that follow judge again, as every load does.
+        would_change = 0
+        for node in sources:
+            try:
+                await run_published_recipe(
+                    draft, principal, graph=graph, ontology=ontology,
+                    load_id=f"{load_id}:{node.id}:measured",
+                    investigation_scope=investigation_scope,
+                    source_location=_branch_location(node, source_location), repo_root=repo_root,
+                    media=media, scheme=scheme, sink=sink, held_store=held_store,
+                    terms=LoadTerms(unfit_rows=terms.unfit_rows, measuring=True),
+                )  # fmt: skip
+            except ChangesMeasured as measured:
+                would_change += measured.changes
+        terms.judge(would_change)
     for node in ordered:
         if staged or node.kind is not PipelineNodeKind.SOURCE:
             continue
@@ -815,6 +856,8 @@ async def run_published_pipeline(
             withdraw_dropped=withdraw_dropped,
             refresh=refresh if refresh is not None and refresh.incremental else None,
             held_store=held_store,
+            mark_dropped=mark_dropped,
+            terms=terms,
         )
         report.branches.append(
             BranchRunReport(

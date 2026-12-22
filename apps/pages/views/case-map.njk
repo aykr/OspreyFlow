@@ -18,6 +18,7 @@
 {% from "ui/inset.njk" import inset %}
 {% from "ui/textarea.njk" import textarea %}
 {% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% from "ui/textField.njk" import textField %}
 {% from "ui/problem.njk" import problem %}
 {#- Item 5 of the last UX round (the binding prototype's "Case map", 12 December 2026): the map is a working page at the window's width less
@@ -32,7 +33,7 @@
 {% if view.boundary.problem %}<div tabindex="-1" autofocus>{{ errorSummary({ title: bw.problemTitle, errors: [{ text: view.boundary.problem, href: "#case-map-boundary" }] }) }}</div>{% endif %}
 {#- PV-MAP item 5 (the owner's look at 17:08 on 6 December 2026): the case's heading and its tabs only, as the prototype's map screen; the
     map's own title is the page's h1 only where the frame draws no case heading. The Graph | Map switch is the case's views' tabs (FE2). -#}
-{% if not (caseBar and caseBar.caseHeading and framePlaces and framePlaces.where and framePlaces.where.caseName) %}<h1>{{ view.heading }}</h1>{% endif %}
+{% if not (caseBar and caseBar.caseHeading and framePlaces and framePlaces.where and framePlaces.where.caseName) %}<h1 class="case-map__title">{{ view.heading }}</h1>{% endif %}
 {% if view.noPlaces %}<div id="case-map-no-places">{{ inset({ text: view.noPlaces }) }}</div>{% endif %}
 {#- 0.7.5 group 4 (e, D): the dates, shared with the graph: a pair the page could not take is said, and dims nothing; a read that failed is
     said too, and every place is shown in full. -#}
@@ -46,8 +47,10 @@
 {#- PV-MAP item 5: the map large on the left, its side panel on the right (`packages/design/caseMap.css`); with scripts off the map is not
     shown, and the panel takes the width. -#}
 <div class="case-map-layout" id="case-map-layout">
-<div class="case-map" id="case-map"{% if view.basemapChoice %} data-basemap="{{ view.basemapChoice }}"{% endif %} hidden>
+{#- 090 (the owner's tracker review, fix 4; v9's map `.head` over `.main`): the line above the map is the layout's first part, a band over the
+    map and the side column; seen only while the map is drawn (`caseMap.css`), as when it stood inside the map's column. -#}
 {% if view.summary %}<p class="case-map__summary" id="case-map-summary">{{ view.summary }}</p>{% endif %}
+<div class="case-map" id="case-map"{% if view.basemapChoice %} data-basemap="{{ view.basemapChoice }}"{% endif %} hidden>
 {#- The map library owns the camera (0.7.5 batch 7, piece 2; R29): zoom, turn, tilt, 3D and fit, each a grey button in the tab order,
     over the map's corner as the prototype draws them. -#}
 {#- ADR-155 decision 6: the one zoom and full-screen control every canvas shares; fit is its own button. -#}
@@ -63,10 +66,12 @@
 {% if view.legend and view.legend.length %}<div class="case-map__legend" role="group" aria-label="{{ words.legendLabel }}">
 <ul>{% for e in view.legend %}<li><span class="case-map__key" data-channel="{{ e.channel }}" data-shape="{{ e.shape }}" aria-hidden="true"></span> <span class="case-map__legend-type">{{ e.type }}</span> <span class="case-map__legend-count">{{ e.count }}</span></li>
 {% endfor %}</ul>
+{% if view.legendSized %}<p class="case-map__legend-sized">{{ words.legendSized }}</p>{% endif %}
 </div>{% endif %}
 <div class="case-map__map" id="map" role="region" aria-label="{{ words.mapLabel }}" aria-describedby="case-map-keys"></div>
 <p class="case-map__status" id="case-map-status">{{ words.drawing }}</p>
-<p class="case-map__keys" id="case-map-keys">{{ words.keys }}</p>
+{#- 073 p29: the keyboard help is the Keys tab's; here it stays the map's description, unseen. -#}
+<p class="case-map__keys visually-hidden" id="case-map-keys">{{ words.keys }}</p>
 <p class="case-map__place" id="case-map-place" aria-live="polite"></p>
 </div>
 {#- The side panel (PV-MAP item 5): the layers and key (batch 7, piece 3; shown only with a script), the trail (piece 5), then drawing a
@@ -91,15 +96,15 @@
 {% endfor %}</ul></nav>
 <div class="case-map-pane" id="case-map-pane-throwovers" data-pane="throwovers"{% if mt.open != "throwovers" %} hidden{% endif %}>
 <h2>{{ tw.headings.throwovers }}</h2>
-<p>{{ tw.throwovers.lede }}</p>
-<p>{{ tw.throwovers.holds(view.places.length) }}</p>
+<p class="case-map-steps__lede">{{ tw.throwovers.lede }}</p>
+{#- 073 p29 (v9's Throw-overs): the four steps as buttons, each opening the tool on this map that does it (the fourth, the case's graph). -#}
+<ul class="case-map-steps">{% for st in tw.throwovers.steps %}<li>{{ button({ text: tw.throwovers.step(loop.index, st.name), href: (view.toCase if st.tab == "graph" else mt.byKey[st.tab]), kind: "secondary", attributes: { "data-throwover-step": loop.index } }) }}</li>
+{% endfor %}</ul>
 {% if view.throwOvers.total %}<p id="case-map-throwover-total">{{ tw.throwovers.total(view.throwOvers.total) }}</p>
 {% if view.throwOvers.rows.length %}{% set torows = [] %}{% for r in view.throwOvers.rows %}{% set torows = (torows.push([{ text: r.name }, { text: r.count, format: "numeric" }]), torows) %}{% endfor %}
-<div id="case-map-throwovers">{{ table({ caption: tw.throwovers.caption, head: [{ text: tw.throwovers.headers.place }, { text: tw.throwovers.headers.count, format: "numeric" }], rows: torows, firstCellIsHeader: true }) }}</div>{% endif %}
+<div id="case-map-throwovers">{% call listTableFrame(none, { keep: "case-map-throwovers" }) %}{{ table({ framed: true, caption: tw.throwovers.caption, head: [{ text: tw.throwovers.headers.place }, { text: tw.throwovers.headers.count, format: "numeric" }], rows: torows, firstCellIsHeader: true }) }}{% endcall %}</div>{% endif %}
 {% if view.throwOvers.elsewhere %}<p id="case-map-throwover-elsewhere">{{ tw.throwovers.elsewhere(view.throwOvers.elsewhere) }}</p>{% endif %}
 {% else %}<p id="case-map-throwover-none">{{ tw.throwovers.empty }}</p>{% endif %}
-<ol class="case-map-steps">{% for st in tw.throwovers.steps %}<li><a href="{% if st.tab == "graph" %}{{ view.toCase }}{% else %}{{ mt.byKey[st.tab] }}{% endif %}">{{ st.name }}</a> <span class="case-map-steps__says">{{ st.says }}</span></li>
-{% endfor %}</ol>
 <p class="case-map-steps__inferred">{{ tw.throwovers.inferred }}</p>
 </div>
 <div class="case-map-pane" id="case-map-pane-places" data-pane="places"{% if mt.open != "places" %} hidden{% endif %}>
@@ -120,7 +125,7 @@
 {{ textField({ id: "case-map-filter-input", name: "places-filter", label: tabsWords.filter.label, hint: tabsWords.filter.hint, autocomplete: "off", attributes: { "aria-controls": "case-map-places" } }) }}
 <p id="case-map-filter-said" role="status"></p>
 </div>
-<div id="case-map-places">{{ table({ caption: view.caption, head: head, rows: rows, firstCellIsHeader: true }) }}</div>
+<div id="case-map-places">{% call listTableFrame(none, { keep: "case-map-places" }) %}{{ table({ framed: true, caption: view.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% elif not view.noPlaces %}<p>{{ words.noPlaces }}</p>
 {% endif %}</section>
 </div>
@@ -143,7 +148,7 @@
 {% for r in heat.hotspots.rows %}<a href="{{ r.href }}"{% if r.current %} aria-current="true"{% endif %}><rect class="timeline-chart__bar" x="0" y="{{ r.y }}" width="{{ r.width * 6 }}" height="20"></rect><text class="timeline-chart__axis" x="{{ r.width * 6 + 8 }}" y="{{ r.y + 15 }}">{{ r.bar }}</text></a>
 {% endfor %}</svg>
 {% set rows = [] %}{% for r in heat.hotspots.rows %}{% set placeCell %}{% if r.current %}<strong aria-current="true">{{ r.name }}</strong> ({{ heatWords.shown }}){% else %}<a href="{{ r.href }}">{{ r.name }}</a>{% endif %}{% endset %}{% set rows = (rows.push([{ html: placeCell }, { text: r.count, numeric: true }, { text: r.share, numeric: true }]), rows) %}{% endfor %}
-<div id="case-map-hotspots">{{ table({ caption: heatWords.hotspotsCaption, head: [{ text: heatWords.hotspotHeaders.place }, { text: heatWords.hotspotHeaders.events, numeric: true }, { text: heatWords.hotspotHeaders.share, numeric: true }], rows: rows, firstCellIsHeader: true }) }}</div>
+<div id="case-map-hotspots">{% call listTableFrame(none, { keep: "case-map-hotspots" }) %}{{ table({ framed: true, caption: heatWords.hotspotsCaption, head: [{ text: heatWords.hotspotHeaders.place }, { text: heatWords.hotspotHeaders.events, numeric: true }, { text: heatWords.hotspotHeaders.share, numeric: true }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% else %}{{ emptyState({ text: heat.hotspots.empty }) }}{% endif %}
 {% if heat.hotspots.elsewhere %}<p>{{ heat.hotspots.elsewhere }}</p>{% endif %}
 {% endif %}
@@ -153,7 +158,7 @@
 {% if heat.heat.problem %}<div role="alert"><p>{{ heat.heat.problem }}</p></div>
 {% elif heat.heat.rows.length %}<p>{{ heatWords.heatLede }}</p>
 {% set rows = [] %}{% for r in heat.heat.rows %}{% set rows = (rows.push([{ text: r.where }, { text: r.count, numeric: true }]), rows) %}{% endfor %}
-<div id="case-map-heat">{{ table({ caption: heatWords.heatCaption, head: [{ text: heatWords.heatHeaders.where }, { text: heatWords.heatHeaders.events, numeric: true }], rows: rows, firstCellIsHeader: true }) }}</div>
+<div id="case-map-heat">{% call listTableFrame(none, { keep: "case-map-heat" }) %}{{ table({ framed: true, caption: heatWords.heatCaption, head: [{ text: heatWords.heatHeaders.where }, { text: heatWords.heatHeaders.events, numeric: true }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% else %}<p>{{ heatWords.noHeat }}</p>{% endif %}
 </section>
 {% endif %}
@@ -192,13 +197,18 @@
     reader has just chosen in it (a place, a hotspot cell, a place searched), so it is never folded away. Each section keeps its heading,
     for the outline and the skip link, said by the fold's summary on screen. -#}
 <div class="case-map__below" id="case-map-below" role="region" aria-label="{{ fw.belowLabel }}">
+{#- UX11a (v9): the tables are hidden as the page opens, behind one button that names them (a link to `&below=shown`, whole with scripts off);
+    the module (`modules/map/caseMapBelow.ts`) opens and folds them in place and keeps the address. They stay in the page either way. -#}
+{% set bl = view.below %}
+<p class="case-map__below-toggle">{{ button({ text: bl.hideWords if bl.shown else bl.showWords, href: bl.hide if bl.shown else bl.show, kind: "secondary", attributes: { "id": "case-map-below-toggle", "aria-controls": "case-map-below-sections", "aria-expanded": "true" if bl.shown else "false", "data-show-words": bl.showWords, "data-hide-words": bl.hideWords, "data-show-href": bl.show, "data-hide-href": bl.hide } }) }}</p>
+<div id="case-map-below-sections"{% if not bl.shown %} hidden{% endif %}>
 {#- R68: on the graph's map, every item on the graph now, placed or not, by name: whole with scripts off, and for a reader whose places
     are not drawn. -#}
 {% if view.items %}{% set gw = view.graphWords %}
 {% set itemsHtml %}<section class="case-map__items" aria-labelledby="items-heading">
 <h2 id="items-heading" class="visually-hidden">{{ gw.itemsHeading }}</h2>
 {% if view.items.rows.length %}{% set rows = [] %}{% for r in view.items.rows %}{% set rows = (rows.push([{ text: r.name }, { text: r.type }, { text: r.onMap }]), rows) %}{% endfor %}
-<div id="case-map-items">{{ table({ caption: view.items.caption, head: [{ text: gw.itemsHeaders.name }, { text: gw.itemsHeaders.type }, { text: gw.itemsHeaders.onMap }], rows: rows, firstCellIsHeader: true }) }}</div>
+<div id="case-map-items">{% call listTableFrame(none, { keep: "case-map-items" }) %}{{ table({ framed: true, caption: view.items.caption, head: [{ text: gw.itemsHeaders.name }, { text: gw.itemsHeaders.type }, { text: gw.itemsHeaders.onMap }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% else %}<p>{{ gw.noItems }}</p>{% endif %}
 </section>{% endset %}
 {{ details({ summary: gw.itemsHeading + ": " + fw.items(view.items.rows.length), html: itemsHtml, open: false, id: "case-map-fold-items" }) }}
@@ -208,7 +218,7 @@
 {% set linksHtml %}<section class="case-map__links" aria-labelledby="links-heading">
 <h2 id="links-heading" class="visually-hidden">{{ words.linksHeading }}</h2>
 {% if view.links.length %}{% set rows = [] %}{% for l in view.links %}{% set rows = (rows.push([{ text: l.from }, { text: l.to }, { text: l.link }, { text: l.onMap }]), rows) %}{% endfor %}
-<div id="case-map-links">{{ table({ caption: words.linksCaption, head: [{ text: words.linkHeaders.from }, { text: words.linkHeaders.to }, { text: words.linkHeaders.link }, { text: words.linkHeaders.onMap }], rows: rows, firstCellIsHeader: true }) }}</div>
+<div id="case-map-links">{% call listTableFrame(none, { keep: "case-map-links" }) %}{{ table({ framed: true, caption: words.linksCaption, head: [{ text: words.linkHeaders.from }, { text: words.linkHeaders.to }, { text: words.linkHeaders.link }, { text: words.linkHeaders.onMap }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% else %}<p>{{ words.noLinks }}</p>
 {% endif %}
 </section>{% endset %}
@@ -226,7 +236,7 @@
 </form>
 {% if view.search.found %}<p>{{ view.search.found.says }}</p>
 {% if view.search.found.places.length %}{% set rows = [] %}{% for p in view.search.found.places %}{% set showCell %}<a href="{{ p.href }}">{{ placesWords.show }}<span class="visually-hidden">: {{ p.name }}</span></a>{% endset %}{% set rows = (rows.push([{ text: p.name }, { text: p.where }, { html: showCell }]), rows) %}{% endfor %}
-<div id="case-map-found">{{ table({ caption: placesWords.caption, head: [{ text: placesWords.headers.name }, { text: placesWords.headers.where }, { text: placesWords.headers.show }], rows: rows, firstCellIsHeader: true }) }}</div>{% endif %}
+<div id="case-map-found">{% call listTableFrame(none, { keep: "case-map-found" }) %}{{ table({ framed: true, caption: placesWords.caption, head: [{ text: placesWords.headers.name }, { text: placesWords.headers.where }, { text: placesWords.headers.show }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>{% endif %}
 {% if view.search.found.more %}<p>{{ placesWords.more }}</p>{% endif %}
 {% endif %}</section>{% endset %}
 {{ details({ summary: placesWords.heading + ": " + fw.find, html: findHtml, open: view.search.find or view.search.found or view.search.searchProblem or view.centredOn or view.badAt, id: "case-map-fold-find" }) }}
@@ -238,9 +248,10 @@
 {% elif view.search.gazetteers %}<p>{{ placesWords.gazetteersHint }}</p>
 {% set head = [{ text: placesWords.gazetteerHeaders.name }, { text: placesWords.gazetteerHeaders.state }] %}{% if view.search.mayChange %}{% set head = (head.push({ text: placesWords.gazetteerHeaders.change }), head) %}{% endif %}
 {% set rows = [] %}{% for g in view.search.gazetteers %}{% set row = [{ text: g.name }, { text: placesWords.added if g.added else placesWords.notAdded }] %}{% if view.search.mayChange %}{% set act = "remove" if g.added else "add" %}{% set actWords = placesWords.remove if g.added else placesWords.add %}{% set changeCell %}<form method="post" action="/cases/map"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="case" value="{{ view.caseId }}">{% for k in view.keep %}<input type="hidden" name="{{ k.name }}" value="{{ k.value }}">{% endfor %}<input type="hidden" name="action" value="{{ act }}"><input type="hidden" name="dataset" value="{{ view.search.datasetId }}"><input type="hidden" name="gazetteer" value="{{ g.datasetId }}">{{ button({ text: actWords, kind: "secondary", attributes: { "data-gazetteer": act, "aria-label": actWords + ": " + g.name } }) }}</form>{% endset %}{% set row = (row.push({ html: changeCell }), row) %}{% endif %}{% set rows = (rows.push(row), rows) %}{% endfor %}
-<div id="case-map-gazetteers">{{ table({ head: head, rows: rows, firstCellIsHeader: true }) }}</div>
+<div id="case-map-gazetteers">{% call listTableFrame(none, { keep: "case-map-gazetteers" }) %}{{ table({ framed: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% endif %}</section>{% endset %}
 {{ details({ summary: placesWords.gazetteersHeading + ": " + (fw.notRead if view.search.gazetteersProblem else fw.gazetteers(view.search.gazetteers.length if view.search.gazetteers else 0)), html: gazetteersHtml, open: view.said, id: "case-map-fold-gazetteers" }) }}
+</div>
 </div>
 <p><a href="{{ view.toCase }}">{{ words.toCase }}</a></p>
 <p><a href="/">{{ words.back }}</a></p>

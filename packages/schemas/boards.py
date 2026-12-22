@@ -46,9 +46,13 @@ class _Asserted(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    label: str = Field(min_length=1, max_length=200)
+    #: UX13 (D-047, 16 December 2026): optional. A sketch's item needs its entity type; one drawn
+    #: with no label (or a blank one) is labelled with its type's name (`Boards._provenance`).
+    label: str | None = Field(default=None, max_length=200)
     marking: str = Field(min_length=1)
-    grading: Grading
+    #: UX13 (D-047; D-171): optional. `None` is "not graded"; the marking and the source note stay
+    #: required (ADR-143 Amendment 8 item 7).
+    grading: Grading | None = None
     source_note: str | None = Field(default=None, max_length=2000)
     source_document: DocumentId | None = None
 
@@ -268,11 +272,15 @@ class BoardReference(BaseModel):
 
     node_id: NodeId | None = None
     edge_id: EdgeId | None = None
+    #: UX-15 (16 December; hand-off 014): several of the case's items, picked from the left panel
+    #: or a search, placed together; none is placed if any is not one the reader may see.
+    node_ids: list[NodeId] | None = Field(default=None, min_length=1, max_length=100)
 
     @model_validator(mode="after")
     def _one_thing(self) -> BoardReference:
-        if (self.node_id is None) == (self.edge_id is None):
-            raise ValueError("name one item or one link to add to the board")
+        named = [x for x in (self.node_id, self.edge_id, self.node_ids) if x is not None]
+        if len(named) != 1:
+            raise ValueError("name one item, one link or a list of items to add to the board")
         return self
 
 

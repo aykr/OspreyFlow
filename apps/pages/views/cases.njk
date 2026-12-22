@@ -7,10 +7,12 @@
     no saved view is listed or opened here), the case's page's only form but the layout's sign-out.
     The list holds no form, button or control: *New case* is a link drawn as a button, offered where the handler says so, and its form is
     `new-case.njk`. A case just made says so in a notification banner, marked up as the GOV.UK Design System marks it up. Nothing counts:
-    the page draws what it is given, in the order given. The words are `server/views/casesWords.ts`'s and
+    the page draws what it is given, in the order given; the list's numbers (the tabs', "Showing 1 to 100 of N") are the Conduit's (D-202). The words are `server/views/casesWords.ts`'s and
     `server/views/caseViewsWords.ts`'s. -#}
 {% from "ui/button.njk" import button %}
 {% from "ui/table.njk" import table %}
+{% from "ui/pagination.njk" import pagination %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% extends "layout.njk" %}
 {% if view.kind == "settings" %}{% set pageKey = "case-settings" %}{% endif %}
 {#- *New case* on the list, or why it is not offered when that could not be read. -#}
@@ -36,25 +38,29 @@
 <h1>{{ words.listTitle }}</h1>
 {% if searchedSaid %}{% if searchTabs %}<nav class="app-sub-tabs" aria-label="{{ words.searchTabsLabel }}" data-search-tabs><ul class="app-sub-tabs__list"><li class="app-sub-tabs__item"><a href="{{ searchTabs.here }}">{{ words.searchTabHere }}</a></li><li class="app-sub-tabs__item app-sub-tabs__item--current"><strong aria-current="page">{{ words.searchTabAcross }}</strong></li></ul></nav>{% endif %}<p data-cases-searched>{{ searchedSaid }}</p>
 <p><a href="/cases">{{ words.showAll }}</a></p>
-{% else %}<p>{{ words.lede }}</p>
+{#- Hand-off 051: v9's intro runs the full width on one line, out of the text column's 640px measure. -#}
+{% else %}<div class="app-no-measure"><p>{{ words.lede }} <a href="/how-this-works#analyst">{{ words.howItWorks }}</a></p></div>
 {% endif %}
 {{ newCaseOffer(offerNewCase, rightsUnread, newCaseHref, words, drawingHref, drawingWords) }}
 {% if aboutSays %}<p>{{ aboutSays }}</p>
 {% endif %}{#- The Details column, About this case, only when it is offered (the review's M1). -#}
-{% set head = [] %}{% for column in words.columns %}{% if offerAbout or not loop.last %}{% set head = (head.push({ text: column }), head) %}{% endif %}{% endfor %}
+{% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for row in view.rows %}
-{% set nameCell %}<a href="{{ row.href }}">{{ row.name }}</a>{% if lastHref and row.href == lastHref %} <p>{{ words.lastOpened }}</p>{% endif %}{% if row.closed %}<p>{{ words.closed }}</p>{% endif %}{% endset %}
-{% set aboutCell %}<a href="{{ row.aboutHref }}">{{ words.aboutLink }}<span class="visually-hidden"> for {{ row.name }}</span></a>{% endset %}
+{#- 0.7.6 item 7.1 (D-195): About this case beside the name (R54), only when it is offered (the review's M1); v9 has no Details column. -#}
+{% set nameCell %}<a href="{{ row.href }}">{{ row.name }}</a>{% if offerAbout %} <a class="app-case-about" href="{{ row.aboutHref }}">{{ words.aboutLink }}<span class="visually-hidden"> for {{ row.name }}</span></a>{% endif %}{% if lastHref and row.href == lastHref %} <p>{{ words.lastOpened }}</p>{% endif %}{% if row.closed %}<p>{{ words.closed }}</p>{% endif %}{% endset %}
 {% set datasetsCell %}{% if row.datasets.length %}<ul>{% for dataset in row.datasets %}<li>{{ dataset }}</li>{% endfor %}</ul>{% else %}{{ words.noDatasets }}{% endif %}{% endset %}
-{% set cells = [{ html: nameCell }, { html: datasetsCell }, { text: (row.authorName or (words.authorYou if row.isAuthor else words.authorOther)) }, { text: row.level }, { text: row.domains }, { text: row.made }] %}
-{% if offerAbout %}{% set cells = (cells.push({ html: aboutCell }), cells) %}{% endif %}
+{% set cells = [{ html: nameCell }, { html: datasetsCell }, { text: (row.authorName or (words.authorYou if row.isAuthor else words.authorOther)) }] %}
 {% set rows = (rows.push(cells), rows) %}
 {% endfor %}
 {% if tabs %}<nav class="app-sub-tabs" aria-label="{{ words.tabsLabel }}" data-cases-tabs><ul class="app-sub-tabs__list">
 <li class="app-sub-tabs__item{% if not tabs.mine %} app-sub-tabs__item--current{% endif %}">{% if not tabs.mine %}<strong aria-current="page">{{ words.tabAll(tabs.all) }}</strong>{% else %}<a href="{{ tabs.allHref }}">{{ words.tabAll(tabs.all) }}</a>{% endif %}</li>
 <li class="app-sub-tabs__item{% if tabs.mine %} app-sub-tabs__item--current{% endif %}">{% if tabs.mine %}<strong aria-current="page">{{ words.tabMine(tabs.authored) }}</strong>{% else %}<a href="{{ tabs.mineHref }}">{{ words.tabMine(tabs.authored) }}</a>{% endif %}</li>
 </ul></nav>{% endif %}
-{% if view.rows.length %}{{ table({ caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% elif tabs and tabs.mine %}<p data-cases-none-authored>{{ words.noneAuthored }}</p>{% endif %}
+{% if view.rows.length %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% elif tabs and tabs.mine %}<p data-cases-none-authored>{{ words.noneAuthored }}</p>{% endif %}
+{#- D-202: where in the list this page is, and the way to the others (the library's pagination; every link keeps `q` and the tab). -#}
+{% if pager %}{{ pagination(pager) }}{% endif %}
+{#- Adviser 048 item 1: the help guides the words find (S.7), under the list. -#}
+{% include "help-guides.njk" %}
 <p><a href="/">{{ words.back }}</a></p>
 {% elif view.kind == "empty" %}
 <h1>{{ words.listTitle }}</h1>
@@ -63,6 +69,8 @@
 {% else %}<p>{{ words.noCases }}</p>
 {% endif %}
 {{ newCaseOffer(offerNewCase, rightsUnread, newCaseHref, words, drawingHref, drawingWords) }}
+{#- Adviser 048 item 1: words no case name holds may still find a help guide (S.7). -#}
+{% include "help-guides.njk" %}
 <p><a href="/">{{ words.back }}</a></p>
 {% elif view.kind == "case" %}
 <p class="app-case-caption" data-case-caption>{{ view.name }}</p>
@@ -110,7 +118,7 @@
 <p>{{ words.historyLede }}</p>
 {% set head = [] %}{% for column in words.historyColumns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for step in view.history.rows %}{% set rows = (rows.push([{ text: step.label }, { text: step.when }, { text: step.restore }]), rows) %}{% endfor %}
-{{ table({ caption: words.historyCaption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.historyCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% endif %}
 <p><a href="/cases">{{ words.toCases }}</a></p>
 <p><a href="/">{{ words.back }}</a></p>
@@ -120,6 +128,8 @@
 {% include "case-settings-edit.njk" %}
 {% elif view.kind == "settings-purpose" %}
 {% include "case-purpose-edit.njk" %}
+{% elif view.kind == "settings-dataset" %}
+{% include "case-settings-dataset.njk" %}
 {% elif view.kind == "change-failed" %}
 <h1>{{ title }}</h1>
 <p role="alert">{{ settingsWords.writeFailed }}</p>

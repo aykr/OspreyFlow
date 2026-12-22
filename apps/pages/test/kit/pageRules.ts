@@ -3,7 +3,8 @@
  * checked from what the page served, and the accessibility check with them. A batch calls `checkPage(page)` for each page it builds.
  *
  *  - REQ-010 one main heading in the main landmark.
- *  - REQ-006 a short list of choices is radios: no select of fewer than seven choices.
+ *  - REQ-006 a short list of choices is radios: no select of fewer than seven choices (but a grid's cell, a canvas's toolbar, the
+ *            marking drop-down, ADR-157 decision 7, and the library's filter drop-down, hand-off 052).
  *  - REQ-009 one typeface: no monospace text (`code`, `pre`, `kbd`, `samp`, a monospace style) unless it is a raw value shown on
  *            purpose, marked `data-raw`.
  *  - REQ-008 each link in an error summary goes to a field that shows its own message, and a field showing a message has the summary.
@@ -44,7 +45,13 @@ export function pageRuleProblems(html: string): RuleProblem[] {
       const choices = select.querySelectorAll("option").length;
       // A choice in a grid's cell is the one short select allowed (B2 FC13, Admin › Menu's grid of levels): its row and column say it.
       // ADR-155 decision 2: inside a canvas (`[data-canvas]`) a compact select is the one-row toolbar's, as the frozen prototype draws Layout and Strictness.
-      if (choices < SHORT_SELECT && select.closest("td") === null && select.closest("[data-canvas]") === null) problems.push({ rule: "REQ-006", detail: `the select "${select.getAttribute("name") ?? ""}" has ${choices} choices: use radios` });
+      // ADR-157 decision 7 (UX18 M5): a marking is chosen from a drop-down, however few there are: the shared macro's (`[data-marking-choice]`).
+      // F1's `chipSelect` (0.7.6, the frozen v9 prototype's composer chips): a select with scripts off by design, made a chip by its module,
+      // so a compact control in the Ask composer's one row however few its choices.
+      // Hand-off 052 (v9's Search results, D-151): the library's filter drop-down beside a list (`select`'s `filter`), marked on the
+      // select itself, as v9 draws Where from.
+      const allowed = select.closest("td") !== null || select.closest("[data-canvas]") !== null || select.closest("[data-marking-choice]") !== null || select.closest("[data-chip-select]") !== null || select.hasAttribute("data-filter-select") || select.closest("[data-timeline-compact]") !== null;
+      if (choices < SHORT_SELECT && !allowed) problems.push({ rule: "REQ-006", detail: `the select "${select.getAttribute("name") ?? ""}" has ${choices} choices: use radios` });
     }
 
     for (const el of Array.from(doc.querySelectorAll("code, pre, kbd, samp, tt, [style*='monospace']"))) {

@@ -14,7 +14,9 @@ the owner's ruling).
 
 **A source's profile is never stored.** The profiler masks sample values by the reader's clearance,
 so a stored profile would show one reader what was masked for another (rule 3): it is computed for
-whoever asks (`GET …/sources/{id}/profile`), as Profile is today.
+whoever asks (`GET …/sources/{id}/profile`), as Profile is today. Only its column count, and when it
+was taken, are kept on the source (0.7.6 item 8.19): a header's width is the same for every reader,
+and the profile already shows every reader every column's name.
 """
 
 from __future__ import annotations
@@ -570,7 +572,11 @@ class SourceRefresh(BaseModel):
     trigger: RefreshTrigger = "manual"
     pattern: str | None = None
     mode: RefreshMode = "snapshot"
-    dropped_rows: DroppedRows = "keep"
+    #: A full snapshot's dropped rows: this source's own override (`keep`, which keeps and marks
+    #: them, or `withdraw`), or `None`, the dataset's load rules (ADR-140 Amendment 31: a source
+    #: keeps an override only where its dataset's sources disagreed when the rules came in; a new
+    #: source follows the dataset).
+    dropped_rows: DroppedRows | None = None
     #: For `incremental`: the column whose values only grow; rows at or below the highest value a
     #: run has kept for the source are not read.
     watermark_column: str | None = None
@@ -620,6 +626,16 @@ class SourceTable(BaseModel):
     default_marking: str | None = None
     default_marking_set_by: str | None = None
     default_marking_set_at: datetime | None = None
+    #: 0.7.6 item 8.19: how many columns the source's header had when it was last profiled, and
+    #: when; both `None` until it is first profiled. Recorded by the profile route (a count, never a
+    #: value: the profile itself is never stored), so the sources list answers it from its own
+    #: read. Not a governance edit: recording it is no new version.
+    column_count: int | None = None
+    profiled_at: datetime | None = None
+    #: 0.7.6 item UX04 (D-190): the sources list's group, which the dataset map's outline groups
+    #: by: a file source's folder (its own name alone), a SQL table's schema (an Athena table's
+    #: database), else "Ungrouped"; set by the list alone. Nothing of the connection (rule 7).
+    group: str | None = None
 
 
 class SourceDefaultMarkingInput(BaseModel):
@@ -669,6 +685,36 @@ class PauseRefreshInput(BaseModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
+class AddPipelineInput(BaseModel):
+    """0.7.6 item 8.20: "Add a pipeline" from the dataset map, from a source. Its name, when one is
+    given (trimmed, one line of 1 to 200 characters); the source's name when not."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @field_validator("label")
+    @classmethod
+    def _one_line(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("a pipeline's name cannot be blank")
+        if not trimmed.isprintable():
+            raise ValueError("a pipeline's name is one line of plain text")
+        return trimmed
+
+
+class PipelineAdded(BaseModel):
+    """What adding a pipeline answers: its id, version and name alone, never the draft whole, which
+    names the server's path to its file (rule 7)."""
+
+    recipe_id: str
+    version: int
+    label: str
+
+
 class SourceLineage(BaseModel):
     """A pipeline that uses a source: what the source page lists under *Lineage*."""
 
@@ -690,4 +736,5 @@ ALL_MODELS: list[type[BaseModel]] = [
     SqlRead, ApiRead, JsonRead, S3Read, AthenaRead, ConnectorRead,
     Connection, ConnectionInput, SourceRefresh, SourceTable, RegisterSourceInput,
     SourceGovernanceInput, SourceLineage, GovernanceEdited, SourceDefaultMarkingInput,
+    AddPipelineInput, PipelineAdded,
 ]  # fmt: skip

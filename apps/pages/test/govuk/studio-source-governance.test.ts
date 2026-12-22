@@ -46,8 +46,13 @@ const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\
 const summaryOf = (html: string): string => textOf(/<div class="govuk-error-summary__body">([\s\S]*?)<\/div><\/div>/.exec(html)?.[1] ?? "");
 const bannerOf = (html: string): string => textOf(/<div class="govuk-notification-banner__content">([\s\S]*?)<\/div>/.exec(html.slice(html.indexOf("<main")))?.[1] ?? "");
 const writes = (w: World) => w.conduit.calls.filter((c) => c.method === "PATCH" || (c.method === "PUT" && c.path.endsWith("/default-marking")));
-const checkedOf = (html: string, name: string): string | undefined => new RegExp(`name="${name}" type="radio" value="([^"]*)" checked`).exec(html)?.[1];
-const radiosOf = (html: string, name: string): string[] => [...html.matchAll(new RegExp(`name="${name}" type="radio" value="([^"]*)"`, "g"))].map((m) => m[1] as string);
+/** UX21 M8: a marking is the shared drop-down: a select's options by value, its empty first choice among them, and the one chosen. */
+const optionsIn = (html: string, name: string): { value: string; selected: boolean; text: string }[] => {
+  const select = new RegExp(`<select\\b[^>]*name="${name}"[^>]*>([\\s\\S]*?)</select>`).exec(html)?.[1] ?? "";
+  return [...select.matchAll(/<option value="([^"]*)"([^>]*)>([^<]*)<\/option>/g)].map((m) => ({ value: m[1] as string, selected: /\sselected\b/.test(m[2] as string), text: (m[3] as string).trim() }));
+};
+const checkedOf = (html: string, name: string): string | undefined => optionsIn(html, name).find((o) => o.selected && o.value !== "")?.value;
+const radiosOf = (html: string, name: string): string[] => optionsIn(html, name).map((o) => o.value);
 const FORM = {
   classification: "OFFICIAL-SENSITIVE",
   handling_code: "HC-1",
@@ -123,9 +128,13 @@ describe("A source's governance and default marking by form (Scenario SN)", () =
     expect(textOf(res.text)).not.toContain("Try again");
   });
 
-  it("SN25: only the scheme's classifications at or below the reader's clearance are offered; one above, sent by hand, is refused by the Conduit and said", async () => {
+  it("SN25: only GET /v1/markings' choices (at or below the reader's clearance, none retired) are offered; one above, sent by hand, is refused by the Conduit and said", async () => {
     const w = await make({ clearance: "OFFICIAL-SENSITIVE" });
-    expect(radiosOf(placeOf((await w.get(edit("governance"))).text), "classification")).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE"]);
+    // UX21 M8: the shared drop-down, its empty first choice first, each marking by label (v8's "Marking for items from …").
+    const governance = placeOf((await w.get(edit("governance"))).text);
+    expect(radiosOf(governance, "classification")).toEqual(["", "OFFICIAL", "OFFICIAL-SENSITIVE"]);
+    expect(optionsIn(governance, "classification").map((o) => o.text)).toEqual(["Choose a marking", "Official", "Official sensitive"]);
+    expect(governance).toMatch(/<label[^>]*for="governance-classification"[^>]*>\s*Marking for items from Call records 2026\s*<\/label>/);
     expect(radiosOf(placeOf((await w.get(edit("default-marking"))).text), "default_marking")).toEqual(["", "OFFICIAL", "OFFICIAL-SENSITIVE"]);
     const res = await post(w, "governance", { ...FORM, classification: "SECRET" });
     expect(writes(w)).toHaveLength(1);
@@ -159,14 +168,13 @@ describe("A source's governance and default marking by form (Scenario SN)", () =
     const res = await w.get(leaf);
     expect(res.status).toBe(200);
     const place = placeOf(res.text);
-    // The form is the source's own governance form: the marking and the handling code first, as the prototype draws them.
-    expect(radiosOf(place, "classification")).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE"]);
-    expect(place.indexOf('name="classification"')).toBeLessThan(place.indexOf('name="handling_code"'));
-    expect(place.indexOf('name="handling_code"')).toBeLessThan(place.indexOf('name="legal_basis"'));
+    // Hand-off 088 (v9's R.gov): one short form, the marking for items from the source, the shared drop-down (`markingSelect.njk`).
+    expect(radiosOf(place, "classification")).toEqual(["", "OFFICIAL", "OFFICIAL-SENSITIVE"]);
+    expect(place).toMatch(/<label class="govuk-label" for="governance-classification">\s*Marking for items from Call records 2026\s*<\/label>/);
     // The leaf's own heading, as the prototype draws it (the leaves review's S1, found in the pairs): the page is "Markings and
-    // handling codes", the source named under it, and "Edit governance" is not said, once or twice.
+    // handling codes", and "Edit governance" is not said, once or twice. v9 draws no heading of the source's name: its label names it.
     expect(textOf(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(res.text)?.[1] ?? "")).toBe("Markings and handling codes");
-    expect(textOf(/<h2 class="govuk-heading-l">([\s\S]*?)<\/h2>/.exec(place)?.[1] ?? "")).toBe("Call records 2026");
+    expect(place).not.toContain('<h2 class="govuk-heading-l">');
     expect(res.text).not.toContain("Edit governance");
     // The leaves review's S4: the prototype's own words over the form, now true (ADR-140 Amendment 28).
     expect(textOf(place)).toContain(
@@ -185,13 +193,43 @@ describe("A source's governance and default marking by form (Scenario SN)", () =
     const first = placeOf((await w.get(`/studio/sources?dataset=${DATASET}&view=markings`)).text);
     expect(textOf(first)).not.toContain("Choose a source");
     expect(first).toContain('name="classification"');
-    expect(first).toContain('name="handling_code"');
-    expect(textOf(/<h2 class="govuk-heading-l">([\s\S]*?)<\/h2>/.exec(first)?.[1] ?? "")).toBe("Call records 2026");
+    expect(first).not.toContain('name="handling_code"');
+    expect(first).toContain("Marking for items from Call records 2026");
     expect(linksOf(first)[0]?.text).toBe("Change source");
     // The list, by Change source: Choose a source, each linking to this leaf for that source.
     const chooser = placeOf((await w.get(`/studio/sources?dataset=${DATASET}&view=markings&choose=1`)).text);
     expect(textOf(chooser)).toContain("Choose a source");
     expect(chooser).toContain(`href="/studio/sources?dataset=${DATASET}&amp;source=src-calls&amp;view=markings"`);
+  });
+
+  it("LM1 (hand-off 088, v9's \"Markings and handling codes\"): the leaf is v9's one short form: the marking for items from the source, then Save; the rest of governance is the source page's Change links", async () => {
+    const w = await make({ clearance: "OFFICIAL-SENSITIVE" }, []);
+    const res = await w.get(`/studio/sources?dataset=${DATASET}&source=src-calls&view=markings`);
+    const place = placeOf(res.text);
+    const form = /<form method="post" action="\/studio\/sources" novalidate>([\s\S]*?)<\/form>/.exec(place)?.[1] ?? "";
+    // v9: the select and Save, nothing else to fill in: the handling code, units, legal basis and refresh are the governance edit's.
+    const named = [...form.matchAll(/<(?:input|select|textarea)\b[^>]*name="([^"]+)"/g)].map((m) => m[1]);
+    expect(named).toEqual(["_csrf", "dataset", "source", "view", "classification"]);
+    expect(textOf(form)).not.toMatch(/Handling code|Originator|Owning unit|Legal basis|Refresh|Saving is a new version/);
+    expect(form).toMatch(/<button type="submit" class="govuk-button" name="action" value="governance">Save<\/button>/);
+    // v9's conditional code ("when the relationship column says “legal visit”") is left out: no route sets a code by a cell's value.
+    expect(res.text).not.toContain("legal visit");
+    // Saved from the leaf: one PATCH, the source's governance as stored with the marking chosen, nothing of it dropped.
+    const done = await post(w, "governance", { classification: "OFFICIAL-SENSITIVE", view: "markings" });
+    expect(done.status, summaryOf(done.text)).toBe(303);
+    const sent = writes(w).map((c) => JSON.parse(c.body) as Record<string, unknown>);
+    expect(sent).toEqual([
+      {
+        handling: { classification: "OFFICIAL-SENSITIVE", handling_code: "HC-1", originator: "Harbour team", owning_unit: "unit-1", units: ["unit-1", "unit-2"] },
+        legal_basis: "Synthetic test basis",
+        refresh: { trigger: "manual", pattern: null, mode: "snapshot", dropped_rows: "keep", watermark_column: null },
+      },
+    ]);
+    // The source's page links the rest of governance by its Change links (p93): the governance edit holds every other field.
+    const source = placeOf((await w.get(sourcePage)).text);
+    expect(linksOf(source).filter((l) => l.text === "Change highest marking" || l.text === "Change refreshed").map((l) => l.href)).toEqual([edit("governance"), edit("governance")]);
+    const full = placeOf((await w.get(edit("governance"))).text);
+    for (const field of ["handling_code", "originator", "owning_unit", "units", "legal_basis", "refresh_trigger"]) expect(full).toContain(`name="${field}"`);
   });
 
   it("LM2 (R125): from the leaf, a marking above the reader's clearance, sent by hand, is refused in the Conduit's words, at the form", async () => {
@@ -225,10 +263,10 @@ describe("A source's governance and default marking by form (Scenario SN)", () =
       [...(/<select[^>]*name="handling_code"[^>]*>([\s\S]*?)<\/select>/.exec(html)?.[1] ?? "").matchAll(/<option value="([^"]+)"/g)].map((m) => m[1] as string);
     // No code of their own: HC-1, open, is offered; HC-2, restricted, is not.
     const none = await make({ clearance: "SECRET" });
-    expect(codesOf(placeOf((await none.get(`/studio/sources?dataset=${DATASET}&source=src-calls&view=markings`)).text))).toEqual(["HC-1"]);
+    expect(codesOf(placeOf((await none.get(edit("governance"))).text))).toEqual(["HC-1"]);
     // A source keeping HC-2, the same reader: the open HC-1 as well as the kept HC-2 (an open code needs no receiving).
     const keeps = await make({ clearance: "SECRET", sources: [source({ handling: { ...(MARKED()["handling"] as Record<string, unknown>), handling_code: "HC-2" }, legal_basis: "Synthetic test basis" })] });
-    expect(codesOf(placeOf((await keeps.get(`/studio/sources?dataset=${DATASET}&source=src-calls&view=markings`)).text))).toEqual(["HC-1", "HC-2"]);
+    expect(codesOf(placeOf((await keeps.get(edit("governance"))).text))).toEqual(["HC-1", "HC-2"]);
     // Receiving HC-2: both.
     const held = await make({ clearance: "SECRET", receivableCodes: ["HC-2"] });
     expect(codesOf(placeOf((await held.get(edit("governance"))).text))).toEqual(["HC-1", "HC-2"]);
@@ -255,10 +293,34 @@ describe("A source's governance and default marking by form (Scenario SN)", () =
     expect(summaryOf(res.text)).toBe("the handling code is left out, which would remove the source's code HC-1: an edit never removes a handling code");
   });
 
+  it("SN25 (UX21 M8): a retired marking is offered by no form, the source's own kept as it is; hand-posted, the route's words; unread, no form", async () => {
+    const w = await make({ retiredMarkings: ["OFFICIAL-SENSITIVE"] });
+    // The source is marked OFFICIAL-SENSITIVE, now retired: kept chosen (sending it again changes nothing), by its code; nothing else retired.
+    const governance = placeOf((await w.get(edit("governance"))).text);
+    expect(radiosOf(governance, "classification")).toEqual(["", "OFFICIAL-SENSITIVE", "OFFICIAL", "SECRET"]);
+    expect(checkedOf(governance, "classification")).toBe("OFFICIAL-SENSITIVE");
+    expect(radiosOf(placeOf((await w.get(edit("default-marking"))).text), "default_marking")).toEqual(["", "OFFICIAL", "SECRET"]);
+    const retired = await post(w, "default-marking", { default_marking: "OFFICIAL-SENSITIVE" });
+    expect(retired.status).toBe(422);
+    expect(summaryOf(retired.text)).toBe("the default marking OFFICIAL-SENSITIVE is retired: choose another marking");
+    expect(writes(w)).toHaveLength(1);
+    for (const markingsAnswer of [{ status: 503, body: {} }, { status: 200, body: { markings: ["OFFICIAL"] } }]) {
+      const unread = await make({ markingsAnswer });
+      for (const what of ["governance", "default-marking"]) {
+        const page = await unread.get(edit(what));
+        expect(page.status, what).toBe(502);
+        expect(placeOf(page.text), what).not.toContain('name="classification"');
+        expect(placeOf(page.text), what).not.toContain('name="default_marking"');
+        expect(textOf(page.text), what).toContain("The markings you may choose could not be read, so the form is not shown.");
+      }
+    }
+  });
+
   it("SN26: the default marking set, then cleared: a PUT of exactly {default_marking} each time, null to clear", async () => {
     const w = await make();
     const form = placeOf((await w.get(edit("default-marking"))).text);
-    expect(form).toMatch(/<input class="govuk-radios__input" id="default-marking-none" name="default_marking" type="radio" value="" checked>/);
+    // UX21 M8: the drop-down's empty first choice is "No default marking", chosen while the source has none.
+    expect(optionsIn(form, "default_marking")[0]).toEqual({ value: "", selected: true, text: "No default marking" });
     expect((await post(w, "default-marking", { default_marking: "SECRET" })).status).toBe(303);
     expect(bannerOf((await w.get(sourcePage)).text)).toBe("Saved as version 3. These deployed pipelines now need attention until deployed again: Calls into events.");
     expect((await post(w, "default-marking", { default_marking: "" })).status).toBe(303);
@@ -272,10 +334,13 @@ describe("A source's governance and default marking by form (Scenario SN)", () =
     expect(summaryOf(low.text)).toBe("the default marking is below the source's own marking, OFFICIAL-SENSITIVE: a default never lowers a marking");
   });
 
-  it("SN27: the rights are the route's, all of them, said before the post; a post made all the same is refused by the Conduit", async () => {
+  it("SN27 (D-229, hand-off 053): the rights are the route's, all of them; without them Save is left out; a post made all the same is refused by the Conduit", async () => {
+    const all = placeOf((await (await make({})).get(edit("default-marking"))).text);
+    expect(all).toMatch(/value="default-marking">Save the default marking<\/button>/);
     const noPublish = await make({ rights: RIGHTS.filter((r) => r !== "publish_pipelines") });
     const p = placeOf((await noPublish.get(edit("default-marking"))).text);
-    expect(p).toMatch(/value="default-marking" disabled aria-describedby="why-default-marking">Save the default marking<\/button>\s*<p id="why-default-marking" class="govuk-hint" data-why-not>You need Publish pipelines\./);
+    expect(p).not.toContain('value="default-marking"');
+    expect(p).not.toContain("data-why-not");
     const forged = await post(noPublish, "default-marking", { default_marking: "SECRET" });
     expect(writes(noPublish)).toHaveLength(1);
     expect(forged.status).toBe(403);

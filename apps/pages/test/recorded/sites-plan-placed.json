@@ -14,6 +14,22 @@
       }
     },
     {
+      "request": "GET /v1/markings",
+      "status": 200,
+      "body": {
+        "markings": [
+          {
+            "code": "OFFICIAL",
+            "label": "Official"
+          },
+          {
+            "code": "OFFICIAL-SENSITIVE",
+            "label": "Official sensitive"
+          }
+        ]
+      }
+    },
+    {
       "request": "GET /v1/me/rights",
       "status": 200,
       "body": {

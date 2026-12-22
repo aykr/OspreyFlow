@@ -10,6 +10,7 @@ export type DateTo = string | null;
 export type Where = "everything" | "dataset" | "added";
 export type Page = number;
 export type PageSize = number | null;
+export type Strictness = "case" | "strict" | "balanced" | "none";
 
 /**
  * Today's request (`query`, `limit`), with the results page's fields beside it.
@@ -22,6 +23,7 @@ export interface SearchPageRequest {
   filters?: SearchFilters;
   page?: Page;
   page_size?: PageSize;
+  strictness?: Strictness;
   [k: string]: unknown;
 }
 export interface SearchFilters {

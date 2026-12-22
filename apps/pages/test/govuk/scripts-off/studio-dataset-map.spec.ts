@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { withStudio } from "../studioServer.js";
-import { MAP_PERSON, MAP_TAB_ORDER, PANEL_PERSON, mapTabOrder, openMap, panelWalk, proveTheMap, refuseTheCycle, setTheOrder } from "../studioDatasetMapWalk.js";
+import { MAP_PERSON, MAP_TAB_ORDER_OFF, PANEL_PERSON, mapTabOrder, notMappedWalk, openMap, panelWalk, proveTheMap, refuseTheCycle, setTheOrder } from "../studioDatasetMapWalk.js";
 import { focusHeld, focusThenEnter } from "../focusThenEnter.js";
 
 let assets: Assets;
@@ -25,7 +25,8 @@ test.describe("the dataset map on the GOV.UK tree with scripts switched off", ()
       async (base) => {
         await openMap(page, base);
         await proveTheMap(page);
-        expect(await mapTabOrder(page)).toEqual(MAP_TAB_ORDER.filter((stop) => stop !== "button: Hide" && !["button: −", "button: +", "button: ⤢", "button: ⛶"].includes(stop)));
+        // Hand-off 097: every fold is the server's link with no script, in the same place as the module's button.
+        expect(await mapTabOrder(page)).toEqual(MAP_TAB_ORDER_OFF);
         // One dataset offers no switch (batch 1, slice 14); the map's own GET form is its filter (slice 4).
         // The filter is folded after the map (dfl 001, p59): Enter on its summary opens it, by keyboard.
         await page.locator("#dataset-map-filters > summary").focus();
@@ -57,7 +58,13 @@ test.describe("the dataset map on the GOV.UK tree with scripts switched off", ()
     );
   });
 
-  test("DM49: with scripts off, the panel opens from a box, Test draws its outcome, and Close returns to the box", async ({ page }) => {
+  test("DM94: with scripts off, \"The map in tables\" holds the table and the types not mapped yet, and \"3 not mapped\" opens it at the list", async ({ page }) => {
+    // Hand-off 072 (D-255): the scripts-off page still carries everything. The browser opens a closed details for a fragment inside it
+    // (HTML's "ancestor details revealing algorithm"); no script is needed for the link to land.
+    await withStudio(assets, async (base) => notMappedWalk(page, base), MAP_PERSON);
+  });
+
+  test("DM49: with scripts off, the panel opens from a box, Test draws its outcome, and Clear returns to the box", async ({ page }) => {
     await withStudio(assets, async (base) => panelWalk(page, base), PANEL_PERSON);
   });
 });

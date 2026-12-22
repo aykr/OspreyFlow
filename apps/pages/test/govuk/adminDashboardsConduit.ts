@@ -6,7 +6,8 @@
  * What it serves and refuses, as `services/api/app.py` does, in its order:
  *  - the router first: a path it has not is 404 `{"detail": "Not Found"}`, a method a path does not serve 405, for anyone;
  *  - every route: no bearer, or one it does not know, 401 `{"detail": "Not authenticated"}`;
- *  - `GET /v1/me/rights` and `GET /v1/handling-scheme` take the principal alone; every `/v1/admin/dashboards…` route asks for
+ *  - `GET /v1/me/rights`, `GET /v1/handling-scheme` and `GET /v1/markings` (UX19 M6: the list's markings not retired, at or below
+ *    the reader's own) take the principal alone; every `/v1/admin/dashboards…` route asks for
  *    `manage_dashboards` first (`require_right`): 403 `{"detail": {"error": "right_required", "right": "manage_dashboards"}}`;
  *  - `GET /v1/admin/dashboards` (`list_dashboards_route`): each `DashboardIdentity` with its freshness;
  *  - `GET /v1/admin/dashboards/sign-in` (`dashboards_sign_in_kind_route`): `{"kind": "keycloak" | "entra"}`;
@@ -67,6 +68,11 @@ export interface DashboardsConduitOptions {
   readers: DashboardsReader[];
   dashboards: DashboardWorld[];
   kind?: "keycloak" | "entra";
+  /** `GET /v1/me` answers 503 (5.11: one's own units unreadable). */
+  meFails?: boolean;
+  /** The markings list (ADR-157), in order, retired ones too: `ORDER`, each its own label, by default. `GET /v1/markings` offers
+   * those not retired at or below the reader's own; a registration's clearance on no list or retired is 422, as `given_refusal`. */
+  markings?: { code: string; label: string; retired?: boolean }[];
   /** The identity provider refuses to register or remove. */
   idp_refuses?: boolean;
   /** The reporting mart cannot be reached, at registration or at removal. */
@@ -104,6 +110,8 @@ export function identityOf(d: DashboardWorld, casesRead: string[] | null = null)
 export async function dashboardsConduit(options: DashboardsConduitOptions): Promise<DashboardsConduit> {
   const calls: Call[] = [];
   const world = options.dashboards.map((d) => structuredClone(d));
+  const list = (): { code: string; label: string; retired?: boolean }[] => options.markings ?? ORDER.map((c) => ({ code: c, label: c }));
+  const order = (): string[] => list().map((m) => m.code);
   let made = 0;
   const server: Server = createServer((req, res) => {
     const url = req.url ?? "/";
@@ -127,7 +135,7 @@ export async function dashboardsConduit(options: DashboardsConduitOptions): Prom
     const one = /^\/v1\/admin\/dashboards\/([^/]+)$/.exec(path);
     const pulls = /^\/v1\/admin\/dashboards\/([^/]+)\/cases$/.exec(path);
     const served =
-      path === "/v1/me/rights" || path === "/v1/handling-scheme" || path === "/v1/admin/dashboards/sign-in"
+      path === "/v1/me" || path === "/v1/me/rights" || path === "/v1/handling-scheme" || path === "/v1/markings" || path === "/v1/admin/dashboards/sign-in"
         ? ["GET"]
         : path === "/v1/admin/dashboards"
           ? ["GET", "POST"]
@@ -144,6 +152,19 @@ export async function dashboardsConduit(options: DashboardsConduitOptions): Prom
     if (!reader) return send(401, { detail: "Not authenticated" });
     if (path === "/v1/me/rights") return send(200, { rights: [...reader.rights].sort() });
     if (path === "/v1/handling-scheme") return send(200, { classification: ORDER, handling_codes: [] });
+    if (path === "/v1/markings") {
+      const top = order().indexOf(reader.clearance ?? "SECRET");
+      const offered = top < 0 ? [] : list().slice(0, top + 1).filter((m) => m.retired !== true);
+      return send(200, { markings: offered.map((m) => ({ code: m.code, label: m.label })) });
+    }
+    // `MeResponse`, as the Conduit answers it: the reader's clearance and unit; `org_units` once a person may be in several
+    // (0.7.6 item 5.1), so the fixture sends it only for a reader given `units`. Synthetic.
+    if (path === "/v1/me") {
+      if (options.meFails === true) return send(503, { detail: "unavailable" });
+      const units = reader.units ?? (reader.unit !== undefined ? [reader.unit] : []);
+      return send(200, { id: "person-synthetic", clearance: reader.clearance ?? "SECRET", org_unit: units[0] ?? "", roles: [], receivable_handling_codes: [],
+        ...(reader.units !== undefined ? { org_units: reader.units } : {}) });
+    }
     if (!reader.rights.includes(MANAGE_DASHBOARDS)) return send(403, REFUSAL);
     if (path === "/v1/admin/dashboards/sign-in") return send(200, { kind: options.kind ?? "keycloak" });
     const mine = (d: DashboardWorld): boolean => unitAmong(d.org_unit, reader);
@@ -204,9 +225,12 @@ export async function dashboardsConduit(options: DashboardsConduitOptions): Prom
     if (typeof clearance !== "string" || clearance.length < 1) return send(422, { detail: [{ type: "missing", loc: ["body", "clearance"] }] });
     if (typeof unit !== "string" || unit.length < 1) return send(422, { detail: [{ type: "missing", loc: ["body", "org_unit"] }] });
     if (app !== null && (typeof app !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(app))) return send(422, { detail: [{ type: "string_pattern_mismatch", loc: ["body", "application_id"] }] });
-    if (!ORDER.includes(clearance)) return send(422, { error: "not_allowed", detail: `${clearance} is not a classification of this deployment` });
+    // UX19 M6: `given_refusal` (on no list, or retired), then `above`, by the list's order.
+    const marking = list().find((m) => m.code === clearance);
+    if (marking === undefined) return send(422, { error: "not_allowed", detail: `${clearance} is not a classification of this deployment` });
+    if (marking.retired === true) return send(422, { error: "not_allowed", detail: `${clearance} is retired: it is no longer given to anyone` });
     const own = reader.clearance ?? "SECRET";
-    if (ORDER.indexOf(clearance) > ORDER.indexOf(own)) return send(403, { detail: { error: "dashboard_above_your_clearance", clearance } });
+    if (order().indexOf(clearance) > order().indexOf(own)) return send(403, { detail: { error: "dashboard_above_your_clearance", clearance } });
     // Only one of the reader's own units (`unit_among`), refused before the identity provider is asked.
     if (!unitAmong(unit, reader)) return send(403, { detail: { error: "dashboard_outside_your_unit", org_unit: unit } });
     const entra = options.kind === "entra";

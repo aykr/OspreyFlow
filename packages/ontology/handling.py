@@ -78,6 +78,61 @@ class HandlingScheme(BaseModel):
     action_codes: dict[str, ActionCode]
     sanitisation_codes: dict[str, SanitisationCode]
 
+    def follow(
+        self, order: Sequence[str], retired: Iterable[str] | None = None, single: bool = False
+    ) -> bool:
+        """0.7.6 item UX17 (ADR-157 decision 3): the classification order becomes the managed
+        markings list's, in place, so every holder of this scheme (each store's filter) ranks by
+        it from its next query; and (UX21) the list's retired markings, which no form offers.
+        Whether the order changed."""
+        if retired is not None:
+            self.__dict__["_retired"] = frozenset(retired)
+        # 038 (D-237, D-246; D-219): with markings off the list is the one label, and every stored
+        # classification reads as it, for every check, here and nowhere else.
+        self.__dict__["_single"] = order[0] if single and len(order) == 1 else None
+        wanted = list(order)
+        if wanted == self.classification:
+            return False
+        self.classification[:] = wanted
+        return True
+
+    @property
+    def single(self) -> str | None:
+        """The one label every classification reads as with markings off (`follow(...,
+        single=True)`),
+        else None."""
+        return self.__dict__.get("_single")
+
+    def fold(self, classification: str) -> str:
+        """The classification a check reads. With markings off (`follow(..., single=True)`) every
+        stored classification (PUBLIC, OFFICIAL-SENSITIVE, SECRET, a custom one) is the one label;
+        with markings on, itself."""
+        single: str | None = self.__dict__.get("_single")
+        return single if single is not None and classification else classification
+
+    def rank(self, classification: str) -> int:
+        """Where a classification stands in the order (0 is the lowest), as `fold` reads it; one the
+        scheme does not define is an error, as in `clears`."""
+        classification = self.fold(classification)
+        if classification not in self.classification:
+            raise HandlingSchemeError(
+                f"classification {classification!r} is not defined in scheme {self.name!r}"
+            )
+        return self.classification.index(classification)
+
+    def offers(self, classification: str) -> bool:
+        """UX21 M8 (ADR-157 decision 7): whether a form may newly give `classification`: one of
+        the deployment's markings, and not retired. What already holds a retired marking keeps it
+        (`clears` still ranks by it)."""
+        retired: frozenset[str] = self.__dict__.get("_retired", frozenset())
+        return classification in self.classification and classification not in retired
+
+    def floor(self) -> str:
+        """UX-25 (hand-off 037 (a)): the lowest marking still offered, the first in the list's
+        order that is not retired; the lowest of all when every one is. What a report showing
+        nothing marked reads, and the least any report reads."""
+        return next((c for c in self.classification if self.offers(c)), self.classification[0])
+
     def clears(self, principal_clearance: str, classification: str) -> bool:
         """The classification dominance rule (`01_DOMAIN_MODEL.md` §2.2),
         for a single check rather than `AccessFilter`'s per-query
@@ -93,12 +148,13 @@ class HandlingScheme(BaseModel):
         checked is not in this scheme at all, the same scheme mismatch
         `evaluate_handling` treats as a hard error rather than silently
         denying or allowing."""
+        classification = self.fold(classification)
         if classification not in self.classification:
             raise HandlingSchemeError(
                 f"classification {classification!r} is not defined in scheme {self.name!r}"
             )
         try:
-            principal_rank = self.classification.index(principal_clearance)
+            principal_rank = self.classification.index(self.fold(principal_clearance))
         except ValueError:
             return False
         return self.classification.index(classification) <= principal_rank
@@ -111,11 +167,7 @@ class HandlingScheme(BaseModel):
     def at_or_above(self, classification: str) -> list[str]:
         """Every classification at or above one of the scheme's own. One the scheme does not
         define is an error, as in `clears`."""
-        if classification not in self.classification:
-            raise HandlingSchemeError(
-                f"classification {classification!r} is not defined in scheme {self.name!r}"
-            )
-        return self.classification[self.classification.index(classification) :]
+        return self.classification[self.rank(classification) :]
 
 
 class HandlingDecision(BaseModel):
@@ -139,8 +191,15 @@ def load_handling_scheme(path: str | Path) -> HandlingScheme:
         raise HandlingSchemeError(f"{path}: {exc}") from exc
 
 
+#: The process's one UK scheme (UX17): every caller holds the same object, so the order the
+#: markings list gives it (`HandlingScheme.follow`) reaches every filter in the process.
+_SHARED: dict[str, HandlingScheme] = {}
+
+
 def load_uk_le_scheme() -> HandlingScheme:
-    return load_handling_scheme(_SCHEME_DIR / "uk-le.yaml")
+    if "uk-le" not in _SHARED:
+        _SHARED["uk-le"] = load_handling_scheme(_SCHEME_DIR / "uk-le.yaml")
+    return _SHARED["uk-le"]
 
 
 def load_us_criminal_intelligence_scheme() -> HandlingScheme:
@@ -216,16 +275,13 @@ def merge_handling(existing: Handling, incoming: Handling, scheme: HandlingSchem
     The same order whichever write came first, except the units, which are the first's. A code
     the scheme does not define is refused rather than ranked by guesswork."""
     for h in (existing, incoming):
-        if h.classification not in scheme.classification:
-            raise HandlingSchemeError(
-                f"classification {h.classification!r} is not defined in scheme {scheme.name!r}"
-            )
+        scheme.rank(h.classification)  # an undefined classification is refused here
         _known(scheme.handling_codes, h.handling_code, "handling code", scheme)
         _known(scheme.action_codes, h.action_code, "action code", scheme)
         _known(scheme.sanitisation_codes, h.sanitisation_code, "sanitisation code", scheme)
 
-    classification = max(
-        (existing.classification, incoming.classification), key=scheme.classification.index
+    classification = scheme.fold(
+        max((existing.classification, incoming.classification), key=scheme.rank)
     )
     handling_code = max(
         (existing.handling_code, incoming.handling_code),
@@ -271,10 +327,7 @@ def without_legal_basis(handling: Handling) -> Handling:
 
 def evaluate_handling(handling: Handling, scheme: HandlingScheme) -> HandlingDecision:
     """Evaluate one node/edge's `Handling` block against the active scheme."""
-    if handling.classification not in scheme.classification:
-        raise HandlingSchemeError(
-            f"classification {handling.classification!r} is not defined in scheme {scheme.name!r}"
-        )
+    scheme.rank(handling.classification)  # an undefined classification is refused here
     handling_code = scheme.handling_codes.get(handling.handling_code)
     if handling_code is None:
         raise HandlingSchemeError(
@@ -327,9 +380,11 @@ def principal_may_view(handling: Handling, principal: Principal, scheme: Handlin
         )
     if code.dissemination != "restricted":
         return True
-    return handling.handling_code in principal.receivable_handling_codes and principal.org_unit in (
-        handling.owning_unit,
-        handling.originator,
+    # R92 (ADR-145 Amendment 26): in any of the reader's units, by the one helper.
+    from schemas.units import unit_among
+
+    return handling.handling_code in principal.receivable_handling_codes and (
+        unit_among(handling.owning_unit, principal) or unit_among(handling.originator, principal)
     )
 
 
@@ -419,7 +474,10 @@ def withhold_sources[Element: (Node, Edge)](
         element = _cited_documents_as_known(element, readable_documents or frozenset())
     if sources_within_case(element.datasets, principal):
         return element
-    provenance = element.provenance.model_copy(update={"sources": [], "sources_withheld": True})
+    # D-213: the marking the source row stated is the source's own words, withheld with its sources.
+    provenance = element.provenance.model_copy(
+        update={"sources": [], "sources_withheld": True, "marking_stated": None}
+    )
     return element.model_copy(
         update={"provenance": provenance, "handling": without_legal_basis(element.handling)}
     )

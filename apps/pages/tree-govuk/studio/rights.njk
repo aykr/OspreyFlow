@@ -2,7 +2,9 @@
     (`server/views/studioWords.ts`): null when the person holds the rights, or when their rights could not be read (the action is
     then offered and the Conduit decides). Otherwise the button is a real disabled control, and the reason is hint text beside it,
     tied to it by `aria-describedby`. These are words, not access control: the route refuses all the same (rule 3). -#}
-{% macro gated(label, why, id, name = "", value = "") %}
+{#- D-229 (hand-off 053): a reason that is a missing right (`why.noRight`) leaves the action out: nothing is drawn. A reason from the
+    data's state keeps the button drawn, disabled, with its reason. -#}
+{% macro gated(label, why, id, name = "", value = "") %}{% if not (why and why.noRight) %}
 <button type="submit" class="govuk-button"{% if name %} name="{{ name }}" value="{{ value }}"{% endif %}{% if why %} disabled aria-describedby="why-{{ id }}"{% endif %}>{{ label }}</button>
 {% if why %}<p id="why-{{ id }}" class="govuk-hint" data-why-not>{{ why }}</p>{% endif %}
-{% endmacro %}
+{% endif %}{% endmacro %}

@@ -359,12 +359,15 @@ function listProblems(html: string, sent: Case[], hidden: string[]): string[] {
     const row = table.rows[i];
     if (!row) return;
     if (row.head !== nameSaid(c)) found.push(`row ${i} is ${JSON.stringify(row.head)}, not ${JSON.stringify(nameSaid(c))}`);
-    // A case's name opens its graph (R54); its own page is the About this case link in the row's last cell (B8O1).
+    // A case's name opens its graph (R54); its own page is the About this case link beside the name (B8O1; 0.7.6 item 7.1, D-195).
     if (row.href !== graphOf(c.id)) found.push(`row ${i}'s link is ${JSON.stringify(row.href)}, not ${graphOf(c.id)}`);
     const closed = row.cells[0]?.includes(CASES_WORDS.closed) ?? false;
     if (closed !== hidden.includes(c.id)) found.push(`row ${i} ${closed ? "says" : "does not say"} its tab is closed`);
-    const want = [c.datasets.length > 0 ? c.datasets.map((d) => d.name).join(" ") : CASES_WORDS.noDatasets, c.authorName ?? (LEVELS[c.id] === "author" ? CASES_WORDS.authorYou : CASES_WORDS.authorOther), levelName(LEVELS[c.id] as string), domainsSaid(c), utcStampOf(c.created_at), `${CASES_WORDS.aboutLink} for ${nameSaid(c)}`]; // the hidden words, " for" and the name (the R54 review's W4)
+    // 0.7.6 item 7.1 (D-195): v9's three columns, Case, Reads dataset and Author; Your level, Domains and Made are left out (CENSUS).
+    const want = [c.datasets.length > 0 ? c.datasets.map((d) => d.name).join(" ") : CASES_WORDS.noDatasets, c.authorName ?? (LEVELS[c.id] === "author" ? CASES_WORDS.authorYou : CASES_WORDS.authorOther)];
     if (JSON.stringify(row.cells.slice(1)) !== JSON.stringify(want)) found.push(`row ${i}'s cells are ${JSON.stringify(row.cells.slice(1))}, not ${JSON.stringify(want)}`);
+    // About this case beside the name, with the hidden words, " for" and the name (the R54 review's W4).
+    if (!(row.cells[0] ?? "").includes(`${CASES_WORDS.aboutLink} for ${nameSaid(c)}`)) found.push(`row ${i} has no About this case beside its name`);
   });
   return found;
 }
@@ -650,11 +653,24 @@ describe("the cases page on the GOV.UK tree (scenario CS)", () => {
     }
   });
 
+  it("CS-051 (hand-off 051; v9's Your cases): the intro is v9's, naming the reader's unit by its display name, on the full width; unread, the reader's unit", async () => {
+    const named = await world({ unit_names: { [UNIT]: "Intelligence unit, North" } });
+    const html = (await getAs(named, PATH)).text;
+    const lede = /<div class="app-no-measure"><p>([\s\S]*?)<\/p><\/div>/.exec(html)?.[1] ?? "";
+    expect(lede.replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim()).toBe("Every case on Intelligence unit, North's datasets. Every analyst in the unit can work them. How this works");
+    // A unit with no display name is "your unit": the list never shows a unit's key (CS1).
+    const unnamed = await world();
+    expect((await getAs(unnamed, PATH)).text).toContain("Every case on your unit&#39;s datasets.");
+    const unread = await world({ me_answer: { status: 500, body: { detail: "boom" } } });
+    expect((await getAs(unread, PATH)).text).toContain("Every case on your unit&#39;s datasets.");
+  });
+
   it("CS8: the Conduit is asked as the person, the case exactly once per render, nothing of the browser's, no write, nothing unsigned", async () => {
     const w = await world();
     await getAs(w, PATH).set("Origin", "http://example.invalid").set("Referer", "http://example.invalid/x");
     // The list, then the rights that say whether New case is offered (slice GR1b), then the frame's rights read (slice HM2).
-    expect(calls(w.conduit)).toEqual(["GET /v1/investigations", "GET /v1/me/rights", ...FRAME_READS]);
+    // Hand-off 051: the reader's unit for the intro, by its display name (D-208), after the rights.
+    expect(calls(w.conduit)).toEqual(["GET /v1/investigations?page=1", "GET /v1/me/rights", "GET /v1/me", `GET /v1/units/display-names?unit=${UNIT}`, ...FRAME_READS]);
     w.conduit.calls.splice(0);
     await getAs(w, pageOf("c-harbour")).set("Origin", "http://example.invalid");
     expect(callProblems(calls(w.conduit), caseCalls("c-harbour"))).toEqual([]);
@@ -792,7 +808,7 @@ describe("the cases page on the GOV.UK tree (scenario CS)", () => {
     expect(structureProblems((one.text))).toEqual([]);
     const hrefs = (html: string): (string | undefined)[] => focusable(html).map((s) => s.href ?? s.text);
     // Each case's name, its graph, then its About this case (R54).
-    expect(hrefs(list.text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", "/cases?show=author", ...MINE.flatMap((id) => [graphOf(id), pageOf(id)]), "/", ...FOOTER_HREFS]);
+    expect(hrefs(list.text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", "/how-this-works#analyst", "/cases?show=author", ...MINE.flatMap((id) => [graphOf(id), pageOf(id)]), "/", ...FOOTER_HREFS]);
     expect(hrefs((one.text))).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", ...CONTENTS, "/cases?case=c-harbour&settings=1", ...partHrefs("c-harbour", PAGES), "/cases?case=c-harbour&brief=1", PATH, "/", ...FOOTER_HREFS]);
     expect(focusable((one.text)).map((s) => s.text).slice(4 + GLASS_PLACE_HREFS.length)).toEqual([...CASES_WORDS.contents.map((c) => c.text), CASES_WORDS.settings, ...partTexts("c-harbour", PAGES), CASES_WORDS.changeBrief, CASES_WORDS.toCases, CASES_WORDS.back, ...FOOTER_TEXTS]);
     expect(headings(mainOf((one.text))).map((h) => h.level)).toEqual([1, 2, 2, 2, ...Array<number>(partGroups("c-harbour", PAGES)).fill(3), 2, 3, 3, 2]);
@@ -1169,8 +1185,9 @@ describe("the history part of a case's page (scenario CS, slice GR1e)", () => {
     expect(calls(w.conduit).filter((c) => c.endsWith("/history"))).toEqual(["GET /v1/investigations/c-harbour/history"]);
     w.conduit.calls.splice(0);
     await getAs(w, PATH);
-    // The list, then the rights that say whether New case is offered (slice GR1b), then the frame's (slice HM2): no history.
-    expect(calls(w.conduit)).toEqual(["GET /v1/investigations", "GET /v1/me/rights", ...FRAME_READS]);
+    // The list, then the rights that say whether New case is offered (slice GR1b), the reader's unit and its name (hand-off 051),
+    // then the frame's (slice HM2): no history.
+    expect(calls(w.conduit)).toEqual(["GET /v1/investigations?page=1", "GET /v1/me/rights", "GET /v1/me", `GET /v1/units/display-names?unit=${UNIT}`, ...FRAME_READS]);
   });
 
   it("CS23: a history that is not a list, or a step missing or misshaping any field, is the case's could-not-be-read page, never a default", async () => {
@@ -1375,7 +1392,8 @@ describe("Your cases' two tabs (0.7.5 group 2; the prototype's Your cases)", () 
   it("CT5: the tab does not widen the list: the second tab asks the Conduit for the same list, so a case it does not send never appears (rule 4)", async () => {
     const w = await world();
     await getAs(w, "/cases?show=author");
-    expect(calls(w.conduit).filter((c) => c.includes("/v1/investigations")).every((c) => c === "GET /v1/investigations")).toBe(true);
+    // D-202: the tab is the route's own filter of the reader's own list (`level=author`), counted in the store's query: never wider.
+    expect(calls(w.conduit).filter((c) => c.includes("/v1/investigations")).every((c) => c === "GET /v1/investigations?level=author&page=1")).toBe(true);
     const res = await getAs(w, "/cases?show=author");
     expect(res.text).not.toContain("Elsewhere case");
     expect(res.text).not.toContain("Unshared case");
@@ -1383,12 +1401,16 @@ describe("Your cases' two tabs (0.7.5 group 2; the prototype's Your cases)", () 
 });
 
 describe("Your cases' tabs: where the grouping lives (0.7.5 group 2)", () => {
-  it("CT6: the tab's grouping is in server/views/casesTabs.ts alone: the page's own sources hold no filter, and that file does (so the check is red where it should be)", () => {
+  it("CT6: no page source chooses among rows, casesTabs.ts included since D-202 (the route's `level=author` is the tab), and the check is red for a filter planted there", () => {
     const sources = sourcesOfThePage();
     expect(sources.map((s) => s.name)).not.toContain("server/views/casesTabs.ts");
     expect(choosingProblems(sources)).toEqual([]);
     const tabs = readFileSync(new URL("../../server/views/casesTabs.ts", import.meta.url), "utf8");
-    expect(choosingProblems([{ name: "server/views/casesTabs.ts", text: tabs }])).not.toEqual([]);
+    expect(choosingProblems([{ name: "server/views/casesTabs.ts", text: tabs }])).toEqual([]);
+    // The shape the file held before D-202: the page picking the Author's rows itself.
+    const planted = tabs.replace("  return {\n    view,", "  const authored = view.rows.filter((row) => row.isAuthor);\n  return {\n    view: mine ? { kind: \"table\", rows: authored } : view,");
+    expect(planted).not.toBe(tabs);
+    expect(choosingProblems([{ name: "server/views/casesTabs.ts", text: planted }])).not.toEqual([]);
   });
 });
 
@@ -1401,7 +1423,7 @@ describe("Across your cases, the search's second tab (0.7.5 group 2)", () => {
     const res = await getAs(w, "/cases?q=watch");
     expect(res.status).toBe(200);
     expect(res.text).toContain('<a href="/cases/search?case=c-harbour&amp;q=watch">In this case</a>');
-    expect(res.text).toMatch(/<strong aria-current="page">Across your cases<\/strong>/);
+    expect(res.text).toMatch(/<strong aria-current="page">Everything you can open<\/strong>/);
   });
 });
 
@@ -1421,5 +1443,25 @@ describe("The Author's display name (0.7.5 group 2, the owner's decision 1 of 13
     const res = await getAs(w, "/cases");
     expect(res.status).toBe(502);
     expect(mainText(res.text)).not.toContain("Wharf watch");
+  });
+});
+
+describe("the search outside a case finds the help too (adviser 048 item 1; S.7's help index)", () => {
+  it("CH1: the case list searched for words a guide holds draws S.7's Help guides block; unsearched, or for words no guide holds, it draws none", async () => {
+    const w = await world();
+    const searched = await getAs(w, "/cases?q=probable%20match");
+    expect(searched.status).toBe(200);
+    expect(searched.text).toMatch(/<h2 id="help-guides-heading">Help guides \(\d+\)<\/h2>/);
+    expect(searched.text).toContain("How probable matches work");
+    const bare = await getAs(w, "/cases");
+    expect(bare.text).not.toContain("help-guides-heading");
+    const none = await getAs(w, "/cases?q=zzqx");
+    expect(none.text).not.toContain("help-guides-heading");
+  });
+
+  it("CH2: outside a case the frame's search says it searches your cases or the help, as v9's placeholder does", async () => {
+    const w = await world();
+    const page = await getAs(w, "/cases");
+    expect(page.text).toContain('placeholder="Search your cases or the help"');
   });
 });

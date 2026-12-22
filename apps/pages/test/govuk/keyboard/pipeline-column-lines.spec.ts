@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { buildPackedAssets, viaProxy } from "../helpServer.js";
+import { editorSays } from "../pipelineCanvasWalk.js";
 import type { Assets } from "../helpServer.js";
 import { DATASET, PIPELINE_ID, STEPS, TEMPLATE, edge, editor, seedPreview, startEditorService, supplierOrders } from "../../support/pipelineEditorConduit.js";
 
@@ -85,7 +86,7 @@ test("CL1: a column's line into a Derive carries from_column, and the Derive the
     const body = new URLSearchParams(posted[0]);
     expect(body.get("from_column")).toBe("order_id");
     expect(body.has("to_item"), "a line into a step names no item").toBe(false);
-    await expect(page.getByText("Order total now reads Orders, column order_id.")).toBeVisible();
+    await expect(await editorSays(page)).toHaveText(/Order total now reads Orders, column order_id\./);
   } finally {
     await s.stop();
   }
@@ -101,7 +102,7 @@ test("CL2: a column's line into an item carries from_column and to_item, and the
     const body = new URLSearchParams(posted[0]);
     expect(body.get("from_column")).toBe("order_id");
     expect(body.get("to_item")).toBe("org");
-    await expect(page.getByText("org now matches on company_number, from the column order_id.")).toBeVisible();
+    await expect(await editorSays(page)).toHaveText(/org now matches on company_number, from the column order_id\./);
   } finally {
     await s.stop();
   }

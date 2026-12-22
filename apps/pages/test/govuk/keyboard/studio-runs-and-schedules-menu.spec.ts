@@ -18,10 +18,10 @@ test.beforeEach(async ({ context }) => {
 });
 
 test.describe("Runs and schedules, the new leaves, by keyboard", () => {
-  test("SK-S2a: Releases says no list is kept and its link reaches Publish and export by keyboard", async ({ page }) => {
+  test("SK-S2a: Releases with none made says so, and its link reaches Publish and export by keyboard", async ({ page }) => {
     await withStudio(assets, async (base) => {
       await openStudio(page, base, `/studio/releases?dataset=${DATASET}`);
-      await expect(page.getByText(/list of the releases made from this dataset is not kept yet/)).toBeVisible();
+      await expect(page.getByText(/No release has been exported from this dataset or brought into it yet/)).toBeVisible();
       await tabTo(page, page.getByRole("link", { name: "Publish and export", exact: true }).last());
       await page.keyboard.press("Enter");
       await page.waitForURL(`${base}/studio/publish-export?dataset=${DATASET}`);

@@ -293,7 +293,7 @@ describe("the words offer only the views the route takes, and the page refuses t
     const cookie = cookieFrom(await request(app).get("/session/sign-in"));
     const page = await request(app).get(`/reports/canvas?case=${CASE}&report=r-calls&edit=1`).set("Cookie", cookie);
     // The Add a block form's own radios (a block's Change form draws its own, per block).
-    const adding = new JSDOM(page.text).window.document.querySelector('input[name="kind"]')?.closest("form");
+    const adding = new JSDOM(page.text).window.document.querySelector('#kind')?.closest("form");
     const radios = adding?.querySelectorAll('input[name="view"][value="map"]') ?? [];
     expect(radios).toHaveLength(1);
     expect(radios[0]?.closest(".govuk-radios__item")?.textContent).toContain("Kinds of event only");
@@ -301,6 +301,7 @@ describe("the words offer only the views the route takes, and the page refuses t
     const before = conduit.calls.length;
     const posted = await request(app).post(`/reports/canvas?case=${CASE}&report=r-calls`).set("Cookie", cookie).type("form").send({ action: "add", source: "item", kind: "Person", view: "map", _csrf: csrf });
     expect(posted.text).toContain("Choose a view a kind of item can take");
-    expect(conduit.calls.slice(before).filter((c) => c.method !== "GET")).toEqual([]);
+    // No write: the page's re-drawn palette reads its counts (`POST /v1/analytics/histogram`, a read; hand-off 090), nothing else.
+    expect(conduit.calls.slice(before).filter((c) => c.method !== "GET" && c.url !== "/v1/analytics/histogram")).toEqual([]);
   });
 });

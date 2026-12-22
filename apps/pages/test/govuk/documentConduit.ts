@@ -29,15 +29,20 @@
  *  - `NoLoadingInACompositeCase`: a case reading a composite 409 `composite_read_only`, one reading a drawn dataset 409 `drawn_not_loaded`;
  *  - the query (`name`, `classification`, `legal_basis`, each `min_length=1`): 422 with FastAPI's `detail` list;
  *  - in the handler: a declared length over the Conduit's own limit 413; a bad name 400 and a type not allowed 415 (`validate_upload_name`,
- *    each `{"detail": "<sentence>"}` with no `error`); a marking of the scheme above the deployment's highest 422
- *    `above_the_deployments_highest_marking`, before the body; a stream past the limit 413;
+ *    each `{"detail": "<sentence>"}` with no `error`); then the marking, before the body (UX18 M5, ADR-157 decision 7: the route's
+ *    `refuse_unless_offered`, the ceiling, `refuse_above_the_clearance`, each `{"error", "detail"}`): a code not on the managed list 422
+ *    `not_a_marking` (a label sent in place of its code among them), a retired one 422 `marking_retired`, one above the deployment's
+ *    highest 422 `above_the_deployments_highest_marking`, one above the reader's clearance 409 `above_your_clearance`; then a stream
+ *    past the limit 413;
  *  - the service: a kind the reader cannot show 422 `upload_refused`, a marking the uploader could not read themselves 422
  *    `upload_refused` (an unknown marking among them); then a canned answer if the test gives one (a 503 `not_writable`, a 409 at the cap);
  *  - kept: `DocumentUploadResult`, `{"document_id", "delta"}`, and the new Document joins the case, readable by the reader route.
  * The refusals before the body are answered at once and the rest of the body is read and dropped, as the real server does; every upload is
  * recorded with its query, its headers, its byte count and whether it arrived whole (`uploads`), and its bytes are never kept past 4 MB.
- * The add form's reads: `GET /v1/me/rights`, `GET /v1/me` (the reader's clearance, by name), `GET /v1/handling-scheme` (the scheme, lowest
- * first) and `GET /v1/investigations` (the cases the reader holds a level on, with it).
+ * The add form's reads: `GET /v1/me/rights`, `GET /v1/investigations` (the cases the reader holds a level on, with it) and `GET /v1/markings`
+ * (UX18 M5: `markings_route`, any signed-in person, GET alone): `{"markings": [{"code", "label"}]}`, the managed list's markings that
+ * are not retired, at or below the reader's clearance by the list's order, lowest first; none for a clearance on no list. `GET /v1/me`
+ * and `GET /v1/handling-scheme` are still answered, for the other pages that read them.
  *
  * **Marking words as an entity** (slice GG3f1). `POST /v1/investigations/{id}/documents/{document}/designations`
  * (`designate_in_document_route`), refusing in the real route's order: the router (POST alone, 405); the bearer (401); the right
@@ -192,8 +197,10 @@ export interface DocumentConduitOptions {
   /** The documents list's own answer in place of the list, or none at all (0.7.5 group 4). */
   list_answer?: Canned;
   list_no_answer?: boolean;
-  /** The deployment's scheme, lowest first; absent, `SCHEME`. */
+  /** The deployment's scheme, lowest first; absent, the codes of `markings`. */
   scheme?: string[];
+  /** The managed list, lowest first (UX18 M5); absent, `MARKINGS`, or `scheme` each labelled as its code where a scheme is given. */
+  markings?: FxMarking[];
   /** The deployment's highest marking; absent, `CEILING`. */
   ceiling?: string;
   /** The Conduit's own upload limit (`max_upload_bytes()`); absent, 512 MiB. */
@@ -207,7 +214,7 @@ export interface DocumentConduitOptions {
   /** The designations route's answer once its right, gate and body passed (slice GG3f1), in place of its own check. */
   designate_answer?: Canned;
   /** Answers each of the add form's reads with this, in place of its own. */
-  reads_answer?: Partial<Record<"rights" | "me" | "scheme" | "list", Canned>>;
+  reads_answer?: Partial<Record<"rights" | "me" | "scheme" | "list" | "markings", Canned>>;
 }
 
 /** A finding of a document (slice GG3f2): its words, its type, its state, and the marking a reader must clear to see it. */
@@ -258,8 +265,23 @@ export interface DocumentConduit {
   stop(): Promise<void>;
 }
 
-/** A synthetic scheme, lowest first, and its highest marking held. */
-export const SCHEME = ["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET", "TOP SECRET"];
+/** A marking of the managed list (ADR-157): its code, what is stored and sent; its label, what people see; whether it is retired. */
+export interface FxMarking {
+  code: string;
+  label: string;
+  retired?: boolean;
+}
+
+/** The synthetic managed list, lowest first: each label not its code, so a page that shows a code or sends a label is seen. */
+export const MARKINGS: readonly FxMarking[] = [
+  { code: "OFFICIAL", label: "Official" },
+  { code: "OFFICIAL-SENSITIVE", label: "Official sensitive" },
+  { code: "SECRET", label: "Secret" },
+  { code: "TOP SECRET", label: "Top secret" },
+];
+
+/** A synthetic scheme, lowest first (the list's codes, in order), and its highest marking held. */
+export const SCHEME = MARKINGS.map((m) => m.code);
 export const CEILING = "SECRET";
 export const EXTRACT_REFUSAL = { detail: { error: "right_required", right: "extract_files" } };
 export const LEVEL_TOO_LOW = "this needs the editor level on the case";
@@ -330,7 +352,8 @@ export async function documentConduit(options: DocumentConduitOptions): Promise<
   /** The spans this conduit's markings drew, by document: kept here, so a document shared between fixtures is never changed. */
   const drawn = new Map<string, Span[]>();
   let marked = 0;
-  const scheme = options.scheme ?? SCHEME;
+  const list: readonly FxMarking[] = options.markings ?? (options.scheme ? options.scheme.map((code) => ({ code, label: code })) : MARKINGS);
+  const scheme = options.scheme ?? list.map((m) => m.code);
   const ceiling = options.ceiling ?? CEILING;
   const limit = options.max_upload_bytes ?? 512 * 1024 * 1024;
   const server: Server = createServer((req, res) => {
@@ -356,6 +379,11 @@ export async function documentConduit(options: DocumentConduitOptions): Promise<
     return reader;
   };
   const clearanceOf = (reader: Reader): string => reader.clearance_name ?? scheme[reader.clearance] ?? "";
+  /** `MarkingsView.choices_for`: the list's markings not retired, at or below the clearance by the list's order; none for one on no list. */
+  const choicesFor = (reader: Reader): { code: string; label: string }[] => {
+    const top = list.findIndex((m) => m.code === clearanceOf(reader));
+    return top < 0 ? [] : list.slice(0, top + 1).filter((m) => m.retired !== true).map((m) => ({ code: m.code, label: m.label }));
+  };
 
   /** `POST /v1/investigations/{id}/documents`, in the route's order (the module's comment). */
   const upload = (req: IncomingMessage, res: ServerResponse, url: string): void => {
@@ -404,8 +432,16 @@ export async function documentConduit(options: DocumentConduitOptions): Promise<
     const extension = name.includes(".") ? (name.split(".").pop() ?? "").toLowerCase() : "";
     if (!(extension in UPLOAD_TYPES)) return refuse(415, { detail: TYPE_WORDS });
     const classification = query.get("classification") as string;
+    // UX18 M5: `refuse_unless_offered`, the deployment's ceiling, then `refuse_above_the_clearance`, all before the body.
+    const listed = list.find((m) => m.code === classification);
+    if (listed === undefined) return refuse(422, { error: "not_a_marking", detail: `${classification} is not one of this deployment's markings: choose one from the list` });
+    if (listed.retired === true) return refuse(422, { error: "marking_retired", detail: `${classification} is retired: no new document is given it. Choose another marking` });
     if (scheme.includes(classification) && scheme.indexOf(classification) > scheme.indexOf(ceiling)) {
       return refuse(422, { error: "above_the_deployments_highest_marking", detail: CEILING_WORDS, problems: [CEILING_WORDS] });
+    }
+    const clearanceRank = list.findIndex((m) => m.code === clearanceOf(reader));
+    if (clearanceRank < 0 || list.indexOf(listed) > clearanceRank) {
+      return refuse(409, { error: "above_your_clearance", detail: `${classification} is above your own clearance, ${clearanceOf(reader)}` });
     }
     // The body, then: a stream past the limit, the service's refusals, a canned answer, or the Document kept.
     const after = (): void => {
@@ -438,7 +474,7 @@ export async function documentConduit(options: DocumentConduitOptions): Promise<
     };
     const path = url.split("?")[0] ?? "";
     const method = req.method ?? "";
-    const reads: Record<string, "rights" | "me" | "scheme" | "list"> = { "/v1/me/rights": "rights", "/v1/me": "me", "/v1/handling-scheme": "scheme", "/v1/investigations": "list" };
+    const reads: Record<string, "rights" | "me" | "scheme" | "list" | "markings"> = { "/v1/me/rights": "rights", "/v1/me": "me", "/v1/handling-scheme": "scheme", "/v1/investigations": "list", "/v1/markings": "markings" };
     const read = reads[path];
     if (read !== undefined) {
       if (method !== "GET") return send(405, { detail: "Method Not Allowed" });
@@ -449,6 +485,7 @@ export async function documentConduit(options: DocumentConduitOptions): Promise<
       if (read === "rights") return send(200, { rights: [...reader.rights].sort() });
       if (read === "me") return send(200, { id: reader.id ?? "acct-reader", clearance: clearanceOf(reader), org_unit: reader.unit, roles: [], receivable_handling_codes: [] });
       if (read === "scheme") return send(200, { name: "synthetic", classification: scheme, handling_codes: {}, action_codes: {}, sanitisation_codes: {} });
+      if (read === "markings") return send(200, { markings: choicesFor(reader) });
       return send(
         200,
         options.cases
@@ -659,6 +696,8 @@ export async function documentConduit(options: DocumentConduitOptions): Promise<
       return json(res, refused.status, refused.body);
     }
     const marking = given["marking"] as string;
+    // `check_chosen` first (UX21 M8): a marking the list has retired, newly chosen.
+    if (list.some((m) => m.code === marking && m.retired === true)) return json(res, 422, { error: "marking_retired", detail: marking + " is retired: no new item is given it. Choose another marking" });
     if (!scheme.includes(marking)) return json(res, 422, { error: "not_a_marking", detail: marking + " is not a marking of this deployment" });
     if (scheme.indexOf(marking) > scheme.indexOf(options.case_ceiling ?? ceiling)) return json(res, 409, { error: "above_the_ceiling", detail: marking + " is above this case's ceiling" });
     if (scheme.indexOf(marking) > reader.clearance) return json(res, 409, { error: "above_your_clearance", detail: marking + " is above your own clearance, " + clearanceOf(reader) });

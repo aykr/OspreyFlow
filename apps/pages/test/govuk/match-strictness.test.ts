@@ -80,7 +80,9 @@ async function world(options: { reader?: string; stored?: number | null; resolut
   return { app, conduit, fixture, cookie, csrf: csrfFromPage(home.text) };
 }
 
-const getAs = (e: Env, path = PATH) => request(e.app).get(path).set("Cookie", e.cookie);
+// UX09a (v9): the section is under the graph, hidden as the page opens; it is read with the sections shown.
+const SHOWN = `${PATH}&below=shown`;
+const getAs = (e: Env, path = SHOWN) => request(e.app).get(path).set("Cookie", e.cookie);
 const postAs = (e: Env, pairs: [string, string][], options: { token?: string | false; path?: string } = {}) => {
   const all: [string, string][] = options.token === false ? pairs : [["_csrf", options.token ?? e.csrf], ...pairs];
   return request(e.app).post(options.path ?? PATH).set("Cookie", e.cookie).type("form").send(new URLSearchParams(all).toString());
@@ -177,7 +179,8 @@ describe("the Match strictness section the server draws", () => {
     const e = await world({ stored: 0.99 });
     const posted = await postAs(e, [["strictness", "balanced"]]);
     expect(posted.status).toBe(303);
-    expect(posted.headers["location"]).toBe(PATH);
+    // UX09a: back to the section, shown, where the change is read; the banner above says it.
+    expect(posted.headers["location"]).toBe(SHOWN + "#match-strictness");
     expect(puts(e).map((c) => c.body)).toEqual([{ threshold: 0.95 }]);
     const answer = W.answers.put["analyst|0.99|0.95"] as { merged: number; split: number; affected: number };
     const banner = MATCH_WORDS.changed({ label: "Balanced", ...answer });

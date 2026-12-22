@@ -11,10 +11,12 @@
     - `how`: the link to the part of "How this works" that says what the place is for, before the guide's, on the same line.
     - `guide`: the link to the place's guide, last.
     - `columns: "thirds"`: the tiles in a grid of thirds (Home's places, the owner's ask): two tiles are two thirds, never stretched.
+    - `columns: "quarters"` (UX foundations 3.2.0): four to a row, as the frozen v9 prototype draws Home's cards (adviser 045 item 3); two
+      tiles are two quarters, never stretched; two to a row below 64em, one on a phone.
     `data-part` names each part for the page's own tests; it carries no style. -#}
 {% macro tiles(p) -%}
 {% set level = p.headingLevel or 2 %}
-<ul class="govuk-list app-tiles{% if p.columns == "thirds" %} app-tiles--thirds{% endif %}">
+<ul class="govuk-list app-tiles{% if p.columns == "thirds" %} app-tiles--thirds{% elif p.columns == "quarters" %} app-tiles--quarters app-tiles--n{{ p.items.length }}{% endif %}">
 {% for t in p.items %}<li class="app-tile"><section aria-labelledby="tile-{{ loop.index }}">
 <h{{ level }} class="govuk-heading-m" id="tile-{{ loop.index }}">{% if t.href %}<a class="govuk-link" href="{{ t.href }}">{{ t.title }}</a>{% else %}{{ t.title }}{% endif %}{% if t.label %} <strong class="govuk-tag govuk-tag--grey app-tile__label" data-part="label">{{ t.label }}</strong>{% endif %}</h{{ level }}>
 {% if t.lead %}<p class="govuk-body govuk-!-font-weight-bold" data-part="lead">{{ t.lead }}</p>{% endif %}
@@ -24,8 +26,8 @@
 {% if t.figure %}<p class="govuk-body app-tile__figure-line"><span class="app-tile__figure" data-part="figure" aria-hidden="true">{{ t.figure.value }}</span><span data-part="line"><span class="govuk-visually-hidden">{{ t.figure.value }} </span>{{ t.figure.words }}</span></p>
 {% endif %}{% for l in t.lines %}<p class="govuk-body" data-part="line">{% if l.tick %}<span class="app-tile__tick" aria-hidden="true">✓</span> {% endif %}{% if l.strong %}<strong>{{ l.strong }}</strong> {% endif %}{{ l.text }}{% if l.link %}<a class="govuk-link" href="{{ l.link.href }}">{{ l.link.text }}</a>{% endif %}</p>
 {% endfor %}</div>
-{% endif %}{% if t.how %}<p class="govuk-body-s" data-part="how"><a class="govuk-link" href="{{ t.how.href }}">{{ t.how.text }}</a></p>
-{% endif %}{% if t.guide %}<p class="govuk-body-s" data-part="guide"><a class="govuk-link" href="{{ t.guide.href }}">{{ t.guide.text }}</a></p>
+{% endif %}{% if t.how %}<p class="govuk-body-s app-tile__pin" data-part="how"><a class="govuk-link" href="{{ t.how.href }}">{{ t.how.text }}</a></p>
+{% endif %}{% if t.guide %}<p class="govuk-body-s{% if not t.how %} app-tile__pin{% endif %}" data-part="guide"><a class="govuk-link" href="{{ t.guide.href }}">{{ t.guide.text }}</a></p>
 {% endif %}</section></li>
 {% endfor %}</ul>
 {%- endmacro %}

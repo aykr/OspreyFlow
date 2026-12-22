@@ -6,6 +6,7 @@
     `server/views/modelProposalsWords.ts`'s. -#}
 {% extends "studio/frame.njk" %}
 {% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/emptyState.njk" import emptyState %}
 {% block place %}
 {% if pv.banner %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="proposals-banner-title">
 <div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="proposals-banner-title">{{ pw.bannerTitle }}</h2></div>
@@ -17,13 +18,12 @@
 {% elif pv.kind == "unreadable" %}
 <div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ pv.problem }}</p></div></div>
 {% elif pv.kind == "list" %}
-<section aria-labelledby="proposals-caption">
+<section class="studio-proposals"{% if not pv.empty %} aria-labelledby="proposals-caption"{% endif %}>
 <p class="govuk-body">{{ pv.intro }}</p>
 {% if pv.problem %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><ul class="govuk-list govuk-error-summary__list"><li>{% if pv.problemHref %}<a href="{{ pv.problemHref }}">{{ pv.problem }}</a>{% else %}{{ pv.problem }}{% endif %}</li></ul></div></div>
 {% endif %}
-{% if pv.empty %}<p class="govuk-body">{{ pw.noProposals }}</p>
-{% endif %}
-{% call listTableFrame() %}<table class="govuk-table">
+{% if pv.empty %}{{ emptyState({ text: pw.noProposals }) }}
+{% else %}{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--m" id="proposals-caption">{{ pw.proposalsCaption }}</caption>
 <thead class="govuk-table__head"><tr class="govuk-table__row">
 <th scope="col" class="govuk-table__header">{{ pw.columns.proposal }}</th>
@@ -34,7 +34,7 @@
 <tbody class="govuk-table__body">
 {% for card in pv.cards %}{% if not card.anchor %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ card.title }}</th><td class="govuk-table__cell" colspan="3">{% for line in card.lines %}{{ line }} {% endfor %}</td></tr>
 {% else %}<tr class="govuk-table__row" id="{{ card.anchor }}">
-<th scope="row" class="govuk-table__header">{{ card.title }}{% if card.name %} <span class="govuk-caption-m">{{ card.name }}</span>{% endif %}{% if card.status %}<br><strong class="govuk-tag {{ card.status.tag }}">{{ card.status.words }}</strong>{% endif %}{% if card.lines[0] %}<br><span class="govuk-body-s">{{ card.lines[0] }}</span>{% endif %}</th>
+<th scope="row" class="govuk-table__header">{{ card.title }}{% if card.name %} <span class="govuk-caption-m">{{ card.name }}</span>{% endif %}{% if card.status %}<br><strong class="govuk-tag {{ card.status.tag }}">{{ card.status.words }}</strong>{% endif %}{% if card.lines[0] %}<br><span class="govuk-body-s">{{ card.lines[0] }}</span>{% endif %}{% if card.ends %}<br><span class="govuk-body-s">{{ card.ends }}</span>{% endif %}</th>
 <td class="govuk-table__cell">{{ card.from }}{% if card.lines[1] %}<br>{{ card.lines[1] }}{% endif %}</td>
 <td class="govuk-table__cell">{{ card.impact }}</td>
 <td class="govuk-table__cell">{% for a in card.actions %}<a class="govuk-link" href="{{ a.href }}" aria-label="{{ a.label }}">{{ a.text }}</a>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
@@ -44,6 +44,8 @@
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="proposal" value="{{ fm.id }}">
 <input type="hidden" name="decide" value="{{ fm.decision }}">
+{% if fm.live %}<input type="hidden" name="then" value="live">
+{% endif %}
 <div class="govuk-form-group{% if fm.wrong == 'reason' %} govuk-form-group--error{% endif %}">
 <label class="govuk-label" for="decision-reason">{{ pw.reasonLabel }}</label>
 {% if fm.wrong == "reason" %}<p id="decision-reason-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ pv.problem }}</p>
@@ -58,6 +60,7 @@
 {% endfor %}</div>
 </fieldset>
 </div>
+{% endif %}{% if fm.live %}<p class="govuk-body">{{ pw.liveNext }}</p>
 {% endif %}<div class="govuk-button-group">
 <button type="submit" class="govuk-button">{{ fm.verb }}</button>
 <a class="govuk-link" href="{{ fm.cancel }}">{{ pw.cancel }}</a>
@@ -66,6 +69,7 @@
 {% endif %}{% endif %}<!-- /card -->
 {% endfor %}</tbody>
 </table>{% endcall %}
+{% endif %}
 </section>
 {% if pv.versions.kind == "rows" %}{% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--m">{{ pw.versionsCaption }}</caption>

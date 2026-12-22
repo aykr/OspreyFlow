@@ -134,9 +134,8 @@ def render_terraform(
     files["rds.tf"] = _file(
         "Decision 4: RDS PostgreSQL 16, the application's database `ospreyflow` (the report\n"
         "mart a schema in it, osprey_reports, as on Small), encrypted, reached over TLS. The\n"
-        "gateway's `litellm` and, with Superset on, Superset's `superset` are made on it at\n"
-        "start by their own start-up, as on a cluster (ADR-148 Amendment 11): three databases\n"
-        "on the one instance.",
+        "gateway's `litellm` is made on it at start by its own start-up, as on a cluster\n"
+        "(ADR-148 Amendment 11): two databases on the one instance.",
         [
             (
                 'resource "aws_db_subnet_group" "postgres"',
@@ -566,9 +565,24 @@ def render_terraform(
         (f'resource "random_password" {_q(k.lower())}', [("length", "32"), ("special", "false")])
         for k in made
     ]
-    blocks += [
-        (f"variable {_q(k.lower())}", [("type", "string"), ("sensitive", "true")]) for k in given
-    ]
+    from harness.cloud_platform import PAGES_CLIENT_SECRET, PAGES_SECRET_REFUSED
+
+    def _variable(key: str) -> Block:
+        body: list[Any] = [("type", "string"), ("sensitive", "true")]
+        if key == PAGES_CLIENT_SECRET:
+            # ADR-148 Amendment 25: empty when not given, so the plan is refused in our words, not
+            # Terraform's prompt. Entra's secrets are some 40 characters; the page service's floor
+            # is 32.
+            body += [
+                ("default", _q("")),
+                ("validation", [
+                    ("condition", f"length(var.{key.lower()}) >= 32"),
+                    ("error_message", _q(PAGES_SECRET_REFUSED)),
+                ]),
+            ]  # fmt: skip
+        return (f"variable {_q(key.lower())}", body)
+
+    blocks += [_variable(k) for k in given]
     data = {
         **{k: _q(defaults[k]) for k in keys if k in defaults},
         **{k: f"random_password.{k.lower()}.result" for k in made},

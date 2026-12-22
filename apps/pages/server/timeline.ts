@@ -13,6 +13,9 @@
  *                                                      by its events (`node_ids`, a limit of one), so an item not shown is the one 404
  *   and on every view that draws events                 the kinds' counts: `POST /v1/analytics/histogram`, `bucketing: categorical` by
  *                                                      `edge_type`, with the case, the window and the item (never the kinds chosen)
+ *   and beside them, the items to choose from          UX10 point 4 (v9's Only events with): `POST /v1/analytics/event-items`, the case
+ *                                                      and the window alone, the 50 in the most events with the total; not read, said
+ *   `&choose=item&item=…` (the item's form, no script)  a 303 to the page's own address with that item, or with none for Any item
  *
  * One page with the case in its query, GR1a's form (a page's path is a plain path and one page is one row: `pages.ts`, decision 6).
  *
@@ -59,6 +62,7 @@ import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
+import { atLeast, levelOfPerson, mayDo } from "./mayDo.js";
 import { clearLit, markLit, timelineLight } from "./timelineLit.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import { rightsOf } from "./views/reportsNav.js";
@@ -76,14 +80,20 @@ import {
   eventPanel,
   eventsOf,
   isNarrowed,
+  itemsOf,
+  itemsPanel,
   kindsOf,
+  kindColours,
+  lanesChosen,
+  MOST_LANES,
+  MOST_ITEMS,
+  MOST_SINGLE,
   kindsPanel,
   narrowFilter,
   NOT_NARROWED,
   trendSave,
   isWeek,
   listBody,
-  lanesBody,
   plusDays,
   timelineHref,
   weekPanel,
@@ -100,7 +110,7 @@ import {
   windowField,
   windowOf,
 } from "./views/timelineWords.js";
-import type { Body, CaseEvent, DateWindow, Narrow, TimelineChoice } from "./views/timelineWords.js";
+import type { Body, CaseEvent, DateWindow, LaneInput, Narrow, TimelineChoice } from "./views/timelineWords.js";
 
 interface Settings {
   forward: ForwardSettings | undefined;
@@ -177,7 +187,45 @@ async function overTime(conduit: Conduit, caseId: string, window: DateWindow | n
     if (read === undefined) return "unreadable";
     if (read.periods.length <= MOST_PERIODS) break;
   }
-  return read.total === 0 ? "empty" : densityBody(read, interval);
+  return read.total === 0 ? "empty" : (densityBody(read, interval) ?? "unreadable");
+}
+
+/**
+ * UX10 slice B (D-210): the count over time drawn as a lane for each kind. The step the count settled on is kept; each kind is then read
+ * once at that step by the same histogram route with that kind alone in `edge_types` (the window and the item as the page has them), the
+ * kinds being the kinds' counts' (the ones chosen, when some are; at most `MOST_LANES`, the ones with most events). A window of
+ * `MOST_SINGLE` events or fewer also has its events read once (a limit of 200) and drawn singly; above that none are, and the page says so.
+ * No new route, read or right: the same two the page already makes.
+ */
+async function withLanes(
+  conduit: Conduit,
+  caseId: string,
+  window: DateWindow | null,
+  narrow: Narrow,
+  body: Extract<Body, { kind: "density" }>,
+  counted: { label: string; count: number }[],
+  choose: (id: string) => string,
+): Promise<Body | Read> {
+  const { read, interval } = body.source;
+  const colourOf = kindColours(counted);
+  const { kinds, all } = lanesChosen(counted, narrow.kinds);
+  // One kind chosen: the count settled on is already that kind's (the same filter), so no read is repeated.
+  const same = narrow.kinds.length === 1 && kinds.length === 1;
+  const reads = await Promise.all(kinds.map((k) => (same ? Promise.resolve({ body: null }) : readOne(conduit, histogram(caseId, "fixed_interval", interval, window, { kinds: [k.label], item: narrow.item })))));
+  const lanes: LaneInput[] = [];
+  for (const [i, outcome] of reads.entries()) {
+    if (typeof outcome === "string" || "right" in outcome) return outcome;
+    const one = same ? read : periodsOf(outcome.body);
+    if (one === undefined) return "unreadable";
+    lanes.push({ label: (kinds[i] as { label: string }).label, colour: colourOf((kinds[i] as { label: string }).label), periods: one.periods });
+  }
+  let singles: { events: CaseEvent[]; choose: (id: string) => string } | undefined;
+  if (read.total <= MOST_SINGLE) {
+    const page = await eventPage(conduit, events(caseId, 0, MOST_SINGLE, window, undefined, narrow), 0, MOST_SINGLE);
+    if (isRead(page)) return page;
+    singles = { events: page.events, choose };
+  }
+  return densityBody(read, interval, { lanes: lanes.length === 0 ? [{ label: "", colour: 0, periods: read.periods }] : lanes, ...(singles === undefined ? {} : { singles }), ...(all > kinds.length ? { kinds: all } : {}) }) ?? "unreadable";
 }
 
 /** The weekday and hour grid, asked once. */
@@ -206,6 +254,14 @@ const kindCounts = (caseId: string, window: DateWindow | null, narrow: Narrow): 
   method: "POST",
   path: v1("analytics", "histogram"),
   json: { filter: filterOf(caseId, window, { kinds: [], item: narrow.item }), bucketing: "categorical", field: "edge_type" },
+});
+
+/** UX10 point 4: `POST /v1/analytics/event-items` for the case: the items of its events in the window, most first, `MOST_ITEMS` of them
+ * with the total; never narrowed by the kinds or the item, so the form offers every item whatever is chosen. */
+const itemsCall = (caseId: string, window: DateWindow | null): Call => ({
+  method: "POST",
+  path: v1("analytics", "event-items"),
+  json: { filter: filterOf(caseId, window, NOT_NARROWED), offset: 0, limit: MOST_ITEMS },
 });
 
 /** The kinds asked: each a plain value, the first of each kept in order, at most `most`; `undefined` for a query the page refuses. A
@@ -253,14 +309,15 @@ async function timelineGet(req: Request, res: Response): Promise<void> {
   const view = req.query["view"];
   if (!plain(caseId)) return notFound(res);
   if (view !== undefined && view !== "time" && view !== "week" && view !== "list" && view !== "lanes") return notFound(res);
-  // izi 009: the page opens on the swimlanes, as the prototype's Timeline does; the view a person last chose is kept in this browser (a cookie
-  // that holds only the view's name) and is the one the page opens on next time. An address that names a view is that view.
+  // izi 009, UX10 slice B: the page opens on Over time, which holds the swimlanes (a lane for each kind), as v9's does; the view a person last
+  // chose is kept in this browser (a cookie that holds only the view's name) and is the one the page opens on next time. An address that
+  // names a view is that view; the old address of the Swimlanes (`lanes`, in an address or a cookie) is Over time.
   const remembered = /(?:^|;\s*)ofx-timeline-view=(time|week|list|lanes)(?:;|$)/.exec(req.headers.cookie ?? "")?.[1] ?? "";
-  const named = view ?? (remembered === "time" || remembered === "week" || remembered === "list" || remembered === "lanes" ? remembered : "lanes");
-  const choice: TimelineChoice = named === "week" ? "week" : named === "list" ? "list" : named === "lanes" ? "lanes" : "time";
+  const named = view ?? (remembered === "week" || remembered === "list" ? remembered : "time");
+  const choice: TimelineChoice = named === "week" ? "week" : named === "list" ? "list" : "time";
   if (view !== undefined) res.cookie(VIEW_COOKIE, choice, { maxAge: 365 * 24 * 60 * 60 * 1000, httpOnly: true, sameSite: "lax", path: VIEW_COOKIE_AT });
-  // The List view and the Swimlanes draw the same page of the same read.
-  const paged = choice === "list" || choice === "lanes";
+  // The List view's page of events.
+  const paged = choice === "list";
   // FC6: the chosen event, one plain value; the List view's page, one whole number from 1, and on the List view alone.
   const eventId = req.query["event"];
   if (eventId !== undefined && !plain(eventId)) return notFound(res);
@@ -270,10 +327,20 @@ async function timelineGet(req: Request, res: Response): Promise<void> {
   const page = pageAsked === undefined ? 1 : Number(pageAsked);
   // FC6 part 4: the kinds and the item, as asked; a bad one is the page of a path nothing serves, and nothing is asked.
   const chooseAsked = req.query["choose"];
-  if (chooseAsked !== undefined && chooseAsked !== "kinds") return notFound(res);
+  if (chooseAsked !== undefined && chooseAsked !== "kinds" && chooseAsked !== "item") return notFound(res);
   const fromForm = chooseAsked === "kinds";
   const kinds = kindsAsked(req.query["kind"], fromForm ? MOST_FORM_KINDS : MOST_KINDS);
   const itemAsked = req.query["item"];
+  // UX10 point 4: the item's own form (`choose=item`, with no script): its one item, or Any item (empty), answered with the page's own
+  // address, which reads the item as any address does; nothing is asked here. Anything else of it is the page of a path nothing serves.
+  if (chooseAsked === "item") {
+    const { from, to } = req.query;
+    if (kinds === undefined || typeof itemAsked !== "string" || (itemAsked !== "" && !plain(itemAsked)) || pageAsked !== undefined || eventId !== undefined) return notFound(res);
+    if (Array.isArray(from) || Array.isArray(to)) return notFound(res);
+    const kept = windowOf(from, to);
+    if (kept !== null && "refused" in kept) return notFound(res);
+    return void res.redirect(303, timelineHref(caseId, choice, kept, { narrow: { kinds, item: itemAsked === "" ? null : itemAsked } }));
+  }
   if (kinds === undefined || (itemAsked !== undefined && !plain(itemAsked))) return notFound(res);
   const narrow: Narrow = { kinds, item: typeof itemAsked === "string" ? itemAsked : null };
   // GG3h: a window of whole days, both ends or neither, each once; a wrong one is said on the page and nothing is asked.
@@ -369,11 +436,23 @@ async function timelineGet(req: Request, res: Response): Promise<void> {
     // A page past the last holds nothing to show: the page of a path nothing serves.
     if (page > 1 && read.events.length === 0) return notFound(res);
     listed = read;
-    body = read.total > 0 ? (choice === "lanes" ? lanesBody : listBody)(read, page, choose, (n) => timelineHref(caseId, choice, window, { narrow, page: n })) : { kind: "none", sentence: emptySentence(window, narrow) };
+    const pageHref = (n: number): string => timelineHref(caseId, choice, window, { narrow, page: n });
+    body = read.total === 0 ? { kind: "none", sentence: emptySentence(window, narrow) } : listBody(read, page, choose, pageHref);
   } else {
     body = choice === "week" ? await byWeek(conduit, caseId, window, narrow) : await overTime(conduit, caseId, window, narrow);
     // Narrowed or windowed, an empty view says so; the whole case with none of its own says where its events are.
     if (body === "empty") body = window === null && !isNarrowed(narrow) ? await elsewhere(conduit, caseId) : { kind: "none", sentence: emptySentence(window, narrow) };
+    // UX10 slice B: Over time is a lane for each kind: the kinds' counts (once; the kinds' boxes below use the same read), then each kind.
+    if (typeof body !== "string" && !("right" in body) && body.kind === "density") {
+      const outcome = counted === undefined ? await readOne(conduit, kindCounts(caseId, window, narrow)) : undefined;
+      if (outcome !== undefined && (typeof outcome === "string" || "right" in outcome)) return answered(outcome);
+      if (outcome !== undefined) {
+        const kindRead = kindsOf(outcome.body);
+        if (kindRead === undefined) return unreadable();
+        counted = kindRead.kinds;
+      }
+      body = await withLanes(conduit, caseId, window, narrow, body, counted ?? [], choose);
+    }
   }
   if (typeof body === "string" || "right" in body) return answered(body);
   // The journey (group 5): the alert's events among the ones this page reads are marked (`timelineLit.ts`); nothing is left out.
@@ -391,7 +470,7 @@ async function timelineGet(req: Request, res: Response): Promise<void> {
         ...body,
         rows: paged.rows,
         ...(paged.pages > 1 ? { showing: TIMELINE_WORDS.periodsShowing(paged.first, paged.last, paged.of) } : {}),
-        ...(page > 1 ? { previous: at(page - 1) } : {}),
+        ...(page > 1 ? { previous: at(page - 1), open: true as const } : {}),
         ...(page < paged.pages ? { next: at(page + 1) } : {}),
       };
     }
@@ -431,20 +510,33 @@ async function timelineGet(req: Request, res: Response): Promise<void> {
     }
     const panel = kindsPanel(caseId, choice, window, narrow, counted);
     if (panel !== undefined) extra["kinds"] = panel;
+    // UX10 point 4 (v9's Only events with): the items to choose from, once a render beside the kinds' counts, the case's and the window's,
+    // never narrowed by the kinds or the item: the route's, of the events this reader may see alone (rule 3, in the store's query). Not
+    // read, that is said in their place and the events stand; a session ended there is the one sign-in again.
+    const items = await readOne(conduit, itemsCall(caseId, window));
+    if (items === "ended") return ended();
+    const listedItems = typeof items === "object" && "body" in items ? itemsOf(items.body, MOST_ITEMS) : undefined;
+    extra["items"] = listedItems === undefined ? { unread: TIMELINE_WORDS.itemsUnread } : itemsPanel(caseId, choice, window, narrow, listedItems, itemName);
     // FC6 part 5 (R135 (a)): Save as a trend, from what is already read: the kinds, and the window's length (or the count's span).
     const span = body.kind === "density" ? { from: body.firstDay, to: body.lastDay } : undefined;
     // FC6 S1: the trends page's save asks run_analysis (and an Editor's level, which the route says). The person's rights are read
     // once, here and only where the save would be drawn, as the trends page reads them for its own forms: presentation, not a gate.
     // A holder is offered the form; rights read without it, the right said instead; rights that cannot be read, no save at all.
+    // RR1-F4 (D-225): hidden, not said: a reader without run_analysis, or not the case's Editor or Author (the save's
+    // `InvestigationEditorDep`), is offered no save and no sentence about one; the level is read only for a holder of the right.
     if (counted.length > 0 || narrow.kinds.length > 0) {
       const rights = await rightsRead(conduit);
-      if (rights !== undefined) extra["trend"] = trendSave(caseId, window, span, narrow, counted, itemName, rights.has("run_analysis"));
+      if (mayDo(rights, "run_analysis")) {
+        const level = await levelOfPerson(conduit, caseId);
+        if (level === "ended") return ended();
+        if (atLeast(level, "editor")) extra["trend"] = trendSave(caseId, window, span, narrow, counted, itemName);
+      }
     }
   }
   if (litNote !== undefined) extra["lit"] = litNote;
   const play = extra["play"] as { end: string } | undefined;
   const pageData = play ? { pageData: JSON.stringify({ page: "timeline", play: { ...play, words: TIMELINE_WORDS.play } }).replace(/</g, "\\u003c") } : {};
-  res.render("timeline", context({ ...timelineView(caseId, choice, body, window, narrow), ...extra }, { caseHeading: true, ...pageData }));
+  res.render("timeline", context({ ...timelineView(caseId, choice, body, window, narrow, listed?.total), ...extra }, { caseHeading: true, ...pageData }));
 }
 
 export const timelinePage: PageModule = {

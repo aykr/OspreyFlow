@@ -118,6 +118,9 @@ class MapSettings(BaseModel):
     #: The providers whose key is set in Admin, by id alone, so a restore can name each key to
     #: enter again (the key file is in no backup).
     keys_held: list[str] = []
+    #: 0.7.6 item 8.39: whether a person has chosen the default map (*Make this the default map*).
+    #: Until one has, the first basemap built becomes the default.
+    default_chosen: bool = False
 
 
 class MapSettingsFile:
@@ -983,6 +986,9 @@ class MapAdmin:
             config = self.config()
             self.provider(default)
             self._save_map(self._validated(default, list(config.providers)))
+            settings = self._file.load()
+            self._file.save(settings.model_copy(update={"default_chosen": True}))
+            self._fresh()
             await self._record(by, "default_changed", default, {
                 "default": {"old": config.default, "new": default},
             })  # fmt: skip
@@ -1093,10 +1099,23 @@ class MapAdmin:
                     "licence": {"id": "ODbL-1.0", "redistributable": True, "client_scope": "open"},
                 })  # fmt: skip
                 providers = [*config.providers, provider]
-            self._save_map(self._validated(config.default, providers))
-            await self._record(
-                by, "basemap_built", provider_id, {"file": {"old": None, "new": file}}
+            # 0.7.6 item 8.39: a fresh demo builds its map after the demo has run, so it kept the
+            # installer's default. The first basemap built becomes the default, unless a person
+            # has chosen one (the maps file says so, or the history holds their choice).
+            chosen = self.settings.default_chosen or any(
+                e.action == "default_changed" for e in await self._audit.recent()
             )
+            first_built = not any(
+                p.source and p.source.startswith(f"file://{TILES_CONTAINER_PATH}/{BUILT_FOLDER}/")
+                for p in config.providers
+                if p.id != provider_id
+            )
+            default = provider_id if not chosen and first_built else config.default
+            self._save_map(self._validated(default, providers))
+            changes: dict[str, dict[str, object]] = {"file": {"old": None, "new": file}}
+            if default != config.default:
+                changes["default"] = {"old": config.default, "new": default}
+            await self._record(by, "basemap_built", provider_id, changes)
 
     async def record_verify(self, by: str, issues: int) -> None:
         await self._record(by, "basemap_verified", None, outcome=f"{issues} issues")

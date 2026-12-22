@@ -26,6 +26,7 @@ import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
+import { atLeast, levelOfPerson, mayDo, rightsOfPerson } from "./mayDo.js";
 import { BATCH_WORDS, isFinal, jobOf, refusedSaid } from "./views/batchWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import { refusalWords } from "./views/studioWords.js";
@@ -110,7 +111,15 @@ async function batchGet(req: Request, res: Response): Promise<void> {
   const said = req.session.batchSaid?.job === jobId ? req.session.batchSaid.says : undefined;
   if (said !== undefined) delete req.session.batchSaid;
   const started = req.session.batchStarted?.[jobId];
-  const again = started !== undefined && started.caseId === caseId;
+  // RR1-F4 (D-225): *Start it again* is a new start, the route's `investigate` at the Editor level: kept for the job's own starter, and
+  // drawn only while they still hold both (a reader made a Viewer since is drawn none). Read only where it would be drawn.
+  let again = started !== undefined && started.caseId === caseId;
+  if (again) {
+    const rights = await rightsOfPerson(conduit);
+    const level = rights === "ended" ? "ended" : await levelOfPerson(conduit, caseId);
+    if (rights === "ended" || level === "ended") return ended(res);
+    again = mayDo(rights, "investigate") && atLeast(level, "editor");
+  }
   const words = job.state === "refused" ? refusedSaid(job.words) : job.words;
   const pageData = JSON.stringify({ page: "batch-expansion", case: caseId, job: jobId, words: { nothingSaved: BATCH_WORDS.nothingSaved } }).replace(/</g, "\\u003c");
   res.render(

@@ -46,7 +46,7 @@ from __future__ import annotations
 import base64
 import json
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -74,15 +74,42 @@ from .usage import (
 _MAX_ATTEMPTS = 3
 
 
+#: Why a start using a once-committed gateway key is refused (0.7.6 item 0.3; pen test K-05): the
+#: key by name, never its value.
+RETIRED_KEY_WORDS = (
+    "LITELLM_API_KEY is a model gateway key that was once committed to the repository, so it is "
+    "public and anyone could use this deployment's gateway. Install or apply again to mint the "
+    "deployment's own, or set OSPREY_LITELLM_MASTER_SECRET in its deployment.env to a new secret. "
+    "Nothing has started."
+)
+
+
+class RetiredGatewayKeyRefused(ValueError):
+    """0.7.6 item 0.3: a start whose gateway key was once committed
+    (`conduit_common.retired_gateway_keys`)."""
+
+
+def refuse_a_retired_key(environ: Mapping[str, str]) -> None:
+    """0.7.6 item 0.3: refuse, in words, a start whose gateway key is one that was once committed.
+    The install already mints a fresh key in place of one (K-05,
+    `harness.apply.keep_existing_secrets`); this is the backstop for a `deployment.env` edited by
+    hand, or kept from before, and started without an install. Unset or empty is the developer's
+    own run, left alone."""
+    from conduit_common import retired_gateway_keys
+
+    given = (environ.get("LITELLM_API_KEY") or "").strip()
+    if given and retired_gateway_keys.is_retired(given):
+        raise RetiredGatewayKeyRefused(RETIRED_KEY_WORDS)
+
+
 @dataclass(frozen=True, slots=True)
 class LiteLLMConfig:
     host: str = "localhost"
     port: int = 4000
-    #: Dev-only fixed key, the same pattern as every other dev-compose credential
-    #: (`arcadedb`'s `playwithdata123`, `postgres`'s `osprey`/`playwithdata123`) — never a
-    #: production secret, and never read from anywhere but the environment in a real deployment
-    #: (`05_DEPLOYMENT.md` §7).
-    api_key: str = "sk-ospreyflow-dev"
+    #: The gateway's master key, from the environment alone (`LITELLM_API_KEY`; `05_DEPLOYMENT.md`
+    #: §7): minted at apply for a deployment, generated into an untracked file for the developer
+    #: stack. No default key (pen test PT 027, K-05): without one the gateway refuses the call.
+    api_key: str = ""
     #: How long one model call may take (ADR-095): a 7B model on a CPU-only Docker host reads a
     #: long email and writes its answer in minutes, not seconds. A deployment may set it.
     timeout_seconds: float = 900.0
@@ -100,7 +127,7 @@ class LiteLLMConfig:
         return cls(
             host=os.environ.get("LITELLM_HOST", "localhost"),
             port=int(os.environ.get("LITELLM_PORT", "4000")),
-            api_key=os.environ.get("LITELLM_API_KEY", "sk-ospreyflow-dev"),
+            api_key=os.environ.get("LITELLM_API_KEY", ""),
             timeout_seconds=float(os.environ.get("OSPREY_MODEL_TIMEOUT_SECONDS", "900")),
             hosted_timeout_seconds=float(
                 os.environ.get("OSPREY_HOSTED_MODEL_TIMEOUT_SECONDS", "120")

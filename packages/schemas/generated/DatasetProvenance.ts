@@ -14,7 +14,7 @@ export type Trigger = "manual" | "schedule" | "watch" | "release" | "source_refr
 export type Slot = string | null;
 export type StartedAt = string;
 export type FinishedAt = string | null;
-export type Outcome = "running" | "succeeded" | "failed" | "refused" | "blocked" | "skipped" | "missed";
+export type Outcome = "running" | "succeeded" | "failed" | "refused" | "blocked" | "skipped" | "missed" | "waiting";
 export type RunAs = string;
 export type Withheld = boolean;
 export type RowsRead = number | null;
@@ -25,6 +25,9 @@ export type RowsRejected = number | null;
 export type RowsHeld = number | null;
 export type LoadId = string | null;
 export type Failure = string | null;
+export type UndoneBy = string | null;
+export type UndoneAt = string | null;
+export type UndoReason = string | null;
 export type File = string | null;
 export type WallMs = number;
 export type RowsRead1 = number;
@@ -34,6 +37,13 @@ export type ObjectStoreBytes = number | null;
 export type GraphWrites = number;
 export type LinksMerged = number | null;
 export type RowsWithdrawn = number | null;
+export type RowsMarkedGone = number | null;
+export type SizeAllowedBy = string | null;
+export type SizeAllowedAt = string | null;
+export type ItemsAdded = number | null;
+export type ItemsChanged = number | null;
+export type ItemsRemoved = number | null;
+export type RunNumber = number | null;
 export type Runs = ProvenanceRun[];
 
 /**
@@ -88,10 +98,20 @@ export interface ScheduleRunView {
   rows_held?: RowsHeld;
   load_id?: LoadId;
   failure?: Failure;
+  undone_by?: UndoneBy;
+  undone_at?: UndoneAt;
+  undo_reason?: UndoReason;
   file?: File;
   metering?: RunMetering | null;
   links_merged?: LinksMerged;
   rows_withdrawn?: RowsWithdrawn;
+  rows_marked_gone?: RowsMarkedGone;
+  size_allowed_by?: SizeAllowedBy;
+  size_allowed_at?: SizeAllowedAt;
+  items_added?: ItemsAdded;
+  items_changed?: ItemsChanged;
+  items_removed?: ItemsRemoved;
+  run_number?: RunNumber;
   [k: string]: unknown;
 }
 /**

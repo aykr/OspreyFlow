@@ -9,6 +9,7 @@ import type { Request, Response } from "express";
 import { ConduitUnreachable, v1 } from "./conduit.js";
 import { context } from "./studio.js";
 import type { Frame } from "./studio.js";
+import { unitNamesFor } from "./unitNames.js";
 import { DATASET_ACCESS_WORDS, readAccess, whoDoes } from "./views/datasetAccessWords.js";
 import { refusalWords } from "./views/studioWords.js";
 
@@ -38,10 +39,12 @@ export async function showAccess(req: Request, res: Response, frame: Frame): Pro
     return;
   }
   const k = DATASET_ACCESS_WORDS.keys;
+  // D-208: the unit by its display name, read for this one key; unread, the key, as before.
+  const units = await unitNamesFor(frame.conduit, [access.unit]);
   render(req, res, frame, {
     kind: "access",
     rows: [
-      { key: k.unit, value: access.unit },
+      { key: k.unit, value: units.shown(access.unit) },
       { key: k.load, value: whoDoes(access, "load") },
       { key: k.cases, value: whoDoes(access, "cases") },
       { key: k.reports, value: whoDoes(access, "reports") },

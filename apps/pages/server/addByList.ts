@@ -21,6 +21,7 @@ import type { Request, Response } from "express";
 
 import { SessionEnded } from "./accessToken.js";
 import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { atLeast, levelOfPerson, mayDo, rightsOfPerson } from "./mayDo.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
@@ -100,6 +101,15 @@ async function addGet(req: Request, res: Response): Promise<void> {
   if (conduit === undefined) return;
   const name = await caseName(res, conduit, caseId, unreadable);
   if (name === undefined) return;
+  // RR1-F4 (D-225): the form only to a reader the add would take, the right to investigate at the Editor level (the route's own
+  // `require_right(INVESTIGATE)` and `InvestigationEditorDep`); anyone else, or rights or a level unread, is drawn no form.
+  const rights = await rightsOfPerson(conduit);
+  const level = rights === "ended" ? "ended" : await levelOfPerson(conduit, caseId);
+  if (rights === "ended" || level === "ended") return ended(res);
+  if (!mayDo(rights, "investigate") || !atLeast(level, "editor")) {
+    delete req.session.addList;
+    return void res.render("add-by-list", context(ADD_WORDS.title(name), { kind: "none", says: ADD_WORDS.noAdd, toGraph: liveHref(caseId) }));
+  }
   const list = req.session.addList;
   const showCounts = counted === "1" && list !== undefined && list.caseId === caseId;
   // The form reached afresh: any list counted before is forgotten.

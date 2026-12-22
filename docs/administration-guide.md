@@ -41,10 +41,26 @@ fullest account, with what holds each constraint today and what is "coming".
 <!-- document-control:begin -->
 ## Document control
 
-**Version 2.89** · 2026-12-16 · For OspreyFlow v0.7.5 · Issued
+**Version 2.105** · 2026-12-22 · For OspreyFlow v0.7.6 · Issued
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 2.105 | 2026-12-22 | The 0.7.6 release cut: the guide is for OspreyFlow v0.7.6 (it named v0.7.5). |
+| 2.104 | 2026-12-21 | §6a: Superset removed in 0.7.6 (adviser 085 and 087, ADR-156): the body no longer renders or names it; the managed PostgreSQL's least 818 and 826 (was 834 and 918); what 0.7.5 said of it is kept as new §6a.12, *0.7.5 (history)*. |
+| 2.103 | 2026-12-21 | §6a: Superset said as removed in 0.7.6 (adviser 085, D-306); the passages that name it are kept as 0.7.5's history. |
+| 2.102 | 2026-12-20 | Appendix A: one heading and table per top-level `osprey.yaml` setting, so each is read whole by Ask's help (adviser 081). Two Admin names as the sections label them: *Admin › Roles and rights* (custom roles) and *Admin › System* (the implementation party). |
+| 2.101 | 2026-12-20 | §5a.6: initial people on the deployment's own sign-in (Keycloak), by username, each with a one-time code shown once on the installing terminal (D-222). |
+| 2.100 | 2026-12-19 | New in *How access works*: **Roles and rights** (RR-1 F5; D-227): each right, what it lets a person do, the capabilities a role holds it with, and which built-in roles hold it, and the one action that still asks a role's name, giving `osprey-admin` (D-232). The section is made from the built-in roles table, so it cannot drift from it, and is not edited by hand. |
+| 2.99 | 2026-12-19 | §7's markings row: with one marking, the demo packs load at it and the demo accounts and first administrator hold it (D-219). |
+| 2.98 | 2026-12-19 | §9.1's Grading scheme row: the scheme is set at install in this release, and Admin offers no Markings section (D-219). |
+| 2.97 | 2026-12-19 | One marking in this release (D-213, D-214, D-217): §7's answers file has `markings.mode` (`off`, the default; `on`, data markings, is refused) and `markings.label` (default OFFICIAL), the install's `--markings` and `--marking-label`; the starting markings profile is no longer asked. §9.1's Themes row: the marking on the strip at the top of every page is set there, the install's label until it is. |
+| 2.96 | 2026-12-19 | §5a.6 (new), the people an install adds once (D-216): `sign_in.initial_people`, the install's `--admin`, `--person` and `--people-file`, what is applied once and never again, and §5a.7 (new), the way back in, `ospreyflow people add-admin` and `list-admins`. Appendix A: `sign_in.initial_people`, and `first_administrators` no longer required. |
+| 2.95 | 2026-12-19 | §5a.5, sign-in with an access-token provider (no ID token; ADR-159): what the token does and does not do, what Lite and Small need, and how it is refused beside an organisation's other sign-in. |
+| 2.94 | 2026-12-19 | §9's handover list: an administrator may pause a private rule of their unit's case without seeing it; its owner is told and resumes it (0.7.6 item 5.23, ADR-146 Amendment 10). |
+| 2.93 | 2026-12-19 | §14: moving from v0.7.5 to v0.7.6, probable matches are scored by Splink 5.0.0 (0.7.6 item P.U, ADR-021 Amendment 4): a published training is read as it is; a new training may score a little differently; nothing to do. |
+| 2.92 | 2026-12-19 | Renaming a unit with the deployment stopped, `ospreyflow rename-unit` (0.7.6 item 5.3). |
+| 2.91 | 2026-12-19 | §16a (hand-off 009): the Ask watch (4.2) and the personal limits (2.6) are built, not "not built"; the DPIA template says what each records and keeps. |
+| 2.90 | 2026-12-18 | New §16a (0.7.6): your DPIA: the template in `dpia-template.md`, what it holds and what is not built (retention, the Ask watch), and where the party that implements your installation is recorded (set at installation, read in Admin › About this installation). |
 | 2.89 | 2026-12-16 | The 0.7.5 release cut: the guide is for OspreyFlow v0.7.5 (it named v0.7.0). |
 | 2.88 | 2026-12-15 | The probe CI's guide checks (hand-off 090): §6a.2's table follows the manifest (the Glass registration is a single-page application until the manifest says otherwise; the 082 text had said web application); §9's sentence names the administrator fallback as on every Entra ID shape. |
 | 2.87 | 2026-12-15 | One section on who decides clearance, unit and handling codes (hand-off 087): the second section (dfl 023 to 026) is merged into §9.1a with its facts (the lock-out check counting own values only, with "or set your own value in People first"; the five-second refresh; ADR-148 Amendment 24; the audit kind; the server command; the install settings); how each way of signing in shows the page. §6a.7: `{administrator: true}` on every Entra ID shape. |
@@ -342,10 +358,131 @@ clearance and handling codes do the rest.
 | Rule author | No direct use. | Writes the alert rules that watch them. |
 | Administrator | Their settings, never their contents. | Names, datasets and Authors, never contents. Names a new Author for a case that has none. |
 
+<!-- roles-and-rights:begin (made from the built-in roles table by packages/glass-shared/src/admin/rolesRightsPage.ts; do not edit by hand) -->
+
+### Roles and rights
+
+A role is only a bundle of rights. A right lets a person do one kind of thing, and a role holds each of its rights with the capabilities
+shown: **read** (look at it), **create** (add something new), **change** (alter what is there) and **remove** (take it away). Today each
+built-in role holds each of its rights with every capability that right has. The built-in roles cannot be edited: copy one in
+Admin › Roles and rights to make a custom role, and give the copy the rights it needs. A person can also be given one right on its own.
+
+A right is an action, never a licence to see: what a person then sees still comes from their units, their clearance and their handling
+codes (*How access works*, above).
+
+#### One exception
+
+One action still asks a role's name and not a right: **only someone who holds the `osprey-admin` role can give that role** (to a person or
+to a custom role), however many rights they hold one by one. The owner decided it for 0.7.6 (D-232) as the one documented exception to
+*guard actions by right, never by role name* (D-225). In 0.7.7 it becomes a right of its own, with the split of the broad rights.
+
+#### Cases
+
+| Right | What it lets a person do | What they can do with it | Held by |
+| --- | --- | --- | --- |
+| Create case | Start a case. | create | Analyst, Data Engineer |
+| Work cases | Work every case of your unit; as a case's Author, rename it, change what it reads and hand it over. | read, create, change, remove | Analyst, Data Engineer |
+| Read cases | Read every case of your unit: its views and reports, changing nothing. | read | Reports Viewer |
+| Remove case | Remove a case they are an Author of. | remove | Analyst, Admin |
+| Export | Export from a case, through the export checks. | read, create | Analyst |
+| Export override | Export an item that asks its originator first, with a reason. | create | Analyst |
+
+#### Investigation (the Glass)
+
+| Right | What it lets a person do | What they can do with it | Held by |
+| --- | --- | --- | --- |
+| Investigate | Search, expand, follow paths and filter in a case. | read, create, change, remove | Analyst, Data Engineer |
+| Edit graph | Add and change entities and links in a case. | create, change, remove | Analyst |
+| Confirm inferred | Confirm what a model suggested, so it is no longer inferred. | change | Analyst |
+| Extract files | Add files to a case, run extraction and decide its findings. | read, create, change | Analyst |
+| Resolve entities | Say two entities are the same, or not. | change | Analyst |
+| Record assessment | Record judgements, gaps and assumptions. | read, create, change, remove | Analyst |
+| Ask model | Ask the model a question about a case. | read, create, change | Analyst, Data Engineer, Admin |
+| Run analysis | Run analyses such as communities and centrality. | read, change, remove | Analyst, Data Engineer |
+| Manage strength influencers | Change what makes a link strong. | read, create, change | Analyst, Admin |
+| Propose types | Propose a new entity type. | create | Analyst |
+| Submit data | Submit what they add on a board, for others to check. | read, create, change, remove | Analyst |
+| Verify submitted data | Check another person's submitted data, with a comment, or send it back with a reason. | change | Analyst |
+
+#### Alerts and rules
+
+| Right | What it lets a person do | What they can do with it | Held by |
+| --- | --- | --- | --- |
+| Read alert queue | See the alerts in a case's queue. | read | Analyst, Data Engineer, Reports Viewer, Rule author |
+| Triage alerts | Claim, close and hand back alerts. | read, create, change | Analyst, Rule author |
+| Author rules | Write the rules that raise alerts. | read, create, change | Rule author |
+| Deploy rules | Turn rules on and off for a case. | create, change, remove | Analyst, Data Engineer |
+| Read rule audit | Read who changed which rule, and when. | read | Analyst, Data Engineer, Admin |
+| Trace ownership | Trace ownership and neighbourhood risk. | read | Analyst |
+| Keep watches | Keep watches and hotlists. | read, create, change | Analyst |
+| Load screening lists | Load and refresh licensed screening lists. | read, create, change | Data Engineer, Admin |
+
+#### Ingest Studio
+
+| Right | What it lets a person do | What they can do with it | Held by |
+| --- | --- | --- | --- |
+| Edit pipelines | Build and change pipelines. | read, create, change | Data Engineer |
+| Verify pipelines | Test a pipeline against its sample. | read, change | Data Engineer |
+| Publish pipelines | Deploy a pipeline. | read, create, change | Data Engineer |
+| Run pipelines | Run a pipeline. | read, create, change, remove | Data Engineer |
+| Schedule pipelines | Put a pipeline on a schedule. | read, change, remove | Data Engineer, Admin |
+| Add ingest files | Add files for a pipeline to load. | read, create, change, remove | Analyst, Data Engineer |
+| Revert loads | Take back a load. | change | Data Engineer, Admin |
+| Edit domain model | Change a dataset's domain model. | read, create, change, remove | Data Engineer |
+| Review promotions | Review items proposed for a dataset. | read, change | Data Engineer |
+| Accept types | Accept a proposed type into a domain model. | read, change | Data Engineer |
+| Merge datasets | Merge a drawn dataset into another. | read, change | Data Engineer |
+| Merge submitted data | Merge checked data into its dataset, or send it back with a reason. | read, change | Data Engineer |
+| Read held rows | See rows a load held back for review. | read | Data Engineer |
+| Decide held rows | Release or reject held rows. | change | Data Engineer |
+
+#### Reporting
+
+| Right | What it lets a person do | What they can do with it | Held by |
+| --- | --- | --- | --- |
+| Read reports | Read a case's figures and published dossiers. | read | Analyst, Data Engineer, Reports Viewer |
+| Read report feed | Download a case's figures. | read | Reports Viewer |
+| Read data feeds | See the data feeds a case's pipelines send. | read | Analyst, Data Engineer, Reports Viewer |
+
+#### Maps
+
+| Right | What it lets a person do | What they can do with it | Held by |
+| --- | --- | --- | --- |
+| Add site plans | Add a site plan to a case and pin it on the map. | create, change | Analyst, Data Engineer |
+
+#### Administration
+
+| Right | What it lets a person do | What they can do with it | Held by |
+| --- | --- | --- | --- |
+| Administer system | Change how the deployment runs. | read, create, change, remove | Admin |
+| Manage people | Add people and give them roles. | read, create, change, remove | Admin |
+| Manage the organisation | Add units to the organisation's list and remove them, and see every unit's people, datasets and cases counted. | read, create, change, remove | no built-in role: give it singly or in a custom role |
+| Manage dashboards | Register dashboards. | read, create, change, remove | Admin |
+| Operate schedules | Pause and resume schedules. | read, change | Data Engineer, Admin |
+| Manage ontology | Change the deployment's ontology. | read, change, remove | Admin |
+| Manage maps | Choose the maps the deployment shows. | read, create, change, remove | Admin |
+| Read audit | Read the audit log. | read | Admin |
+| Read export ledger | Read the record of what left the deployment. | read | Admin |
+| Manage models | Choose the models and their keys. | read, create, change, remove | Admin |
+
+#### Other
+
+| Right | What it lets a person do | What they can do with it | Held by |
+| --- | --- | --- | --- |
+| Write sql transforms | Write sql transforms. | read | no built-in role: give it singly or in a custom role |
+| Read store commands | Read store commands. | read | no built-in role: give it singly or in a custom role |
+| Edit matching rules | Edit matching rules. | read, create, change | no built-in role: give it singly or in a custom role |
+| Watch ask | Watch ask. | read, create, change, remove | no built-in role: give it singly or in a custom role |
+
+<!-- roles-and-rights:end -->
+
 ### What you do as an administrator
 
 - Keep the list of units in Admin › Organisation and units. Only someone who holds Manage the
   organisation can add a unit or remove one. A unit can be removed only when nothing belongs to it.
+- Rename a unit with the deployment stopped: `ospreyflow stop`, then `ospreyflow rename-unit <old> <new>` (a dry run),
+  then the same with `--yes`, then `ospreyflow start`. The name is rewritten everywhere it is held; the audit log keeps the old
+  name in its earlier rows; two units are never merged. People signed in at the time sign in again.
 - Set each person up in Admin › People: their units, their roles, their clearance and the handling codes
   they may see. You can give only the codes you hold yourself.
 - Look after cases without an Author in Admin › Cases. When an Author leaves, choose another Analyst in
@@ -707,6 +844,11 @@ basemap, which demo packs — then (`--starter <theme>-<domain>` fills these in 
 6. loads the chosen demo packs.
 
 It ends by saying the address and that the sign-in details are in `deployment.env`.
+
+`--plain` asks in plain prompts rather than on the install screen (the screen is the default on a
+terminal that has it). `--map-region <region>` builds the basemap for that region after a
+successful Lite install, as `ospreyflow map build` does; without it no map is built unless you say
+yes when asked.
 
 **Progress.** The install shows its progress as it goes: Docker's own build and start output as it is
 made, and one plain line as each stage starts and one as it ends with the time it took: the files
@@ -1124,6 +1266,114 @@ doctor names the GPU, its memory and its driver, for example, with small-h named
 
 To turn it off, set `resources.gpu: none` in `osprey.yaml` and run `ospreyflow apply`.
 
+### 5a.5 Sign-in with an access-token provider (no ID token)
+
+Some organisations' sign-in services are OAuth 2.0 servers that issue an **access token and no ID token**. Lite and Small can sign
+people in with one (ADR-159; on Lite for a controlled development environment, on Small for a pilot). It is the deployment's only
+sign-in: it is refused beside `governance.organisation_provider`, and the server-rendered pages are the way in.
+
+**What the token does, and does not do.** The token only admits a person. At sign-in, and at the Conduit on every request, its
+signature is checked against the provider's published keys (asymmetric algorithms only: `none` and HS256 are refused), and its
+issuer, expiry, client and one required role. **Roles, clearance, unit, handling codes and admin rights are never read from it**:
+each person is recorded at their first sign-in with nothing, and an administrator sets their roles and values in Admin › People
+(or the defaults in Admin › Sign-in and access cover clearance and unit). Until then they are refused in words. A refused token is
+answered "sign-in refused"; the reason is written to Admin › Audit (People and roles, `access_token_sign_in_refused`). There is no
+refresh: when the access token expires the person signs in again. Signing out ends the service's session, and the provider's too
+only where `end_session_endpoint` is set.
+
+**Settings** (`sign_in.access_token`, in the answers file or `osprey.yaml`; every value is your provider's, from its registration):
+
+```yaml
+sign_in:
+  access_token:
+    issuer: https://sign-in.example.org/oauth        # exactly as the tokens' iss
+    jwks_uri: https://sign-in.example.org/oauth/jwks # its published signing keys
+    authorization_endpoint: https://sign-in.example.org/oauth/authorize  # with token_endpoint, or
+    token_endpoint: https://sign-in.example.org/oauth/token              #   neither: discovery
+    # end_session_endpoint: …                        # optional
+    scope: read                                      # the scope to ask for
+    # audience: …                                    # optional: checked only when given
+    algorithms: [RS256]                              # default RS256
+    client_id: example-client                        # this deployment's client at the provider
+    client_claim: client_id                          # the claim naming the client
+    user_id_claim: user_name                         # the claim holding the user ID
+    display_name_claim: name                         # optional
+    roles_claim: authorities                         # a list, or a space-separated string
+    required_role: OSPREY_USER                       # the one role that admits
+    role_prefix: ROLE_                               # optional: also accepted as ROLE_OSPREY_USER
+  initial_people:                                    # section 5a.6: at least one administrator
+    - {user_id: <administrator's user ID>, display_name: <their name>, unit: administration, roles: [osprey-admin]}
+```
+
+The provider must accept `<the deployment's address>/session/callback` as this client's redirect address. **The client secret is
+never written in a file**: set `OSPREY_ACCESS_TOKEN_CLIENT_SECRET` in the terminal for the install (it is kept only in the
+deployment's own secrets file, and the install stops in words without it). A missing or malformed setting stops the install in
+words. Admin › People uses the same screens as Entra ID sign-in in this release (people are added by user ID).
+
+`sign_in.access_token.first_administrators` and `first_administrator_access`, from before section 5a.6, are still read: each person
+named there becomes an administrator, as a one-person list would.
+
+### 5a.6 The people an install adds
+
+An install can add people before they first sign in, by their user ID at the sign-in provider: an Entra object ID, the
+access-token provider's user ID, or, on the deployment's own sign-in (Keycloak), their username, in lower case. At least one must
+be an administrator; an install naming none stops in words.
+
+Give them in the answers file, under `sign_in`:
+
+```yaml
+sign_in:
+  initial_people:
+    - user_id: <user ID>
+      display_name: <their name>          # optional; the user ID is shown without it
+      unit: <unit>                        # made if it is not on the organisation's list
+      roles: [osprey-admin]               # from: analyst, data_engineer, osprey-admin, reports_viewer, rule_author
+```
+
+Or on the command line of `ospreyflow install`, each repeatable, merged with the answers file (the answers file's people first,
+then the file's, then `--admin`'s, then `--person`'s):
+
+- `--admin <user ID>`: an administrator, in the unit *administration*;
+- `--person "<user ID>,<unit>,<role>[;<role>…][,<display name>]"`: anyone, the display name being the rest of the line;
+- `--people-file <path>`: a YAML file holding the list as above.
+
+A person named twice, a role not in the list above, or a list with no administrator, stops the install in words, with nothing
+installed. A non-interactive install works from the flags alone.
+
+**Applied once.** The Conduit adds the people at its first start, and never again: a later start, a re-install or an upgrade
+changes nobody, so what an administrator sets in Admin › People stands. Each person is recorded in Admin › Audit as *added at
+install*, with their roles and unit. They start with the handling scheme's lowest clearance and no handling codes (in 0.7.6, the
+deployment's one marking); an administrator raises either in Admin › People. A person added at install is still refused at sign-in
+without the provider's required role.
+
+**User IDs are personal data.** They belong only in your answers file or on your own command line: never in a guide, a ticket or a
+log. The install writes them to the deployment's own settings, which only the server holds.
+
+**On the deployment's own sign-in (Keycloak)** the install makes each account itself, in place of the single first
+administrator, with their roles, unit and name. An administrator also gets the scheme's highest clearance, every handling code and
+Manage the organisation, as the first administrator does; anyone else the lowest clearance and no codes (with one marking, everyone
+is at it). Each person has a one-time code, shown **once, on the terminal running the install**, one line per person, also when
+the install runs without questions (`--yes`): copy each to its person by a safe route. The codes are written nowhere else, not even
+the install's log; they choose their own password at their first sign-in. A username already in Keycloak is left as it is, with no
+code. The list is applied once: Admin › Audit records how many people were added at install, without their names, and a second
+install adds nobody. With demo packs on a server, name one administrator `admin`, who becomes the packs' case Author.
+`--first-admin-code-file` cannot be used with the list.
+
+### 5a.7 If nobody can administer the deployment
+
+On the server, as the deployment's operator:
+
+```sh
+ospreyflow people add-admin <user ID> [--unit <unit>]
+ospreyflow people list-admins
+```
+
+`add-admin` adds that person as an administrator, or makes them one if they are already recorded, keeping what they hold; their
+unit is the one given, else theirs, else *administration*. It is recorded in Admin › Audit as *added by the server command*, with
+who ran it. `list-admins` prints each administrator's display name and a short hash of their ID, never the ID. Both run through
+the Conduit's own code in its container, with no web address, and are for Entra ID and access-token sign-in; elsewhere they stop in
+words. The first administrators named at install are also given the Admin role again at a start when nobody can manage people.
+
 ## 6. Installing Enterprise
 
 From your own computer:
@@ -1193,8 +1443,8 @@ built in a real account; the chart and the install have been proved in a local c
 
 ## 6a. Deploying into a namespace on a shared platform: `cloud-platform`
 
-> **Superset is not offered from 0.7.5 (ADR-156); it is removed in 0.7.6.** This profile still renders it until then, and the passages below that
-> name it describe that profile as built, not a feature to turn on.
+> **Superset was removed in 0.7.6 (ADR-156).** It was not offered from 0.7.5. This profile renders no Superset; what 0.7.5 said of it
+> is kept, under its own label, in section 6a.12.
 
 For an organisation that hosts the service on a shared Kubernetes platform of its own: a shared EKS
 cluster in AWS London, run by the organisation's platform team. A service there does not get a
@@ -1327,10 +1577,10 @@ the last backup it keeps). The install asks for the Entra app registrations befo
 and its step 2 checks the certificate Secret `cloud_platform.tls_secret` names, when it names one.
 The install's *What it needs* names the `ospreyflow` command's own install (`uv tool install ./cli`)
 and the managed PostgreSQL's `max_connections` of 1000, set in its parameter group. The least it must
-allow is 834 in the poc and development shapes and 918 in production: two Conduits side by side in an
-update, the worker, the gateway and a reserve, with Superset and the report sync (one copy
-of each in poc and development, two in production) doubled by an upgrade in progress. 1000, set in every
-shape, leaves 166 and 82 to spare. The Terraform renders RDS as a `db.t4g.large` (8 GiB) in every shape, with a
+allow is 818 in the poc and development shapes and 826 in production: two Conduits side by side in an
+update, the worker, the gateway and a reserve, with the report sync (one copy
+in poc and development, two in production) doubled by an upgrade in progress. 1000, set in every
+shape, leaves 182 and 174 to spare. The Terraform renders RDS as a `db.t4g.large` (8 GiB) in every shape, with a
 parameter group setting it; with the UK public sector client's `cloud-platform-terraform-rds-instance` module the install gives
 the module's `db_parameter` line instead. The setting is static: it takes effect when the instance is
 created, and on an existing one only at its next reboot. Its last section, *Against
@@ -1390,12 +1640,9 @@ Caddy is not rendered: the platform's NGINX ingress is the front door,
 with ModSecurity on and the IP allow-list from `allow_from`. Local models and Whisper are not
 rendered, since the platform has no GPU. The model gateway (LiteLLM) is rendered always, with or
 without an engine (section 6a.3 says which identity it runs as; section 6a.9 is the model
-route). **Reporting is rendered when it is switched on** (`reporting.superset`, `reporting.sync`;
-ADR-148 Amendments 9 to 11): Superset, at the `bi.` name, signs people in with Entra ID as its own
-app registration (`cloud_platform.claims.superset_client_id`; a render without it is refused in
-words), and the report sync's dashboard identities get their tokens from Entra ID (section 6a.7).
-Superset's settings are its own database, `superset`, which it makes on the managed PostgreSQL at its
-first start, beside `ospreyflow` and the gateway's `litellm`; the reports are the schema
+route). **Reporting is rendered when it is switched on** (`reporting.sync`; ADR-148 Amendments 10 and 11):
+the report sync's dashboard identities get their tokens from Entra ID (section 6a.7). Superset is not
+rendered (ADR-156; section 6a.12 keeps what 0.7.5 said of it). The reports are the schema
 `osprey_reports` inside `ospreyflow`, as on Small, which Power BI may read through a read-only login
 of its own (an option the install's runbook describes). The Conduit's image is
 built without Java on this profile, so *Admin › Maps*' **Build** says that the basemap cannot be
@@ -1447,7 +1694,6 @@ on the platform.
 | ClickHouse | 1 | 2 | 1 | 8 GiB | 8 GiB |
 | ClickHouse Keeper (standard shape) | 1 | 3 | 0.1 | 512 MiB | 512 MiB |
 | The model gateway (LiteLLM) | 1 | 1 | 0.25 | 512 MiB | 1 GiB |
-| Superset, when reporting is on | 1 | 2 | 0.25 | 1 GiB | 2 GiB |
 | The report sync, when reporting is on | 1 | 2 | 0.1 | 256 MiB | 512 MiB |
 | Laurium, when it is the extraction engine | 1 | 1 | 0.25 | 1 GiB | 2 GiB |
 | The backups' and the restore's Jobs | — | — | 0.5 | 2 GiB | 4 GiB |
@@ -1472,7 +1718,7 @@ memory limits must be larger, or pods are left unscheduled; in the standard shap
 
 **The poc shape, from its manifest.** The poc shape's containers, Jobs, images, managed services, app registrations
 and egress, as `python -m harness.cloud_platform.manifest tables` prints them from
-`harness/cloud_platform/poc_manifest.yaml`, the one list the render is checked against (`manifest check`). They list the poc shape with reporting on (Superset and the report sync), so their totals are above the table
+`harness/cloud_platform/poc_manifest.yaml`, the one list the render is checked against (`manifest check`). They list the poc shape with reporting on (the report sync), so their totals are above the table
 before them, which leaves reporting out. These tables are that output, checked against it on every change; an
 entry marked *pending* is one the release adds that is not yet rendered.
 
@@ -1490,9 +1736,8 @@ entry marked *pending* is one the release adds that is not yet rendered.
 | litellm | Deployment | 1 | `ospreyflow/litellm` | 250m / 500m | 512Mi / 1Gi | http://localhost:4000/health/liveliness |
 | arcadedb | StatefulSet | 1 | `arcadedata/arcadedb` | 1 / 2 | 12Gi / 12Gi | http://127.0.0.1:2480/api/v1/ready |
 | clickhouse | StatefulSet | 1 | `clickhouse/clickhouse-server` | 1 / 2 | 8Gi / 8Gi | http://localhost:8123/ping |
-| superset | Deployment | 1 | `ospreyflow/superset` | 250m / 500m | 1Gi / 2Gi | http://127.0.0.1:8088/health |
 | report-sync | Deployment | 1 | `ospreyflow/report-sync` | 100m / 500m | 256Mi / 512Mi | python -m services.report_sync --health |
-| **Total** | | **10** | | **4.2 / 11.5 CPU** | **28 / 36 GiB** | |
+| **Total** | | **9** | | **3.95 / 11 CPU** | **27 / 34 GiB** | |
 | litellm/litellm-db (init) | | | `postgres` | 100m / 500m | 256Mi / 512Mi | runs first |
 
 #### Jobs and CronJobs
@@ -1517,10 +1762,9 @@ entry marked *pending* is one the release adds that is not yet rendered.
 | `ospreyflow/worker` | ours | built from `services/worker/Dockerfile` |
 | `ospreyflow/ner` | ours | built from `services/ner/Dockerfile` |
 | `ospreyflow/laurium` | ours | built from `services/laurium/Dockerfile` |
-| `ospreyflow/superset` | ours | built from `deploy/superset/Dockerfile` |
 | `ospreyflow/report-sync` | ours | built from `services/report_sync/Dockerfile` |
 | `ospreyflow/litellm` | ours | built from `deploy/litellm/Dockerfile` |
-| `arcadedata/arcadedb` | upstream | copied from `arcadedata/arcadedb:26.10.1` |
+| `arcadedata/arcadedb` | upstream | copied from `arcadedata/arcadedb:26.11.1` |
 | `clickhouse/clickhouse-server` | upstream | copied from `clickhouse/clickhouse-server:25.8.33.6` |
 | `postgres` | upstream | copied from `postgres:16.4` |
 
@@ -1532,7 +1776,7 @@ entry marked *pending* is one the release adds that is not yet rendered.
 | RDS PostgreSQL | class | db.t4g.large |
 | RDS PostgreSQL | max connections | 1000 |
 | RDS PostgreSQL | point in time days | 35 |
-| RDS PostgreSQL | databases | ospreyflow, litellm, superset |
+| RDS PostgreSQL | databases | ospreyflow, litellm |
 | ElastiCache | engine | redis 7.1 |
 | ElastiCache | node type | cache.t4g.micro |
 | ElastiCache | nodes | 1 |
@@ -1546,9 +1790,8 @@ entry marked *pending* is one the release adds that is not yet rendered.
 
 | Registration | Kind | Details |
 |---|---|---|
-| glass | single-page application | redirect: https://<the deployment's name>/; grants: the API's access_as_user (delegated) |
+| glass | Web, with a client secret | redirect: https://<the deployment's name>/session/callback; grants: the API's access_as_user (delegated) |
 | api | web API | exposes: access_as_user; app roles: Dashboard.Read, OspreyFlow.Run |
-| superset | web application, with a client secret | redirect: https://bi.<the deployment's name>/oauth-authorized/<provider>; grants: the API's access_as_user (delegated) |
 | report-sync | application (client credentials), with a client secret | grants: the API's Dashboard.Read (application) |
 
 #### Egress
@@ -1579,7 +1822,7 @@ leaves it unchanged and `tofu validate` accepts it.
 | `gateway.tf` | Only while a Bedrock engine is declared in `osprey.yaml`: the model gateway's own service account and IAM role, allowed to invoke Bedrock's models in eu-west-2 (`bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream`) and nothing else, no S3 included, and trusted by the gateway's service account alone |
 | `backups.tf` | The backups' bucket and its own KMS key, their two roles and service accounts, ClickHouse's backup user's password and the Secrets `ospreyflow-clickhouse-backup` and `ospreyflow-backup-output` (section 6a.8) |
 | `ecr.tf` | A repository for each image, scanned on push |
-| `secrets.tf` | Our own Secret, `ospreyflow-secrets`: each password made here (`random_password`), and each key a person holds (a model engine's, a connection's, the mail server's password; with reporting on, Superset's client secret, `superset_oidc_client_secret`, and the report sync's dashboard identities, `report_sync_dashboards`) as a sensitive variable |
+| `secrets.tf` | Our own Secret, `ospreyflow-secrets`: each password made here (`random_password`), and each key a person holds (a model engine's, a connection's, the mail server's password; with reporting on, the report sync's dashboard identities, `report_sync_dashboards`) as a sensitive variable |
 
 **The platform's Terraform state holds every secret here**: the passwords it makes, and each key a
 person holds, which is a sensitive variable with no default written into the Secret's data. How the
@@ -1669,7 +1912,6 @@ single ports, never a range:
 | The backups' runs and the restore | S3 and STS; ArcadeDB and ClickHouse, or the cluster's API, as each needs (section 6a.8) |
 | The search index's rebuild and drift check, when OpenSearch is used | ArcadeDB; the managed stores' networks (OpenSearch on 443); S3 and STS |
 | The Glass | The Conduit |
-| Superset, when reporting is on | The Conduit (who signed in); the managed stores' networks (its database and the mart, its rate limits); Entra ID's sign-in host |
 | The report sync, when reporting is on | The Conduit; the managed stores' networks (the mart); S3 and STS; Entra ID's sign-in host (its token) |
 | Named-entity extraction | Nothing beyond DNS |
 
@@ -1738,7 +1980,7 @@ platform's team give them.
 **Ingress, each workload's own.** Each workload admits only the pods that call it, on its own ports
 (`ospreyflow-ingress-<workload>`), and one that nobody calls admits nothing; the Glass also admits the
 platform's controller, on its own port. The Ingress serves the Glass at `network.public_origin`'s
-name and, with Superset on, Superset at its `bi.` name (whose pod also admits the controller); there is
+name; there is
 no `id.` (sign-in is Entra's). Its read and send timeouts are an hour, for the Glass's live updates, and its body-size
 limit is the Conduit's upload cap, 512 MiB; ModSecurity may refuse an upload long before that (the
 first question in section 6a.11).
@@ -1902,8 +2144,7 @@ come from where. Nothing gives a guest more than a member with the
 same token would have. Turning it off refuses every guest at their next request to the service, an open
 live view included, and a run acting as a guest as its owner stops, counted as an owner who can no
 longer sign in (above); a guest stops counting as someone who can manage people, and is shown as
-not enabled. A reporting session a guest already holds in Superset is not ended by it: Superset
-reads a person's role only when they sign in to it, as it does for a person disabled here. Turning it off is refused while every enabled person who has signed in and can
+not enabled. Turning it off is refused while every enabled person who has signed in and can
 manage people is a guest.
 
 On a deployment using the fixed names (Keycloak), a token carrying `tid` is refused, in these
@@ -1960,17 +2201,6 @@ assigned in *Admin › People*, which keeps them in the deployment's own Postgre
   application id>/.default`; `api_id_uri` where one is set), which the install's *What it needs*
   names; without it Entra ID issues none (AADSTS1002012), and the command says so.
 
-- **Superset** (ADR-148 Amendment 9) signs a person in as its own app registration and asks Entra ID
-  for a token for this API's scope, issued to Superset, which the Conduit admits for `GET /v1/me` and
-  `GET /v1/me/rights` alone (any other route answers 403 `route_not_admitted`). Superset's role is
-  the person's rights here, read again at each sign-in: `administer_system` is its Admin,
-  `manage_dashboards` its builder (Alpha), whom *Build a report* in the Glass sends there,
-  `read_reports` its OspreyReader, which reads and changes nothing there (every account holds it too),
-  and a person with none of them is not let in.
-  **A builder reads the whole reporting mart** (ADR-148 Amendment 21): in their own Superset session,
-  every figure every dashboard identity's report sync pulled, whatever its clearance or case. The rule
-  keeping a board's rows to its own dashboard identity holds only for a board shown in the Glass.
-  **Give `manage_dashboards` only to people cleared for every dashboard identity's cases.**
 - **A dashboard identity** (ADR-148 Amendment 10), registered in *Admin › Dashboards* by its app
   registration's application id and a name (the dashboard's), signs the report sync in with an
   app-only token carrying the app role `Dashboard.Read`; it reads the case list and the report feed
@@ -2384,7 +2614,7 @@ Added in this guide, beyond ADR-148's own list:
 11. **The app registrations**: who in the organisation registers the Glass (a web
     application, returning to the deployment's address with a trailing `/`) and this API (exposing
     its scope), and makes the extension attributes or groups the claims name (section 6a.7). They are two registrations, `client_id` and `api_client_id`, not one, and with reporting
-    on, Superset's and the report sync's too: the rendered `INSTALL.md` counts them.
+    on, the report sync's too: the rendered `INSTALL.md` counts them.
 12. **Volume encryption**: whether the platform's storage class, `gp2-expand`, encrypts its volumes.
     ArcadeDB's and ClickHouse's data, the shared volume and, in the poc shape, the Ingest root are
     encrypted at rest only if it does; the render does not check.
@@ -2397,6 +2627,30 @@ Added in this guide, beyond ADR-148's own list:
     OpenSearch with a proxy that signs for us, say so: the service then sends its requests to it unsigned
     (`opensearch_signing: none`, section 6a.1). And which two private subnets, in two availability zones,
     may the domain use?
+
+### 6a.12 0.7.5 (history): Superset on this profile
+
+Superset was removed in 0.7.6 (ADR-156) and this profile renders none of it. What 0.7.5 said of it, kept for someone moving a
+deployment from 0.7.5, is not a feature to turn on:
+
+- **Reporting in 0.7.5** was rendered when switched on (`reporting.superset`, `reporting.sync`; ADR-148 Amendments 9 to 11): Superset,
+  at the `bi.` name, signed people in with Entra ID as its own app registration (`cloud_platform.claims.superset_client_id`), and its
+  settings were its own database, `superset`, which it made on the managed PostgreSQL beside `ospreyflow` and the gateway's `litellm`.
+  Its pod was 1 replica, 2 at most, 0.25 CPU, 1 GiB asked and 2 GiB at most; its secret was `superset_oidc_client_secret`; the Ingress
+  served it at its `bi.` name. The managed PostgreSQL's least was 834 in poc and development and 918 in production, with Superset's
+  copies counted beside the report sync's.
+- A reporting session a guest already held in Superset was not ended by turning the guest setting off: Superset read a person's role only when they signed in to it.
+- **Superset** (ADR-148 Amendment 9) signs a person in as its own app registration and asks Entra ID
+  for a token for this API's scope, issued to Superset, which the Conduit admits for `GET /v1/me` and
+  `GET /v1/me/rights` alone (any other route answers 403 `route_not_admitted`). Superset's role is
+  the person's rights here, read again at each sign-in: `administer_system` is its Admin,
+  `manage_dashboards` its builder (Alpha), whom *Build a report* in the Glass sends there,
+  `read_reports` its OspreyReader, which reads and changes nothing there (every account holds it too),
+  and a person with none of them is not let in.
+  **A builder reads the whole reporting mart** (ADR-148 Amendment 21): in their own Superset session,
+  every figure every dashboard identity's report sync pulled, whatever its clearance or case. The rule
+  keeping a board's rows to its own dashboard identity holds only for a board shown in the Glass.
+  **Give `manage_dashboards` only to people cleared for every dashboard identity's cases.**
 
 ## 7. The answers file, `install.yaml`
 
@@ -2421,6 +2675,7 @@ Every question `install` asks can be answered in this file; unknown settings are
 | `sign_in.organisation`: `alias`, `label`, `issuer`, `client_id`, `trust_email` | Small on your own server: sign-in through the organisation's identity provider (section 5a.1). `alias` defaults to `org`; `issuer` is `https://`. Its client secret is never here — `OSPREY_ORG_SIGN_IN_SECRET` in the terminal — and a setting naming a secret is refused. `trust_email` is `false` (the default) or `true`, joining by email — only with the security officer's sign-off (section 5a.1) |
 | `external` | The managed services the deployment runs on — written by OpenTofu, or by you for a cluster you already have |
 | `config` | Use this `osprey.yaml` exactly as it is, instead of `components`, `folders` and `models` |
+| `markings.mode`, `markings.label` | One marking in this release: `mode` is `off` (the default; `on`, data markings, arrives in a later release and is refused), `label` the marking shown on every page and item (default OFFICIAL, one line of up to 40 characters). Also `ospreyflow install --markings off` and `--marking-label <text>`, over the file's own. The label can be changed later in *Admin › Themes*. `markings.profile` (and `--markings-profile`), the list data markings start from, is refused beside `mode: off`. With one marking, the demo packs load every item at it, and the demo accounts and the first administrator hold it as their clearance |
 | `starter` | A starter, `<theme>-<domain>` (section 1a): fills in the answers below that are not given |
 | `appearance.brand`, `appearance.service_name`, `appearance.organisation`, `appearance.phase` | The look (appendix A's `appearance`); `govuk` needs `service_name`, which names the whole service |
 | `demo_accounts` | `true` (default) makes the demo accounts; `false` makes none (the `blank` starter's answer) |
@@ -2574,11 +2829,11 @@ person's other actions on a line beneath their name.
 
 | Group | Section | Right | What it does |
 | --- | --- | --- | --- |
-| People and access | **Organisation and units** | `manage_people` | The organisation's units, and the people, datasets and cases of each; a unit added, or removed when nothing belongs to it, by a holder of `manage_organisation` alone |
+| People and access | **Organisation and units** | `manage_people` | The organisation's units, and the people, datasets and cases of each; a unit added, or removed when nothing belongs to it, by a holder of `manage_organisation` alone; a unit renamed with the deployment stopped, by `ospreyflow rename-unit <old> <new>` on the server |
 | People and access | **People** | `manage_people` | Invite people; set their roles, clearance, unit and handling codes; the Super user preset; **Disable…** with its transfers (section 9.9), re-enable; reset a sign-in; remove an account; join someone the organisation's sign-in refused to their account (section 9.7); name an Author for a case that has none |
 | People and access | **Sign-in and access** | `manage_people` | Where each person's clearance, unit and handling codes come from (Entra, or set in the service), and the defaults for people with none (section 9.1a) |
 | People and access | **Roles and rights** | `manage_people` | The built-in roles and their rights; custom roles; teams, their leads and cover (sections 9.2 and 9.8) |
-| People and access | **Grading scheme** | `administer_system` | The deployment's grading scheme, read-only, with **Copy the grading change command** (section 8) |
+| People and access | **Grading scheme** | `administer_system` | The deployment's grading scheme, read-only, with **Copy the grading change command** (section 8). It is set at install in this release: there is no Markings section to choose it in |
 | Data | **Datasets** | `administer_system` | Every dataset's kind, unit, highest marking, egress, promotion policy, Authors and linked cases (section 9.10) |
 | Data | **Cases** | `administer_system` | Every live case of your unit, the dataset it reads and its Authors, with **Change Author** |
 | Data | **Connections** | `administer_system` | The named connections pipelines read through: files, a SQL database, an HTTP API or JSON files |
@@ -2587,7 +2842,7 @@ person's other actions on a line beneath their name.
 | Data | **Demo packs** | `administer_system` | Which packs are loaded, and the command that adds one |
 | What people see | **Menu** | `manage_people` | Which places and parts each role sees, and the order of the places |
 | What people see | **Dashboards** | `manage_dashboards` | Register a dashboard's account (its secret shown once; on Entra ID, by its app registration's application id, with no secret shown), choose the cases it pulls, see when it last pulled, remove it |
-| What people see | **Themes** | `administer_system` | The service's name, logo, banner, and header and footer links |
+| What people see | **Themes** | `administer_system` | The service's name, logo, banner, header and footer links, and the marking on the strip at the top of every page (the install's label until it is set here) |
 | Running the service | **System** | `administer_system` | Each component's health, the models in use, the version and whether an update exists, and who dataset owners may be |
 | Running the service | **Operations** | `operate_schedules` | Every scheduled or watched pipeline (pause, resume, run now, change its time, its runs), and promotions waiting for review (section 9.11) |
 | Running the service | **Audit** | `read_audit` | The audit log, filtered by who, what and when (section 9.11) |
@@ -2845,7 +3100,7 @@ written; save the draft again and test it to make it live").
 A rule that holds rows is shown as having fired to those who work in Load data, and in the audit.
 
 **Whom its alerts reach.** A rule's alerts reach the case's team, or one team only when the rule says
-**‹Team› only**: that team's members and the Authors of the dataset's home case, enforced in the
+**‹Team› only**: that team's members and the Authors of the dataset's case, enforced in the
 query (section 9.8). A drawn item's watch raises its alerts for its owner. A watched pattern's alerts
 reach its owner and the people of the owner's **unit** (the unit set on their account, section 9.3); a
 hotlist's alerts reach its owner, and the owner's unit too only when the hotlist is shared. Two
@@ -2866,7 +3121,7 @@ shared. Change either with `ospreyflow apply` (section 8.3). Both are in appendi
 **A hotlist's or watched pattern's alerts are filed in its case.** Whoever its alerts reach, only people who
 hold the case it was made in see them, in the queue or by the alert's address. On the first start of 0.7.5,
 the service files every hotlist and watched pattern made before then, which belonged to no case, and their
-alerts, in their dataset's home case; nothing needs doing by hand. A hotlist's alert is raised high.
+alerts, in their dataset's case; nothing needs doing by hand. A hotlist's alert is raised high.
 
 ### 9.5 Screening lists: subscribing, licences and the refresh
 
@@ -3021,7 +3276,7 @@ lead is away, and **End cover** ends it. Only a member of the team may be its le
 cannot cover for themselves, a cover needs a last day (today or later), and a service account is never
 a lead or a cover. A team can answer for a dataset (section 9.10); its members do while they are in
 it, and not after. A rule's alerts can be routed to one team (**‹Team› only**, under the rule's *Alert
-goes to*): only its members and the Authors of the dataset's home case read them, enforced in the
+goes to*): only its members and the Authors of the dataset's case read them, enforced in the
 query, and the lead, or their cover while it lasts, gives each to a member (**Give to (a member of
 the team)**) or sets it aside with **Suppress until…**, up to 90 days ahead, when it stays open and
 counted. *Coming:* a case level given to a team.
@@ -3033,12 +3288,15 @@ answers for N things. Choose who takes each one: nothing is deleted, and every t
 Each item has its own **Transfer to…**; then **Transfer and disable**, or **Confirm disabling** when
 they own nothing (and **Cancel**). It lists:
 
-- the cases of which they are the only Author, a dataset's home case among them;
+- the cases of which they are the only Author, the case for a dataset among them;
 - the teams they lead;
 - their hotlists, watches and saved patterns;
 - the typology rules they own (a rule kept just for them is not offered: **Transfer and disable** retires
   each such rule of the cases in your unit, audited by its id alone as `retire_leavers_private_rule`, and
-  hands it to no one);
+  hands it to no one). Short of that, you may **pause** a private rule of a case of your unit without seeing it
+  (`POST /v1/admin/private-rules/{rule_id}/pause`; the list, `GET /v1/admin/private-rules`, shows each one's case and owner
+  only): it runs nowhere until its owner or an administrator of the unit resumes it, its owner is told in *Needs you*, and each
+  step is audited by the rule's id (`pause_private_rule`, `resume_private_rule`). No page draws this yet;
 - their pipeline and screening-list schedules;
 - their views and boards, private or shared;
 - the link types they proposed that still wait for a decision;
@@ -3070,11 +3328,11 @@ marking it may hold** (or the deployment's highest), its **Egress** (section 10)
 - **Promotion of drawn items**: *Author promotes*, or *Second person reviews*. It names who can approve,
   says "No one can approve a promotion: none of its Authors holds Review promotions." when nobody can,
   and warns when fewer than two people can ("one absence stops every promotion").
-- **Authors**: the people or team who answer for the dataset, who are its home case's Authors.
+- **Authors**: the people or team who answer for the dataset, who are the Authors of the dataset's case.
   **Change owner of ‹dataset›** asks "Who answers for ‹dataset›?" and is audited. Before its first
   *Make live* a dataset says "Not live yet: who answers for it is asked at its first Make live."
 - **Linked cases**: every case reading it, open or removed, with its analyst layer's items, links and
-  size (never the layer's contents), the home case tagged. For a removed case's layer, **Merge ‹case›
+  size (never the layer's contents), the case tagged *The dataset's case*. For a removed case's layer, **Merge ‹case›
   into the dataset (dry run)** and **Delete ‹case›'s layer (dry run)** say what each would do. After
   the delete's dry run, **Delete ‹case›'s layer now** ("It cannot be undone.") deletes it: its items
   are withdrawn and kept in the audit, and promoted items are not touched
@@ -3087,10 +3345,10 @@ marking it may hold** (or the deployment's highest), its **Egress** (section 10)
 *People only* or *Teams only*. It governs every naming of a dataset's owners; a client who wants no
 person's name shown as an owner chooses teams only. A service account is never an owner.
 
-**A home case per dataset.** Every dataset has one home case, named for it and of its unit. It holds
+**A case for each dataset.** Every dataset has one case of its own, named for it and of its unit. It holds
 the dataset's own reports and its alerts that belong to no working case. It is made at a dataset's first *Make live*, which refuses to go live until someone
 answers for the dataset ("who answers for this dataset?"), and with a drawing made as a case of its
-own. For datasets that existed before, `python -m scripts.make_home_cases` gives each its home case,
+own. For datasets that existed before, `python -m scripts.make_home_cases` gives each its case,
 dry run first.
 
 ### 9.11 Operations and Audit
@@ -3416,7 +3674,7 @@ seeded with what a person finds already made when they open it, every piece made
 service's own pages' routes, as the demo accounts, never written into a store: the dataset's domain
 model in four versions and an open draft (the first three made live before the pipelines of the demo pack, so
 none is marked as needing attention; the first names the demo administrator and the demo analyst as
-the dataset's owners, the Authors of its home case), every file registered as a source, a *Wings* list
+the dataset's owners, the Authors of the dataset's case), every file registered as a source, a *Wings* list
 and a *Watched numbers* screening list, a draft pipeline, the case's purpose and questions, a board
 with submitted items in every state, a search note with its findings, a rule of every kind with
 alerts, and two reports. It needs the demo accounts (the administrator, the analyst and the engineer);
@@ -3627,6 +3885,18 @@ that can read it first; without one the check cannot answer, and says so.
 
 An update moves forward only.
 
+**From v0.7.5 to v0.7.6: probable-match scores.** v0.7.6 scores probable matches with Splink 5.0.0
+(v0.7.5 used Splink 3.9.9). There is nothing to do on upgrading:
+
+- scores on the default weights are unchanged;
+- a training published under v0.7.5 is read as it is and scores exactly as before, so nothing is
+  retrained, and no probable match appears or disappears because of the upgrade;
+- a dataset trained **again** under v0.7.6 may score a few points higher or lower than the same
+  training under v0.7.5, because Splink 5.0.0 estimates its weights a little differently. On the demo
+  data every pair kept its band; the two worked figures moved from 89.3% and 97.7% to 84.6% and 95.8%.
+  Read a new training's impact before you publish it, as usual;
+- a link scored before the upgrade says "Splink 3.9.9" until its dataset is scored again.
+
 ### 14.1 The maintainer's manifest
 
 Each release carries a **maintainer's manifest** of its own tag: `maintainer-manifest.md`, a short
@@ -3650,7 +3920,7 @@ cosign verify-blob --bundle maintainer-manifest.csv.sigstore.json \
 working tree, so two clones give the same bytes):
 
 ```
-python -m scripts.maintainer_manifest --ref v0.7.5 --out ~/manifest      # the two files
+python -m scripts.maintainer_manifest --ref v0.7.6 --out ~/manifest      # the two files
 python -m scripts.maintainer_manifest --ref HEAD --check-areas           # every file in one area
 ```
 
@@ -3696,6 +3966,26 @@ Admin → Operations lists every one.
 | An update rolled back | Its own words say why, and where its backup is |
 | The model download stopped with `rename …-partial …: no such file or directory` | A model server restarted mid-download and removed the half-fetched file (fixed from the release after 15 October 2026). Run `ospreyflow start` while the deployment is up: it starts the download again and the server keeps running, so it completes |
 
+## 16a. Your data protection impact assessment (DPIA)
+
+Your organisation's data protection officer decides whether an assessment of the service is needed and
+signs it off. To help, the [DPIA template](dpia-template.md) in this folder is a document your
+organisation fills in: it is pre-filled from what the service does where the service decides the
+answer, and says **[to complete]** where only your organisation can answer (the lawful basis, your
+data protection officer, how long you choose to keep something, who owns each risk). It covers what the
+service processes (the five stores, people's accounts and attributes, the audit log), the record Ask
+keeps of every use of a model and what it never records, how access is enforced, where data goes (local
+models unless you configure an outside one), retention, the security measures, and a risk table from
+Ask's safeguards. It says plainly what is not built: the service has no retention settings (nothing is
+deleted by itself), a removed case is marked and not purged. The Ask watch (every watch off until you
+turn it on) and the personal limits are built; the template says what each records and keeps. The independent accessibility audit, the penetration test and the DPIA of
+the service itself are planned.
+
+The party that implements and supports your installation is **set when the service is installed**
+(the `implementation_party` answer, section 7), not written into the service, and the template points
+to it. You read it in Admin › System, under Implementation party; blank reads "Not recorded". To change it, run
+the installer's settings step again.
+
 ---
 
 ## Appendix A — every `osprey.yaml` setting
@@ -3703,9 +3993,16 @@ Admin → Operations lists every one.
 Made from the deployment's own schema. Settings marked *section* hold the settings below them.
 
 <!-- options:begin -->
+### `profile`
+
 | Option | Value | Default | What it does |
 | --- | --- | --- | --- |
 | `profile` | `local-lite` \| `small` \| `cluster` \| `cloud-platform` | `local-lite` | Which kind of deployment: one machine (local-lite), a cloud server on managed services or a server of your own with every store in a container (small), or a cluster. |
+
+### `components`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `components` | section | — | Which stores the deployment runs, and where their data lives. |
 | `components.graph_store` | `arcadedb` \| `janusgraph` | `arcadedb` | The graph store. |
 | `components.analytics_engine` | `duckdb` \| `clickhouse` | `duckdb` | Where events are counted: DuckDB inside the Conduit, or ClickHouse shared by several. |
@@ -3718,6 +4015,11 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `components.storage.ingest` | str | `/var/lib/osprey/ingest` | The host folder of source files the Ingest Studio lists (read-only to it; uploads go to its uploaded/ folder). A relative path is read from the folder osprey.yaml is in. |
 | `components.storage.tiles` | str | `/var/lib/osprey/tiles` | The host folder a built basemap lives in. A relative path is read from the folder osprey.yaml is in. |
 | `components.source_path` | str or none | none | The owned services (pages, api, ingest) are PULLED, by the digest recorded in versions.lock, from the registry reference harness/render.py's own service_images names. This is the operator path: the harness image itself carries no services/ or apps/ source, and a review found that the documented one-command bootstrap could not Launch without it — a clean laptop has no checkout. Set to a checkout root containing services/api/Dockerfile, services/ingest/Dockerfile and apps/pages/Dockerfile (this repository's own root, for a developer/CI run) to BUILD owned images from source instead. Declared and the Dockerfiles absent is refused by name (harness.render.MissingDockerfileError) — never silently treated as the pull path. |
+
+### `models`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `models` | section | — | The local models, and the client's own model providers (engines) if any are enabled. |
 | `models.local_only` | bool | true | No hosted fallback |
 | `models.hosted_fallback` | str or none | none | A provider name, never a credential. |
@@ -3750,6 +4052,11 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `models.transcription` | str | `Systran/faster-whisper-tiny.en` | The local model that transcribes a video's speech, one the model catalogue gives the job. Default: the catalogue's. |
 | `models.embedding` | str | `all-minilm:22m-l6-v2-fp16` | The local model that turns text into vectors, one the model catalogue gives the job. Default: the catalogue's. |
 | `models.extraction_engine` | `deep_read` \| `laurium` or none | none | ADR-135 Amendments 5 and 6: deep_read or, at profile: cloud-platform only, laurium (its own service, every call through the gateway). Left unset: laurium on cloud-platform (its preset), deep_read on every other profile. |
+
+### `governance`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `governance` | section | — | Identity, handling, ontology and the marking shown on screen. |
 | `governance.identity_provider` | str | `keycloak` | The identity provider people sign in through. |
 | `governance.handling_scheme` | str | `uk-law-enforcement` | The handling scheme every item is marked under. |
@@ -3762,7 +4069,22 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `governance.organisation_provider.trust_email` | bool | false | ADR-114 Amendment 33, 'Step 33': true joins a person arriving through the organisation to the service's account holding the same email address, automatically, with its roles and clearance. Off by default: a person whose email an account holds is refused in words, and an administrator joins them in Admin, People. Turn it on only with the organisation's security officer's written sign-off that every address its provider gives is verified and cannot be set by the person who holds it: anyone who can make the provider give an address takes over the account that holds it (the 2023 'nOAuth' account takeovers). |
 | `governance.marking` | str or none | none | The protective marking shown where no case data is on screen: the welcome page, Home, the Ingest Studio and the Admin area; inside a case, the strip shows this or the highest marking on screen, whichever is higher. One of the handling scheme's classifications. Default: the scheme's lowest. |
 | `governance.session_hours` | int or none | none | How long one sign-in to the pages lasts, in whole hours, 8 to 12. 8 is today's: an idle limit of an hour and an absolute limit of eight hours, nothing written to the identity provider. Above 8, the absolute limit is that many hours, the idle limit rises to the same so a break does not sign anyone out, and the identity provider's own session is given the same length (`ospreyflow repair-sign-in` brings a running deployment's realm to it). |
+| `governance.implementation_party` | str or none | none | The party who implements and supports this installation, by name only: free text on one line, at most 200 characters, with no contact details and never a secret. Asked at install (`install.yaml`'s `governance.implementation_party`, or `--implementation-party`) and shown read-only in Admin, System; changed by editing it here and running `ospreyflow apply`, never in the page. |
 | `governance.real_data_exceptions` | str | `config/real_data_exceptions.yaml` | A path to the gitignored list, never its contents. |
+
+### `markings`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
+| `markings` | section | — | The markings: one marking, its label on every page and item, in this release (`mode: off`, the default); data markings arrive in a later release. |
+| `markings.profile` | `ospreyflow` \| `uk-law-enforcement` \| `us-criminal-intelligence` or none | none | The starting markings list, for data markings (mode on); refused beside mode off |
+| `markings.mode` | `off` \| `on` or none | none | Off: one marking on every page and item; on (data markings) arrives in a later release and is refused |
+| `markings.label` | str or none | none | The single marking's label (with mode off) |
+
+### `cluster`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `cluster` | section | — | A Kubernetes deployment: its namespace, storage classes and machines. |
 | `cluster.hosts` | list of section | — | One machine. |
 | `cluster.hosts.name` | str | required | The machine's name |
@@ -3771,6 +4093,11 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `cluster.namespace` | str | `ospreyflow` | The Kubernetes namespace the deployment is installed in |
 | `cluster.storage_class` | str or none | none | The storage class each store's own volumes use; the cluster's default when unset |
 | `cluster.shared_storage_class` | str or none | none | Required for a cluster: the storage class of the one volume every Conduit shares (ReadWriteMany) — EFS on AWS, Azure Files on Azure |
+
+### `cloud_platform`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `cloud_platform` | section or none | none | A namespace on a shared Kubernetes platform (profile cloud-platform only): the platform's settings file, the namespace, its registry, and what its egress may reach. |
 | `cloud_platform.platform` | str | `client` | The platform's settings file, by name |
 | `cloud_platform.namespace` | str or none | none | The namespace the platform's team created for the deployment (required) |
@@ -3784,8 +4111,7 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `cloud_platform.claims.tenant_id` | str | required | Your organisation's Entra tenant id |
 | `cloud_platform.claims.client_id` | str | required | The Glass's own app registration (application id) |
 | `cloud_platform.claims.api_client_id` | str | required | This API's app registration (application id): the token's audience |
-| `cloud_platform.claims.superset_client_id` | str or none | none | Superset's own app registration (application id), when reporting.superset is on: people sign in to Superset with it, and its delegated token reads the Conduit's GET /v1/me and /v1/me/rights alone |
-| `cloud_platform.claims.pages_client_id` | str or none | none | The pages service's own app registration (application id). The page service is not for use yet; this is what people will sign in to it with, and its delegated token will be the person on every route their rights allow, as the Glass's |
+| `cloud_platform.claims.pages_client_id` | str or none | none | Leave it unset: since D-117 the page service signs in through the Glass's one Web registration, client_id, with its client secret. A separate registration named here is still admitted as the Glass's, for an older mapping |
 | `cloud_platform.claims.api_id_uri` | str or none | none | The API's application id URI, which the Glass's scope names |
 | `cloud_platform.claims.token_version` | `2.0` \| `1.0` | `2.0` | The access token version the API's registration is issued (accessTokenAcceptedVersion): the issuer and audience the Conduit checks follow it |
 | `cloud_platform.claims.scope` | str | `access_as_user` | The delegated scope the Glass asks the API for |
@@ -3808,6 +4134,11 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `cloud_platform.connector_sources.athena.databases` | list of str | required | The Glue databases a connection may read |
 | `cloud_platform.connector_sources.athena.results_location` | str | required | Where Athena writes each query's results (s3://bucket/folder/): the only place a declared source gives the role a write. A folder, never a bucket's top |
 | `cloud_platform.connector_sources.athena.table_locations` | list of str | required | Where the databases' tables keep their objects (s3://bucket/folder/), at least one, read by Athena as the namespace's role: read-only, and never reached by the Conduit |
+
+### `network`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `network` | section | — | The address the deployment answers at, and what it publishes. |
 | `network.expose_conduit` | bool | false | Publish the Conduit's own port on the host in addition to the workspace's. Not needed to use the deployment — the workspace proxies /v1 — and turning it on widens the exposed surface by a whole tier. For an operator debugging the Conduit directly, or a second client that is not the Glass. |
 | `network.public_origin` | str | `https://ospreyflow.localhost` | The origin a browser uses to reach the Glass; the identity provider is `id.` and the dashboards `bi.` in front of the same host, with the same scheme and port, and the front proxy publishes that port. `06_DECISIONS.md` ADR-050 objection 2's resolution: the identity-provider realm is rendered from this value at apply time and the Glass's public client is registered with an exact redirect URI and post-logout URI derived from it — no wildcards. Change this to move the deployment to another name or port; nothing else needs to agree with it. |
@@ -3818,6 +4149,11 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `network.redirect_http` | bool | false | Small on a server of your own, with network.tls only: also publish port 80, and only to send people to the https:// address. Default: false — port 443 alone. |
 | `network.listen_address` | str or none | none | Small on a server of your own, with network.tls only: the one address of the server the front proxy publishes on. Default: none — every interface. |
 | `network.access_key` | bool | false | Small over https:// only: the front proxy asks every browser for a shared key (the browser's own user name and key box) on all three names before anything loads, and every answer says noindex. The key's bcrypt hash is set on the server by `python -m harness.access_key set <the deployment's folder>`, never here. Default: false. |
+
+### `map`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `map` | section or none | none | The basemaps the map offers. |
 | `map.default` | str | required | The provider the map opens on, by its id |
 | `map.providers` | list of section | required | One basemap. |
@@ -3848,6 +4184,11 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `map.providers.cache.prefetch_areas` | list of str | — | Areas whose tiles are fetched ahead of use |
 | `map.providers.style` | str or none | none | The map style: bundled:osprey-dark, bundled:osprey-light, or the profile's own |
 | `map.providers.attribution` | str | required | The credit shown on the map, as the licence asks |
+
+### `map_approved_servers`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `map_approved_servers` | list of section | — | The tile servers Admin › Maps may add a base map from, chosen by name: the owner's list, kept here and never by the page. Empty in this release, whose map is its tile pack. |
 | `map_approved_servers.id` | str | required | The provider's own name, as map.default names it |
 | `map_approved_servers.label` | str | required | What the Glass's map menu calls it |
@@ -3876,41 +4217,75 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `map_approved_servers.cache.prefetch_areas` | list of str | — | Areas whose tiles are fetched ahead of use |
 | `map_approved_servers.style` | str or none | none | The map style: bundled:osprey-dark, bundled:osprey-light, or the profile's own |
 | `map_approved_servers.attribution` | str | required | The credit shown on the map, as the licence asks |
+
+### `reporting`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `reporting` | section | — | Dashboards for the business: report sync and Superset. |
 | `reporting.sync` | bool | false | Run report-sync |
 | `reporting.sync_interval_seconds` | int | `900` | How often each case is pulled into the mart, in seconds. |
 | `reporting.sync_memory` | str | `256m` | Report sync's memory limit. |
-| `reporting.superset` | bool | false | Run Superset |
-| `reporting.superset_memory` | str | `2g` | Superset's memory limit. |
+
+### `monitoring`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `monitoring` | section | — | Monitoring and alerts: whom a new hotlist's alerts reach, and who changes it. |
 | `monitoring.hotlist_audience` | `only_me` \| `team` | `only_me` | Whom a new hotlist's alerts reach: its owner alone (only_me), or also the owner's team, the people of the owner's organisational unit (team). Applies to hotlists made after it is set, never to an existing one. |
 | `monitoring.hotlist_audience_editable` | bool | true | Whether a hotlist's owner may choose its audience, when making it or later. When false, every new hotlist takes hotlist_audience and a change is refused. |
+
+### `connectors`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `connectors` | section | — | The Studio's SQL and API connectors: the private hosts an operator admits them to. |
 | `connectors.private_hosts` | list of str | — | The private hosts a SQL or API connection may reach: each a host name in full (nomis-replica.client.internal) or a network inside 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or fc00::/7 (10.20.0.0/16) that a connection's host name resolves into. Everything else inside a network stays refused. Never admitted, whatever is listed: this machine, a cloud's metadata services (169.254.0.0/16, fd00:ec2::/32, 100.100.0.0/16), Docker's and the cluster's own names, and any address in the Conduit's own networks or the deployment's own services'. A host must still be on the egress allow-list. |
 | `connectors.secrets` | list of str | — | The name of each SQL or API connection's secret (NOMIS_REPLICA for OSPREY_CONNECTION_SECRET_NOMIS_REPLICA in deployment.env). Only the Conduit is given a declared secret, every other service having it blanked, and a connection whose secret is not declared reads nothing. |
+
+### `mail`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `mail` | section or none | none | A mail server, for invitations and password resets by email. |
 | `mail.host` | str | required | The mail server's name |
 | `mail.port` | int | `587` | The mail server's port. |
 | `mail.from_address` | str | required | The address invitations come from |
 | `mail.starttls` | bool | true | Whether mail is sent over TLS (STARTTLS). |
 | `mail.username` | str or none | none | A relay that takes mail without signing in. With one, the password comes from OSPREY_SMTP_PASSWORD at install. |
+
+### `welcome`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `welcome` | section | — | The welcome page before sign-in: its About section and footer links. |
 | `welcome.about` | bool | true | Off for an internal-only deployment. |
 | `welcome.account_help` | str or none | none | Where people get help with their account. |
 | `welcome.accessibility` | str or none | none | The organisation's accessibility statement. |
 | `welcome.privacy` | str or none | none | The organisation's privacy notice. |
 | `welcome.service_status` | str or none | none | A page saying whether the service is up. |
+
+### `deployment`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `deployment` | section | — | Which deployment this is, on a machine that runs more than one. |
 | `deployment.name` | str or none | none | Names this deployment's Compose project, its volumes and its rendered folder, so a second deployment on the same machine shares none of them. |
 | `deployment.graph_port` | int or none | none | The port on this machine (127.0.0.1 only) the graph store's own tools reach it at. A deployment installed beside another with ospreyflow install --name is given one of its own, so the two share no port. |
 | `deployment.map_unit` | str or none | none | The unit `ospreyflow map build` holds the gazetteer's places in when given no --unit. The install records it: the demo unit where demo packs were chosen with the demo accounts, else the starting unit. With none recorded (an install made before this setting) the command asks for --unit; an explicit --unit always wins. |
 | `deployment.highest_marking` | str or none | none | The highest marking this deployment may hold: a load or an import marked above it is refused before anything is written, in words that say this limit and never the item's content. A demo pack that declares no highest marking is judged as the scheme's highest, so under a lower setting it is refused. One of the handling scheme's classifications. Left unset, it is the scheme's highest, or OFFICIAL-SENSITIVE on the cloud-platform profile. |
+
+### `appearance`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `appearance` | section | — | How every page looks: the deployment's brand, and what its page title names. |
 | `appearance.brand` | `ospreyflow` \| `govuk` | `ospreyflow` | The GOV.UK look, for a service on a gov.uk domain only. |
 | `appearance.service_name` | str or none | none | The service's name, in the page title. |
 | `appearance.organisation` | str or none | none | The organisation in the GOV.UK footer and the page title. |
 | `appearance.phase` | `alpha` \| `beta` \| `live` \| `none` | `none` | At alpha or beta the phase's tag shows next to the service's name. |
 | `appearance.banner_text` | str or none | none | The deployment's own words, at the right of the organisation bar, in the Glass and on the sign-in page, at any phase. One line of at most 200 characters. |
+| `appearance.marking_label` | str or none | none | The single marking's label, on the strip at the top of every page. |
 | `appearance.header_links` | list of section or none | none | The header's own links, at most 8, each its words and its address (Admin › Themes). |
 | `appearance.header_links.text` | str | required |  |
 | `appearance.header_links.href` | str | required |  |
@@ -3923,8 +4298,18 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `appearance.privacy_notice` | str or none | none | The footer's privacy notice link: a / path or an https:// address. |
 | `appearance.cookies` | str or none | none | The footer's cookies link: a / path or an https:// address. |
 | `appearance.govuk_identity` | bool | false | The GOV.UK identity switch: whether, under `brand: govuk`, the page shows the crown, the GOV.UK logotype and the GOV.UK typeface (GDS Transport, which is licensed for services on GOV.UK domains only). Off, the header carries the organisation's name and the type is the fallback stack; a build holds no GDS Transport file. true or false, nothing else. It means nothing under `ospreyflow`. The crown still shows only on a gov.uk address. |
+
+### `grading`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `grading` | section | — | The scheme every drawn node and link is graded in (ADR-143 decision 11); changed only by `ospreyflow grading change`. |
 | `grading.scheme` | str | `5x5x5` | The scheme drawn items are graded in: 5x5x5; 3x5x2, whose handling code (P or C) is part of the grade and never merged with the marking; or the path of a scheme file (.yaml, beside this file unless absolute) naming its own scheme and each part's grades. |
+
+### `external`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `external` | section | — | What a cloud runs for the deployment instead of a container (Small). |
 | `external.postgres` | section or none | none | A cloud's managed PostgreSQL; its password arrives at install. |
 | `external.postgres.host` | str | required | The managed server's address |
@@ -3946,6 +4331,11 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `external.valkey.tls` | bool | true | Whether it is reached over TLS |
 | `external.search` | section or none | none | A cloud's managed OpenSearch (cluster on AWS only). |
 | `external.search.url` | str | required | The domain's HTTPS address |
+
+### `resources`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
 | `resources` | section | — | Small on a server of your own: the stores sized to the server's memory (section 5a.2); and, on Lite or such a Small on Linux, the local engine on an NVIDIA GPU (section 5a.4). |
 | `resources.memory_gib` | int or none | none | The memory the stores are sized to, in GiB (as Docker reports it). Default: none — the stores keep their fixed sizes. |
 | `resources.graph_heap_gib` | int or none | none | Overrides the graph store's heap (-Xmx), in GiB; at most 31. |
@@ -3953,4 +4343,36 @@ Made from the deployment's own schema. Settings marked *section* hold the settin
 | `resources.postgres_shared_buffers_gib` | float or none | none | Overrides PostgreSQL's shared_buffers, in GiB. |
 | `resources.postgres_max_connections` | int or none | none | Overrides PostgreSQL's max_connections: the connections its services may hold at once. Default: none — the computed number (700), from the pools the product's services open. Not less than 440, the same sum with one Conduit, and not more than 262121, PostgreSQL's own limit. Lite, and Small with every store in a container; a cluster's or a cloud platform's database is set where it is run. |
 | `resources.gpu` | `none` \| `nvidia` | `none` | The local engine runs on the CPU. nvidia: the ollama service reserves every NVIDIA GPU, and the extraction model is the model catalogue's GPU default unless models.extraction names one. The NVIDIA driver and Container Toolkit are the administrator's to install. |
+
+### `sign_in`
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
+| `sign_in` | section or none | none | Lite and Small: a sign-in type other than the deployment's own (ADR-159; section 5a.5). |
+| `sign_in.access_token` | section or none | none | Sign-in with an OAuth provider that issues an access token and no ID token; its client secret is never here (section 5a.5). |
+| `sign_in.access_token.issuer` | str | required | The provider's issuer, exactly as its tokens' iss |
+| `sign_in.access_token.jwks_uri` | str | required | Where the provider publishes its signing keys |
+| `sign_in.access_token.authorization_endpoint` | str or none | none | Its authorisation address |
+| `sign_in.access_token.token_endpoint` | str or none | none | Its token address |
+| `sign_in.access_token.end_session_endpoint` | str or none | none |  |
+| `sign_in.access_token.scope` | str | required | The scope asked for, as the provider names it |
+| `sign_in.access_token.audience` | str or none | none | The audience it must name |
+| `sign_in.access_token.algorithms` | list of `RS256` \| `RS384` \| `RS512` \| `PS256` \| `PS384` \| `PS512` \| `ES256` \| `ES384` \| `ES512` | — | The algorithms the provider signs with (asymmetric only) |
+| `sign_in.access_token.client_id` | str | required | This deployment's client at the provider |
+| `sign_in.access_token.client_claim` | str | required | The claim naming the client a token was issued to |
+| `sign_in.access_token.user_id_claim` | str | required | The claim holding the person's user ID |
+| `sign_in.access_token.display_name_claim` | str or none | none | The claim holding their name |
+| `sign_in.access_token.roles_claim` | str | required | The claim holding the provider's roles |
+| `sign_in.access_token.required_role` | str | required | The one role that admits a person to the service |
+| `sign_in.access_token.role_prefix` | str | "" | A prefix the provider may write before the role |
+| `sign_in.access_token.first_administrators` | list of str | — | The first administrators, by user ID (D-216: `sign_in.initial_people` replaces it; still read, as administrators, for compatibility) |
+| `sign_in.access_token.first_administrator_access` | section or none | none | The first administrators' clearance, unit and codes. |
+| `sign_in.access_token.first_administrator_access.clearance` | str | required | The first administrators' clearance |
+| `sign_in.access_token.first_administrator_access.org_unit` | str | required | The first administrators' unit |
+| `sign_in.access_token.first_administrator_access.handling_codes` | list of str | — | Their handling codes |
+| `sign_in.initial_people` | list of section | — | One person the install adds once: their key, roles, unit and name (section 5a.6). |
+| `sign_in.initial_people.user_id` | str | required | Their user ID at the sign-in provider |
+| `sign_in.initial_people.display_name` | str or none | none | Their name |
+| `sign_in.initial_people.unit` | str | required | Their unit (made if not declared) |
+| `sign_in.initial_people.roles` | list of str | required | Their roles, from the shipped role list |
 <!-- options:end -->

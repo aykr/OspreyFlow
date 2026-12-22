@@ -265,12 +265,35 @@
 .app-timeline__rail :where(h2) { margin-top: var(--sp-24); }
 .app-timeline__main :where(h2:first-child) { margin-top: 0; }
 @media (max-width: 48em) { .app-timeline__layout { grid-template-columns: minmax(0, 1fr); } .app-timeline__rail { border-right: 0; padding-right: 0; } }
-.timeline-lanes { display: block; width: 100%; max-width: 60rem; height: auto; margin: var(--sp-8) 0; }
+/* UX10d (hand-off 027; v9's one panel): the lanes chart is the panel's width (its box, in the theme, is the panel), its words in the chart's own units. */
+.timeline-lanes { display: block; width: 100%; max-width: none; height: auto; margin: 0; }
+/* Hand-off 030 (v9's numbers, timeline.html `.lanes`, `.lane`, `.ln`, `.ev`, `.span`, `.wkax`): a row's divider, a name 15px bold, a square mark of 16px (14 and a
+   2px border in the panel's white), the span's pale box with a 2px edge each side, a frame round the rows alone, and the date words with no tick marks. */
 .timeline-lanes__rule { stroke: var(--border-subtle); stroke-width: 1; }
-.timeline-lanes__kind { fill: var(--text-primary); font-size: var(--fs-11); text-anchor: end; }
-.timeline-lanes__mark { fill: var(--seq-4); stroke: var(--surface-raised); stroke-width: 1; }
-.timeline-lanes__link:focus-visible .timeline-lanes__mark, .timeline-lanes__link:hover .timeline-lanes__mark { stroke: var(--text-primary); stroke-width: 2; }
-.timeline-chart__axis { fill: var(--text-secondary); font-size: var(--fs-11); }
+.timeline-lanes__kind { fill: var(--text-primary); font-size: 15px; font-weight: 700; text-anchor: start; }
+.timeline-lanes__frame { stroke: var(--border); stroke-width: 1; }
+.timeline-lanes__span { fill: var(--text-link, #1d70b8); fill-opacity: .1; }
+.timeline-lanes__span-edge { stroke: var(--text-link, #1d70b8); stroke-width: 2; }
+.timeline-chart__axis--start { text-anchor: start; }
+.timeline-chart__axis--middle { text-anchor: middle; }
+.timeline-lanes__mark { fill: var(--seq-4); stroke: var(--surface-raised); stroke-width: 2; shape-rendering: crispEdges; }
+.timeline-lanes__link:focus-visible .timeline-lanes__mark, .timeline-lanes__link:hover .timeline-lanes__mark { stroke: var(--text-primary); }
+/* UX10 (D-209; ADR-155 decision 3): the kinds' colours are the canvas set's nine type channels, by number; the kind is always named in words. */
+[data-kind-colour="0"] { --kind-colour: var(--ch-ochre); }
+[data-kind-colour="1"] { --kind-colour: var(--ch-indigo); }
+[data-kind-colour="2"] { --kind-colour: var(--ch-jade); }
+[data-kind-colour="3"] { --kind-colour: var(--ch-rose); }
+[data-kind-colour="4"] { --kind-colour: var(--ch-azure); }
+[data-kind-colour="5"] { --kind-colour: var(--ch-moss); }
+[data-kind-colour="6"] { --kind-colour: var(--ch-violet); }
+[data-kind-colour="7"] { --kind-colour: var(--ch-cyan); }
+[data-kind-colour="8"] { --kind-colour: var(--ch-plum); }
+.timeline-lanes__mark[data-kind-colour] { fill: var(--kind-colour); }
+.timeline-lanes__lane[data-kind-colour] .timeline-chart__bar { fill: var(--kind-colour); }
+.app-kind-swatch { display: inline-block; width: 0.75em; height: 0.75em; margin-right: 0.4em; background: var(--kind-colour); border: 1px solid var(--text-primary); vertical-align: baseline; }
+.app-timeline__views { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-24); }
+.app-timeline__count { margin: 0; }
+.timeline-chart__axis { fill: var(--text-secondary); font-size: 13px; }
 .timeline-chart__axis--end { text-anchor: end; }
 .timeline-grid { display: block; width: 100%; max-width: 40rem; height: auto; margin: var(--sp-8) 0; }
 .timeline-grid__day { fill: var(--text-secondary); font-size: var(--fs-11); text-anchor: end; }
@@ -1054,7 +1077,9 @@
    BD51). The page service writes the SVG and allows no inline style, so every colour and dash is here, by class. A drawn item
    or link is dashed on --warning, as the React board draws one (`apps/workspace/src/boards/boards.css`); a loaded one is
    plain. The picture takes the width it is given, up to its own 960, and keeps its shape through its viewBox. */
-.board-picture { display: block; width: 100%; max-width: none; height: auto; }
+.board-picture { display: block; max-width: none; height: auto; }
+/* Whole width until the zoom sets its own `width` attribute (a percentage of the region, `modules/board-zoom.ts`): a CSS width would beat the attribute and the zoom would do nothing (062). */
+.board-picture:not([width]) { width: 100%; }
 .board-picture__surface { fill: var(--surface-sunken); stroke: var(--border); }
 .board-picture__line { stroke: var(--border-strong); stroke-width: 1.5; }
 .board-picture__line--drawn { stroke: var(--warning); stroke-width: 2; stroke-dasharray: 6 4; }
@@ -1114,6 +1139,11 @@
 /* Batch 1 of 0.7.5, slice 10: a source's or a Join's columns, each on its own line with its dot. */
 .pipeline-canvas__column { fill: var(--text-secondary); font-size: 12px; }
 .pipeline-canvas__column-dot { fill: var(--border-strong); stroke: var(--border-strong); }
+/* v9.2 (hand-off 097 point 3; D-288): a folded box's one line under its title, and the fold button at the right of each title row. */
+.pipeline-canvas__summary { fill: var(--text-secondary); font-size: 12px; }
+.pipeline-canvas__fold-at { overflow: visible; }
+/* Drawn by the library's button part (the seam, S2e), so its own size gives way here: two classes, above the part's one. Its focus stays the part's. */
+.pipeline-canvas__fold-at .pipeline-canvas__fold { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 100%; min-width: 0; height: 100%; min-height: 0; margin: 0; padding: 0; font-size: 13px; line-height: 1; color: var(--text-primary); background: var(--surface-raised); border: 1px solid var(--text-secondary); box-shadow: none; cursor: pointer; }
 /* The finish rule's warning (dfl 011): a line above the drawing, never drawn on it (trial 94: it overprinted the Load box). */
 .pipeline-canvas__warning { color: var(--text-primary); font-size: var(--fs-13); font-weight: 600; margin: 0 0 var(--sp-8); }
 .pipeline-canvas__head { color: var(--border-strong); }
@@ -1132,6 +1162,9 @@
 .pipeline-editor-block__finish { margin: var(--sp-12) 0 0; padding: var(--sp-12) 0 0; border-top: 2px solid var(--text-primary); }
 .pipeline-editor-block__bar p, .pipeline-editor-block__finish p, .pipeline-editor-block__finish form { margin: 0; }
 .pipeline-editor-block__name { font-size: var(--fs-19); }
+/* p50 (D-254; adviser 043): the bar is one tidy row, not a tall band: the name's label, its field and Rename on one line (the GOV.UK parts' own margins
+   are taken off in `packages/themes/govuk/pages.css`; run 11 stood Pipeline: over the field over Rename). */
+.pipeline-editor-block__name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-8); margin: 0; }
 .pipeline-editor-block__label { font-weight: 700; }
 .pipeline-editor-block__spacer { flex: 1 1 auto; }
 .pipeline-editor-block .pipeline-workspace { grid-template-columns: minmax(12.5rem, 14rem) minmax(0, 1fr) 14rem; gap: var(--sp-8); margin: 0; }
@@ -1194,41 +1227,105 @@
 .pipeline-canvas__dot:focus circle, .pipeline-canvas__dot:hover circle { stroke: var(--focus); stroke-width: 3; }
 .pipeline-canvas__dot[aria-pressed="true"] circle { fill: var(--focus); stroke: var(--focus); }
 .pipeline-canvas__pending { fill: none; stroke: var(--focus); stroke-width: 2; stroke-dasharray: 4 3; pointer-events: none; }
-/* The dataset map drawn by the server (slice DM1): sources, pipelines and the domain model, in three columns; tokens only. */
-.dataset-map-drawing { margin: 0 0 var(--sp-16); }
-.dataset-map-drawing__scroll { overflow-x: auto; }
-.dataset-map-drawing__svg { display: block; max-width: none; color: var(--border-strong); }
-.dataset-map-drawing__heading { fill: var(--text-secondary); font-size: 13px; font-weight: 600; text-anchor: middle; }
-.dataset-map-drawing__box rect { fill: var(--surface-raised); stroke: var(--border-strong); stroke-width: 1; }
-.dataset-map-drawing__box--pipeline rect { stroke-width: 2; }
-.dataset-map-drawing__box--item rect, .dataset-map-drawing__box--link rect { fill: var(--surface-hover); }
-.dataset-map-drawing__box:focus { outline: none; }
-.dataset-map-drawing__box:focus rect, .dataset-map-drawing__box:hover rect { stroke: var(--focus); stroke-width: 3; }
-/* The box is the link: no underline on its text, the title underlined on hover and focus alone; line 2 is muted plain text (hand-off 079). */
-.dataset-map-drawing a.dataset-map-drawing__box, .dataset-map-drawing a.dataset-map-drawing__box:link, .dataset-map-drawing a.dataset-map-drawing__box:visited { text-decoration: none; }
-.dataset-map-drawing a.dataset-map-drawing__box:hover .dataset-map-drawing__name, .dataset-map-drawing a.dataset-map-drawing__box:focus .dataset-map-drawing__name { text-decoration: underline; }
-.dataset-map-drawing__kind { fill: var(--text-secondary); font-size: 12px; font-weight: 400; }
-.dataset-map-drawing__name { fill: var(--text-primary); font-size: 13px; font-weight: 600; }
-.dataset-map-drawing__head { color: var(--border-strong); }
-/* Batch 1 of 0.7.5 (slices 2 to 4): the drawing leads the map with its detail beside it; the chosen box is marked and what it
-   does not touch faded (a box's words keep their colour: the state is said in words too); a type not mapped yet, and Add a
-   pipeline, are dashed. */
-.dataset-map-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 17.5rem); gap: var(--sp-24); align-items: start; }
-@media (max-width: 64em) { .dataset-map-layout { grid-template-columns: minmax(0, 1fr); } }
-/* dfl 005: the map's column takes the grid's first track and may narrow below its drawing's width (the drawing scrolls in its own box). */
-.dataset-map-layout__map { min-width: 0; }
+/* The dataset map, drawn to draft v9.1 (hand-off 080; the owner's D-263; `datasetmap-v91.html`): v9.1's layout and spacing, colours
+   from the tokens. The GOV.UK pack (`packages/themes/govuk/pages.css`) gives v9.1's own GOV.UK colours under that brand. */
+.dataset-map-lede { margin: 0 0 var(--sp-16); max-width: 760px; }
+.dataset-map-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8); margin: 0 0 10px; font-size: 15px; }
+.dataset-map-tools__label + .dataset-map-tools__choice { margin-left: 0; }
+.dataset-map-tools__choice + .dataset-map-tools__label { margin-left: 14px; }
+.dataset-map-tools__choice, .dataset-map-tools__fold { font: inherit; font-size: 14px; line-height: 1.35; padding: 6px 10px; border: 0; border-bottom: 2px solid var(--border-strong); background: var(--surface-band); color: var(--text-primary); text-decoration: none; cursor: pointer; }
+.dataset-map-tools__choice:link, .dataset-map-tools__choice:visited { color: var(--text-primary); text-decoration: none; }
+.dataset-map-tools__choice[aria-current="true"] { background: var(--text-primary); color: var(--surface-app); border-bottom-color: var(--text-primary); }
+.dataset-map-tools__fold { margin-left: 14px; }
+.dataset-map-tools__fold[hidden] { display: none; }
+a.dataset-map-tools__fold { display: inline-block; }
+a.dataset-map-tools__fold:link, a.dataset-map-tools__fold:visited { color: var(--text-primary); text-decoration: none; }
+.dataset-map-drawing { margin: 0; }
+.dataset-map-drawing__scroll { overflow-x: auto; border: 1px solid var(--border); background-color: var(--surface-app); background-image: linear-gradient(var(--surface-band) 1px, transparent 1px), linear-gradient(90deg, var(--surface-band) 1px, transparent 1px); background-size: 24px 24px; padding: var(--sp-16); }
+.dataset-map-cols { position: relative; z-index: 0; display: grid; grid-template-columns: minmax(230px, 1fr) minmax(250px, 1.1fr) minmax(230px, 1fr); gap: 28px; min-width: 780px; align-items: start; }
+.dataset-map-wires { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: -1; }
+.dataset-map-wires path { fill: none; stroke: var(--text-tertiary); stroke-width: 1.5; }
+.dataset-map-wires path.dataset-map-drawing__line--lit { stroke: var(--brass); stroke-width: 3; }
+.dataset-map-wires path.dataset-map-drawing__line--faded { stroke: var(--border); }
+.dataset-map-col__head { display: flex; justify-content: space-between; margin: 0 0 var(--sp-8); font-size: 15px; font-weight: 700; }
+.dataset-map-col__head span { font-weight: 400; color: var(--text-tertiary); }
+/* A group: a bordered box that folds to its title and count (prototype v9.2, hand-off 097): the fold is a link with no script and the
+   module's button with one, full width, its mark first (v9.2's down-pointing mark open, right-pointing folded). */
+.dataset-map-group { margin: 0 0 12px; border: 2px solid var(--text-tertiary); background: var(--surface-app); }
+.dataset-map-group__title { margin: 0; }
+.dataset-map-group__fold { display: flex; width: 100%; box-sizing: border-box; margin: 0; justify-content: space-between; gap: var(--sp-8); padding: 7px 10px; border: 0; background: var(--surface-band); color: var(--text-primary); font: inherit; font-size: 15px; font-weight: 700; line-height: 1.35; text-align: left; text-decoration: none; cursor: pointer; }
+.dataset-map-group__fold:link, .dataset-map-group__fold:visited { color: var(--text-primary); text-decoration: none; }
+.dataset-map-group__name { flex: 1; }
+.dataset-map-group__mark::before { content: "\25BE" / ""; margin-right: 6px; }
+.dataset-map-group__fold[aria-expanded="false"] .dataset-map-group__mark::before { content: "\25B8" / ""; }
+.dataset-map-group__count { font-weight: 400; color: var(--text-tertiary); }
+.dataset-map-group__boxes { margin: 0; padding: 0 0 2px; }
+.dataset-map-group__boxes[hidden] { display: none; }
+.dataset-map-group__more { margin: 6px 8px; font-size: 14px; color: var(--text-tertiary); }
+/* A box: the link to its Detail; its name, and its second line muted. No underline: the box is the link (hand-off 079). */
+a.dataset-map-drawing__box { display: block; margin: 6px 8px; padding: 6px 8px; border: 1px solid var(--border); background: var(--surface-app); color: var(--text-primary); font-size: 14px; line-height: 1.35; text-decoration: none; overflow-wrap: anywhere; }
+a.dataset-map-drawing__box:link, a.dataset-map-drawing__box:visited { color: var(--text-primary); text-decoration: none; }
+a.dataset-map-drawing__box:hover .dataset-map-drawing__name { text-decoration: underline; }
+.dataset-map-drawing__name { display: inline; }
+.dataset-map-drawing__kind { display: block; font-size: 12px; color: var(--text-tertiary); }
+a.dataset-map-drawing__box--unmapped { border-style: dashed; color: var(--text-tertiary); }
+a.dataset-map-drawing__box--pipeline { margin: 6px 0; border: 2px solid var(--text-primary); }
+a.dataset-map-drawing__box--pipeline .dataset-map-drawing__name { font-weight: 700; }
+a.dataset-map-drawing__box--pipeline .dataset-map-drawing__kind { font-size: 13px; }
+a.dataset-map-drawing__box--draft, a.dataset-map-drawing__box--add { border-style: dashed; }
+.dataset-map-drawing__order { display: inline-block; margin-right: 6px; padding: 1px 6px; background: var(--brass); color: var(--brass-ink); font-size: 12px; font-weight: 700; }
+a.dataset-map-drawing__box--chosen { outline: 3px solid var(--brass); outline-offset: 0; }
+a.dataset-map-drawing__box--faded { opacity: 0.35; }
+a.dataset-map-drawing__box:focus { opacity: 1; }
+/* A stage band of the run order, in the middle column. */
+.dataset-map-stage { margin: 0 0 12px; padding: 6px 8px; border: 2px dashed var(--border); background: var(--surface-app); }
+.dataset-map-stage__head { margin: 0 0 var(--sp-4); font-size: 14px; font-weight: 700; }
+.dataset-map-stage__head span { font-weight: 400; color: var(--text-tertiary); }
+.dataset-map-stage__more { margin: var(--sp-4) 0 0; font-size: 14px; color: var(--text-tertiary); }
+/* Under the map: the run order and, on the right, the Detail panel (v9.1's 1fr and 300 px, 24 px apart). */
+.dataset-map-below { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--sp-24); align-items: start; margin-top: 18px; }
+.dataset-map-run { min-width: 0; }
+.dataset-map-run h2 { margin: 0 0 6px; }
+.dataset-map-run__intro { margin: 0 0 var(--sp-8); color: var(--text-tertiary); }
+.dataset-map-run__table { font-size: 15px; }
+.dataset-map-run__stage th { padding: 0; background: var(--surface-band); border-bottom: 2px solid var(--text-primary); }
+/* Prototype v9.2 (hand-off 097): the stage's fold, a link with no script and the module's button with one; its line in normal weight. */
+.dataset-map-run__stage-button, .dataset-map-run__stage-link:link, .dataset-map-run__stage-link:visited { text-decoration: none; }
+.dataset-map-run__stage-link { display: block; padding: 8px 10px; color: var(--text-primary); font-weight: 700; }
+.dataset-map-run__stage-link::before { content: "\25BE" / ""; margin-right: 8px; }
+.dataset-map-run__stage-link[aria-expanded="false"]::before { content: "\25B8" / ""; }
+.dataset-map-run__stage-line { font-weight: 400; color: var(--text-tertiary); }
+.dataset-map-run__writes { display: block; font-size: 14px; color: var(--text-tertiary); }
+.dataset-map-run__tools { margin: 0 0 10px; }
+.dataset-map-run__find { display: flex; align-items: center; gap: var(--sp-8); margin: 0 0 0 14px; }
+.dataset-map-run__find-input { width: 200px; padding: 4px 6px; border: 2px solid var(--text-primary); font: inherit; font-size: 15px; }
+.dataset-map-needs { margin: 0 0 12px; padding: 8px 10px; border: 2px solid var(--text-primary); font-size: 15px; }
+.dataset-map-needs__head { margin: 0 0 var(--sp-4); font-weight: 700; }
+.dataset-map-needs__list { margin: 0; padding-left: 18px; }
+.dataset-map-run__jump { margin: 0 0 6px; color: var(--text-tertiary); }
+.dataset-map-tools__fold-link[hidden] { display: none; }
+.dataset-map-run__stage-button { display: block; width: 100%; padding: 8px 10px; border: 0; background: var(--surface-band); color: var(--text-primary); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.dataset-map-run__stage-button::before { content: "\25BE" / ""; margin-right: 8px; }
+.dataset-map-run__stage-button[aria-expanded="false"]::before { content: "\25B8" / ""; }
+.dataset-map-run__body--shut tr:not(.dataset-map-run__stage) { display: none; }
+.dataset-map-run__row[hidden], .dataset-map-run__more[hidden] { display: none; }
+.dataset-map-run__row--chosen td { background: var(--surface-panel); }
+.dataset-map-run__more td { font-size: 14px; color: var(--text-tertiary); }
+.dataset-map-run__fold { margin: var(--sp-8) 0 0; padding: 4px 8px; }
+.dataset-map-run__fold[hidden] { display: none; }
+.dataset-map-unmapped, .dataset-map-tables { margin: 18px 0 0; }
+/* Hand-off 072 item 3: a pipeline's note, hint text under its name in "The map in tables". */
+.dataset-map-drawing__note { display: block; margin: var(--sp-4) 0 0; font-weight: 400; }
+/* The Detail panel on the right (v9.1's), with a rule on its left: v9.1's 300 px at every width down to a phone (hand-off 088 item 4). */
+.dataset-map-panel { min-width: 0; padding-left: var(--sp-16); border-left: 1px solid var(--border); font-size: 15px; }
+@media (max-width: 40em) { .dataset-map-below { grid-template-columns: minmax(0, 1fr); } .dataset-map-panel { padding-left: 0; border-left: 0; } }
 /* The map's filter is one labelled row (dfl 005; GOV.UK's search): the label over the box, the button beside the box, their bottoms level. */
 .dataset-map-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-8); }
 .dataset-map-filter > * { margin-bottom: 0; }
-.dataset-map-drawing__box--chosen rect { stroke: var(--focus); stroke-width: 3; }
-.dataset-map-drawing__box--faded rect { fill: var(--surface-sunken); stroke: var(--border); }
-.dataset-map-drawing__line--faded { color: var(--border); }
-.dataset-map-drawing__box--unmapped rect { stroke-dasharray: 4 3; }
-.dataset-map-drawing__box--add rect { fill: var(--surface-sunken); stroke-dasharray: 6 4; }
 /* The database commands tab (ADR-003 Amendment 2): read-only text that scrolls within the panel. */
 .dataset-map-commands { overflow-x: auto; max-height: 24rem; padding: var(--sp-8); background: var(--surface-sunken); }
 /* Batch 1 of 0.7.5, slice 15: the Model step's three panels side by side, the types in a column a class. */
-.studio-model-panels { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr) minmax(12rem, 1fr); gap: var(--sp-16); align-items: stretch; margin-bottom: var(--sp-24); }
+.studio-model-panels { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(10rem, 0.8fr); gap: var(--sp-16); align-items: stretch; margin-bottom: var(--sp-16); }
 @media (max-width: 64em) { .studio-model-panels { grid-template-columns: minmax(0, 1fr); } }
 .studio-model-panels > section { border: 1px solid var(--border-strong); padding: var(--sp-16); background: var(--surface-raised); }
 .studio-model-classes { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: var(--sp-8); }
@@ -1265,7 +1362,13 @@
 /* The picture is never drawn narrower than 75 % of its surface (16 px text, 12 px as drawn); a narrower box scrolls sideways. */
 .board-picture { min-width: 720px; }
 .board-main .canvas-region__scroll { overflow-x: auto; }
-.board-suggested, .board-panel { padding: var(--sp-8) var(--sp-16); border: 1px solid var(--border); background: var(--surface-panel); }
+.board-tray, .board-panel { padding: var(--sp-8) var(--sp-16); border: 1px solid var(--border); background: var(--surface-panel); }
+/* D-322 (hand-off 107): Add to this sketch's search, its short list of results, and Suggested from documents under it; v9's rule over
+   Added on this sketch (the prototype's 4 px rule in the text's own colour, 16 px above it, 10 px under it). */
+.board-find__results { margin: 0 0 var(--sp-16); padding: 0; list-style: none; }
+.board-find__results li { margin: 0 0 var(--sp-8); padding: 0 0 var(--sp-8); border-bottom: 1px solid var(--border); }
+.board-find__results form { margin: var(--sp-4) 0 0; }
+.board-panel__added { border-top: 4px solid var(--text-primary); margin-top: var(--sp-16); padding-top: var(--sp-8); }
 .board-suggested__list { margin: 0; padding: 0; list-style: none; }
 .board-suggested__list li { margin: 0 0 var(--sp-16); padding: 0 0 var(--sp-8); border-bottom: 1px solid var(--border); }
 .board-main { min-width: 0; }
@@ -1291,7 +1394,7 @@
 .board-about dt { font-weight: 700; }
 .board-about dd { margin: 0 var(--sp-16) 0 0; }
 .board-toolbar > h1, .board-toolbar > h2 { margin: 0 var(--sp-16) 0 0; font-size: var(--fs-19); }
-/* izi 007, p28 (the prototype's Timeline): the rail on the left from the first line, the views, then Speed, Play and Save as a trend on one row,
+/* izi 007, p28 (the prototype's Timeline; 030: the views first, as v9 draws them): the rail on the left from the first line, the views, then Speed, Play and Save as a trend on one row,
    then the chart; the page's own heading is said to a screen reader (the case's name is the one the eye reads). The rail, views, player and
    main are laid out in one grid by dissolving the two wrappers around them. Narrow, they follow one another in source order. */
 @media (min-width: 48.0625em) {
@@ -1300,8 +1403,8 @@
   .app-timeline [data-part="stepped"], .app-timeline__layout { display: contents; }
   .app-timeline { padding-top: var(--sp-24); }
   .app-timeline__rail { grid-column: 1; grid-row: 2 / span 4; margin-top: 0; }
-  .app-timeline__player { grid-column: 2; grid-row: 2; margin-top: 0; }
-  .app-timeline__views { grid-column: 2; grid-row: 3; margin-top: 0; }
+  .app-timeline__views { grid-column: 2; grid-row: 2; margin-top: 0; }
+  .app-timeline__player { grid-column: 2; grid-row: 3; margin-top: 0; }
   .app-timeline__main { grid-column: 2; grid-row: 4; }
   .app-timeline__utc { grid-column: 2; grid-row: 5; margin: var(--sp-16) 0 0; }
 }
@@ -1310,8 +1413,19 @@
 .app-timeline__views .app-sub-tabs__list { margin-bottom: var(--sp-16); }
 @media (min-width: 48.0625em) {
   .app-timeline > p:not(.app-timeline__utc) { grid-column: 1 / -1; grid-row: 6; }
+  /* The second way back ("Back to Home") on a row of its own, under "Back to the case", not over it (layout tracker, 19 December 2026). */
+  .app-timeline > p:not(.app-timeline__utc) + p:not(.app-timeline__utc) { grid-row: 7; }
 }
 .app-timeline__rail :where(h2) { font-size: 1.25rem; margin-top: var(--sp-24); margin-bottom: var(--sp-8); }
 .app-timeline__rail > :first-child :where(h2) { margin-top: 0; }
 .app-timeline__speed { order: -1; }
-@media (max-width: 80em) { .app-timeline__speed { flex-basis: 100%; display: flex; justify-content: flex-end; } }
+
+/* UX10d (hand-off 027; v9): Speed and the dates are compact drop-downs (their GOV.UK form-group, label and select adjustments are in `packages/themes/govuk/pages.css`); the counts table and the typed dates are folds; the line of how it was counted is small. */
+.app-timeline__pick-note { font-size: var(--fs-14); color: var(--text-secondary); margin: 0 0 var(--sp-12); }
+.app-timeline__typed { margin: var(--sp-16) 0 var(--sp-24); }
+.app-timeline__typed > summary { cursor: pointer; color: var(--text-link, #1d70b8); }
+.app-timeline__counted, .app-timeline__singles, .app-timeline__lanes-said { font-size: var(--fs-14); color: var(--text-secondary); margin: var(--sp-8) 0 0; }
+.app-timeline__counts { margin: var(--sp-16) 0 var(--sp-32); }
+.app-timeline__counts > summary { cursor: pointer; color: var(--text-link, #1d70b8); }
+/* Where each event is a mark, the marks stand alone, as v9 draws them (030): a period's bar stays in the markup, with its count, and is not drawn. */
+.timeline-lanes--marks .timeline-chart__bar { display: none; }

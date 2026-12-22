@@ -177,7 +177,7 @@ export function answerRegister(res: ServerResponse, asked: RegisterAsked): boole
   if (marking !== undefined && marking !== null) {
     const problems =
       typeof marking === "string"
-        ? markingProblems(marking, null, person.clearance ?? "OFFICIAL", "the marking", "", "")
+        ? markingProblems(marking, null, person.clearance ?? "OFFICIAL", "the marking", "", "", person.retiredMarkings ?? [])
         : [`the marking must be one of the ${SCHEME.name} handling scheme's classifications`];
     if (problems.length > 0) return json(res, 422, { error: "source_marking_refused", problems });
   }

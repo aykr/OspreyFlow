@@ -6,6 +6,9 @@
  */
 import { formatDay } from "@ospreyflow/glass-shared";
 
+import { LIST_PAGE_SIZE, pagerOf } from "./listPages.js";
+import type { Pager } from "./listPages.js";
+
 export const CANVAS_PATH = "/reports/canvas";
 
 export const canvasHref = (caseId: string, extra = ""): string => `${CANVAS_PATH}?case=${encodeURIComponent(caseId)}${extra}`;
@@ -25,6 +28,8 @@ export const VIEW_CHOICES: Readonly<Record<"item" | "event", { value: string; te
 
 export const CANVAS_WORDS = {
   title: "Reports",
+  /** The list's own heading under the Reports frame's h1 (hand-off 088 item 3; v9 `reports.html`'s Reports tab). */
+  listHeading: "Reports built in this case",
   lede: "Charts and tables built from this case's data to help test a hypothesis. Open one to read it, or change it with Edit.",
   ledeViewer: "Charts and tables built from this case's data to help test a hypothesis.",
   reportHead: "Report",
@@ -48,6 +53,24 @@ export const CANVAS_WORDS = {
   periodHead: "Period",
   countHead: "Count",
   noBlocks: "This report has no blocks yet.",
+  // v9 `reportcanvas.html` (hand-off 071 item 3): the canvas's name, its empty words to an editor, and the palette beside it.
+  canvasLabel: "Report canvas",
+  emptyCanvas: "Drag a kind of item or event here to start.",
+  paletteLabel: "What you can put on the canvas",
+  paletteLede: { before: "Drag onto the canvas, or press ", add: "Add", after: ". Only this case's data." },
+  paletteItems: "Kinds of item",
+  paletteEvents: "Kinds of event",
+  paletteDossiers: "Dossiers",
+  paletteAdd: "Add",
+  kindsUnread: "The kinds could not be read just now. Name one in Add a block below.",
+  // Hand-off 090 fix 1: v9's `choose()`, the question a kind's Add (or a drag onto the canvas) asks, and its two buttons.
+  chooseTitle: (kind: string): string => "How should " + kind + " show?",
+  putOnCanvas: "Put it on the canvas",
+  cancel: "Cancel",
+  /** `report_canvas._checked`'s own sentence, said at the property before anything is sent. */
+  breakdownNeedsProperty: "A breakdown needs the property it counts by.",
+  /** D-204: the name of a table block's way between its pages (several on one page, each its own). */
+  pagesOf: (title: string): string => "Pages of " + title,
   toList: "Back to the case's reports",
   // editing
   editing: "Editing",
@@ -137,6 +160,56 @@ export function dossiersOf(body: unknown): { id: string; title: string }[] | und
   return out;
 }
 
+/**
+ * `GET /v1/ontology`, the deployment's kinds by name: its entity types are the kinds of item, its link types the kinds of event (the
+ * names a block's `kind` takes), and each kind of item's properties by name (v9's "Property, for a breakdown"; hand-off 090); `undefined`
+ * where the body is not the route's.
+ */
+export function kindsOf(body: unknown): { item: string[]; event: string[]; properties: Record<string, string[]> } | undefined {
+  if (!isObj(body) || !Array.isArray(body["entity_types"]) || !Array.isArray(body["edge_types"])) return undefined;
+  const names = (list: unknown[]): string[] | undefined => {
+    const out: string[] = [];
+    for (const t of list) {
+      if (!isObj(t) || !str(t["name"])) return undefined;
+      if (t["name"].trim() !== "" && t["name"].length <= 100) out.push(t["name"]);
+    }
+    return out;
+  };
+  const item = names(body["entity_types"] as unknown[]);
+  const event = names(body["edge_types"] as unknown[]);
+  if (item === undefined || event === undefined) return undefined;
+  const properties: Record<string, string[]> = {};
+  for (const t of body["entity_types"] as Obj[]) {
+    const listed = Array.isArray(t["properties"]) ? (t["properties"] as unknown[]) : [];
+    properties[t["name"] as string] = listed
+      .filter((p): p is Obj => isObj(p) && str(p["name"]) && p["name"].trim() !== "" && p["name"].length <= 100)
+      .map((p) => p["name"] as string);
+  }
+  return { item, event, properties };
+}
+
+/** `GET …/explore/counts` (`TypeCounts`): each kind of item the reader may see in the case, counted; `undefined` where not the route's. */
+export function itemCountsOf(body: unknown): Record<string, number> | undefined {
+  if (!isObj(body) || !isObj(body["nodes"])) return undefined;
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(body["nodes"])) {
+    if (!num(v) || v < 0) return undefined;
+    out[k] = v;
+  }
+  return out;
+}
+
+/** `POST /v1/analytics/histogram`, `categorical` by `edge_type`: each kind of event of the case the reader may see, counted. */
+export function eventCountsOf(body: unknown): Record<string, number> | undefined {
+  if (!isObj(body) || body["bucketing"] !== "categorical" || !Array.isArray(body["buckets"])) return undefined;
+  const out: Record<string, number> = {};
+  for (const b of body["buckets"] as unknown[]) {
+    if (!isObj(b) || !str(b["label"]) || !num(b["count"]) || b["count"] < 0) return undefined;
+    out[b["label"]] = (out[b["label"]] ?? 0) + b["count"];
+  }
+  return out;
+}
+
 export type Said = keyof typeof CANVAS_WORDS.said;
 
 type Obj = Record<string, unknown>;
@@ -206,8 +279,10 @@ export interface BlockView {
   dateTo: string;
   /** Whether the block is a saved query underneath, so it can be cited in a dossier (`citeable`). */
   citeable: boolean;
-  /** "The first 20 of N", said beside a table that draws fewer rows than it holds (rule 2; the F2/C4 review's S7). */
+  /** "The first 20 of N", said beside a table that draws fewer rows than it holds (rule 2; the F2/C4 review's S7), on a read of no page. */
   cut: string | undefined;
+  /** D-204 (hand-off 043): a table of more than one page, the way between its pages and the line "Showing 101 to 200 of N"; else none. */
+  pager: Pager | null;
   /** Its place on the grid, which Move up and Move down change. */
   place: { x: number; y: number; w: number; h: number };
 }
@@ -233,8 +308,22 @@ export function citeable(b: { source: unknown; view: string; property: string })
   return b.source === "item" && (b.view === "count" || b.view === "table") && b.property === "";
 }
 
-/** `ReportView`, strictly, its blocks in their order on the grid (top to bottom, then left to right). */
-export function reportOf(body: unknown): ReportRead | undefined {
+/**
+ * A table block's page as the route sent it (D-204): `page` and `page_size` whole numbers, the page one the route could send (one past the
+ * last is answered as the last), and full while rows remain; `null` where the route sent none (a block that is not a table).
+ */
+function pagedOf(f: Obj, rows: number): { page: number; pageSize: number; total: number } | null | undefined {
+  if (f["page"] === null || f["page"] === undefined) return null;
+  const [page, pageSize, total] = [f["page"], f["page_size"], f["total"]];
+  if (!num(page) || !num(pageSize) || !num(total) || !Number.isInteger(page) || page < 1 || pageSize !== LIST_PAGE_SIZE) return undefined;
+  const last = Math.max(1, Math.ceil(total / pageSize));
+  const before = (page - 1) * pageSize;
+  return page <= last && before + rows === Math.min(total, before + pageSize) ? { page, pageSize, total } : undefined;
+}
+
+/** `ReportView`, strictly, its blocks in their order on the grid (top to bottom, then left to right); `hrefFor(block, n)` is a table
+ *  block's page link (D-204). */
+export function reportOf(body: unknown, hrefFor: (block: string, n: number) => string = () => ""): ReportRead | undefined {
   if (!isObj(body) || !str(body["id"]) || !str(body["title"]) || !num(body["version"]) || !num(body["latest_version"]) || !str(body["marking"]))
     return undefined;
   if (!Array.isArray(body["blocks"]) || !Array.isArray(body["published"])) return undefined;
@@ -246,12 +335,19 @@ export function reportOf(body: unknown): ReportRead | undefined {
     const points = Array.isArray(f["points"]) ? (f["points"] as unknown[]).filter((p): p is Obj => isObj(p) && str(p["label"]) && num(p["value"])) : [];
     const rows = Array.isArray(f["rows"]) ? (f["rows"] as unknown[]).filter((r): r is string[] => Array.isArray(r) && r.every(str)) : [];
     const total = num(f["total"]) ? (b["source"] === "item" ? CANVAS_WORDS.items(f["total"]) : CANVAS_WORDS.events(f["total"])) : undefined;
+    const paged = pagedOf(f, rows.length);
+    if (paged === undefined) return undefined;
+    const id = b["id"];
+    const pager =
+      paged === null || paged.total <= paged.pageSize
+        ? null
+        : (pagerOf({ items: rows, ...paged }, rows.length, (n) => hrefFor(id, n), CANVAS_WORDS.pagesOf(f["title"])) ?? null);
     blocks.push({ id: b["id"], title: f["title"], source: b["source"], total, withheld: f["withheld"], note: str(f["note"]) ? f["note"] : undefined,
       cut: str(f["cut"]) ? f["cut"] : undefined, status: str(f["status"]) ? f["status"] : undefined, confidence: str(f["confidence"]) ? f["confidence"] : undefined,
       kind: str(b["kind"]) ? b["kind"] : "", view: str(b["view"]) ? b["view"] : "", property: str(b["property"]) ? b["property"] : "",
       dateFrom: str(b["date_from"]) ? b["date_from"] : "", dateTo: str(b["date_to"]) ? b["date_to"] : "",
       citeable: citeable({ source: b["source"], view: str(b["view"]) ? b["view"] : "", property: str(b["property"]) ? b["property"] : "" }),
-      points: points.map((p) => ({ label: p["label"] as string, value: String(p["value"]) })), bars: barsOf(points), rowBars: rowBarsOf(rows), rows, place: { x: b["x"], y: b["y"], w: b["w"], h: b["h"] } });
+      points: points.map((p) => ({ label: p["label"] as string, value: String(p["value"]) })), bars: barsOf(points), rowBars: rowBarsOf(rows), rows, pager, place: { x: b["x"], y: b["y"], w: b["w"], h: b["h"] } });
   }
   blocks.sort((a, z) => a.place.y - z.place.y || a.place.x - z.place.x);
   const published = (body["published"] as unknown[]).filter(num);

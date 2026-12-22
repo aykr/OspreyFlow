@@ -9,7 +9,7 @@
  *  - the case's title and the jumps on more than one row (A; the views are the case's tabs, FE2)                                       -> GL1
  *  - the jumps a list of ten lines again, or a tool lost from the page, or its whole name lost (the link's name says it all)   -> GL2
  *  - a tool for which the person lacks the right offered on the line, or the sentence that says why gone                       -> GL2
- *  - the timeline folded when the case has dated events, or open when it has none (R79 point 5)                               -> GL3
+ *  - the timeline open as the page arrives, with dated events or none (073: closed by default, reversing D-046 here)        -> GL3
  *  - a section under the graph whose fold says only its name, not what it holds (E)                                           -> GL4
  *  (The item chosen on the graph in the side column's Inspector, row 8, is the module's move, so its proof is the browser's: GLB4.)
  */
@@ -101,10 +101,13 @@ describe("the live graph page's layout (G4 GRAPH d)", () => {
     for (const asks of ["/cases/paths?case=c-harbour", "/cases/connections?case=c-harbour", "/connection-strength?case=c-harbour", "/cases/views?case=c-harbour"]) expect(theirHrefs).not.toContain(asks);
   });
 
-  it("GL3: the timeline is folded to one line, whether the case has dated events or none", async () => {
+  it("GL3: the timeline is closed by default, whether the case has dated events or none, and nothing was asked of it", async () => {
     const dated = await openMatched(GRAPH, TIMELINE);
-    // ADR-155 decision 2: folded by default, with its sparkline, wherever the case has dated events; opened by the reader.
-    expect(docOf(dated.html).querySelector("#graph-timeline-fold")?.hasAttribute("open")).toBe(false);
+    // 073 (the owner's word of 20 December 2026, 06:21: v9's one-line strip, closed by default), which reverses D-046's "open by default"
+    // (16 December 2026) on the graph. Nothing asked, so the person's own fold, kept for the tab, may open it (`data-dock-asked` absent).
+    const datedFold = docOf(dated.html).querySelector("#graph-timeline-fold");
+    expect(datedFold?.hasAttribute("open")).toBe(false);
+    expect(datedFold?.hasAttribute("data-dock-asked")).toBe(false);
     const empty = { bucketing: "fixed_interval", buckets: [], total: 0 };
     const none: MatchedRecording = {
       ...TIMELINE,
@@ -120,7 +123,8 @@ describe("the live graph page's layout (G4 GRAPH d)", () => {
   });
 
   it("GL4: each section under the graph says in its fold what it holds", async () => {
-    const page = await openPage(GRAPH, { recording: "graph" });
+    // UX09a (v9): the sections are hidden as the page opens; shown, each fold says what it holds.
+    const page = await openPage(`${GRAPH}&below=shown`, { recording: "graph" });
     const doc = docOf(page.html);
     const summaries = Array.from(doc.querySelectorAll("#graph-below details > summary")).map((s) => words(s));
     // FC1 (R96, C-0154 Q1): no saved views section under the graph.

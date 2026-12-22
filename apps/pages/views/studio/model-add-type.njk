@@ -6,8 +6,7 @@
 {% from "ui/textField.njk" import textField %}
 {% from "ui/radios.njk" import radios %}
 {% from "ui/button.njk" import button %}
-<section aria-labelledby="entity-add-heading">
-<h2 id="entity-add-heading">{{ typeWords.entityHeading }}</h2>
+<div class="studio-model-add-full__form">
 <p>{{ typeWords.entityIntro }}</p>
 <form method="post" action="/studio/model" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
@@ -26,4 +25,4 @@
 {{ radios({ name: "on_match", legend: typeWords.onMatch, items: matchItems }) }}
 {{ button({ text: typeWords.add }) }}
 </form>
-</section>
+</div>

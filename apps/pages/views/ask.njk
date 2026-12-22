@@ -30,63 +30,178 @@
     are `server/views/askWords.ts`'s.
 
     Each answer, under its question and when it was asked, is labelled "Suggested by AI" with the AI mark (the pack's `aiMark`) and the
-    line to check it against the case (0.7.5 batch 8; the owner's ruling R50 F). -#}
+    line to check it against the case (0.7.5 batch 8; the owner's ruling R50 F).
+
+    **0.7.6 P1, the page redesigned** (the frozen v9 prototype's `ask.html`; items 3.1 to 3.5, 3.8, 3.9, 3.11, 7.7): the conversation and
+    the start page are drawn from F6's `askPanel` parts. The start page (no `conversation` in the address): the caption, the heading, v9's
+    line, the composer in its start form (`askComposer`, its two chips `chipSelect`), and the reader's conversations, each a link with its
+    second line (v9's `start-conv`). A conversation's page: beside it the conversations (v9's `ask-side`, the pack's sideNav: the reader's
+    own, then any of others' the route sends them) and New conversation; then the caption, the heading, v9's line and side note, the turns (each
+    `askAnswer`, with its Sources, `askTrace` and `askChecklist`), each followed by what the page itself draws under an answer (as before:
+    the proposals and their review, *Show all on graph*, a marker chosen, what an older answer still says), and the follow-up composer for
+    the reader's own conversation. `askPanel`'s own drawing (its section and its list of turns) is written here, not called, because
+    the page draws its own parts under each turn, which the pattern has no place for (proposed to the foundations builder: a turn's `after`).
+    The page's modules (`chip-select`, `ask-panel`) make the chips and the versions; with scripts off every part works as a form or a fold.
+    v9 draws the panel's secondary lines (who asked, the quiet line, the folds, the composer's notes) small: they are GOV.UK's small body,
+    16px, and the panel, the composer and the side column are marked dense (`data-dense`, `app-dense`, `app-side-type`) as the frame's
+    rule allows a side panel (R132); the answer's own words stay 19px (`plain.css`). -#}
 {% extends "layout.njk" %}
 {% from "ui/aiMark.njk" import aiMark %}
+{% from "ui/askAnswer.njk" import askAnswer %}
+{% from "ui/askComposer.njk" import askComposer %}
 {% from "ui/button.njk" import button %}
-{% from "ui/details.njk" import details %}
 {% from "ui/errorSummary.njk" import errorSummary %}
 {% from "ui/inset.njk" import inset %}
 {% from "ui/notification.njk" import notification %}
 {% from "ui/problem.njk" import problem %}
+{% from "ui/radios.njk" import radios %}
 {% from "ui/textarea.njk" import textarea %}
-{% from "ui/textField.njk" import textField %}
-{% block content %}
-<h1>{{ heading }}</h1>
-{% if banner %}{{ notification({ kind: "success", text: banner }) }}
-{% endif %}{% if summary.length %}{{ errorSummary({ title: formWords.problem, errors: summary }) }}
-{% endif %}{% if view.kind == "conversation" %}
-<p>{{ words.lede }}</p>
-<ol>
-{% for entry in view.entries %}<li>
-<h2>{{ entry.question }}</h2>
-<p id="answer-{{ loop.index }}" tabindex="-1">{{ entry.asked }}</p>
-<p data-ai-label>{{ aiMark({ words: words.suggested }) }}. {{ words.checkIt }}</p>
-<p>{% for line in entry.answer %}{{ line }}{% if not loop.last %}<br>
-{% endif %}{% endfor %}</p>
-{% set linked = actions and actions.show and entry.items %}{% if entry.facts.length %}<h3>{{ words.graphFacts }}</h3>
-<ul>{% for fact in entry.facts %}<li>{% if linked and fact.acts %}<a href="{{ askHref }}&amp;answer={{ entry.items.id | urlencode }}&amp;marker={{ fact.code }}#marker">{% endif %}{{ fact.label }}{% if fact.about %} {{ fact.about }}{% endif %}{% if linked and fact.acts %}</a>{% endif %}</li>{% endfor %}</ul>
-{% endif %}{% if entry.sources.length %}<h3>{{ words.sources }}</h3>
-<ul>{% for source in entry.sources %}<li>{% if linked and source.acts %}<a href="{{ askHref }}&amp;answer={{ entry.items.id | urlencode }}&amp;marker={{ source.code }}#marker">{{ source.label }} {{ source.name }}</a>{% else %}{{ source.label }} {{ source.name }}{% endif %}<br>{{ source.type }} · {{ source.why }}</li>{% endfor %}</ul>
-{% endif %}{% if marker and marker.at == loop.index %}{% set panel %}<h3>{{ markerWords.heading(marker.label) }}</h3>
+{% from "ui/toggleButton.njk" import toggleButton %}
+{% from "ui/selectionBar.njk" import selectionBar %}
+{% from "ui/sendToDossier.njk" import sendToDossier %}
+{% from "ui/caption.njk" import caption as captionPart %}
+{% from "ui/sideNav.njk" import sideNav %}
+{% set caseName = framePlaces.where.caseName if (framePlaces and framePlaces.where and framePlaces.where.caseName) else none %}
+{% macro conversationList(list, label) -%}
+<ul class="app-ask-conversations" aria-label="{{ label }}">
+{% for c in list %}<li><a href="{{ c.href }}">{{ c.title }}</a><br><span class="app-ask-conversations__when">{{ c.line }}</span></li>
+{% endfor %}</ul>
+{%- endmacro %}
+{% macro composerOrWhy(panel) -%}
+{% if offer and offer.kind == "form" and (panel.start or (panel.current and panel.current.mine)) %}
+{% if offer.will %}<h2>{{ formWords.willReadHeading }}</h2>
+{% for line in offer.will %}<p>{{ line }}</p>
+{% endfor %}{% endif %}<div class="app-dense" data-ask-composer-row>{{ askComposer({ id: "ask", start: panel.start, form: { action: formAction or hereHref, csrf: csrfToken, hidden: ([] if panel.start else [{ name: "conversation_id", value: panel.current.id }]) }, model: { name: "engine", label: panelWords.model, groups: panel.chips.model }, reads: { name: "read_from", label: panelWords.reading, groups: panel.chips.reads }, guide: panel.guideHref, question: { name: "question", value: offer.typed, error: offer.beside, hint: (false if panel.start else "Ask a follow-up, or a new question") }, ask: { name: "action", value: "ask" }, limit: panel.limit }) }}</div>
+{% elif offer and offer.kind == "unread" %}
+<p>{{ formWords.offerUnread }}</p>
+{% elif offer and offer.kind == "notReady" %}
+<p>{{ formWords.notReady }}</p>
+{% elif offer and offer.kind == "none" %}
+{% for need in offer.needs %}<p>{{ need }}</p>
+{% endfor %}{% endif %}
+{%- endmacro %}
+{#- 0.7.6 item 3.10 (v9's `selPanel()` choosing, `ask.html` line 542): the answer's boxes chosen for a dossier, drawn by the server under the
+    answer, the same with scripts on and off. The drawing's boxes that stand for an item (its Documents, graph facts and records) are
+    `toggleButton`s in a GET form to the page's own path; F8's `selectionBar` counts them and its Send to a dossier sends that form (`send=1`),
+    which opens the send's own page; Clear lets them go (with scripts, in place), Stop choosing returns to the answer. A box is its place in
+    the answer, never an id (rule 7). -#}
+{% macro choosePanel(c) -%}
+<section id="choose" tabindex="-1" class="app-ask-choose" aria-labelledby="choose-heading" data-ask-choose>
+<p id="choose-heading"><b>{{ sendWords.choosing }}</b> {{ sendWords.chooseHelp }}</p>
+<form method="get" action="/cases/ask" id="choose-form" novalidate>
+{% for h in c.hidden %}<input type="hidden" name="{{ h.name }}" value="{{ h.value }}">
+{% endfor %}<div id="choose-boxes" role="group" aria-labelledby="choose-heading">
+{% for b in c.boxes %}{{ toggleButton({ name: "box", value: b.code, text: b.text, pressed: b.pressed, id: "choose-" + b.code, words: { on: sendWords.on, off: sendWords.off } }) }}
+{% endfor %}</div>
+</form>
+{{ selectionBar({ id: "choose-bar", label: sendWords.barLabel, for: "choose-boxes", count: c.count, words: { one: sendWords.chosenOne, many: sendWords.chosenMany }, actions: c.actions, clear: { text: sendWords.clear, href: c.clearHref } }) }}
+<p><a href="{{ c.stopHref }}">{{ sendWords.stop }}</a></p>
+</section>
+{%- endmacro %}
+{% macro turnExtras(t, part) -%}
+{%- set entry = part.entry %}{% set at = part.at %}{% set older = part.older -%}
+{% for line in older %}<p data-ask-older>{{ line }}</p>
+{% endfor %}{% if part.choose %}<p data-ask-choose-link><a href="{{ part.choose }}" aria-label="{{ sendWords.chooseFor(t.turn.panel.question.text) }}">{{ sendWords.choose }}</a></p>
+{% endif %}{% if part.drawing %}<p data-ask-drawing-link><a class="app-ask-answer__act" href="{{ part.drawing.href }}" data-dialog-opener="{{ part.drawing.dialog }}" aria-label="{{ citeWords.drawingFor(t.turn.panel.question.text) }}">{{ citeWords.drawing }}</a></p>
+{% endif %}{% if choosing and choosing.at == at %}{{ choosePanel(choosing) }}
+{% endif %}{% if marker and marker.at == at %}{% set panelHtml %}<h3>{{ markerWords.heading(marker.label) }}</h3>
 <p>{{ marker.says }}</p>
 <p>{{ markerWords.willChange(marker.label) }}</p>
 <form method="post" action="{{ formAction }}" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="answer_id" value="{{ marker.answerId }}"><input type="hidden" name="marker" value="{{ marker.code }}">
 {{ button({ text: markerWords.show, name: "action", value: "show", attributes: { "aria-label": markerWords.showFor(marker.label) } }) }}
 </form>
-<p><a href="{{ askHref }}#answer-{{ loop.index }}" aria-label="{{ markerWords.closeFor(marker.label) }}">{{ markerWords.close }}</a></p>{% endset %}<div id="marker" tabindex="-1">{{ inset({ html: panel }) }}</div>
-{% endif %}<p>{{ entry.engine }}</p>
-{% for line in entry.read %}<p>{{ line }}</p>
-{% endfor %}{% if entry.citations.length %}<h3>{{ words.drawsOn }}</h3>
-<ul>{% for citation in entry.citations %}<li>{{ citation }}</li>{% endfor %}</ul>
+<p><a href="{{ formAction }}#answer-{{ at }}" aria-label="{{ markerWords.closeFor(marker.label) }}">{{ markerWords.close }}</a></p>{% endset %}<div id="marker" tabindex="-1">{{ inset({ html: panelHtml }) }}</div>
 {% endif %}{% if actions and entry.items and actions.show %}<div role="group" aria-label="{{ actionWords.items }}">
 <form method="post"{% if formAction %} action="{{ formAction }}"{% endif %} novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="answer_id" value="{{ entry.items.id }}">
 {{ button({ text: actionWords.showAll, kind: "secondary", name: "action", value: "show", attributes: { "aria-label": actionWords.showAll + entry.items.forQuestion } }) }}
 </form>
 </div>
-{% endif %}{% if entry.proposals.length %}{% set at = loop.index %}<h3>{{ words.proposed }}</h3>
+{% endif %}{% if entry.proposals.length %}<h3>{{ words.proposed }}</h3>
 <p>{{ words.proposalNote }}</p>
 {% if review and entry.reviewable %}<p>{{ reviewWords.acceptSays }}</p>
 <p>{{ reviewWords.rejectSays }}</p>
-{% endif %}<ul>{% for proposal in entry.proposals %}<li><p>{{ proposal.named }}</p><p>{{ proposal.state }}</p>{% if review and proposal.pending %}{% for act in [{ value: "accept", text: reviewWords.accept }, { value: "reject", text: reviewWords.reject }] %}<form method="post"{% if formAction %} action="{{ formAction }}"{% endif %} novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="candidate" value="{{ proposal.id }}"><input type="hidden" name="answer" value="{{ at }}">
+{% endif %}<ul>{% for proposal in entry.proposals %}<li><p>{{ proposal.named }}</p><p>{{ proposal.state }}</p>{% if review and proposal.pending %}{% for act in [{ value: "accept", text: reviewWords.accept }, { value: "reject", text: reviewWords.reject }] %}<form method="post"{% if formAction %} action="{{ formAction }}"{% endif %} novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="candidate" value="{{ proposal.id }}"><input type="hidden" name="answer" value="{{ at }}"><input type="hidden" name="conversation" value="{{ t.turn.conversation }}">
 {{ button({ text: act.text, kind: "secondary", name: "action", value: act.value, attributes: { "aria-label": act.text + " " + proposal.named } }) }}
 </form>{% endfor %}{% endif %}</li>{% endfor %}</ul>
 {% endif %}{% if entry.unplaced %}<p>{{ entry.unplaced }}</p>
-{% endif %}</li>
+{% endif %}
+{%- endmacro %}
+{#- 0.7.6 P1b (item 3.6; v9's `revPanel()`): Revise, then ask again, drawn by the server under the answer it is for, so it is the same with scripts on
+    and off: the quiet line's Revise is a link to it (`#revise`). The toggles are `toggleButton`s (ticked = still read, "Left out" when not), the model
+    `radios`, what was wrong a `textarea`, and one `button`; each posts to the page's own address with the answer's own id, never a source's. -#}
+{% macro reviseForm(r) -%}
+<section id="revise" tabindex="-1" class="app-ask-revise" aria-labelledby="revise-heading" data-ask-revise>
+<h3 id="revise-heading">{{ reviseWords.heading }}</h3>
+<p>{{ reviseWords.lede(r.version) }}</p>
+<form method="post" action="{{ r.action }}" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="action" value="revise"><input type="hidden" name="answer_id" value="{{ r.answerId }}">
+{% if r.read.length %}<h4>{{ reviseWords.read }}</h4>
+<p>{{ reviseWords.readHelp }}</p>
+{% for i in r.read %}{{ toggleButton({ name: "keep", value: i.key, text: i.text, pressed: i.kept, id: "revise-" + i.key, words: { on: reviseWords.kept, off: reviseWords.leftOut } }) }}
+{% endfor %}{% endif %}{% if r.items.length %}<h4>{{ reviseWords.sources }}</h4>
+<p>{{ reviseWords.sourcesHelp }}</p>
+{% for i in r.items %}{{ toggleButton({ name: "keep", value: i.key, text: i.text, pressed: i.kept, id: "revise-" + i.key, words: { on: reviseWords.kept, off: reviseWords.leftOut } }) }}
+{% endfor %}{% endif %}{% if r.model.length %}{{ radios({ name: "engine", id: "revise-engine", legend: reviseWords.model, items: r.model }) }}
+{% endif %}{{ textarea({ name: "note", id: "revise-note", label: reviseWords.noteLabel, hint: reviseWords.noteHint, value: r.note, rows: 2, error: r.noteError }) }}
+{{ button({ text: reviseWords.ask }) }}
+<p><a href="{{ r.cancel }}">{{ reviseWords.cancel }}</a></p>
+<p>{{ r.used }}</p>
+</form>
+</section>
+{%- endmacro %}
+{% block content %}
+<div class="app-body-wide">
+{% if (view.kind == "conversation" or view.kind == "none") and panel and not panel.start %}
+{#- v9's side column (`ask-side`) is the pack's sideNav: the reader's conversations, then others' the route sends them, the one shown said
+    and not linked, and New conversation under its title. v9's second line (when, how many questions) is each item's `line` (F5's sideNav amendment). -#}
+{% call sideNav({ label: panelWords.yours, groups: panel.side, change: { text: panelWords.newConversation, href: panel.newHref }, caption: caseName }) %}
+<h1>{{ heading }}</h1>
+<p>{{ panelWords.conversationLede }}</p>
+<p>{{ panelWords.sideNote }}</p>
+<p><a href="{{ panel.guideHref }}">{{ panelWords.guideLink }}</a></p>
+{% if banner %}{{ notification({ kind: "success", text: banner }) }}
+{% endif %}{% if sent %}{% set sentHtml %}<p>{{ sent.says }} <a href="{{ sent.href }}">{{ sendWords.open }}</a></p>{% endset %}{{ notification({ kind: "success", title: sendWords.sentHeading, html: sentHtml }) }}
+{% endif %}{% if summary.length %}{{ errorSummary({ title: formWords.problem, errors: summary }) }}
+{% endif %}<section class="app-ask-panel" id="ask-panel" aria-label="{{ panel.current.title }}" data-ask-panel data-dense>
+<ol class="app-ask-panel__turns">
+{% for t in panel.turns %}<li class="app-ask-panel__turn">{{ askAnswer(t.turn.panel) }}
+{% for part in t.parts %}{% if not part.first %}<div id="answer-{{ part.at }}" data-ask-version-extras>{% endif %}{{ turnExtras(t, part) }}{% if not part.first %}</div>{% endif %}
+{% endfor %}{% if panel.revise and panel.revise.group == t.turn.at %}{{ reviseForm(panel.revise) }}{% endif %}</li>
 {% endfor %}</ol>
-{% elif view.kind == "none" %}
-<p>{{ words.noQuestions }}</p>
-{% elif view.kind == "cannot" %}
+{#- D-206 (v9's Select, `ask.html` line 598, and its bar, line 750): each of the reader's own answers' Select is sent with this GET form to
+    the page's own path, drawn empty after the turns, since each answer holds forms of its own; the bar's Send to a dossier sends it
+    (`send=1`), which opens the send page. -#}
+{% if selecting %}<form method="get" action="/cases/ask" id="select-form" novalidate>{% for h in selecting.hidden %}<input type="hidden" name="{{ h.name }}" value="{{ h.value }}">{% endfor %}</form>
+{{ selectionBar({ id: "select-bar", label: citeWords.barLabel, for: "ask-panel", count: selecting.count, words: { one: citeWords.selectedOne, many: citeWords.selectedMany }, actions: selecting.actions, clear: { text: citeWords.clear, href: selecting.clearHref } }) }}
+{% endif %}{% if dialogs %}{#- D-206: each own answer's dialogs (v9's `dossModal()`), F7's `sendToDossier`, opened by Cite in a dossier on its quiet line and
+    by Add this drawing to a dossier; with scripts off those are links to the dialogs' plain pages, and the atom's own openers are not drawn. -#}
+<div class="app-ask-dialogs">{% for d in dialogs %}{{ sendToDossier({ id: d.id, title: d.title, opener: { text: d.title, href: d.href }, form: { action: hereHref, csrf: csrfToken, hidden: d.hidden }, sent: d.sent, name: "dossier", dossiers: d.dossiers, marking: d.marking }) }}{% endfor %}</div>
+{% endif %}{{ composerOrWhy(panel) }}
+</section>
+{% endcall %}
+{% elif (view.kind == "conversation" or view.kind == "none") and panel %}
+<div class="app-ask-start">
+{% if caseName %}{{ captionPart({ text: caseName }) }}
+{% endif %}<h1>{{ heading }}</h1>
+{% if banner %}{{ notification({ kind: "success", text: banner }) }}
+{% endif %}{% if summary.length %}{{ errorSummary({ title: formWords.problem, errors: summary }) }}
+{% endif %}<p>{{ panelWords.startLede }}</p>
+{% if view.kind == "none" %}<p>{{ words.noQuestions }}</p>
+{% endif %}{{ composerOrWhy(panel) }}
+{% if panel.yours.length %}<h2>{{ panelWords.yours }}</h2>
+{{ conversationList(panel.yours, panelWords.yours) }}
+{% endif %}{% if panel.others.length %}<h2>{{ panelWords.others }}</h2>
+{{ conversationList(panel.others, panelWords.others) }}
+{% endif %}</div>
+{% elif view.kind == "send" %}
+{#- 0.7.6 item 3.10: the send (v9's `dossModal()`), F7's `sendToDossier` as its plain page: what is sent, which dossier (only those the route
+    lists for this person, still open, then "A new dossier"), the marking line with the page's own marking, Send, and Cancel back to the
+    boxes chosen. It posts to the conversation's page with the anti-forgery token. -#}
+{{ sendToDossier({ id: "send-to-dossier", title: view.send.title, opener: { text: sendWords.send, href: hereHref }, form: { action: view.send.action, csrf: csrfToken, hidden: view.send.hidden }, sent: view.send.sent, name: "dossier", dossiers: view.send.dossiers, marking: (frameMarking if frameMarking else frame.markingFloor), plain: { back: view.send.back } }) }}
+{% else %}
+<h1>{{ heading }}</h1>
+{% if banner %}{{ notification({ kind: "success", text: banner }) }}
+{% endif %}{% if summary.length %}{{ errorSummary({ title: formWords.problem, errors: summary }) }}
+{% endif %}{% if view.kind == "cannot" %}
 <p>{{ formWords.cannotLede }}</p>
 <p><a href="{{ askHref }}">{{ formWords.toConversation }}</a></p>
 {% elif view.kind == "not-asked" %}
@@ -114,31 +229,22 @@
 {% elif view.kind == "cannot-add" %}
 <p>{{ actionWords.editorNeeded }}</p>
 <p><a href="{{ askHref }}">{{ formWords.toConversation }}</a></p>
+{% elif view.kind == "not-sent" %}
+<p role="alert">{{ sendWords.notSent }}</p>
+<p><a href="{{ view.toDossiers }}">{{ sendWords.toDossiers }}</a></p>
+<p><a href="{{ hereHref }}">{{ formWords.toConversation }}</a></p>
+{% elif view.kind == "cannot-send" %}
+<p>{{ view.says }}</p>
+<p><a href="{{ hereHref }}">{{ formWords.toConversation }}</a></p>
 {% elif view.kind == "needs-right" %}
 {{ problem({ happened: view.happened, todo: view.todo }) }}
 {% elif view.kind == "ended" %}
 <p role="alert">{{ ended }}</p>
 {% else %}
 <p role="alert">{{ words.unreadable }}</p>
-{% endif %}{% if offer and offer.kind == "form" %}
-<h2 id="ask">{{ formWords.heading }}</h2>
-{% if offer.will %}<h3>{{ formWords.willReadHeading }}</h3>
-{% for line in offer.will %}<p>{{ line }}</p>
-{% endfor %}{% endif %}{% set help %}<p>{{ formWords.about }}</p>
-<p>{{ formWords.howItReads }}</p>
-<p>{{ formWords.checkSays }}</p>{% endset %}{{ details({ summary: formWords.help, html: help }) }}
-<form method="post"{% if formAction %} action="{{ formAction }}"{% endif %} novalidate>
-<input type="hidden" name="_csrf" value="{{ csrfToken }}">
-{{ textarea({ name: "question", id: "question", label: formWords.label, hint: formWords.hint, error: offer.beside, value: offer.typed, rows: 5 }) }}
-<p class="app-ask-wait">{{ formWords.wait }}</p>
-{{ button({ text: formWords.check, kind: "secondary", name: "action", value: "check" }) }}
-{{ button({ text: formWords.ask, name: "action", value: "ask" }) }}
-</form>
-{% elif offer and offer.kind == "unread" %}
-<p>{{ formWords.offerUnread }}</p>
-{% elif offer and offer.kind == "none" %}
-{% for need in offer.needs %}<p>{{ need }}</p>
-{% endfor %}{% endif %}
+{% endif %}{% endif %}
 <p><a href="{{ caseHref }}">{{ words.toCase }}</a></p>
 <p><a href="/">{{ words.back }}</a></p>
+</div>
 {% endblock %}
+{% block scripts %}{% if panel %}{% set chipSelect = assetIfBuilt('modules/chip-select.ts') %}{% if chipSelect %}<script type="module" src="{{ chipSelect }}" nonce="{{ cspNonce }}" data-module="chip-select"></script>{% endif %}{% set askPanelModule = assetIfBuilt('modules/ask-panel.ts') %}{% if askPanelModule %}<script type="module" src="{{ askPanelModule }}" nonce="{{ cspNonce }}" data-module="ask-panel"></script>{% endif %}{# 0.7.6 P1b: the revise form's toggles #}{% set toggleModule = assetIfBuilt('modules/toggle-button.ts') %}{% if toggleModule %}<script type="module" src="{{ toggleModule }}" nonce="{{ cspNonce }}" data-module="toggle-button"></script>{% endif %}{# 0.7.6 item 3.10: the boxes chosen for a dossier, F8's bar; D-206: the answers selected #}{% if choosing or selecting %}{% set selectionModule = assetIfBuilt('modules/selection-bar.ts') %}{% if selectionModule %}<script type="module" src="{{ selectionModule }}" nonce="{{ cspNonce }}" data-module="selection-bar"></script>{% endif %}{% endif %}{# D-206: the dialogs #}{% if dialogs %}{% set dialogModule = assetIfBuilt('modules/dialog.ts') %}{% if dialogModule %}<script type="module" src="{{ dialogModule }}" nonce="{{ cspNonce }}" data-module="dialog"></script>{% endif %}{% endif %}{% endif %}{% endblock %}

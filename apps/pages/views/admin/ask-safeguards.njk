@@ -1,0 +1,139 @@
+{#- Admin › Ask safeguards (0.7.6 item 4.1; the owner's ruling D-177: not drawn by the prototype, so built to the drawn Admin pages' pattern,
+    Models and Dashboards: the same frame, headings, tables, refusals and words): six tabs as links under the heading, each its own address
+    and its own read (Overview, Report, Alerts, Watches, Words, Changes); a close, a watch's change and a word's removal one level down,
+    each a plain form. No script: the tabs are links, the report's period a plain GET form, and the report is printed with the browser's
+    own Print. A listed word travels only in a form's field, never in an address. The words are `server/views/adminAskSafeguardsWords.ts`'s.
+    REQ-002: each form's own action is its green button; a removal is red (it takes a word off the list). -#}
+{% extends "admin/frame.njk" %}
+{% from "ui/button.njk" import button %}
+{% from "ui/checkboxes.njk" import checkboxes %}
+{% from "ui/emptyState.njk" import emptyState %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/notification.njk" import notification %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/fieldGroup.njk" import fieldGroup %}
+{% from "ui/summaryList.njk" import summaryList %}
+{% from "ui/table.njk" import table %}
+{% from "ui/tag.njk" import tag %}
+{% from "ui/textarea.njk" import textarea %}
+{% from "ui/textField.njk" import textField %}
+{% from "ui/warning.njk" import warning %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% macro heads(columns) %}{% set head = [] %}{% for c in columns %}{% set head = (head.push({ text: c }), head) %}{% endfor %}{{ caller(head) }}{% endmacro %}
+{% macro summaryOf(errors) %}{% set list = [] %}{% for e in errors %}{% set list = (list.push({ text: e.words, href: none if e.field == "form" else "#" + e.field }), list) %}{% endfor %}{{ errorSummary({ title: words.errorTitle, errors: list }) }}{% endmacro %}
+{% macro tabNav(tabs) %}<nav class="app-sub-tabs" aria-label="{{ words.tabsLabel }}" data-ask-safeguards-tabs><ul class="app-sub-tabs__list">
+{% for t in tabs %}<li class="app-sub-tabs__item{% if t.current %} app-sub-tabs__item--current{% endif %}">{% if t.current %}<strong aria-current="page">{{ t.text }}</strong>{% else %}<a href="{{ t.href }}">{{ t.text }}</a>{% endif %}</li>
+{% endfor %}</ul></nav>{% endmacro %}
+{% macro rawOr(who) %}{% if who.raw %}<span data-raw><code>{{ who.who }}</code></span>{% else %}{{ who.who }}{% endif %}{% endmacro %}
+{% block section %}
+{% if view.tabs %}{{ tabNav(view.tabs) }}
+{% endif %}{% if view.said %}{{ notification({ text: view.said, kind: "success" }) }}
+{% endif %}{% if view.kind == "overview" %}
+<p>{{ words.intro }}</p>
+<h2>{{ words.registerHeading }}</h2>
+{% set rows = [] %}{% for s in view.rows %}{% set nameCell %}{{ s.id }} {{ s.name }}{% endset %}{% set stateCell %}{{ tag({ text: words.fixed if s.fixed else words.setHere, kind: "neutral" if s.fixed else "info" }) }}<br>{{ s.state }}{% endset %}{% set rows = (rows.push([{ html: nameCell }, { text: s.statement }, { html: stateCell }]), rows) %}{% endfor %}
+{% call(head) heads(words.registerColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.registerCaption, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
+<h2>{{ words.limitsHeading }}</h2>
+<p>{{ words.limits }}</p>
+<p>{{ words.limitsSet }}</p>
+<p><a href="{{ view.reportHref }}">{{ words.overviewReport }}</a></p>
+{% if mayDo("read_audit") %}<p><a href="{{ view.auditHref }}">{{ words.auditLink }}</a></p>
+{% endif %}{% elif view.kind == "report" %}
+{% set f = view.form %}{% if view.errors | length %}{{ summaryOf(view.errors) }}
+{% endif %}<p>{{ words.reportLede }}</p>
+<form method="get" action="/admin" novalidate>
+<input type="hidden" name="section" value="ask-safeguards">
+<input type="hidden" name="tab" value="report">
+{% set periodHtml %}
+{{ textField({ name: "start", label: words.startLabel, hint: words.dateHint, value: f.start, width: "short", error: view.errorOn.start }) }}
+{{ textField({ name: "end", label: words.endLabel, hint: words.dateHint, value: f.end, width: "short", error: view.errorOn.end }) }}
+{% endset %}{{ fieldGroup({ id: "period", legend: words.periodLegend, html: periodHtml }) }}
+{{ checkboxes({ name: "names", id: "names", legend: words.namesLabel, legendSize: "s", hint: words.namesHint, items: [{ value: "yes", text: words.namesLabel, checked: f.names }] }) }}
+{{ button({ text: words.show }) }}
+</form>
+{% if view.report %}{% set r = view.report %}
+<h2>{{ r.heading }}</h2>
+<p>{{ r.madeAt }} {{ words.printHint }}</p>
+<h3>{{ words.activityHeading }}</h3>
+{{ summaryList({ rows: r.activity }) }}
+<h3>{{ words.modelsHeading }}</h3>
+{% if r.models | length %}{% set rows = [] %}{% for m in r.models %}{% set rows = (rows.push([{ text: m[0] }, { text: m[1] }, { text: m[2], numeric: true }]), rows) %}{% endfor %}
+{% call(head) heads(words.modelsColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.modelsHeading, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
+{% else %}<p>{{ words.noModels }}</p>
+{% endif %}<h3>{{ words.alertsByWatchHeading }}</h3>
+{% set rows = [] %}{% for a in r.alerts %}{% set rows = (rows.push([{ text: a[0] }, { text: a[1], numeric: true }, { text: a[2], numeric: true }, { text: a[3], numeric: true }]), rows) %}{% endfor %}
+{% call(head) heads(words.alertsByWatchColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.alertsByWatchHeading, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
+{% if r.people !== null %}<h3>{{ words.peopleHeading }}</h3>
+{% if r.people | length %}{% set rows = [] %}{% for p in r.people %}{% set rows = (rows.push([{ html: rawOr(p) }, { text: p.counts }]), rows) %}{% endfor %}
+{% call(head) heads(words.peopleColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.peopleHeading, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
+{% else %}<p>{{ words.noPeople }}</p>
+{% endif %}{% endif %}<h3>{{ words.doesNotDoHeading }}</h3>
+<ul>{% for l in r.doesNotDo %}<li><strong>{{ l.title }}</strong> {{ l.words }}</li>{% endfor %}</ul>
+{% endif %}
+{% elif view.kind == "alerts" %}
+<p>{{ words.alertsLede }}</p>
+{% if view.rows | length %}{% set rows = [] %}{% for a in view.rows %}{% set whatCell %}{{ a.figure }}{% if a.word %}<br>{{ a.word }}{% endif %}{% endset %}{% set casesCell %}{% for c in a.cases %}<span data-raw><code>{{ c }}</code></span>{% if not loop.last %}<br>{% endif %}{% endfor %}{% endset %}{% set actionCell %}{% if a.close %}<a href="{{ a.close.href }}">{{ a.close.words }}</a>{% endif %}{% endset %}{% set rows = (rows.push([{ text: a.raised }, { text: a.watch }, { html: rawOr(a.person) }, { html: whatCell }, { html: casesCell }, { text: a.state }, { html: actionCell }]), rows) %}{% endfor %}
+{% call(head) heads(words.alertsColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.alertsCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
+{% else %}{{ emptyState({ text: words.noAlerts }) }}
+{% endif %}
+{% elif view.kind == "close" %}
+{% if view.errors | length %}{{ summaryOf(view.errors) }}
+{% endif %}<p>{{ view.about }}</p>
+<form method="post" action="{{ action }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="close">
+<input type="hidden" name="alert" value="{{ view.id }}">
+{{ textarea({ name: "reason", label: words.reasonLabel, hint: words.reasonHint, value: view.reason, error: view.errorOn.reason, rows: 3 }) }}
+{{ button({ text: words.closeButton }) }}
+</form>
+<p><a href="{{ parent.href }}">{{ words.cancel }}</a></p>
+{% elif view.kind == "watches" %}
+<p>{{ words.watchesLede }}</p>
+{% set rows = [] %}{% for w in view.rows %}{% set onCell %}{{ tag({ text: w.on, kind: "good" if w.active else "neutral" }) }}{% endset %}{% set actionCell %}<a href="{{ w.change.href }}">{{ w.change.words }}</a>{% endset %}{% set rows = (rows.push([{ text: w.name }, { text: w.says }, { html: onCell }, { text: w.threshold, numeric: true }, { text: w.window }, { text: w.changed }, { html: actionCell }]), rows) %}{% endfor %}
+{% call(head) heads(words.watchesColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.watchesCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
+{% elif view.kind == "watch" %}
+{% if view.errors | length %}{{ summaryOf(view.errors) }}
+{% endif %}<p>{{ view.says }}</p>
+<form method="post" action="{{ action }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="watch">
+<input type="hidden" name="watch" value="{{ view.watch }}">
+{{ radios({ name: "active", legend: words.activeLegend, items: view.active, error: view.errorOn.active, inline: true }) }}
+{{ textField({ name: "threshold", label: words.thresholdLabel, hint: view.thresholdHint, value: view.threshold, error: view.errorOn.threshold, numeric: true, width: "short" }) }}
+{{ button({ text: words.save }) }}
+</form>
+<p><a href="{{ parent.href }}">{{ words.cancel }}</a></p>
+{% elif view.kind == "words" %}
+{% if view.errors | length %}{{ summaryOf(view.errors) }}
+{% endif %}<p>{{ words.wordsLede }}</p>
+{% if view.rows | length %}{% set rows = [] %}{% for w in view.rows %}{% set actionCell %}<form method="post" action="{{ action }}"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="action" value="remove-word-ask"><input type="hidden" name="word" value="{{ w.word }}">{{ button({ text: w.remove, kind: "secondary" }) }}</form>{% endset %}{% set rows = (rows.push([{ text: w.word }, { text: w.added }, { html: actionCell }]), rows) %}{% endfor %}
+{% call(head) heads(words.wordsColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.wordsCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
+{% else %}{{ emptyState({ text: words.noWords }) }}
+{% endif %}<form method="post" action="{{ action }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="add-word">
+{{ textField({ name: "word", label: words.wordLabel, hint: words.wordHint, value: view.typed, error: view.errorOn.word, autocomplete: "off", width: "medium" }) }}
+{{ button({ text: words.addWord }) }}
+</form>
+{% elif view.kind == "remove-word" %}
+{% if view.errors | length %}{{ summaryOf(view.errors) }}
+{% endif %}{{ warning({ text: view.says }) }}
+<form method="post" action="{{ action }}">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="remove-word">
+<input type="hidden" name="word" value="{{ view.word }}">
+{{ button({ text: view.button, kind: "warning" }) }}
+</form>
+<p><a href="{{ parent.href }}">{{ words.cancel }}</a></p>
+{% elif view.kind == "changes" %}
+<p>{{ words.changesLede }}</p>
+{% if view.rows | length %}{% set rows = [] %}{% for row in view.rows %}{% set rows = (rows.push([{ text: row[0] }, { text: row[1] }, { text: row[2] }]), rows) %}{% endfor %}
+{% call(head) heads(words.changesColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.changesCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
+{% else %}{{ emptyState({ text: words.noChanges }) }}
+{% endif %}
+{% if mayDo("read_audit") %}<p><a href="{{ view.auditHref }}">{{ words.auditLink }}</a></p>
+{% endif %}
+{% else %}
+<p role="alert">{{ view.words }}</p>
+{% endif %}
+{% endblock %}

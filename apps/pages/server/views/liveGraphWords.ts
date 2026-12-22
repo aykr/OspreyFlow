@@ -6,6 +6,9 @@
  * heading); a body that is not the route's is "could not be read" (rule 2). It reads no saved view (FC1, the owner's R96, the
  * conductor's ruling C-0154 Q1): with no script it points at the case's map, which lists every item on the graph by name (R68).
  */
+import { PASTE_WHAT } from "./batchWords.js";
+import { FIND_WORDS } from "./findWords.js";
+
 import { ASSESSMENT_WORDS } from "./assessmentWords.js";
 import { SAVED_VIEW_WORDS } from "./savedViewWords.js";
 
@@ -22,6 +25,8 @@ export const LIVE_WORDS = {
   // tooltip) says what it does.
   graphTools: "Graph tools",
   // P3 (R225): the toolbar's one menu: the canvas's less-used controls and the graph's pages.
+  /** 083 step 5: v9's toolbar button that opens the Analyse panel. */
+  analyseButton: "Analyse",
   toolbarMore: "Tools",
   toolbarMoreGroup: "On this graph",
   toolbarPages: "The graph's pages",
@@ -67,6 +72,8 @@ export const LIVE_WORDS = {
   hideBelow: "Hide these 2 sections",
   hideBelowSays: "Each section below also folds on its own.",
   showBelow: "Show the sections under the graph",
+  /** UX09a (v9): the button that opens the sections under the graph, naming them, and the strictness where it is read (proposed). */
+  showMore: (strictness: string | null): string => `Show 2 more sections: Matrix view, Match strictness${strictness === null ? "" : ` (${strictness})`}`,
   showBelowSays: "The matrix view and match strictness are hidden, so the graph and its side column are the focus.",
   // FC1 (R96, C-0154 Q1): no saved views; the case's map lists the graph's items by name with scripts off.
   matrixNeedsScripts: "The matrix view is drawn from the live graph, which needs scripts switched on. Without scripts, the case's map lists every item on the graph by name.",
@@ -76,7 +83,7 @@ export const LIVE_WORDS = {
   connecting: "Opening the live graph…",
   // GG2e2: the read-only actions, the legend and the live Matrix.
   canvasHelp:
-    "Tab to the graph to start at its first item. Arrow keys follow a link; L steps through the focused item's links; Ctrl and an arrow key moves within the selection; Ctrl, Shift and an arrow key walks every item. Plus and minus zoom, and F fits the graph to the view.",
+    "Tab to the graph to start at its first item. Arrow keys follow a link; L steps through the focused item's links; Ctrl and an arrow key moves within the selection; Ctrl, Shift and an arrow key walks every item. Alt (Option on a Mac) and an arrow key moves the view. Plus and minus zoom, and F or 0 fits the graph to the view. The mouse wheel zooms at the pointer; a two-finger swipe, or dragging an empty part, moves the view.",
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",
   fit: "Fit to view",
@@ -92,6 +99,8 @@ export const LIVE_WORDS = {
   showSideColumn: "Show side column",
   hideSideColumn: "Hide side column",
   legend: "Legend",
+  // UX09b (v9's Live graph): the legend folded into a Key button at the canvas's top right; Legend heads it once opened.
+  key: "Key",
   moveLegend: "Move the legend",
   // GG2h2: the Labels menu and the legend's value icons (`modules/graph/liveLabels.ts`).
   labels: "Labels",
@@ -115,11 +124,15 @@ export const LIVE_WORDS = {
   keyFit: "Fit the graph to the window",
   keyClear: "Clear the selection",
   whereToStart: "Where to start",
+  // UX09e (v9): Find on the graph, its words `findWords.ts`'s (the module reads the same).
+  find: FIND_WORDS,
   startSays: "Search above, or start from what this case holds.",
   holds: "What this case holds",
   holdsLink: "See what this case holds",
   addMany: "Add many from a list",
-  addManyLink: "Paste names, numbers or plates, one a line",
+  // 083 step 7b (D-298): the box in place, in the add page's own words (no names: the page refuses them); its button v9's.
+  addManyPaste: PASTE_WHAT,
+  addManyButton: "Add to the graph",
   mostConnected: "Most connected",
   addMenu: "Add\u2026",
   justThis: "Just this item",

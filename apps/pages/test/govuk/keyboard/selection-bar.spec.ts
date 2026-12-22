@@ -83,12 +83,11 @@ test("SB2c: Add to a dossier is a link reached by Tab and Enter, to the Dossiers
   proved.add("add-to-a-dossier-link-on-the-selection-bar-by-keyboard");
 }));
 
-test("SB2b: Ask about these is a button reached by Tab and Enter, and in 0.7.5 says that asking about the chosen items arrives in the next release (Ask is 0.7.6)", run(async (page) => {
-  const ask = bar(page).getByRole("button", { name: "Ask about these" });
+test("SB2b: Ask about these is a link reached by Tab and Enter, to Ask beside the graph about the chosen item (0.7.6 item 5.10)", run(async (page) => {
+  const ask = bar(page).getByRole("link", { name: "Ask about these" });
   await tabTo(page, ask);
-  await page.keyboard.press("Enter");
-  await expect(page.getByText("Asking about the chosen items arrives in the next release.")).toBeVisible();
-  proved.add("ask-about-these-button-on-the-selection-bar-by-keyboard");
+  await Promise.all([page.waitForURL(/\/cases\/graph\?case=k-harbour&ask=open&about=item-91c2-0#graph-ask$/), page.keyboard.press("Enter")]);
+  proved.add("ask-about-these-link-on-the-selection-bar-by-keyboard");
 }));
 
 test("SB3: with two chosen, More holds How are these connected?; Enter opens it, Tab reaches it, Enter does it; Escape closes More and focus returns to it", run(async (page) => {

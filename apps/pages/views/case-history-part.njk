@@ -5,20 +5,23 @@
     to the history's asking page, whose own form restores; no form here. The words are `server/views/caseHistoryAllWords.ts`'s. -#}
 {% from "ui/sideNav.njk" import sideNav %}
 {% from "ui/table.njk" import table %}
+{% from "ui/tag.njk" import tag %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% macro caseHistoryPart(view, words, options) %}
 {% if options.heading == 2 %}<h2 id="history">{{ words.rightTitle if view.kind == "right" else words.title }}</h2>
 {% endif %}
 {% if view.kind == "history" %}
-<p>{{ words.lede }}</p>
+<p>{{ words.ledeBefore }}<strong>{{ words.ledeBold }}</strong>{{ words.ledeAfter }}</p>
 {% set items = [] %}{% for f in view.filters %}{% set items = (items.push({ text: f.text, href: f.href, current: f.current }), items) %}{% endfor %}
 {% call sideNav({ label: words.filtersLabel, layout: "tabs", groups: [{ heading: "", items: items }] }) %}{% endcall %}
 {% if view.rows.length %}
 {% set rows = [] %}
 {% for r in view.rows %}
 {% set actionHtml %}{% if r.restoreHref %}<a href="{{ r.restoreHref }}">{{ words.restore }}</a>{% elif r.openHref %}<a href="{{ r.openHref }}">{{ words.open }}</a>{% elif r.neverUndone %}{{ words.neverUndone }}{% endif %}{% endset %}
-{% set rows = (rows.push([{ text: r.when }, { text: r.who }, { text: r.kindWord }, { text: r.what }, { html: actionHtml }]), rows) %}
+{% set kindHtml %}{{ tag({ text: r.kindWord, kind: words.kindTag[r.kind] }) }}{% endset %}
+{% set rows = (rows.push([{ text: r.when }, { text: r.who }, { html: kindHtml }, { text: r.what }, { html: actionHtml }]), rows) %}
 {% endfor %}
-<div id="history-table">{{ table({ head: [{ text: words.whenHead }, { text: words.whoHead }, { text: words.kindHead }, { text: words.whatHead }, { text: words.actionHead }], rows: rows, firstCellIsHeader: true }) }}</div>
+<div id="history-table">{% call listTableFrame() %}{{ table({ framed: true, head: [{ text: words.whenHead }, { text: words.whoHead }, { text: words.kindHead }, { text: words.whatHead }, { text: words.actionHead }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% else %}
 <p>{% if view.chosen %}{{ words.nothingOfKind }}{% else %}{{ words.nothing }}{% endif %}</p>
 {% endif %}

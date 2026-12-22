@@ -116,7 +116,43 @@ describe("Admin › System (the govuk tree)", () => {
     expect(planted.text).not.toContain("sk-test-0000-synthetic");
   });
 
+  // The owner's word of 18 December 2026 (D-159): the implementation party, as the install recorded it, read-only; "Not recorded" when none.
+  it("SY1b: the implementation party said read-only, and Not recorded when the route has none", async () => {
+    const named = await getAs(await world({ status: statusBody({ implementation_party: "Example Partner <Services> Ltd" }) }), SECTION);
+    expect(named.status).toBe(200);
+    const said = textOf(mainOf(named.text));
+    expect(said).toContain(`${ADMIN_SYSTEM_WORDS.implementationParty} Example Partner <Services> Ltd`);
+    expect(said).not.toContain(ADMIN_SYSTEM_WORDS.notRecorded);
+    // Drawn as text, never as markup.
+    expect(mainOf(named.text)).toContain("Example Partner &lt;Services&gt; Ltd");
+    // Read-only: no control of the page names it.
+    expect(mainOf(named.text)).not.toMatch(/<(input|textarea|select)\b[^>]*implementation/);
+    for (const none of [null, "", "  "]) {
+      const blank = textOf(mainOf((await getAs(await world({ status: statusBody({ implementation_party: none }) }), SECTION)).text));
+      expect(blank).toContain(`${ADMIN_SYSTEM_WORDS.implementationParty} ${ADMIN_SYSTEM_WORDS.notRecorded}`);
+    }
+    // A Conduit from before the setting sends no field: Not recorded, not a broken page.
+    const { implementation_party: _left, ...older } = statusBody({ implementation_party: null });
+    expect(textOf(mainOf((await getAs(await world({ status: older }), SECTION)).text))).toContain(ADMIN_SYSTEM_WORDS.notRecorded);
+    // A value that is not text is not a view (rule 2): the page says it could not be read, and draws nothing of the section.
+    const wrong = await getAs(await world({ status: statusBody({ implementation_party: 552 }) }), SECTION);
+    expect(textOf(mainOf(wrong.text))).toContain(ADMIN_SYSTEM_WORDS.unreadable);
+    expect(wrong.text).not.toContain("Graph store");
+  });
+
   // 0.7.5 batch 5 (slice A11; REQ-044): a refusal for want of a right names the right, where it was the 404 page.
+  // D-217 (hand-off 060): the markings mode, read-only: Off with its one marking; nothing said when the install named no mode.
+  it("SY1c: Data markings said Off with the one marking's label, read-only; no block when the route names no mode", async () => {
+    const off = await getAs(await world({ status: statusBody({ markings_mode: "off", marking_label: "OFFICIAL" }) }), SECTION);
+    const main = textOf(mainOf(off.text));
+    expect(main).toContain("Data markings");
+    expect(main).toContain("Off: one marking, OFFICIAL, on every page and item. Data markings arrive in a later release.");
+    // Read-only: no form or control of its own.
+    expect(mainOf(off.text)).not.toMatch(/name="markings_mode"/);
+    const none = await getAs(await world({ status: statusBody({ markings_mode: null, marking_label: null }) }), SECTION);
+    expect(textOf(mainOf(none.text))).not.toContain("Data markings");
+  });
+
   it("SY2: a person without the right: the status refused, the right named, and the setting not asked", async () => {
     const w = await world({ rights: ["manage_people"] });
     expect(rightRefusalProblems(await getAs(w, SECTION), ADMINISTER_SYSTEM)).toEqual([]);

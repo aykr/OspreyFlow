@@ -41,14 +41,14 @@ test.describe("Reports › Published by keyboard", () => {
     await withPublished(assets, async (base) => {
       await page.goto(`${base}/session/sign-in`);
       await page.goto(`${base}${LIST}`);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Published");
+      await expect(page.getByRole("heading", { level: 2, name: "Published", exact: true })).toBeVisible();
       await expect(page.getByRole("link", { name: /^Withdraw/ })).toHaveCount(0);
       await press(page, page.getByRole("link", { name: "Callum Vance throws the packages himself", exact: true }));
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Callum Vance throws the packages himself");
       await expect(page.getByText("Dossier · Version 2 · Published, so frozen")).toBeVisible();
       await expect(page.getByRole("main").locator("form")).toHaveCount(0);
       await press(page, page.getByRole("link", { name: "Back to Published" }));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Published");
+      await expect(page.getByRole("heading", { level: 2, name: "Published", exact: true })).toBeVisible();
     }, "reports", publishedWorld());
   });
 
@@ -76,7 +76,7 @@ test.describe("Reports › Published by keyboard", () => {
       await expect(page.getByRole("main").locator("section.report-block h2")).toHaveText(["CALLED: a count", "CALLED: over time, by week"]);
       await expect(page.getByRole("main").locator("form")).toHaveCount(0);
       await press(page, page.getByRole("link", { name: "Back to Published" }));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Published");
+      await expect(page.getByRole("heading", { level: 2, name: "Published", exact: true })).toBeVisible();
     }, "reports", publishedWorld(), reportPublished());
     await withPublished(assets, async (base) => {
       await page.goto(`${base}/session/sign-in`);
@@ -104,7 +104,7 @@ test.describe("Reports › Published by keyboard", () => {
       // On its own page the tab is the current one, said and not linked; Published is a link back.
       await expect(places.getByRole("link", { name: "Reports", exact: true })).toHaveCount(0);
       await press(page, places.getByRole("link", { name: "Published", exact: true }));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Published");
+      await expect(page.getByRole("heading", { level: 2, name: "Published", exact: true })).toBeVisible();
     }, "alex", publishedWorld(), reportPublished());
   });
 

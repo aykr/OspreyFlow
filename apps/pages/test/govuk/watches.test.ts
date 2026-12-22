@@ -33,7 +33,7 @@ import { NOT_FOUND } from "../../server/views/notFoundWords.js";
 import { testClock } from "../support/clock.js";
 import { FRAME_PATHS } from "../support/frameRead.js";
 import { goldenConduit, goldenOf, goldenReaders } from "../support/goldenConduit.js";
-import type { GoldenConduit } from "../support/goldenConduit.js";
+import type { Beside, GoldenConduit } from "../support/goldenConduit.js";
 import { request, signIn } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
@@ -76,8 +76,24 @@ afterEach(async () => {
   expect(misses, "asked of the golden Conduit and answered by no golden").toEqual([]);
 });
 
-async function visit(reader = "watch-owner"): Promise<Visit> {
-  const conduit = await goldenConduit(ROUTE, Object.fromEntries(goldenReaders([ROUTE]).map((r) => [r, bearer()])));
+/** RR1-F4: the person's rights and their level on the case, as the shell's reads answer them (no golden records them): what the page
+ * offers by (presentation only; the routes' goldens still decide every write). An Analyst's rights, at the golden's own level, by default. */
+const ANALYST_RIGHTS = ["investigate", "keep_watches", "read_alert_queue", "triage_alerts", "deploy_rules"];
+interface Offered {
+  rights?: string[];
+  level?: "viewer" | "editor" | "author";
+}
+const besideFor = (offered: Offered): Beside => (method, path) =>
+  method !== "GET"
+    ? undefined
+    : path === "/v1/me/rights"
+      ? { status: 200, body: { rights: offered.rights ?? ANALYST_RIGHTS } }
+      : path === "/v1/investigations"
+        ? { status: 200, body: [{ id: CASE, name: "Watching", level: offered.level ?? "editor" }] }
+        : undefined;
+
+async function visit(reader = "watch-owner", offered: Offered = {}): Promise<Visit> {
+  const conduit = await goldenConduit(ROUTE, Object.fromEntries(goldenReaders([ROUTE]).map((r) => [r, bearer()])), { shell: besideFor(offered) });
   goldens.push(conduit);
   const app = appFor(conduit, conduit.tokens[reader] as string);
   const signed = await signIn(app);
@@ -92,6 +108,8 @@ async function visit(reader = "watch-owner"): Promise<Visit> {
   };
 }
 
+/** RR1-F4: what the page reads, once its own reads are made, to offer its actions: the person's rights, then their level (the case list). */
+const OFFER_PATHS = ["/v1/me/rights", "/v1/investigations"];
 const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
 const unescaped = (text: string): string => text.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const mainOf = (html: string): string => (/<main\b[^>]*>([\s\S]*?)<\/main>/.exec(strip(html))?.[1] as string | undefined) ?? "";
@@ -149,7 +167,7 @@ describe("watches on the GOV.UK tree", () => {
     ]);
     for (const id of ["pat-new-payees", "pat-deleted", "m-payees", "analyst-watch-owner"]) expect(words(res.text), id).not.toContain(id);
     // Batch 9 (R52): Several items reads the watches and the patterns alone; the hotlists are the Hotlists part's.
-    expect(v.conduit.calls.map((c) => c.url)).toEqual([MONITORS, PATTERNS, ...FRAME_PATHS]);
+    expect(v.conduit.calls.map((c) => c.url)).toEqual([MONITORS, PATTERNS, ...OFFER_PATHS, ...FRAME_PATHS]);
   });
 
   it("WH2: Save as a rule sends exactly the pattern's id, then a 303 says it is saved", async () => {
@@ -240,6 +258,37 @@ describe("watches on the GOV.UK tree", () => {
     const res = await v.post({ action: "watch", pattern: "pat-drawn" }, true, "/watches?case=case-watching-drawn");
     expect(res.headers["location"]).toBe("/watches?case=case-watching-drawn&part=several&problem=drawn");
     expect(words((await v.get(res.headers["location"] as string)).text)).toContain("A pattern cannot be saved as a rule over a drawn dataset until its drawn items are judged.");
+  });
+
+  it("RR1-F4 watches: Save as a rule and a new hotlist's Add are drawn to an Editor, and absent (not disabled) for a Viewer, who may still check a value", async () => {
+    const editor = await visit();
+    const several = await editor.get(SEVERAL);
+    expect(mainOf(several.text)).toContain('name="action" value="watch"');
+    const hotlists = await editor.get(PAGE);
+    expect(mainOf(hotlists.text)).toContain('value="hotlist"');
+    expect(mainOf(hotlists.text)).toContain('value="check"');
+    const viewer = await visit("watch-owner", { level: "viewer" });
+    const severalV = mainOf((await viewer.get(SEVERAL)).text);
+    expect(severalV).not.toContain('name="action" value="watch"');
+    expect(severalV).not.toContain('name="pattern"');
+    const hotlistsV = mainOf((await viewer.get(PAGE)).text);
+    expect(hotlistsV).not.toContain('value="hotlist"');
+    expect(hotlistsV).not.toContain('name="review-day"');
+    expect(hotlistsV).not.toContain('value="audience"');
+    expect(hotlistsV).toContain('value="check"');
+    for (const html of [severalV, hotlistsV]) expect(html).not.toContain("disabled");
+    // Without investigate, checking a value is not offered either: no form at all.
+    const neither = await visit("watch-owner", { level: "viewer", rights: ["keep_watches", "read_alert_queue"] });
+    expect(mainOf((await neither.get(PAGE)).text)).not.toContain('name="identifier"');
+  });
+
+  it("RR1-F4 watches: Save a pattern as a rule is linked only for the case's Author holding author_rules", async () => {
+    const author = await visit("watch-owner", { level: "author", rights: [...ANALYST_RIGHTS, "author_rules"] });
+    expect(mainOf((await author.get(SEVERAL)).text)).toContain("new=pattern");
+    for (const offered of [{}, { level: "editor" as const, rights: [...ANALYST_RIGHTS, "author_rules"] }, { level: "author" as const }]) {
+      const v = await visit("watch-owner", offered);
+      expect(mainOf((await v.get(SEVERAL)).text), JSON.stringify(offered)).not.toContain("new=pattern");
+    }
   });
 
   it("WH9: a write without the anti-forgery token is refused, and nothing is sent", async () => {

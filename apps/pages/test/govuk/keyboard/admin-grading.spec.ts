@@ -10,6 +10,7 @@ import { MemorySessionStore } from "../../../server/sessionStore.js";
 import { main } from "../../../server/start.js";
 import type { Running } from "../../../server/start.js";
 import { FOOTER_TAB_STOPS } from "../../support/footerStops.js";
+import { withResizeStops } from "../resizeStops.js";
 import { generateSecret } from "../../support/secret.js";
 import { bearer } from "../../support/studioWorld.js";
 
@@ -63,7 +64,8 @@ test.describe("Admin › Grading scheme with scripts on", () => {
       await page.goto(`${base}/admin?section=grading-scheme`);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Grading scheme");
       await expect(page.getByRole("table", { name: "The grades of 5x5x5", exact: true })).toHaveCount(1);
-      expect(await tabOrder(page)).toEqual(["a: Skip to main content", "a: Home", "a: Admin", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out", "a: Admin", "a: Admin", "div: The grades of 5x5x5", "pre: ospreyflow grading change --to <scheme> --mapping <file> --dry-run", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+      // D-239 (hand-off 059): with scripts on, each column's resize handle is a stop right after its table's frame.
+      expect(await tabOrder(page)).toEqual(withResizeStops(["a: Skip to main content", "a: Home", "a: Admin", "a: Your account", "button: Sign out", "a: Admin", "input: ", "button: Search", "a: Admin", "div: The grades of 5x5x5", "pre: ospreyflow grading change --to <scheme> --mapping <file> --dry-run", "a: Back to Home", ...FOOTER_TAB_STOPS], "div: The grades of 5x5x5", ["Part", "Grades, in order"]));
       // The Admin frame's way back by Enter, then the section's card on the index by Enter (the 6 December prototype).
       await page.getByRole("link", { name: "Admin", exact: true }).last().focus();
       await page.keyboard.press("Enter");

@@ -44,6 +44,8 @@ export interface SiteReader {
 
 /** The UK scheme's classifications, lowest first (`packages/ontology/handling/uk-le.yaml`). */
 export const CLASSIFICATIONS = ["PUBLIC", "OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"];
+/** UX21 M8: each marking's label on the managed list, every one unlike its code, so a page that shows a code or sends a label is seen. */
+export const LABELS: Readonly<Record<string, string>> = { PUBLIC: "Public", OFFICIAL: "Official", "OFFICIAL-SENSITIVE": "Official sensitive", SECRET: "Secret" };
 
 export interface SiteRecord {
   id: string;
@@ -74,6 +76,8 @@ export interface SitesConduitOptions {
   answers?: Record<string, { status: number; body: unknown }>;
   /** The deployment's highest marking (ADR-148 decision 10, `OSPREY_HIGHEST_MARKING`); none, the scheme's highest. */
   deploymentCeiling?: string;
+  /** UX21 M8: the list's retired markings: offered by no form, and refused by the upload (422 `marking_retired`). */
+  retired?: string[];
 }
 
 export interface Seen {
@@ -261,6 +265,11 @@ export async function sitesConduit(options: SitesConduitOptions): Promise<SitesC
           );
         }
         if (path === "/v1/handling-scheme") return send(res, 200, { classification: CLASSIFICATIONS });
+        // `GET /v1/markings` (UX21 M8, `markings_route`): the list's markings not retired, at or below the reader's clearance, lowest first.
+        if (path === "/v1/markings" && method === "GET") {
+          const top = CLASSIFICATIONS.indexOf(reader.clearance ?? "SECRET");
+          return send(res, 200, { markings: CLASSIFICATIONS.slice(0, top + 1).filter((m) => !(options.retired ?? []).includes(m)).map((code) => ({ code, label: LABELS[code] })) });
+        }
         if (path === "/v1/map/providers") {
           return send(res, 200, {
             default: "synthetic-local",
@@ -340,6 +349,8 @@ export async function sitesConduit(options: SitesConduitOptions): Promise<SitesC
           if (typeof fields["label"] !== "string" || image === undefined) return send(res, 422, { detail: [{ type: "missing", loc: ["body"], msg: "Field required" }] });
           const marking = fields["marking"];
           if (marking === undefined || !CLASSIFICATIONS.includes(marking)) return send(res, 422, { error: "not_a_marking", detail: "a site plan needs a marking: choose one of this deployment's classifications" });
+          // UX21 M8 (`_site_upload_marking`): a retired marking, before the clearance.
+          if ((options.retired ?? []).includes(marking)) return send(res, 422, { error: "marking_retired", detail: `${marking} is retired: no new site plan is given it. Choose another marking` });
           const clearance = reader.clearance ?? "SECRET";
           if (CLASSIFICATIONS.indexOf(marking) > CLASSIFICATIONS.indexOf(clearance)) return send(res, 409, { error: "above_your_clearance", detail: `${marking} is above your own clearance, ${clearance}` });
           // The deployment's highest marking, then the case's ceiling, after the reader's clearance, as `refuse_site_marking` judges them.

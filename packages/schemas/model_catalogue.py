@@ -64,6 +64,8 @@ class CatalogueModel(BaseModel):
     publisher: Party
     origin: Party
     licence: str = Field(min_length=1)
+    #: 0.7.6 item 3.7: what the model is for, in plain words: "What analysts see".
+    description: str = Field(min_length=1)
     context_tokens: int | None = Field(default=None, gt=0)
     needs_gpu_gb: int | None = Field(default=None, gt=0)
     jobs: tuple[Job, ...] = Field(min_length=1)

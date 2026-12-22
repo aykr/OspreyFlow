@@ -1,6 +1,7 @@
-// FE1 (the owner's R96): the protective marking strip and the service navigation row, which holds Search, stay at the top of the window
-// as the page scrolls, and what the keyboard reaches is never hidden under them. The walk is the same with scripts and without
-// (`keyboard/frame-pin.spec.ts`, `scripts-off/frame-pin.spec.ts`): the pin is the stylesheet's alone (`position: sticky`), never a script.
+// FE1 (the owner's R96): the protective marking strip and the service navigation row stay at the top of the window as the page scrolls,
+// and what the keyboard reaches is never hidden under them. The pin is the stylesheet's alone (`position: sticky`), never a script. Since
+// v9 (adviser 045 item 2) the Search is the row under the navigation's: with a script that row is pinned too (`modules/search-ask-bar.ts`),
+// with scripts off it scrolls with the page, its Search with it (`keyboard/frame-pin.spec.ts`, `scripts-off/frame-pin.spec.ts`).
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,33 +30,51 @@ const box = async (l: Locator): Promise<{ top: number; bottom: number }> => {
   return { top: b.y, bottom: b.y + b.height };
 };
 
-/** The strip at the window's top, the navigation row right under it with its Search in view, and `reached` below them both. */
-export async function expectPinned(page: Page, reached: Locator): Promise<void> {
+/** The strip at the window's top, the navigation row right under it, and `reached` below them both. With a script the row under the
+ * navigation is pinned too (`modules/search-ask-bar.ts`), its Search in view, and `reached` is below it; with scripts off the row, and its
+ * Search, scroll with the page (v9, adviser 045 item 2: the Search is the row's, no longer the pinned navigation row's). */
+export async function expectPinned(page: Page, reached: Locator, scripts: boolean): Promise<void> {
   expect(await page.evaluate(() => window.scrollY), "the page has scrolled").toBeGreaterThan(100);
   const strip = await box(page.locator("[role='region'][aria-label='Protective marking']"));
   const nav = await box(page.locator(".govuk-service-navigation"));
   expect(Math.round(strip.top), "the strip at the window's top").toBe(0);
   expect(nav.top, "the navigation row under the strip").toBeGreaterThanOrEqual(strip.bottom - 1);
   expect(nav.top, "the navigation row in view").toBeLessThan(strip.bottom + 60);
-  const search = await box(page.locator(".govuk-service-navigation form[role='search'] button"));
-  expect(search.top, "Search in view").toBeGreaterThanOrEqual(0);
-  expect(search.bottom, "Search in the pinned row").toBeLessThanOrEqual(nav.bottom + 1);
+  expect(await page.locator(".govuk-service-navigation form[role='search']").count(), "no Search in the navigation row (v9)").toBe(0);
+  const search = await box(page.locator(".app-context-bar form[role='search'] button"));
+  let foot = nav.bottom;
+  if (scripts) {
+    const row = await box(page.locator(".app-context-bar"));
+    expect(row.top, "the row under the navigation pinned at its foot").toBeGreaterThanOrEqual(nav.bottom - 1);
+    expect(row.top, "the row under the navigation pinned at its foot").toBeLessThanOrEqual(nav.bottom + 1);
+    expect(search.top, "Search in view, in the pinned row").toBeGreaterThanOrEqual(row.top);
+    expect(search.bottom, "Search in the pinned row").toBeLessThanOrEqual(row.bottom + 1);
+    foot = row.bottom;
+  } else {
+    expect(search.bottom, "with scripts off the row's Search scrolls away with the page").toBeLessThan(nav.bottom);
+  }
   const at = await box(reached);
-  expect(at.top, "what the keyboard reached is not under the pinned rows").toBeGreaterThanOrEqual(nav.bottom - 1);
+  expect(at.top, "what the keyboard reached is not under the pinned rows").toBeGreaterThanOrEqual(foot - 1);
 }
 
 /** The walk: a section's link by Enter (the page jumps), then the way back by Tab; each time the rows are pinned and the stop in view. */
-export async function walkPinned(page: Page): Promise<void> {
+export async function walkPinned(page: Page, scripts: boolean): Promise<void> {
   await focusThenEnter(page, page.getByRole("link", { name: "Teams, leads and Authors" }));
   await expect(page).toHaveURL(/#help-teams$/);
-  await expectPinned(page, page.locator("#help-teams"));
+  await expectPinned(page, page.locator("#help-teams"), scripts);
   await page.getByRole("link", { name: "Read the user guide (PDF)" }).focus();
   await page.keyboard.press("Tab");
-  const back = page.getByRole("link", { name: "Back to Home" });
+  // The reference page ends with two ways back (068): to Help, then to Home; the first is the stop after the guide.
+  const back = page.getByRole("link", { name: "Back to Help" });
   await expect(back).toBeFocused();
-  await expectPinned(page, back);
-  // Search, pinned, is reached from there by Shift+Tab's way back up the page: it is in view without scrolling to the top.
+  await expectPinned(page, back, scripts);
+  // The row's Search from there: with a script it is pinned, in view without scrolling to the top; with scripts off focusing it scrolls
+  // the page back to it, near the top (it is not pinned).
   const scrolled = await page.evaluate(() => window.scrollY);
-  await page.locator(".govuk-service-navigation input[name='q']").focus();
-  expect(await page.evaluate(() => window.scrollY), "focusing Search does not scroll the page back").toBe(scrolled);
+  await page.locator(".app-context-bar input[name='q']").focus();
+  const now = await page.evaluate(() => window.scrollY);
+  if (scripts) expect(now, "focusing the pinned Search does not scroll the page back").toBe(scrolled);
+  else expect(now, "with scripts off, focusing Search scrolls the page back to it").toBeLessThan(scrolled);
+  const search = await box(page.locator(".app-context-bar input[name='q']"));
+  expect(search.top, "Search in view once focused").toBeGreaterThanOrEqual(0);
 }

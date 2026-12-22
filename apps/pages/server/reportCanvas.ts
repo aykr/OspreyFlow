@@ -23,14 +23,28 @@ import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import { offers } from "./dossiers.js";
 import { CANVAS_ZOOM_CONTROL_WORDS } from "./views/canvasZoomWords.js";
-import { placesFor, rightsOf } from "./views/reportsNav.js";
+import { createOffer, placesFor, rightsOf } from "./views/reportsNav.js";
 import type { PageModule } from "./pages.js";
 import { identifier } from "./plainName.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
-import { CANVAS_PATH, CANVAS_WORDS, VIEW_CHOICES, canvasHref, dossiersOf, reportHref, reportOf, reportsOf } from "./views/reportCanvasWords.js";
+import { CANVAS_PATH, CANVAS_WORDS, VIEW_CHOICES, canvasHref, dossiersOf, eventCountsOf, itemCountsOf, kindsOf, reportHref, reportOf, reportsOf } from "./views/reportCanvasWords.js";
 import type { Said } from "./views/reportCanvasWords.js";
 import { RIGHT_HELP } from "./views/reportsNav.js";
 import { RIGHT_NEEDED_WORDS, rightNeeded, rightRequired } from "./views/rightNeededWords.js";
+import { LIST_PAGE_SIZE, pageAsked } from "./views/listPages.js";
+
+/**
+ * A table block's page link (D-204): the report's address, `edit` kept, every other table block's page kept, and this block's set (left
+ * out on its first page), as the extra part of `reportHref`.
+ */
+function tablePages(where: Where, block: string, n: number): string {
+  const kept = new URLSearchParams();
+  if (where.edit) kept.set("edit", "1");
+  for (const [other, page] of Object.entries(where.pages)) if (other !== block) kept.set(`${other}_page`, String(page));
+  if (n > 1) kept.set(`${block}_page`, String(n));
+  const query = kept.toString();
+  return query === "" ? "" : `&${query}`;
+}
 
 declare module "express-session" {
   interface SessionData {
@@ -55,9 +69,11 @@ function draw(res: Response, status: number, view: Record<string, unknown>, titl
 const rightPage = (res: Response, right: string, doing: string): void =>
   draw(res, 403, { kind: "right", title: RIGHT_NEEDED_WORDS.title, needed: rightNeeded(right, doing, RIGHT_HELP) }, RIGHT_NEEDED_WORDS.title);
 
-async function ask(conduit: Conduit, path: string, method: "GET" | "POST" | "PUT" | "DELETE" = "GET", json?: unknown): Promise<Reply | undefined> {
+async function ask(
+  conduit: Conduit, path: string, method: "GET" | "POST" | "PUT" | "DELETE" = "GET", json?: unknown, query?: Record<string, string | number>,
+): Promise<Reply | undefined> {
   try {
-    return await conduit({ path, method, ...(json === undefined ? {} : { json }) });
+    return await conduit({ path, method, ...(json === undefined ? {} : { json }), ...(query === undefined ? {} : { query }) });
   } catch (error) {
     if (error instanceof ConduitUnreachable) return undefined;
     throw error;
@@ -82,8 +98,8 @@ async function conduitAs(req: Request, res: Response): Promise<Conduit | undefin
 }
 
 /** A read the page cannot do without; `undefined` when the page has answered in its place. */
-async function read(res: Response, conduit: Conduit, path: string): Promise<unknown> {
-  const reply = await ask(conduit, path);
+async function read(res: Response, conduit: Conduit, path: string, query?: Record<string, string | number>): Promise<unknown> {
+  const reply = await ask(conduit, path, "GET", undefined, query);
   if (reply === undefined || reply.status >= 500) return draw(res, 502, { kind: "unreadable" });
   if (reply.status === 401) return draw(res, 401, { kind: "ended" });
   const right = rightRequired(reply.status, reply.json);
@@ -97,16 +113,77 @@ interface Where {
   caseId: string;
   reportId: string | undefined;
   edit: boolean;
+  /** D-204 (hand-off 043): each table block's page, by its block's id (`<block>_page`), when past the first. */
+  pages: Record<string, number>;
+  /** Hand-off 071 item 3: the kind a palette Add chose (`source` and `kind`), or the dossier, for the Add form to open with it. */
+  chosen: { source?: "item" | "event"; kind?: string; dossier?: string };
 }
 
 function whereOf(req: Request): Where | undefined {
   const caseId = req.query["case"];
   const reportId = req.query["report"];
-  const known = new Set(["case", "report", "edit"]);
-  if (!plain(caseId) || Object.keys(req.query).some((k) => !known.has(k))) return undefined;
+  const known = new Set(["case", "report", "edit", "source", "kind", "dossier"]);
+  const pages: Record<string, number> = {};
+  for (const [key, value] of Object.entries(req.query)) {
+    if (known.has(key)) continue;
+    // A table block's page: a whole number from 1, or the page is one nothing serves (as 042's lists answer it), with nothing asked.
+    const block = /^([A-Za-z0-9][A-Za-z0-9._-]*)_page$/.exec(key)?.[1];
+    const page = block === undefined || reportId === undefined ? undefined : pageAsked(value);
+    if (block === undefined || page === undefined) return undefined;
+    if (page > 1) pages[block] = page;
+  }
+  if (!plain(caseId)) return undefined;
   if (reportId !== undefined && !plain(reportId)) return undefined;
-  return { caseId, reportId: reportId as string | undefined, edit: req.query["edit"] === "1" };
+  // A palette Add's choice (hand-off 071 item 3): a source the Add a block form offers, a kind as long as its field takes, a dossier by
+  // its id. Anything else is the not-found page, as an unknown address is.
+  const { source, kind, dossier } = req.query;
+  const chosen: Where["chosen"] = {};
+  if (source !== undefined || kind !== undefined) {
+    if ((source !== "item" && source !== "event") || typeof kind !== "string" || kind.trim() === "" || kind.length > 100 || reportId === undefined) return undefined;
+    chosen.source = source;
+    chosen.kind = kind;
+  }
+  if (dossier !== undefined) {
+    if (!plain(dossier) || reportId === undefined) return undefined;
+    chosen.dossier = dossier;
+  }
+  return { caseId, reportId: reportId as string | undefined, edit: req.query["edit"] === "1", pages, chosen };
 }
+
+/** Hand-off 090 fix 1: v9's question for one kind (`choose()`): its views in v9's words and order, and, for a kind of item, its properties. */
+interface Chooser {
+  source: "item" | "event";
+  kind: string;
+  title: string;
+  views: { value: string; text: string }[];
+  /** The kind's properties by name, for a breakdown; `undefined` where none are known (the page then takes the property by its name). */
+  properties: string[] | undefined;
+  /** A kind of event has dates; a kind of item has none (`report_canvas_service`: an item block has no dates). */
+  dates: boolean;
+  /** The form's address: the page's own, with the kind chosen, so a problem is said on the same question. */
+  action: string;
+  cancelHref: string;
+}
+
+interface PaletteEntry {
+  text: string;
+  count: number | undefined;
+  href: string;
+  dialog: string | undefined;
+  chooser: Chooser;
+}
+
+function chooserOf(source: "item" | "event", kind: string, kinds: { properties: Record<string, string[]> } | undefined, action: string, cancelHref: string): Chooser {
+  const known = source === "item" ? kinds?.properties[kind] : undefined;
+  return { source, kind, title: W.chooseTitle(kind), views: VIEW_CHOICES[source], properties: known !== undefined && known.length > 0 ? known : undefined,
+    dates: source === "event", action, cancelHref };
+}
+
+/** D-204: the Conduit's ask for a report's table blocks a page at a time, 100 rows, each block's page past the first by its id. */
+const pagesQuery = (where: Where): Record<string, string | number> => ({
+  page_size: LIST_PAGE_SIZE,
+  ...Object.fromEntries(Object.entries(where.pages).map(([block, page]) => [`${block}_page`, page])),
+});
 
 async function canvasGet(
   req: Request, res: Response, problem?: { status: number; field: string; text: string; typed: Record<string, string> },
@@ -129,13 +206,13 @@ async function canvasGet(
     const rights = rightsRead?.status === 200 ? rightsOf(rightsRead.json) : undefined;
     const served = (req.app.locals["pagePaths"] as ReadonlySet<string> | undefined) ?? new Set<string>();
     return draw(res, 200, {
-      kind: "list", places: placesFor(served, rights, where.caseId, "canvas"), mayChange, createAction: canvasHref(where.caseId), problem,
+      kind: "list", places: placesFor(served, rights, where.caseId, "canvas", await createOffer(conduit, where.caseId)), mayChange, problem,
       rows: list.map((r) => ({ ...r, href: reportHref(where.caseId, r.id), editHref: reportHref(where.caseId, r.id, "&edit=1") })),
     });
   }
-  const body = await read(res, conduit, v1("investigations", where.caseId, "canvas-reports", where.reportId));
+  const body = await read(res, conduit, v1("investigations", where.caseId, "canvas-reports", where.reportId), pagesQuery(where));
   if (body === undefined) return;
-  const report = reportOf(body);
+  const report = reportOf(body, (block, n) => reportHref(where.caseId, where.reportId as string, tablePages(where, block, n)));
   if (report === undefined) return draw(res, 502, { kind: "unreadable" });
   // Edit is offered on a read to one who may change the report (the prototype's read view: an Edit button for an analyst, none for a Viewer).
   const offered = (await offers(conduit, where.caseId)).change;
@@ -145,12 +222,46 @@ async function canvasGet(
   const said = done !== undefined && done.reportId === report.id && problem === undefined ? W.said[done.said] : undefined;
   // Cite in a dossier (the plan's group 6 row): the dossiers this reader may read, by the same read the Trends page's Cite makes; an editor only.
   let dossiers: { id: string; title: string }[] | undefined;
+  // v9's palette (hand-off 071 item 3): the kinds of item and of event, as the deployment's ontology names them; an editor only.
+  let kinds: { item: string[]; event: string[]; properties: Record<string, string[]> } | undefined;
+  // Hand-off 090 fix 1: v9's counts beside each kind ("Person 8"), the reader's own, by the Conduit's existing reads, and only for one the
+  // palette is drawn for: the kinds of item by `…/explore/counts` (the read an item block's Count makes), the kinds of event by the case's
+  // events by `edge_type` (`/v1/analytics/histogram`, the case's own events, as an event block's filter). Either unread: no count.
+  let counts: { item: Record<string, number>; event: Record<string, number> } | undefined;
   if (mayChange) {
-    const read = await ask(conduit, v1("investigations", where.caseId, "dossiers"));
+    const [read, ontology, itemCounts, eventCounts] = await Promise.all([
+      ask(conduit, v1("investigations", where.caseId, "dossiers")),
+      ask(conduit, v1("ontology")),
+      ask(conduit, v1("investigations", where.caseId, "explore", "counts")),
+      ask(conduit, v1("analytics", "histogram"), "POST", { filter: { investigation_scope: where.caseId }, bucketing: "categorical", field: "edge_type" }),
+    ]);
     dossiers = read?.status === 200 ? dossiersOf(read.json) : undefined;
+    kinds = ontology?.status === 200 ? kindsOf(ontology.json) : undefined;
+    const item = itemCounts?.status === 200 ? itemCountsOf(itemCounts.json) : undefined;
+    const event = eventCounts?.status === 200 ? eventCountsOf(eventCounts.json) : undefined;
+    counts = item === undefined || event === undefined ? undefined : { item, event };
   }
+  const editHere = (extra: string): string => reportHref(where.caseId, report.id, "&edit=1" + extra);
+  const chooseHref = (source: "item" | "event", k: string): string => editHere("&source=" + source + "&kind=" + encodeURIComponent(k));
+  // What a palette Add chose (an editor only: one without the right is drawn no form at all). A kind chosen is asked v9's question on the
+  // page (`#add-a-block`), and the palette's Adds are links to theirs; otherwise each Add opens its question in the library's dialog.
+  const chosen = mayChange ? where.chosen : {};
+  const choosing = chosen.kind !== undefined && chosen.source !== undefined;
+  // v9's palette lists the case's own kinds (a kind with none is not listed), each with its count; with no counts, the deployment's kinds.
+  const entries = (source: "item" | "event", names: string[]): PaletteEntry[] => names
+    .filter((k) => counts === undefined || (counts[source][k] ?? 0) > 0)
+    .map((k, n) => ({ text: k, count: counts?.[source][k], href: chooseHref(source, k) + "#add-a-block", dialog: choosing ? undefined : `pick-${source}-${n}`,
+      chooser: chooserOf(source, k, kinds, chooseHref(source, k), editHere("")) }));
+  const palette = mayChange ? {
+    kinds: kinds === undefined ? undefined : { item: entries("item", kinds.item), event: entries("event", kinds.event) },
+    // v9: a dossier's Add puts it on the canvas at once (its own form; Add a dossier below stays for one choosing by its words).
+    dossiers: dossiers?.map((d) => ({ text: d.title, id: d.id, href: editHere("&dossier=" + encodeURIComponent(d.id) + "#add-a-dossier") })),
+  } : undefined;
+  const chooser = choosing ? chooserOf(chosen.source!, chosen.kind!, kinds, chooseHref(chosen.source!, chosen.kind!), editHere("")) : undefined;
+  if (problem !== undefined && chooser !== undefined && problem.field === "kind") problem.field = "add-a-block";
   draw(res, problem?.status ?? 200, {
-    kind: "report", report, mayChange, offered, dossiers, viewChoices: VIEW_CHOICES, action: reportHref(where.caseId, report.id),
+    kind: "report", report, mayChange, offered, dossiers, palette, chosen, chooser, dialogs: mayChange && !choosing && palette?.kinds !== undefined,
+    viewChoices: VIEW_CHOICES, action: reportHref(where.caseId, report.id),
     editHref: reportHref(where.caseId, report.id, "&edit=1"), doneHref: reportHref(where.caseId, report.id), toList: canvasHref(where.caseId),
     problem, typed: problem?.typed ?? {},
   }, report.title, { said });
@@ -195,8 +306,12 @@ function callOf(where: Where, body: Record<string, unknown>): Call | { field: st
     if (kind === "") return { field: "kind", text: W.kindMissing };
     if (!VIEW_CHOICES[source].some((v) => v.value === view)) return { field: "view", text: W.viewNotFor(source) };
     const optional = (name: string): string | null => (field(body, name).trim() === "" ? null : field(body, name).trim());
+    // v9's question (hand-off 090): its property is for a breakdown alone, and a breakdown with none is said there, nothing sent.
+    const picked = field(body, "picker") === "1";
+    if (picked && view === "breakdown" && optional("property") === null) return { field: "property", text: W.breakdownNeedsProperty };
+    const property = picked && view !== "breakdown" ? null : optional("property");
     return { method: "POST", path: `${one}/blocks`, said: "added", field: "kind",
-      json: { source, kind, view, property: optional("property"), date_from: optional("date_from"), date_to: optional("date_to") } };
+      json: { source, kind, view, property, date_from: optional("date_from"), date_to: optional("date_to") } };
   }
   if (action === "move" && plain(block)) {
     // Move up and Move down (R99): the route changes the block's place with the one before or after it in reading order, in one version.
@@ -286,7 +401,7 @@ async function canvasPost(req: Request, res: Response): Promise<void> {
   if (field(body, "action") === "cite") return citeBlock(req, res, where, body);
   const call = callOf(where, body);
   if (call === undefined) return notFound(res);
-  const typed = Object.fromEntries([...["title", "kind", "property", "date_from", "date_to"].map((k) => [k, field(body, k)]),
+  const typed = Object.fromEntries([...["title", "kind", "view", "property", "date_from", "date_to"].map((k) => [k, field(body, k)]),
     ...["x", "y", "w", "h"].map((k) => ["place-" + k + "-" + field(body, "block"), field(body, k)])]);
   if (!("method" in call)) {
     return canvasGet(req, res, { status: 400, field: call.field, text: call.text, typed }, { edit: where.reportId !== undefined });

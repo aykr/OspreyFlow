@@ -25,7 +25,7 @@ import type { PageModule } from "./pages.js";
 import { identifier } from "./plainName.js";
 import type { Place } from "./views/alertMonitoringWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
-import { RIGHT_HELP, placesFor, rightsOf } from "./views/reportsNav.js";
+import { RIGHT_HELP, createOffer, placesFor, rightsOf } from "./views/reportsNav.js";
 import { RIGHT_NEEDED_WORDS, rightNeeded, rightRequired } from "./views/rightNeededWords.js";
 import { refusalWords } from "./views/studioWords.js";
 import { BUILD_WORDS, TRENDS_WORDS, readDossiers, readFigures, readLimit, readOptions, readSaved } from "./views/trendsWords.js";
@@ -103,7 +103,7 @@ async function isEditorOf(conduit: Conduit, caseId: string): Promise<boolean> {
 async function rightsAndPlaces(req: Request, conduit: Conduit, caseId: string): Promise<{ rights: ReadonlySet<string> | undefined; places: Place }> {
   const reply = await ask(conduit, { path: v1("me", "rights") });
   const rights = reply?.status === 200 ? rightsOf(reply.json) : undefined;
-  return { rights, places: placesFor(servedPaths(req), rights, caseId, "trends") };
+  return { rights, places: placesFor(servedPaths(req), rights, caseId, "trends", await createOffer(conduit, caseId)) };
 }
 
 async function listGet(req: Request, res: Response, conduit: Conduit, caseId: string): Promise<void> {

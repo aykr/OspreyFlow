@@ -44,9 +44,9 @@ describe("Who can work on this dataset (R125)", () => {
     expect(textOf(place)).toContain("Access is by unit and role, never one person at a time.");
     expect(recordOf(place)).toEqual([
       ["Unit", "unit-1"],
-      ["Load and change it", "Every Data engineer in the unit"],
-      ["Work cases on it", "Every Analyst or Data engineer in the unit"],
-      ["Read its reports", "Every Analyst, Data engineer or Reports viewer in the unit"],
+      ["Load and change it", "Every Data Engineer in the unit"],
+      ["Work cases on it", "Every Analyst or Data Engineer in the unit"],
+      ["Read its reports", "Every Analyst, Data Engineer or Reports Viewer in the unit"],
     ]);
     expect(textOf(place)).toContain("A role an administrator has made may open it too");
     // Never a person or a count of people.

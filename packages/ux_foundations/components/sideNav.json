@@ -7,7 +7,8 @@
         "items": [
           {
             "text": "One kind of item",
-            "href": "/rules?case=case-1&new=1"
+            "href": "/rules?case=case-1&new=1",
+            "line": "Today, 2 questions"
           },
           {
             "text": "All alert rules",
@@ -32,6 +33,7 @@
   "shows": [
     "Alert rules",
     "One kind of item",
+    "Today, 2 questions",
     "All alert rules",
     "Alerts",
     "Open alerts",

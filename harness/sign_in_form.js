@@ -243,6 +243,13 @@
     if (name) {
       name.setAttribute("autocomplete", "username");
       name.setAttribute("spellcheck", "false");
+      /* 100 (p10): the identity provider's template puts `autofocus` on the name box, so it arrived focused and ringed while Password did
+         not. Nothing is focused on arrival; a person tabs to the box and gets the normal focus ring. A refused sign-in still moves the focus
+         to its error summary (liftRefusal, after this). */
+      if (name.hasAttribute("autofocus")) {
+        name.removeAttribute("autofocus");
+        if (document.activeElement === name && name.blur) name.blur();
+      }
     }
     var password = form.querySelector("#password");
     if (password) password.setAttribute("autocomplete", "current-password");

@@ -188,6 +188,8 @@ export function answerFor(found: SearchCase, reader: Reader, asked: Asked, optio
     },
     page: asked.page,
     page_size: asked.size,
+    // S.2 (74e3a46da): every answer says the strictness it grouped at, and each result how sure it is; this page draws neither.
+    strictness: "none",
     more: grouped.length > start + asked.size,
     results: page.map((hit) => ({
       node_ids: hit.records.map((record) => record.id),
@@ -200,6 +202,7 @@ export function answerFor(found: SearchCase, reader: Reader, asked: Asked, optio
       marking: hit.marking ?? "OFFICIAL",
       on_graph: hit.added === true ? "added" : hit.held === true ? "yes" : "no",
       held: hit.held === true,
+      how_sure: null,
     })),
     nodes: page.flatMap((hit) => hit.records.map((record) => nodeBody(record, hit.datasets))),
   };

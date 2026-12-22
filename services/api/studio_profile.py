@@ -54,11 +54,35 @@ def _profiles() -> dict[str, ConnectorProfile]:
     return load_connector_profiles(CONNECTORS_DIR)
 
 
+def missing_for_profile(recipe: StudioRecipeDraft) -> tuple[str, ...]:
+    """The Connect answers a draft still lacks, in words and in the order Connect asks them (the pen
+    test's U-03): where the source is, a handling marking that builds a `Handling`, the legal basis.
+    Empty exactly when `recipe.ready_for_profile`."""
+    missing = []
+    if not recipe.source_location:
+        missing.append("where the source is")
+    try:
+        Handling(**(recipe.handling or {}))
+    except (TypeError, ValidationError):
+        missing.append(
+            "the handling marking (classification, handling code, originator and owning unit)"
+        )
+    if not recipe.legal_basis:
+        missing.append("the legal basis")
+    return tuple(missing)
+
+
 class RecipeNotReadyForProfileError(Exception):
     """Raised when Connect's three mandatory gates (§2) are not all
     answered yet — `09_INGEST_STUDIO.md` §3: "the studio does not let you
     map [or profile] until it has run", and Profile cannot run without a
-    location, a handling marking and a legal basis already on the draft."""
+    location, a handling marking and a legal basis already on the draft.
+    `missing` says which, in words (`missing_for_profile`)."""
+
+    def __init__(self, recipe_id: str, missing: tuple[str, ...] = ()) -> None:
+        super().__init__(recipe_id)
+        self.recipe_id = recipe_id
+        self.missing = missing
 
 
 class ConnectorNotAvailableError(Exception):
@@ -333,7 +357,7 @@ async def profile_recipe_source(
     recipe: StudioRecipeDraft, principal: Principal, scheme: HandlingScheme
 ) -> SourceProfile:
     if not recipe.ready_for_profile:
-        raise RecipeNotReadyForProfileError(recipe.recipe_id)
+        raise RecipeNotReadyForProfileError(recipe.recipe_id, missing_for_profile(recipe))
     try:
         source_handling = Handling(**recipe.handling)
     except ValidationError as exc:

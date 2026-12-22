@@ -16,29 +16,42 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
-from . import conduit_client, demo, local_models, starters
+from . import (
+    conduit_client,
+    demo,
+    local_models,
+    questions,
+    screen_ask,
+    screen_form,
+    selection,
+    starters,
+)
 from . import deployments as named
 from . import grading as grading_verb
 from . import images as image_verbs
 from . import maps as map_verbs
 from . import models as engine_keys
+from . import screen as install_screen
 from .answers import (
     MODES,
     ORGANISATION_SECRET_VARIABLE,
     Answers,
     AnswersRefused,
     load_answers,
+    markings_into_answers,
     osprey_config,
+    people_into_answers,
 )
 from .cloud import build_enterprise, build_small
 from .doctor import (
@@ -67,6 +80,17 @@ from .home import (
     read_config,
     read_recorded_home,
 )
+from .progress import (
+    Event,
+    Failed,
+    Finished,
+    Output,
+    PlainReporter,
+    Reporter,
+    StageBegan,
+    StageEnded,
+    StageEvents,
+)
 from .run import (
     Capture,
     Redactor,
@@ -81,11 +105,13 @@ from .run import (
 from .run import (
     project as compose_env_project,
 )
+from .screen_model import FailureAsk, Session
 
 VERBS = (
     "doctor", "install", "start", "stop", "status", "open", "logs", "demo", "backup", "restore",
     "update", "uninstall", "repair-sign-in", "switch", "models", "apply", "deployments",
-    "starters", "map", "grading", "release", "run", "images", "appearance", "admin",
+    "starters", "map", "grading", "release", "run", "images", "appearance", "admin", "rename-unit",
+    "people",
 )  # fmt: skip
 _NOT_INSTALLED = "Nothing is installed here yet — run ospreyflow install."
 
@@ -122,6 +148,29 @@ class _Context:
         self.target = target or named.default_target(product)
         #: `install --quiet`: no stage lines, and `harness.apply` is not asked for progress.
         self.quiet = False
+        #: Whether standard input and output are a terminal, and whether the screen's extra is
+        #: installed: read at the call in `main`, so a test can say either without a real terminal.
+        self.terminal: tuple[bool, bool] = (False, False)
+        self.screen_available: Callable[[], bool] = install_screen.available
+        #: Asks the install's questions on the screen: given the request, returns the finished form
+        #: or None when the person quit. The real terminal's by default; a test drives it with
+        #: Pilot.
+        self.screen: Callable[[screen_form.Request], screen_form.Form | None] = screen_ask.run
+        #: Runs the install itself under the progress screen (screens 8 to 10): given the
+        #: install's work and where a saved log goes by default, returns the work's code. The real
+        #: terminal's by default; a test drives it with Pilot.
+        self.progress: Callable[..., int] = install_screen.run
+        #: Set while the install runs under that screen: the closing lines are then handed to it
+        #: (and said again, plainly, once it has gone) instead of printed.
+        self.on_screen = False
+        self.said_after: list[str] = []
+        #: The ports a named install's checks use, once `_prepare_named` has run (the screen's first
+        #: screen shows the checks before the answers, so it prepares first).
+        self.named_ports: tuple[int, ...] | None = None
+        #: Where the install's stages say themselves (`progress.py`): plain lines by default, a
+        #: screen's rows when the terminal screen is used. Steps call `report`, never `print`, for
+        #: a stage.
+        self.reporter: Reporter = PlainReporter()
         #: What a stage's time is read from; a test sets it so a timing is exact.
         self.clock: Callable[[], float] = time.monotonic
         #: A new deployment's address and graph-store port, chosen before anything is written.
@@ -184,10 +233,43 @@ class _Context:
             raise CommandRefused(_NOT_INSTALLED)
         return directory
 
+    def report(self, event: Event) -> None:
+        """A stage's own words, unless the install is `--quiet` (no stage lines); a warning or a
+        failure is always said."""
+        if self.quiet and isinstance(event, StageBegan | StageEnded | Output):
+            return
+        self.reporter(event)
+
+    def _events_wanted(self, argv: Sequence[str]) -> bool:
+        """`harness.apply` is given a descriptor for its stages only on the screen, never in plain
+        mode, and only where a descriptor can be handed to a child (POSIX; untested elsewhere)."""
+        return self.on_screen and "harness.apply" in argv and _descriptors_can_be_passed()
+
     def step(self, name: str, argv: Sequence[str], **kwargs: Any) -> None:
-        code = self.run(list(argv), cwd=self.product, **kwargs)
+        began = self.clock()
+        self.report(StageBegan(name, name, screen_only=True))
+        events = StageEvents(self.report, self.clock) if self._events_wanted(argv) else None
+        command = list(argv)
+        if events is not None:
+            command += ["--progress-events", str(events.write_fd)]
+            events.start()
+        try:
+            code = self.run(command, cwd=self.product, **kwargs)
+        except BaseException:
+            if events is not None:
+                events.finish(1)
+            raise
+        if events is not None:
+            events.finish(code)
+        outcome: Literal["done", "failed"] = "done" if code == 0 else "failed"
+        self.report(StageEnded(name, name, self.clock() - began, outcome, screen_only=True))
         if code != 0:
             raise StepFailed(name, code)
+
+
+def _descriptors_can_be_passed() -> bool:
+    """`pass_fds` is POSIX only; elsewhere the screen reads `apply`'s text alone."""
+    return os.name == "posix"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -228,15 +310,49 @@ def _parser() -> argparse.ArgumentParser:
     install.add_argument(
         "--list-starters", action="store_true", help="list the starters; install nothing"
     )
+    install.add_argument(
+        "--map-region", metavar="REGION",
+        help="after a successful Lite install, build the basemap for this region, as "
+        f"ospreyflow map build does ({', '.join(map_verbs.KNOWN_REGIONS)}); without it no map is "
+        "built unless you say yes when asked",
+    )  # fmt: skip
     install.add_argument("--service-name", help="GOV.UK: the service's name, in the page title")
     install.add_argument("--organisation", help="GOV.UK: the organisation in its footer")
     install.add_argument("--phase", choices=starters.PHASES, help="GOV.UK: the phase banner")
+    # The owner's word of 18 December 2026 (D-159): set at install, never written into the product.
+    install.add_argument(
+        "--implementation-party", metavar="NAME",
+        help="the party who implements and supports this installation, by name only (no contact "
+        "details): governance.implementation_party, shown read-only in Admin, System",
+    )  # fmt: skip
+    # The owner's ruling of 19 December 2026 (D-175): the markings a new install starts from.
+    # D-217 (hand-off 060): the single-marking deployment, and its one marking's label.
+    install.add_argument(
+        "--markings", choices=("off", "on"),
+        help="off (the default): one marking, labelled as --marking-label, on every page and item; "
+        "on (data markings) arrives in a later release (DM-1) and is refused",
+    )  # fmt: skip
+    install.add_argument(
+        "--marking-label", metavar="TEXT",
+        help="the single marking's label, shown on every page (default: OFFICIAL)",
+    )  # fmt: skip
+    install.add_argument(
+        "--markings-profile",
+        choices=("ospreyflow", "uk-law-enforcement", "us-criminal-intelligence"),
+        help="the markings a new install starts from: ospreyflow (PUBLIC and OFFICIAL, the "
+        "default) or uk-law-enforcement (the UK's four levels); a demo pack adds what it needs",
+    )  # fmt: skip
     install.add_argument(
         "--address", help="with --name: the address it answers at (default "
         "https://<name>.localhost:<next free port>)",
     )  # fmt: skip
     install.add_argument("--config", type=Path, help="an answers file (install.yaml)")
     install.add_argument("--yes", action="store_true", help="ask nothing; take the defaults")
+    install.add_argument(
+        "--plain", action="store_true",
+        help="ask in plain prompts, never on the install screen (the screen is the default on a "
+        "terminal where its extra is installed)",
+    )  # fmt: skip
     install.add_argument("--force", action="store_true", help="replace a different osprey.yaml")
     install.add_argument("--no-demo-accounts", action="store_true")
     install.add_argument(
@@ -256,6 +372,25 @@ def _parser() -> argparse.ArgumentParser:
         "--cloud", choices=("aws", "azure"),
         help="small or enterprise: build the server or cluster on this cloud with OpenTofu, from "
         "this machine",
+    )  # fmt: skip
+    # D-216: the people the install adds once, before they first sign in (Entra ID and access-token
+    # sign-in).
+    install.add_argument(
+        "--admin", action="append", default=[], metavar="USER_ID",
+        help="add this person as an administrator at install, by their user ID at the sign-in "
+             "provider, or their username on the deployment's own Keycloak (repeatable; "
+        "unit: administration). On Keycloak each person's one-time code is shown once on this "
+        "terminal, also with --yes, and written nowhere else",
+    )  # fmt: skip
+    install.add_argument(
+        "--person", action="append", default=[], metavar="SPEC",
+        help='add a person at install: "<user ID>,<unit>,<role>[;<role>...][,<display name>]", '
+        "roles from the shipped list (repeatable)",
+    )  # fmt: skip
+    install.add_argument(
+        "--people-file", type=Path, metavar="PATH",
+        help="add the people in this YAML file at install (a list, as the answers file's "
+        "sign_in.initial_people); merged with --admin, --person and the answers file",
     )  # fmt: skip
     install.add_argument(
         "--first-admin-code-file", type=Path,
@@ -320,6 +455,12 @@ def _parser() -> argparse.ArgumentParser:
         help="prison-intelligence: with its worked examples, made through the product's routes as "
         "the demo accounts (the domain model's versions, sources, lists, a board, a search note, "
         "rules, alerts, reports)",
+    )  # fmt: skip
+    add.add_argument(
+        "--walkthrough", action="store_true",
+        help="prison-intelligence, with --complete or --examples-only: leave the steps the "
+        "walkthrough asks a person to do (the default map, the domain model's version 4, the "
+        "engineer's merge), so each is there to do",
     )  # fmt: skip
     add.add_argument(
         "--examples-only", action="store_true",
@@ -412,7 +553,31 @@ def _parser() -> argparse.ArgumentParser:
         "reset", help="remove Admin › Themes' settings and logo, so osprey.yaml's are in force"
     )
 
+    # 0.7.6 item 5.3 (D-130 answers 10 and 11; ADR-145 Amendment 28): a unit renamed offline.
+    rename = verbs.add_parser(
+        "rename-unit",
+        help="rename one of the organisation's units, with the deployment stopped (a dry run "
+        "without --yes)",
+    )
+    rename.add_argument("old", help="the unit's name now, exactly as listed")
+    rename.add_argument("new", help="its new name")
+    rename.add_argument("--yes", action="store_true", help="rename (without it: a dry run)")
+
     # ADR-148 Amendment 24 (dfl 023 and 024): Admin › Sign-in and access from the server.
+    # D-216 (hand-off 059 point 4): the lockout's way back in, on the server, through the Conduit's
+    # own code in its container (no HTTP route).
+    people = verbs.add_parser(
+        "people", help="administrators, from the server (Entra ID and access-token sign-in)"
+    )
+    people_verbs = people.add_subparsers(dest="people_verb", metavar="VERB", required=True)
+    add_admin = people_verbs.add_parser(
+        "add-admin", help="add this person as an administrator, or make them one, audited"
+    )
+    add_admin.add_argument("user_id", help="their user ID at the sign-in provider")
+    add_admin.add_argument("--unit", help="their unit (default: theirs, else administration)")
+    people_verbs.add_parser(
+        "list-admins", help="the administrators, by display name and a short hash of their ID"
+    )
     admin = verbs.add_parser("admin", help="the administrator's settings, from the server")
     admin_areas = admin.add_subparsers(dest="area", metavar="AREA", required=True)
     sources = admin_areas.add_parser(
@@ -597,6 +762,19 @@ def _govuk_flags(args: argparse.Namespace) -> dict[str, str]:
     return {k: v for k, v in given.items() if v}
 
 
+def _flow_flags(args: argparse.Namespace) -> dict[str, str]:
+    """The flags the questions are not asked for: the GOV.UK ones and the implementation party."""
+    party = getattr(args, "implementation_party", None)
+    profile = getattr(args, "markings_profile", None)
+    label = getattr(args, "marking_label", None)
+    return {
+        **_govuk_flags(args),
+        **({"implementation_party": party} if party else {}),
+        **({"markings_profile": profile} if profile else {}),
+        **({"marking_label": label} if label else {}),
+    }
+
+
 def _prompted_answers(
     ctx: _Context,
     mode: str,
@@ -604,56 +782,11 @@ def _prompted_answers(
     starter: starters.Starter | None = None,
     flags: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    raw: dict[str, Any] = {"mode": mode}
-    flags = dict(flags or {})
-    if starter is not None:
-        raw["starter"] = starter.name
-        if starter.govuk:
-            # ADR-138 decision 1: the GOV.UK theme asks for the service's name, organisation and
-            # phase. The name offered names the whole service, never one case (step 9d finding 3).
-            raw["appearance"] = {
-                "service_name": flags.get("service_name")
-                or ctx.ask("The service's name (page title)", starter.domain.service_name or ""),
-                "organisation": flags.get("organisation")
-                or ctx.ask("The organisation (GOV.UK footer)", ""),
-                "phase": flags.get("phase")
-                or ctx.ask("The phase (alpha, beta, live or none)", starters.DEFAULT_PHASE),
-            }
-    raw["components"] = {
-        "dashboards": _yes(ctx.ask("Turn on the report sync? [Y/n]", "y"))
-    }
-    if mode == "lite":
-        raw["folders"] = {
-            "ingest": ctx.ask("Folder the Ingest Studio lists", "~/OspreyFlow/ingest"),
-            "tiles": ctx.ask("Folder for the basemap", "~/OspreyFlow/basemap"),
-            # ADR-114 Amendment 37 decision 1: outside the checkout; each deployment's sets in
-            # a subfolder of their own.
-            "backups": ctx.ask("Folder for backups", "~/OspreyFlow/backups"),
-        }
-    else:
-        raw["cloud"] = {
-            "provider": ctx.ask("Cloud (aws or azure)", "aws"),
-            "region": ctx.ask("Region", ""),
-            "domain": ctx.ask("Domain name you control", ""),
-        }
-    offered_first = (
-        ",".join(p for p in starter.domain.demo_packs if p in packs) if starter is not None else ""
+    """The guided install's questions, asked with `ctx.ask`. They are `questions.flow`'s, which
+    the terminal screen drives too."""
+    return questions.drive(
+        questions.flow(mode, packs, starter, flags, demo.REAL_DATA_PACKS), ctx.ask
     )
-    chosen = [
-        p.strip()
-        for p in ctx.ask(
-            f"Demo packs to load, separated by commas ({', '.join(packs)}); blank for none",
-            offered_first,
-        ).split(",")
-        if p.strip()
-    ]
-    if chosen or starter is not None:
-        raw["demo_packs"] = chosen
-    if "paysim" in chosen:
-        raw["paysim_file"] = ctx.ask("Where is the PaySIM download?", "")
-    if isinstance(raw.get("appearance"), dict):
-        raw["appearance"] = {k: v for k, v in raw["appearance"].items() if v}
-    return {k: v for k, v in raw.items() if v != ""}
 
 
 def _starter_into(raw: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
@@ -671,18 +804,126 @@ def _starter_into(raw: dict[str, Any], args: argparse.Namespace) -> dict[str, An
         if not isinstance(appearance, dict):
             raise AnswersRefused(f"appearance holds settings, not {appearance!r}")
         appearance.update(flags)
+    party = getattr(args, "implementation_party", None)
+    if party:
+        # D-159: the flag over the answers file's own, as the GOV.UK flags are.
+        governance = raw.setdefault("governance", {})
+        if not isinstance(governance, dict):
+            raise AnswersRefused(f"governance holds settings, not {governance!r}")
+        governance["implementation_party"] = party
+    profile = getattr(args, "markings_profile", None)
+    if profile:
+        # D-175: the flag over the answers file's own, as the implementation party's is.
+        markings = raw.setdefault("markings", {})
+        if not isinstance(markings, dict):
+            raise AnswersRefused(f"markings holds settings, not {markings!r}")
+        markings["profile"] = profile
     return raw
+
+
+def _say_when_screen_is_missing(args: argparse.Namespace, ctx: _Context) -> None:
+    """Amendment 53 decision 1: a terminal that would have had the screen, without its extra, gets
+    the plain prompts and one line saying so. (The screen itself is drawn by a later step.)"""
+    stdin_tty, stdout_tty = ctx.terminal
+    line = selection.missing_extra_line(
+        stdin_tty=stdin_tty, stdout_tty=stdout_tty, plain=args.plain,
+        no_questions=bool(args.yes or args.config or ctx.quiet), extra=ctx.screen_available(),
+        command=f'uv tool install --editable "{ctx.product / "cli"}[screen]"',
+    )  # fmt: skip
+    if line:
+        _say_on_stderr(line)
+
+
+class _Quit(Exception):
+    """The person left the question screens: nothing was installed and nothing was written."""
+
+
+def _uses_screen(args: argparse.Namespace, ctx: _Context) -> bool:
+    """Whether this install's questions are asked on the screen (`selection.choose`, the one place
+    that decides). Answers from a file, `--yes` and `--quiet` ask nothing."""
+    stdin_tty, stdout_tty = ctx.terminal
+    return (
+        selection.choose(
+            stdin_tty=stdin_tty,
+            stdout_tty=stdout_tty,
+            plain=args.plain,
+            no_questions=bool(args.yes or args.config or ctx.quiet),
+            extra=ctx.screen_available(),
+        )  # fmt: skip
+        == "screen"
+    )
+
+
+def _starter_named(args: argparse.Namespace) -> starters.Starter | None:
+    if not args.starter:
+        return None
+    try:
+        return starters.parse(args.starter)
+    except starters.UnknownStarter as unknown:
+        raise AnswersRefused(str(unknown)) from None
+
+
+def _folder_checks(ctx: _Context, answers: Answers) -> list[Check]:
+    """ADR-114 Amendment 38 decision 8: the folder these answers name, judged by the home
+    `load_answers` read `~` from."""
+    made = osprey_config(answers, _product_config(ctx.product))
+    name = ctx.target.name if ctx.target.named else deployment_name_of(made)
+    return backups_checks(ctx.probes, ctx.product, [(name, made)], home=Path.home())
+
+
+def _screen_answers(
+    args: argparse.Namespace, ctx: _Context, packs: Sequence[str]
+) -> dict[str, Any]:
+    """The same questions as the plain prompts, asked on the screen (`screen_form.Form` over
+    `questions.flow`). Its first screen shows the up-front checks, so a named install's address
+    and ports are prepared before it. Sets `args.mode` when the screen asked for it."""
+    starter = _starter_named(args)
+    if ctx.target.named:
+        ctx.named_ports = _prepare_named(ctx, args)
+    flag = f" --name {ctx.target.name}" if ctx.target.named else ""
+    form = screen_form.Form(
+        packs=packs, real_data_packs=demo.REAL_DATA_PACKS, flags=_flow_flags(args),
+        mode=args.mode, starter=starter, name_flag=flag,
+    )  # fmt: skip
+
+    def checks(mode: str) -> list[Check]:
+        return run_doctor(
+            mode, ctx.probes, product=ctx.product, cloud=args.cloud, ports=ctx.named_ports,
+            gpu=gpu_plan(_product_config(ctx.product)),
+        )  # fmt: skip
+
+    def folder_checks(raw: dict[str, Any]) -> list[Check]:
+        try:
+            return _folder_checks(ctx, load_answers(raw, packs=packs))
+        except (AnswersRefused, CommandRefused):
+            return []  # not yet installable: the install's own refusal says why, after Install
+
+    def review(raw: dict[str, Any]) -> str:
+        try:
+            answers = load_answers(raw, packs=packs)
+            demo_accounts = answers.demo_accounts and not args.no_demo_accounts
+            unit = map_verbs.default_unit(answers.demo_packs, bool(demo_accounts))
+            return _config_text(ctx, answers, unit)
+        except (AnswersRefused, CommandRefused) as refusal:
+            return f"These answers cannot be installed as they stand: {refusal}"
+
+    deployment = ""
+    if ctx.target.named:
+        deployment = f"Deployment: {ctx.target.name}, at {ctx.named_install[0]}"
+    done = ctx.screen(screen_form.Request(form, checks, folder_checks, review, deployment))
+    if done is None:
+        raise _Quit
+    args.mode = done.mode
+    return done.raw()
 
 
 def _raw_answers(args: argparse.Namespace, ctx: _Context, packs: Sequence[str]) -> dict[str, Any]:
     if args.config is None and not args.yes:
-        starter = None
-        if args.starter:
-            try:
-                starter = starters.parse(args.starter)
-            except starters.UnknownStarter as unknown:
-                raise AnswersRefused(str(unknown)) from None
-        return _prompted_answers(ctx, args.mode, packs, starter, _govuk_flags(args))
+        if _uses_screen(args, ctx):
+            return _screen_answers(args, ctx, packs)
+        _say_when_screen_is_missing(args, ctx)
+        starter = _starter_named(args)
+        return _prompted_answers(ctx, args.mode, packs, starter, _flow_flags(args))
     return _starter_into(_file_or_default_answers(args), args)
 
 
@@ -704,16 +945,48 @@ def _file_or_default_answers(args: argparse.Namespace) -> dict[str, Any]:
     return {"mode": args.mode}
 
 
-def _write_config(
-    ctx: _Context, answers: Answers, force: bool, map_unit: str | None = None
-) -> None:
-    path = ctx.config_path
+def _checkout_config(ctx: _Context, answers: Answers, map_unit: str | None) -> dict[str, Any]:
     config = osprey_config(answers, read_config(ctx.product))
     if map_unit and answers.config is None:
         # R207: recorded in the deployment's own settings, for `map build` to read. Not written into
         # the owner's own settings file, which is used exactly as it is.
         config["deployment"] = {**(config.get("deployment") or {}), map_verbs.UNIT_KEY: map_unit}
-    header = starters.comment(answers.starter, answers.demo_packs) if answers.starter else ""
+    return config
+
+
+def _header_of(answers: Answers) -> str:
+    return starters.comment(answers.starter, answers.demo_packs) if answers.starter else ""
+
+
+def _named_config(ctx: _Context, answers: Answers, map_unit: str | None) -> dict[str, Any]:
+    address, graph = ctx.named_install
+    base = {
+        k: v for k, v in read_config(ctx.product).items() if k not in ("deployment", "appearance")
+    }
+    config = osprey_config(answers, base)
+    config["deployment"] = {"name": ctx.target.name, "graph_port": graph}
+    if map_unit and answers.config is None:
+        config["deployment"][map_verbs.UNIT_KEY] = map_unit
+    config.setdefault("network", {})["public_origin"] = address
+    return config
+
+
+def _config_text(ctx: _Context, answers: Answers, map_unit: str | None) -> str:
+    """The `osprey.yaml` text the install writes for these answers: the review screen shows it."""
+    config = (
+        _named_config(ctx, answers, map_unit)
+        if ctx.target.named
+        else _checkout_config(ctx, answers, map_unit)
+    )
+    return _header_of(answers) + yaml.safe_dump(config, sort_keys=False)
+
+
+def _write_config(
+    ctx: _Context, answers: Answers, force: bool, map_unit: str | None = None
+) -> None:
+    path = ctx.config_path
+    config = _checkout_config(ctx, answers, map_unit)
+    header = _header_of(answers)
     if config == read_config(ctx.product) and (not header or _begins_with(path, header)):
         _say_resolution_off(answers)
         return  # what the answers make is what is there, or the owner's own file used as it is
@@ -804,30 +1077,64 @@ def _mode_in_answers(config: Path) -> str | None:
     return str(named_mode)
 
 
-def _install(args: argparse.Namespace, ctx: _Context) -> int:
-    if args.list_starters:
-        print("\n".join(starters.listing()))
-        return 0
-    if args.mode is None and args.config is not None:
-        # 0.7.5 item 9a: the answers file names the mode too; read before the flag is demanded.
-        args.mode = _mode_in_answers(args.config)
-    if args.mode is None:
-        raise CommandRefused(
-            "Say which mode to install: --mode lite, small or enterprise (section 1 of the "
-            "administration guide)."
-        )
-    if ctx.target.named and args.mode != "lite":
+def _refuse_named_unless_lite(args: argparse.Namespace, ctx: _Context) -> None:
+    if args.mode is not None and ctx.target.named and args.mode != "lite":
         raise CommandRefused(
             "--name keeps a deployment beside others on this computer, which is Lite. A Small "
             "server or an Enterprise cluster is a deployment of its own: install it without --name."
         )
+
+
+class _Retry(Exception):
+    """The person chose Remove and retry on the failure screen and the half-made deployment is
+    gone: the install starts again from its first screen. `said` is what the removal said."""
+
+    def __init__(self, said: Sequence[str]) -> None:
+        super().__init__("retry")
+        self.said = list(said)
+
+
+def _install(args: argparse.Namespace, ctx: _Context) -> int:
+    """The install, started again from its first screen when the failure screen's Remove and
+    retry has cleared the way."""
+    mode_given = args.mode
+    while True:
+        try:
+            return _install_once(args, ctx)
+        except _Retry as again:
+            for line in again.said:
+                print(line)
+            args.mode = mode_given  # the first screen asks again, as it did the first time
+
+
+def _install_once(args: argparse.Namespace, ctx: _Context) -> int:
+    if args.list_starters:
+        print("\n".join(starters.listing()))
+        return 0
+    _check_map_region(args)
+    if args.mode is None and args.config is not None:
+        # 0.7.5 item 9a: the answers file names the mode too; read before the flag is demanded.
+        args.mode = _mode_in_answers(args.config)
+    # The screen asks for a missing mode itself (its first screen), so it is demanded after.
+    on_screen = args.config is None and not args.yes and _uses_screen(args, ctx)
+    if args.mode is None and not on_screen:
+        raise CommandRefused(
+            "Say which mode to install: --mode lite, small or enterprise (section 1 of the "
+            "administration guide)."
+        )
+    _refuse_named_unless_lite(args, ctx)
     if args.address and not ctx.target.named:
         raise CommandRefused(
             "--address goes with --name. To move the checkout's own deployment, change "
             "network.public_origin in its osprey.yaml and run ospreyflow apply."
         )
     packs = demo.pack_ids(ctx.product, ctx.capture)
-    raw = _raw_answers(args, ctx, packs)
+    try:
+        raw = _raw_answers(args, ctx, packs)
+    except _Quit:
+        print(screen_form.QUIT_SAYS)
+        return 1
+    _refuse_named_unless_lite(args, ctx)
     # ADR-114 Amendment 23: real data is never added by an install, only on its own, after asking.
     real = sorted(set(demo.REAL_DATA_PACKS) & {str(p) for p in raw.get("demo_packs") or ()})
     if real:
@@ -838,6 +1145,12 @@ def _install(args: argparse.Namespace, ctx: _Context) -> int:
             + " / ".join(f"ospreyflow demo add{for_it} {pack}" for pack in real)
             + ", which says what it is and asks first."
         )
+    # D-216: --admin, --person and --people-file, merged with the answers file's people.
+    raw = people_into_answers(
+        raw, admins=args.admin, persons=args.person, people_file=args.people_file
+    )
+    # D-217: --markings and --marking-label over the answers file's own.
+    raw = markings_into_answers(raw, mode=args.markings, label=args.marking_label)
     answers = load_answers(raw, packs=packs)
     # ADR-114 Amendment 10 point 1: Small is built from the operator's machine (`--cloud`), and
     # installed on the server by its first boot, whose answers name the managed services.
@@ -866,7 +1179,7 @@ def _install(args: argparse.Namespace, ctx: _Context) -> int:
         )
     named_ports: tuple[int, ...] | None = None
     if ctx.target.named:
-        named_ports = _prepare_named(ctx, args)
+        named_ports = ctx.named_ports or _prepare_named(ctx, args)
     elif args.mode == "lite":
         # B20: a Lite install writes its own address (`LITE_ORIGIN`, HTTPS on 443), which need not
         # be the checkout's present one: the port it will publish is the one checked.
@@ -884,13 +1197,7 @@ def _install(args: argparse.Namespace, ctx: _Context) -> int:
     if not args.cloud and args.mode != "enterprise":
         # ADR-114 Amendment 38 decision 8: the folder these answers name, before anything is
         # written: one inside the checkout refused, one a sync client copies warned of.
-        made = osprey_config(answers, _product_config(ctx.product))
-        name = ctx.target.name if ctx.target.named else deployment_name_of(made)
-        # Judged by the home `load_answers` read `~` from.
-        checks = [
-            *checks,
-            *backups_checks(ctx.probes, ctx.product, [(name, made)], home=Path.home()),
-        ]
+        checks = [*checks, *_folder_checks(ctx, answers)]
     if not _print_checks(checks):
         print("Nothing was installed. Fix the above and run ospreyflow install again.")
         return 1
@@ -908,6 +1215,53 @@ def _install(args: argparse.Namespace, ctx: _Context) -> int:
     # 0.7.5 item 9b: a folder this run makes is its own to clean up if the build fails; one that
     # was there before is never removed by it.
     made_here = ctx.target.named and not ctx.target.folder.exists()
+    if not _uses_screen(args, ctx):
+        return _build_and_start(ctx, args, answers, packs, map_unit, bool(demo_accounts), made_here)
+    log = ctx.target.folder.parent / f"{ctx.target.name}-install.log"
+    if not ctx.target.named:
+        log = ctx.product / "install.log"
+
+    def work(session: Session) -> int:
+        """The install on screens 8 to 10: its stages and lines are drawn as they come, and a
+        failed step asks what to do rather than deciding."""
+        before = ctx.reporter
+        ctx.reporter, ctx.on_screen = session.report, True
+        try:
+            return _build_and_start(
+                ctx, args, answers, packs, map_unit, bool(demo_accounts), made_here, session
+            )
+        finally:
+            ctx.reporter, ctx.on_screen = before, False
+
+    try:
+        code = ctx.progress(work, log_path=log)
+    finally:
+        # The screen has gone and its words with it: what the person needs to keep is said again.
+        for line in ctx.said_after:
+            print(line)
+        ctx.said_after = []
+    if code == 0 and _keycloak_people(answers):
+        # D-222: after the screen, so each one-time code reaches this terminal alone, never the
+        # screen's log.
+        _add_keycloak_people(ctx, answers)
+    return code
+
+
+def _build_and_start(
+    ctx: _Context,
+    args: argparse.Namespace,
+    answers: Answers,
+    packs: Sequence[str],
+    map_unit: str,
+    demo_accounts: bool,
+    made_here: bool,
+    session: Session | None = None,
+) -> int:
+    """The Lite install after its checks: write, fetch, build and start, sign-in, demo packs, and
+    the closing lines. With a `session` (the screen) a failed step is put to the person."""
+    # Removal is offered only while the deployment is not yet built and started, which is where
+    # plain `--yes` removes; a step after it failing leaves the deployment, on both paths.
+    built = False
     try:
         if ctx.target.named:
             _write_named_config(ctx, args, answers, map_unit)
@@ -917,50 +1271,174 @@ def _install(args: argparse.Namespace, ctx: _Context) -> int:
         apply = _apply_argv(ctx, args)
         if demo_accounts:
             apply.append("--demo-analyst")
-        ctx.step("build and start the deployment", apply)
-    except StepFailed:
+        try:
+            ctx.step("build and start the deployment", apply)
+        except StepFailed:
+            if ctx.target.named and session is None:
+                _after_a_failed_install(ctx, args, made_here)
+            raise
+        built = True
         if ctx.target.named:
-            _after_a_failed_install(ctx, args, made_here)
+            named.remember(ctx.env, ctx.target.name)
+        if demo_accounts:
+            ctx.step(
+                "register the sign-in",
+                [*ctx.python, "-m", "harness.register_sign_in", *ctx.named_args()],
+            )
+        _add_demo_packs(ctx, answers)
+        if _keycloak_people(answers) and session is None:
+            _add_keycloak_people(ctx, answers)  # D-222; on the screen, after it (`_install`)
+    except StepFailed as failed:
+        if session is not None:
+            _ask_after_a_failed_install(ctx, session, failed, made_here, built=built)
         raise
-    if ctx.target.named:
-        named.remember(ctx.env, ctx.target.name)
-    if demo_accounts:
-        ctx.step(
-            "register the sign-in",
-            [*ctx.python, "-m", "harness.register_sign_in", *ctx.named_args()],
-        )
-    _add_demo_packs(ctx, answers)
-
-    print()
-    print(f"OspreyFlow is installed. Open it at {ctx.origin()}")
-    for line in trust_words(ctx.deployment, ctx.origin()):
-        print(line)
-    if demo_accounts:
-        print(f"Sign in with the accounts in {ctx.deployment / 'deployment.env'}")
+    map_lines = _offer_the_map(ctx, args, map_unit, session, answers.demo_packs)
+    lines = _closing_lines(ctx, answers, packs, demo_accounts, map_unit, map_lines)
+    if ctx.on_screen:
+        ctx.said_after = lines
+        ctx.report(Finished(tuple(lines)))
     else:
-        print(f"The sign-in details are in {ctx.deployment / 'deployment.env'}")
-    if answers.starter is not None:
-        missing = [p for p in answers.starter.domain.demo_packs if p not in packs]
-        if missing:
-            print(f"This checkout has no {', '.join(missing)} demo pack, so it was not loaded.")
-        if answers.starter.domain.note:
-            print(answers.starter.domain.note)
-    name = f" --name {ctx.target.name}" if ctx.target.named else ""
-    print(f"Look after it with: ospreyflow status{name}, ospreyflow open{name}")
-    _say_the_map_command(ctx, map_unit)
+        for line in lines:
+            print(line)
     return 0
 
 
-def _say_the_map_command(ctx: _Context, unit: str) -> None:
+def _closing_lines(
+    ctx: _Context,
+    answers: Answers,
+    packs: Sequence[str],
+    demo_accounts: bool,
+    map_unit: str,
+    map_lines: list[str] | None = None,
+) -> list[str]:
+    """What a Lite install ends by saying, once, for the plain path (printed) and for screen 10
+    (drawn): the address, the HTTPS trust words, where the sign-in is kept (never its content),
+    the starter's notes and the map command. `map_lines` is what the map step said when it was
+    offered (built, or failed); left out, the map command is what is left to do."""
+    lines = ["", f"OspreyFlow is installed. Open it at {ctx.origin()}"]
+    lines += trust_words(ctx.deployment, ctx.origin())
+    if demo_accounts:
+        lines.append(f"Sign in with the accounts in {ctx.deployment / 'deployment.env'}")
+    else:
+        lines.append(f"The sign-in details are in {ctx.deployment / 'deployment.env'}")
+    if answers.starter is not None:
+        missing = [p for p in answers.starter.domain.demo_packs if p not in packs]
+        if missing:
+            absent = ", ".join(missing)
+            lines.append(f"This checkout has no {absent} demo pack, so it was not loaded.")
+        if answers.starter.domain.note:
+            lines.append(answers.starter.domain.note)
+    name = f" --name {ctx.target.name}" if ctx.target.named else ""
+    lines.append(f"Look after it with: ospreyflow status{name}, ospreyflow open{name}")
+    lines += _map_command_lines(ctx, map_unit) if map_lines is None else map_lines
+    return lines
+
+
+def _check_map_region(args: argparse.Namespace) -> None:
+    """`--map-region` is refused in words, naming the regions, before anything is installed: the
+    build would refuse it too, but only after an install that had taken minutes."""
+    region = args.map_region
+    if region is None:
+        return
+    if region not in map_verbs.KNOWN_REGIONS:
+        raise CommandRefused(
+            f"{region!r} is not a map region OspreyFlow knows how to fetch. The regions are: "
+            f"{', '.join(map_verbs.KNOWN_REGIONS)}. Nothing was installed."
+        )
+    if args.mode not in (None, "lite"):
+        raise CommandRefused(
+            "--map-region is for the Lite install. Build the map afterwards with "
+            "ospreyflow map build <region>. Nothing was installed."
+        )
+
+
+def _region_to_build(
+    ctx: _Context,
+    args: argparse.Namespace,
+    session: Session | None,
+    demo_packs: Sequence[str],
+) -> str | None:
+    """The region the person wants a map of after the install, or None. `--map-region` answers
+    for them; `--yes`, `--config` and `--quiet` ask nothing, so build no map without it. The
+    region question's default is the region the chosen demo packs declare (hand-off 008), when
+    they declare exactly one; otherwise nothing is suggested. "Build the basemap now?" itself
+    still defaults to no."""
+    if args.map_region is not None:
+        return str(args.map_region)
+    if args.yes or args.config is not None or ctx.quiet:
+        return None
+    suggested = (
+        map_verbs.suggested_region(demo_packs, demo.pack_regions(ctx.product, ctx.capture))
+        if demo_packs
+        else None
+    )
+    if session is not None:
+        return session.ask_map(map_verbs.KNOWN_REGIONS, suggested)
+    if not questions.yes(ctx.ask(questions.MAP_QUESTION, "n")):
+        return None
+    words = questions.map_region_words(map_verbs.KNOWN_REGIONS, suggested)
+    region = ctx.ask(words, suggested or "").strip()
+    if suggested is not None and region.lower() == questions.NO_REGION:
+        return None
+    if region and region not in map_verbs.KNOWN_REGIONS:
+        print(
+            f"{region!r} is not a map region OspreyFlow knows how to fetch (the regions are "
+            f"{', '.join(map_verbs.KNOWN_REGIONS)}), so no map is built."
+        )
+        return None
+    return region or None
+
+
+def _offer_the_map(
+    ctx: _Context,
+    args: argparse.Namespace,
+    unit: str,
+    session: Session | None,
+    demo_packs: Sequence[str] = (),
+) -> list[str] | None:
+    """R207: after a successful install, "Build the basemap now?". None when it was declined (the
+    closing lines then say the command, as they always have). Otherwise the same step
+    `ospreyflow map build` performs, `_map_build`; a map that could not be built is said in words
+    with the command to try again, and the install is still a success."""
+    region = _region_to_build(ctx, args, session, demo_packs)
+    if region is None:
+        return None
+    try:
+        _map_build(ctx, region, unit, None)
+    except (StepFailed, CommandRefused) as failed:
+        why = (
+            str(failed)
+            if isinstance(failed, CommandRefused)
+            else f"the step '{failed.step}' failed (exit {failed.code}); its output is above."
+        )
+        return [
+            f"The {region} basemap was not built: {why}",
+            "The install itself is done and works without a map.",
+            *_map_command_lines(ctx, unit, region),
+        ]
+    return [f"The {region} basemap is built."]
+
+
+def _map_command_lines(ctx: _Context, unit: str, region: str | None = None) -> list[str]:
     """R207: what is left to do for a map, as the exact command with the unit filled in. Left out
     under `--quiet`."""
     if ctx.quiet:
-        return
+        return []
     # `--name` is the verb's, before `map`'s action: after it, argparse refuses it, and `map add`
     # has a `--name` of its own (item 1b; `test_printed_commands_parse.py` parses this very line).
     name = f" --name {ctx.target.name}" if ctx.target.named else ""
-    print(f"To build the map, run: ospreyflow map{name} build <region> --unit {unit}")
-    print("(ospreyflow map build --help lists the regions.)")
+    if region is not None:  # a build that failed: the retry names the region asked for
+        return [f"To try again, run: ospreyflow map{name} build {region} --unit {unit}"]
+    return [
+        # 0.7.6 item 8.10: the demo unit has spaces now, so the line is quoted as a shell reads it.
+        f"To build the map, run: ospreyflow map{name} build <region> --unit {shlex.quote(unit)}",
+        "(ospreyflow map build --help lists the regions.)",
+    ]
+
+
+def _say_the_map_command(ctx: _Context, unit: str) -> None:
+    for line in _map_command_lines(ctx, unit):
+        print(line)
 
 
 def _fetch_map_assets(ctx: _Context) -> None:
@@ -990,45 +1468,62 @@ def _fetch_map_assets(ctx: _Context) -> None:
         ),
     ):
         began = ctx.clock()
-        if not ctx.quiet:
-            print(f"install: fetch {what}", flush=True)
+        label = f"fetch {what}"
+        ctx.report(StageBegan(module, label))
         code, said = ctx.capture(
             [*ctx.python, "-m", module, "--tiles-root", str(tiles)], cwd=ctx.product
         )
         if code == 0:
-            if not ctx.quiet:
-                print(said.rstrip())
-                taken = ctx.clock() - began
-                print(f"install: fetch {what} done in {taken:.0f}s", flush=True)
-        elif code == 1:
-            was = "were" if it == "them" else "was"
-            print(
-                f"install: {what} {was} refused: the download is not the release this version "
-                f"pins (its checksum differs), so nothing was written. The install goes on "
-                f"without {it}; to add {it}, {by_hand}.",
-                file=sys.stderr,
-            )
-        elif code == 2:
-            print(
-                f"install: {what} could not be fetched (the download could not be reached, did "
-                f"not answer, or was too slow, or the tiles folder cannot be written), so it was "
-                f"skipped; to add {it}, {by_hand}."
-            )
-        elif code == 3:
-            # The review of 246b75b2a, S7: a download that ended part way is not a release that
-            # differs from the pin, and is never said as one.
-            whose = "the map fonts'" if it == "them" else f"{what}'s"
-            print(
-                f"install: {whose} download broke off before it was whole, so nothing was "
-                f"written. The install goes on without {it}; to add {it}, try the install's fetch "
-                f"again later, or {by_hand}.",
-                file=sys.stderr,
-            )
+            ctx.report(Output(said.rstrip()))
+            ctx.report(StageEnded(module, label, ctx.clock() - began))
         else:
-            print(
-                f"install: {what} could not be fetched (exit {code}); the install goes on.",
-                file=sys.stderr,
+            # Said once, to the stream it has always gone to, and handed to the screen as the
+            # stage's ending (a stage that began and never ended would sit "running" for ever).
+            words, to_stderr = _map_asset_refusal(code, what, it, by_hand, said)
+            print(words, file=sys.stderr if to_stderr else sys.stdout)
+            ctx.report(
+                StageEnded(
+                    module, label, ctx.clock() - began, "skipped", said=words, screen_only=True
+                )
             )
+
+
+def _map_asset_refusal(
+    code: int, what: str, it: str, by_hand: str, said: str = ""
+) -> tuple[str, bool]:
+    """What the install says of a map download that did not complete, and whether it goes to
+    stderr. The install goes on without the download in every case."""
+    if code == 1:
+        was = "were" if it == "them" else "was"
+        return (
+            f"install: {what} {was} refused: the download is not the release this version "
+            f"pins (its checksum differs), so nothing was written. The install goes on "
+            f"without {it}; to add {it}, {by_hand}.",
+            True,
+        )
+    if code == 2:
+        return (
+            f"install: {what} could not be fetched (the download could not be reached, did "
+            f"not answer, or was too slow, or the tiles folder cannot be written), so it was "
+            f"skipped; to add {it}, {by_hand}.",
+            False,
+        )
+    if code == 3:
+        # The review of 246b75b2a, S7: a download that ended part way is not a release that
+        # differs from the pin, and is never said as one.
+        whose = "the map fonts'" if it == "them" else f"{what}'s"
+        return (
+            f"install: {whose} download broke off before it was whole, so nothing was "
+            f"written. The install goes on without {it}; to add {it}, try the install's fetch "
+            f"again later, or {by_hand}.",
+            True,
+        )
+    if code == 4:
+        # C-1923 N5: an update that failed and kept old fonts aside, which only the script can
+        # name the folder of; the person must move them back, so its own words are passed on.
+        own = " ".join(said.split()) or f"{what} were not updated, and old ones were kept aside"
+        return f"install: {own} The install goes on.", True
+    return f"install: {what} could not be fetched (exit {code}); the install goes on.", True
 
 
 def _add_demo_packs(ctx: _Context, answers: Answers) -> None:
@@ -1037,15 +1532,19 @@ def _add_demo_packs(ctx: _Context, answers: Answers) -> None:
     for pack in answers.demo_packs:
         file = answers.paysim_file if pack == "paysim" else None
         began = ctx.clock()
-        if not ctx.quiet:
-            print(f"install: load the {pack} demo pack", flush=True)
-        demo.add_pack(
-            ctx.product, ctx.run, ctx.env, pack, file,
-            case_domains=answers.case_domains, **_pack_target(ctx),
-        )  # fmt: skip
-        if not ctx.quiet:
-            taken = ctx.clock() - began
-            print(f"install: load the {pack} demo pack done in {taken:.0f}s", flush=True)
+        label = f"load the {pack} demo pack"
+        ctx.report(StageBegan(f"pack:{pack}", label))
+        try:
+            demo.add_pack(
+                ctx.product, ctx.run, ctx.env, pack, file,
+                case_domains=answers.case_domains, **_pack_target(ctx),
+            )  # fmt: skip
+        except StepFailed:
+            # A failed stage ends failed (a screen would show it running for ever), then the failure
+            # goes on as it always did; plain mode says nothing more for it.
+            ctx.report(StageEnded(f"pack:{pack}", label, ctx.clock() - began, "failed"))
+            raise
+        ctx.report(StageEnded(f"pack:{pack}", label, ctx.clock() - began))
 
 
 def _pack_target(ctx: _Context) -> dict[str, Any]:
@@ -1120,17 +1619,7 @@ def _write_named_config(
     """The deployment's own `osprey.yaml`, in its own folder (mode 700): the checkout's settings
     less what names the checkout's deployment and its look (`deployment`, `appearance`), with the
     answers over them, then its name, address and graph-store port."""
-    address, graph = ctx.named_install
-    base = {
-        k: v for k, v in read_config(ctx.product).items() if k not in ("deployment", "appearance")
-    }
-    config = osprey_config(answers, base)
-    config["deployment"] = {"name": ctx.target.name, "graph_port": graph}
-    if map_unit and answers.config is None:
-        config["deployment"][map_verbs.UNIT_KEY] = map_unit
-    config.setdefault("network", {})["public_origin"] = address
-    header = starters.comment(answers.starter, answers.demo_packs) if answers.starter else ""
-    text = header + yaml.safe_dump(config, sort_keys=False)
+    text = _config_text(ctx, answers, map_unit)
     path = ctx.config_path
     if path.is_file() and path.read_text(encoding="utf-8") != text and not args.force:
         raise CommandRefused(
@@ -1162,6 +1651,63 @@ def _apply_argv(ctx: _Context, args: argparse.Namespace) -> list[str]:
     ]  # fmt: skip
 
 
+def _single_marking(answers: Answers) -> str | None:
+    """A single-marking install's one marking (`markings.mode: off`), or None (D-219 question 2
+    (a))."""
+    if answers.markings_mode != "off":
+        return None
+    return (answers.marking_label or "OFFICIAL").strip() or "OFFICIAL"
+
+
+def first_admin_argv(
+    python: Sequence[str],
+    deployment: str,
+    email: str | None,
+    code_file: str | None,
+    clearance: str | None,
+) -> list[str]:
+    """`harness.first_admin`'s command: a single-marking install's first administrator at its one
+    marking (D-219 question 2 (a)); otherwise at the scheme's highest, as before."""
+    argv = [*python, "-m", "harness.first_admin", "--deployment", deployment]
+    if email:
+        argv += ["--email", email]
+    if code_file is not None:
+        argv += ["--code-file", code_file]
+    if clearance is not None:
+        argv += ["--clearance", clearance]
+    return argv
+
+
+#: The account a demo pack on a server with no demo accounts makes its case's Author
+#: (`harness.first_admin.FIRST_ADMIN_USERNAME`, read by `scripts.seed_internal`; the CLI imports no
+#: harness module, so `test_keycloak_people_install.py` keeps the two the same).
+SEED_AUTHOR_USERNAME = "admin"
+
+
+def _keycloak_people(answers: Answers) -> bool:
+    """D-222: the install's people are made on the deployment's own Keycloak (no access-token
+    sign-in, no cloud's Entra ID), each by username."""
+    return bool(answers.initial_people) and not answers.access_token and not answers.cloud
+
+
+def _single_marking_clearance(answers: Answers) -> list[str]:
+    """`--clearance <label>` for a single-marking install's people (D-219 question 2 (a))."""
+    label = _single_marking(answers)
+    return [] if label is None else ["--clearance", label]
+
+
+def _add_keycloak_people(ctx: _Context, answers: Answers) -> None:
+    """D-222: `harness.keycloak_people` makes each account and shows each one-time code once, on
+    this terminal, itself; the people go in its environment, never on its command line."""
+    people = json.dumps(list(answers.initial_people), separators=(",", ":"))
+    ctx.step(
+        "add the install's people",
+        [*ctx.python, "-m", "harness.keycloak_people", "--deployment", str(ctx.deployment),
+         *_single_marking_clearance(answers)],
+        env={**os.environ, "OSPREY_INITIAL_PEOPLE": people},
+    )  # fmt: skip
+
+
 def _install_on_server(ctx: _Context, args: argparse.Namespace, answers: Answers) -> int:
     """A Small server's install, run by its first boot (ADR-114 Amendment 10 points 1 and 4): onto
     the managed services, with no demo accounts — its first administrator signs in by a one-time
@@ -1169,25 +1715,50 @@ def _install_on_server(ctx: _Context, args: argparse.Namespace, answers: Answers
 
     Or run by hand on a server of your own (Amendment 33): the same steps, every store in a
     container; without `--first-admin-code-file` the code is printed once, on this terminal."""
+    if _keycloak_people(answers) and args.first_admin_code_file is not None:
+        # D-222: each person's code is shown once on the operator's terminal, never written to a
+        # file (a cloud's first boot collects one first administrator's code that way).
+        raise CommandRefused(
+            "--first-admin-code-file is for a single first administrator; the install's people "
+            "each have a one-time code shown once on this terminal. Leave it out. Nothing was "
+            "installed."
+        )
+    if (
+        _keycloak_people(answers)
+        and answers.demo_packs
+        and SEED_AUTHOR_USERNAME not in {p["user_id"] for p in answers.initial_people}
+    ):
+        # A demo pack on a server with no demo accounts makes the administrator named admin its
+        # case's Author (`scripts.seed_internal`); the list replaces the first administrator.
+        raise CommandRefused(
+            f"the demo packs make the administrator named {SEED_AUTHOR_USERNAME} their case's "
+            f"Author: name an administrator {SEED_AUTHOR_USERNAME} in sign_in.initial_people, or "
+            "load no demo packs. Nothing was installed."
+        )
     if answers.memory_gib == "auto":
         answers = dataclasses.replace(answers, memory_gib=_measured_memory_gib(ctx))
     map_unit = map_verbs.default_unit(answers.demo_packs, False)  # no demo accounts on a server
     _write_config(ctx, answers, args.force, map_unit)
     _fetch_map_assets(ctx)
     ctx.step("build and start the deployment", _apply_argv(ctx, args))
-    # ADR-114 Amendment 16: the identity provider's settings beyond its realm import — Superset's
-    # sign-in among them — with no demo account.
+    # ADR-114 Amendment 16: the identity provider's settings beyond its realm import, with no demo
+    # account.
     ctx.step(
         "configure the sign-in",
         [*ctx.python, "-m", "harness.register_sign_in", "--profile", "small", "--no-demo-accounts"],
     )
-    admin = [*ctx.python, "-m", "harness.first_admin", "--deployment", str(ctx.deployment)]
-    email = answers.cloud.get("admin_email") or answers.admin_email
-    if email:
-        admin += ["--email", email]
-    if args.first_admin_code_file is not None:
-        admin += ["--code-file", str(args.first_admin_code_file)]
-    ctx.step("make the first administrator", admin)
+    if _keycloak_people(answers):
+        # D-222: the install's people replace the single first administrator.
+        _add_keycloak_people(ctx, answers)
+    else:
+        admin = first_admin_argv(
+            ctx.python,
+            str(ctx.deployment),
+            answers.cloud.get("admin_email") or answers.admin_email,
+            None if args.first_admin_code_file is None else str(args.first_admin_code_file),
+            _single_marking(answers),
+        )
+        ctx.step("make the first administrator", admin)
     # As Lite's, once the stack and the first administrator exist: with no demo accounts the
     # administrator is each case's Author (as found on the first server, 4 November 2026, when the
     # answer was accepted here and never loaded).
@@ -1581,33 +2152,103 @@ def _compose_down(ctx: _Context, keep_data: bool) -> None:
     )
 
 
+def _uninstall_command(ctx: _Context) -> str:
+    if ctx.target.named:
+        return f"ospreyflow uninstall --name {ctx.target.name} --yes"
+    return "ospreyflow uninstall --yes"
+
+
+def _left_words(ctx: _Context) -> str:
+    """Why a folder is not removed, for a folder that was there before this run."""
+    return (
+        f"{ctx.target.folder} existed before this run, so it was left. "
+        f"To remove it: {_uninstall_command(ctx)}"
+    )
+
+
+def _remove_failed_install(ctx: _Context, say: Callable[[str], None]) -> str | None:
+    """The one way a failed install's folder is removed, for plain `--yes` and for the screen:
+    `named.remove_deployment`, which refuses a folder holding anything an install did not make.
+    None when it was removed, else its refusal in its own words (nothing is removed then)."""
+    try:
+        named.remove_deployment(
+            ctx.target, keep_data=False, down=lambda keep: _compose_down(ctx, keep), say=say
+        )
+    except (CommandRefused, StepFailed) as left:
+        return str(left)
+    return None
+
+
 def _after_a_failed_install(ctx: _Context, args: argparse.Namespace, made_here: bool) -> None:
     """0.7.5 item 9b: a named install that failed leaves a half-made folder, which the next
     install of the name refuses. With `--yes` (nothing is asked) the folder **this run made** is
     removed, in words; a folder that existed before the run is never removed by it. Without
     `--yes` the exact command is printed and nothing is removed."""
-    folder = ctx.target.folder
-    command = f"ospreyflow uninstall --name {ctx.target.name} --yes"
+    command = _uninstall_command(ctx)
     if not args.yes:
         print(f"The install failed. To remove what it made, run:\n  {command}")
         return
     if not made_here:
-        print(
-            f"The install failed. {folder} existed before this run, so it was left. "
-            f"To remove it: {command}"
-        )
+        print(f"The install failed. {_left_words(ctx)}")
         return
-    try:
-        named.remove_deployment(
-            ctx.target, keep_data=False, down=lambda keep: _compose_down(ctx, keep), say=print
-        )
-    except (CommandRefused, StepFailed) as left:
+    left = _remove_failed_install(ctx, print)
+    if left is not None:
         print(
             "The install failed, and what it made could not be removed: "
             f"{left} To remove it: {command}"
         )
         return
     print("The install failed, so the half-made deployment was removed: this run made it.")
+
+
+def _ask_after_a_failed_install(
+    ctx: _Context, session: Session, failed: StepFailed, made_here: bool, *, built: bool = False
+) -> None:
+    """Screen 9 (ruling 7.2: the screen asks). Remove and retry goes through the same
+    `_remove_failed_install` as `--yes`, and only for a folder this run made; a refusal is shown
+    in its own words and nothing is removed. Raises `_Retry` once the folder is gone; returns on
+    Keep it and quit (the caller raises the failure), having said the exact command."""
+    command = _uninstall_command(ctx)
+    removable = ctx.target.named and made_here and not built
+    if built:
+        why = (
+            "The deployment was built and started; only a step after that failed, so it is not "
+            f"removed. To remove it anyway: {command}"
+        )
+    elif ctx.target.named and not made_here:
+        why = _left_words(ctx)
+    elif not ctx.target.named:
+        why = (
+            "This is the checkout's own deployment: its files are the checkout's, so the install "
+            f"never removes them. To stop it: {command}"
+        )
+    else:
+        why = ""
+    refusal = ""
+    session.report(Failed(failed.step, failed.code, command))
+    while True:
+        ask = FailureAsk(
+            stage=failed.step, code=failed.code, last_lines=(), command=command,
+            can_remove=removable, why_not=why, refusal=refusal,
+        )  # fmt: skip
+        if session.ask_after_failure(ask) != "remove":
+            if refusal:
+                ctx.said_after.append(
+                    "The install failed, and what it made could not be removed: "
+                    f"{refusal} To remove it: {command}"
+                )
+            elif removable:
+                ctx.said_after.append(
+                    f"The install failed. To remove what it made, run:\n  {command}"
+                )
+            else:
+                ctx.said_after.append(f"The install failed. {why}")
+            return
+        said: list[str] = []
+        left = _remove_failed_install(ctx, said.append)
+        if left is None:
+            raise _Retry(said)
+        refusal, removable, why = left, False, "It was not removed."
 
 
 def _uninstall(args: argparse.Namespace, ctx: _Context) -> int:
@@ -1639,6 +2280,47 @@ def _uninstall(args: argparse.Namespace, ctx: _Context) -> int:
     return 0
 
 
+def _map_build(ctx: _Context, region: str, unit: str, jar: Path | None) -> None:
+    """The one `map build`: `ospreyflow map build` and the install's "Build the basemap now?" both
+    run this, so the two cannot differ (Amendment 53 decision 3)."""
+    directory = ctx.deployed()
+    in_conduit = [*_compose_of(directory), "exec", "-T", "api", *map_verbs.MAP_PATH]
+    who = f"cli:{getpass.getuser()}"
+    tiles = map_verbs.tiles_folder(ctx.config_path)
+    if jar is not None:
+        placed = map_verbs.place_jar(jar, tiles)
+        print(f"The map builder is in the tiles folder: {placed}")
+    # Item 1b (R218): the Conduit stays off the internet. Everything the build reads is
+    # fetched here, on the deployment's machine, and checked as the licence register records
+    # it (`scripts.fetch_map_sources`); the Conduit builds from those files alone.
+    sources = tiles / "sources"
+    print(
+        f"The {region} map's sources are fetched on this machine into {sources}: the "
+        "region's extract and planetiler's three sources, each checked before it is kept."
+    )
+    fetch = [*ctx.python, "-m", "scripts.fetch_map_sources", "--tiles-root", str(tiles),
+             "--region", region]  # fmt: skip
+    code = ctx.run(fetch, cwd=ctx.product)
+    if code != 0:
+        why = {
+            1: "a file was not the one the licence register records (said above)",
+            2: "a download could not be reached, did not answer, or was too slow",
+            3: "a download broke off before it was whole",
+        }.get(code, f"the fetch failed (exit {code})")
+        raise CommandRefused(
+            f"The {region} map's sources could not be fetched: {why}. Nothing was "
+            "written and nothing was built; run the command again when the network allows."
+        )
+    print(
+        f"The {region} basemap is built by the Conduit, in its container, from those "
+        "files: it runs planetiler, with its own downloads off, and loads the place names."
+    )
+    ctx.step(
+        f"build the {region} basemap",
+        [*in_conduit, "build", region, "--by", who, "--unit", unit],
+    )
+
+
 def _map(args: argparse.Namespace, ctx: _Context) -> int:
     """ADR-147 decision 6: through the Conduit's own *Maps* code inside its container, so the
     command line and *Admin › Maps* are one code with one audit (`cli/ospreyflow/maps.py`)."""
@@ -1650,7 +2332,6 @@ def _map(args: argparse.Namespace, ctx: _Context) -> int:
         print(out, end="")
         return code
     if args.action == "build":
-        tiles = map_verbs.tiles_folder(ctx.config_path)
         # R207: an explicit --unit wins; else the unit the install recorded; never a guess.
         unit = args.unit or map_verbs.recorded_unit(ctx.config_path)
         if not unit:
@@ -1659,38 +2340,7 @@ def _map(args: argparse.Namespace, ctx: _Context) -> int:
                 "recorded), so say which: ospreyflow map build <region> --unit UNIT, a unit that "
                 "holds a case or a dataset."
             )
-        if args.planetiler_jar is not None:
-            placed = map_verbs.place_jar(args.planetiler_jar, tiles)
-            print(f"The map builder is in the tiles folder: {placed}")
-        # Item 1b (R218): the Conduit stays off the internet. Everything the build reads is
-        # fetched here, on the deployment's machine, and checked as the licence register records
-        # it (`scripts.fetch_map_sources`); the Conduit builds from those files alone.
-        sources = tiles / "sources"
-        print(
-            f"The {args.region} map's sources are fetched on this machine into {sources}: the "
-            "region's extract and planetiler's three sources, each checked before it is kept."
-        )
-        fetch = [*ctx.python, "-m", "scripts.fetch_map_sources", "--tiles-root", str(tiles),
-                 "--region", args.region]  # fmt: skip
-        code = ctx.run(fetch, cwd=ctx.product)
-        if code != 0:
-            why = {
-                1: "a file was not the one the licence register records (said above)",
-                2: "a download could not be reached, did not answer, or was too slow",
-                3: "a download broke off before it was whole",
-            }.get(code, f"the fetch failed (exit {code})")
-            raise CommandRefused(
-                f"The {args.region} map's sources could not be fetched: {why}. Nothing was "
-                "written and nothing was built; run the command again when the network allows."
-            )
-        print(
-            f"The {args.region} basemap is built by the Conduit, in its container, from those "
-            "files: it runs planetiler, with its own downloads off, and loads the place names."
-        )
-        ctx.step(
-            f"build the {args.region} basemap",
-            [*in_conduit, "build", args.region, "--by", who, "--unit", unit],
-        )
+        _map_build(ctx, args.region, unit, args.planetiler_jar)
         return 0
     if args.action == "key":
         # The key goes by name in the Docker client's environment (`-e`), never an argument, and
@@ -1746,6 +2396,24 @@ def _appearance(args: argparse.Namespace, ctx: _Context) -> int:
 
 #: The Conduit's *Sign-in and access* code, run inside its container (ADR-148 Amendment 24).
 ACCESS_SOURCES_PATH = ("python", "-m", "services.api.access_sources_admin")
+#: D-216: `ospreyflow people`, run in the Conduit's container (`services.api.people_admin`).
+PEOPLE_ADMIN_PATH = ("python", "-m", "services.api.people_admin")
+
+
+def _people(args: argparse.Namespace, ctx: _Context) -> int:
+    """D-216 (hand-off 059 point 4): `people add-admin` and `people list-admins` through the
+    Conduit's own code in its container, the command's audit line recorded as
+    `command-line:<who ran it>`. A refusal is printed by the Conduit's code and is this command's
+    exit status. The user ID is handed on, never printed here."""
+    in_conduit = [*_compose_of(ctx.deployed()), "exec", "-T", "api", *PEOPLE_ADMIN_PATH]
+    if args.people_verb == "list-admins":
+        code, out = ctx.capture([*in_conduit, "list-admins"])
+        print(out, end="")
+        return code
+    handed = ["add-admin", args.user_id, "--by", getpass.getuser()]
+    if args.unit:
+        handed += ["--unit", args.unit]
+    return ctx.run([*in_conduit, *handed], cwd=ctx.product)
 
 
 def _admin(args: argparse.Namespace, ctx: _Context) -> int:
@@ -1774,6 +2442,30 @@ def _admin(args: argparse.Namespace, ctx: _Context) -> int:
     if args.clear_defaults:
         handed.append("--clear-defaults")
     return ctx.run([*in_conduit, *handed], cwd=ctx.product)
+
+
+#: The rename, run in a one-off container of the Conduit's own image (`scripts.rename_unit`).
+RENAME_UNIT_PATH = ("python", "-m", "scripts.rename_unit")
+
+
+def _rename_unit(args: argparse.Namespace, ctx: _Context) -> int:
+    """0.7.6 item 5.3 (D-130 answer 10): a unit renamed with the deployment stopped. Refused while
+    the Conduit runs (`ospreyflow stop` first); then `scripts.rename_unit` in a one-off container
+    of the Conduit's image and settings (`compose run --rm api`), which starts the stores it needs
+    and nothing else. The script refuses again while anything holds the database, and prints its
+    own words; its exit status is this command's. Start the deployment afterwards."""
+    _refuse_if_locked_out(ctx.deployment)
+    directory = ctx.deployed()
+    if _conduit_running(ctx, directory):
+        raise CommandRefused(
+            "Nothing was renamed: the deployment is running. Stop it with `ospreyflow stop`, "
+            "then run the rename again."
+        )
+    handed = [args.old, args.new, "--by", getpass.getuser(), *(["--yes"] if args.yes else [])]
+    return ctx.run(
+        [*_compose_of(directory), "run", "--rm", "api", *RENAME_UNIT_PATH, *handed],
+        cwd=ctx.product,
+    )
 
 
 def _appearance_sentence(ctx: _Context, directory: Path) -> str | None:
@@ -2140,7 +2832,8 @@ def _dispatch(args: argparse.Namespace, ctx: _Context) -> int:
         demo.add_pack(
             ctx.product, ctx.run, ctx.env, args.pack, args.file,
             ask=ctx.ask, accept_real_data=args.accept_real_data, complete=args.complete,
-            examples_only=args.examples_only, **_pack_target(ctx),
+            examples_only=args.examples_only, walkthrough=args.walkthrough,
+            **_pack_target(ctx),
         )  # fmt: skip
         return 0
     if verb == "uninstall":
@@ -2156,6 +2849,10 @@ def _dispatch(args: argparse.Namespace, ctx: _Context) -> int:
         return _appearance(args, ctx)
     if verb == "admin":
         return _admin(args, ctx)
+    if verb == "people":
+        return _people(args, ctx)
+    if verb == "rename-unit":
+        return _rename_unit(args, ctx)
     if verb == "grading":
         return _grading(args, ctx)
     if verb in ("release", "run"):
@@ -2165,6 +2862,13 @@ def _dispatch(args: argparse.Namespace, ctx: _Context) -> int:
     if verb == "apply":
         return _apply_settings(ctx)
     raise AssertionError(verb)  # pragma: no cover - argparse refuses any other verb
+
+
+def _is_tty(stream: Any) -> bool:
+    try:
+        return bool(stream.isatty())
+    except (AttributeError, ValueError):  # no such method, or a closed stream
+        return False
 
 
 def _say_on_stderr(line: str) -> None:
@@ -2184,6 +2888,11 @@ def main(
     ask_secret: AskSecret = getpass.getpass,
     open_url: Callable[[str], object] = webbrowser.open,
     start: Path | None = None,
+    reporter: Reporter | None = None,
+    terminal: tuple[bool, bool] | None = None,
+    screen_available: Callable[[], bool] = install_screen.available,
+    screen: Callable[[screen_form.Request], screen_form.Form | None] | None = None,
+    progress: Callable[..., int] | None = None,
 ) -> int:
     args_in = list(sys.argv[1:] if argv is None else argv)
     if args_in and args_in[0].startswith("--") and args_in[0][2:] in VERBS:
@@ -2249,6 +2958,16 @@ def main(
         )
         ctx.quiet = bool(getattr(args, "quiet", False))
         ctx.clock = clock
+        ctx.terminal = (
+            terminal if terminal is not None else (_is_tty(sys.stdin), _is_tty(sys.stdout))
+        )
+        ctx.screen_available = screen_available
+        if screen is not None:
+            ctx.screen = screen
+        if progress is not None:
+            ctx.progress = progress
+        if reporter is not None:
+            ctx.reporter = reporter  # the terminal screen's (0.7.6), in place of the plain lines
         if wanted is not None and args.verb != "install":
             named.remember(env, target.name)
         if args.verb == "update":

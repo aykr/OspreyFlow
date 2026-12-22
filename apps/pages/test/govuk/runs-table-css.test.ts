@@ -13,6 +13,10 @@ const rulesFor = (selector: string): string[] =>
   [...SHEET.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => (m[1] as string).split(",").some((s) => s.trim() === selector)).map((m) => m[2] as string);
 
 describe("The Runs list's table fits its frame (sol2 006)", () => {
+  it("RT4 (0.7.6 item 8.12): a run's short label (\"Run 459\") is kept on one line, as v8 draws it; its column still wraps", () => {
+    const bodies = rulesFor(".studio-runs-list .studio-run-number");
+    expect(bodies.join(";")).toMatch(/white-space:\s*nowrap/);
+  });
   it("RT1: no column of the list is held on one line", () => {
     expect(SHEET).not.toMatch(/\.studio-runs-list td:nth-child\(3\)\s*\{[^}]*white-space:\s*nowrap/);
     for (const selector of [".studio-runs-list td", ".studio-runs-list th", ".studio-runs-list td:nth-child(3)"]) {

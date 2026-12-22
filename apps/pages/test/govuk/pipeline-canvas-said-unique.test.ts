@@ -29,14 +29,14 @@ describe("dfl 028: the list of lines", () => {
     expect(view.said.length).toBeGreaterThan(0);
     expect(new Set(view.said).size).toBe(view.said.length);
     const ends = view.boxes.filter((b) => b.key.startsWith("end:")).map((b) => b.title);
-    expect(ends).toEqual(["Load: Loads into Wing visits (1)", "Load: Loads into Wing visits (2)"]);
-    expect(view.said).toContain("Endpoint (e) feeds Loads into Wing visits (1).");
-    expect(view.said).toContain("Endpoint (e) feeds Loads into Wing visits (2).");
+    expect(ends).toEqual(["Load: Loads Endpoint, Person into Wing visits (1)", "Load: Loads Endpoint, Person into Wing visits (2)"]);
+    expect(view.said).toContain("Endpoint (e) feeds Loads Endpoint, Person into Wing visits (1).");
+    expect(view.said).toContain("Endpoint (e) feeds Loads Endpoint, Person into Wing visits (2).");
   });
 
   it("leaves a name one box has as it is", () => {
     const view = drawn(1);
-    expect(view.boxes.filter((b) => b.key.startsWith("end:")).map((b) => b.title)).toEqual(["Load: Loads into Wing visits"]);
-    expect(view.said).toContain("Endpoint (e) feeds Loads into Wing visits.");
+    expect(view.boxes.filter((b) => b.key.startsWith("end:")).map((b) => b.title)).toEqual(["Load: Loads Endpoint, Person into Wing visits"]);
+    expect(view.said).toContain("Endpoint (e) feeds Loads Endpoint, Person into Wing visits.");
   });
 });

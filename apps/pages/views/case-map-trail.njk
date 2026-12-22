@@ -12,6 +12,7 @@
 {% from "ui/inset.njk" import inset %}
 {% from "ui/radios.njk" import radios %}
 {% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% from "ui/textField.njk" import textField %}
 {% set t = view.parts.trail %}
 {% if t %}{% set tw = t.words %}
@@ -64,7 +65,7 @@
 {{ segmentedChoice({ name: "trail_tail", id: "trail-tail", legend: tw.tailLegend, items: tr.tails }) }}
 </div>
 {% set rows = [] %}{% for r in tr.rows %}{% set timeCell %}{% if r.current %}<strong aria-current="true">{{ r.time }}</strong> {{ tw.current }}{% else %}<a href="{{ r.href }}">{{ r.time }}</a>{% endif %}{% endset %}{% set rows = (rows.push([{ html: timeCell }, { text: r.subject }, { text: r.seenAt }, { text: r.since }]), rows) %}{% endfor %}
-<div id="case-map-trail-sightings">{{ table({ caption: tw.sightingsCaption, head: [{ text: tw.headers.time }, { text: tw.headers.subject }, { text: tw.headers.seenAt }, { text: tw.headers.since }], rows: rows, firstCellIsHeader: true }) }}</div>
+<div id="case-map-trail-sightings">{% call listTableFrame(none, { keep: "case-map-sightings" }) %}{{ table({ framed: true, caption: tw.sightingsCaption, head: [{ text: tw.headers.time }, { text: tw.headers.subject }, { text: tw.headers.seenAt }, { text: tw.headers.since }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% else %}{{ emptyState({ text: tr.empty }) }}
 {% endif %}
 {% endif %}
@@ -81,7 +82,7 @@
 <p id="case-map-together-used">{{ tg.used }}</p>
 <p id="case-map-together-inferred">{{ tw.inferred }}</p>
 {% if tg.rows.length %}{% set rows = [] %}{% for r in tg.rows %}{% set rows = (rows.push([{ text: r.place }, { text: r.first }, { text: r.second }]), rows) %}{% endfor %}
-<div id="case-map-together-pairs">{{ table({ caption: tw.togetherCaption, head: [{ text: tw.togetherHeaders.place }, { text: tg.firstName }, { text: tg.secondName }], rows: rows, firstCellIsHeader: true }) }}</div>
+<div id="case-map-together-pairs">{% call listTableFrame(none, { keep: "case-map-together" }) %}{{ table({ framed: true, caption: tw.togetherCaption, head: [{ text: tw.togetherHeaders.place }, { text: tg.firstName }, { text: tg.secondName }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% else %}<p>{{ tg.nothing }}</p>{% endif %}
 {% if tg.more %}<p>{{ tg.more }}</p>{% endif %}
 {% endif %}

@@ -1,4 +1,5 @@
-{#- Studio › 2 Sources › one source, on the GOV.UK tree (slice IS5b2; scenario SN11 to SN22): its name and version, "Back to sources",
+{#- Studio › 2 Sources › one source, on the GOV.UK tree (slice IS5b2; scenario SN11 to SN22; hand-off 088: v9's top, the rest folded): its
+    name as the h1, over v9's list (Kind, Highest marking, Refreshed, Pipelines that read it) and "See its profile"; in the fold its version,
     Re-profile (a GET form: the page drawn again, nothing written) and Open in a pipeline (a link to the Pipelines place); its governance
     and default marking as summary lists; the refresh's forms (Refresh now for a source read through a connection, Pause with an
     optional reason, Resume), each posted with the anti-forgery token, the case, the source and the action, and each a real disabled
@@ -8,6 +9,8 @@
 {% extends "studio/frame.njk" %}
 {% from "ui/listTable.njk" import listTableFrame %}
 {% from "studio/rights.njk" import gated %}
+{% from "ui/summaryList.njk" import summaryList %}
+{% from "ui/details.njk" import details %}
 {% block place %}
 {% if pv.banner %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="source-banner-title">
 <div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="source-banner-title">{{ pw.bannerTitle }}</h2></div>
@@ -20,10 +23,15 @@
 <div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ pv.problem }}</p></div></div>
 <p class="govuk-body"><a class="govuk-link" href="{{ pv.back }}">{{ pw.back }}</a></p>
 {% else %}{% set s = pv.source %}
-<p class="govuk-body"><a class="govuk-link" href="{{ pv.back }}">{{ pw.back }}</a></p>
-<h2 class="govuk-heading-l" id="source-heading">{{ s.name }} <span class="govuk-caption-m">{{ pw.version(s.version) }}</span></h2>
+{#- Hand-off 088 (v9's "A source and its settings", `loaddata.html` R.source): the frame's h1 is the source's name (`heading`), over
+    v9's list and "See its profile". Everything else the page had is kept in one fold under it, drawn open when the page answers
+    something done in it. -#}
 {% if pv.problem %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><ul class="govuk-list govuk-error-summary__list"><li>{% if pv.problemHref %}<a href="{{ pv.problemHref }}">{{ pv.problem }}</a>{% else %}{{ pv.problem }}{% endif %}</li></ul></div></div>
 {% endif %}
+{{ summaryList({ id: "source-settings", rows: pv.settings }) }}
+<p class="govuk-body" id="source-links"><a class="govuk-link" href="{{ pv.profileHref }}">{{ leafWords.seeProfile }}</a></p>
+{% set moreHtml %}
+<p class="govuk-body" id="source-version">{{ pw.version(s.version) }}</p>
 <div class="govuk-button-group">
 <form method="get" action="/studio/sources" novalidate>
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
@@ -32,13 +40,13 @@
 </form>
 <a class="govuk-link" href="{{ pv.pipelinesHref }}">{{ pw.openInPipeline }}</a>
 </div>
-<h3 class="govuk-heading-m" id="source-governance-title">{{ pw.governance }}</h3>
+<h2 class="govuk-heading-m" id="source-governance-title">{{ pw.governance }}</h2>
 <dl class="govuk-summary-list" id="source-governance">
 {% for row in pv.governance %}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">{{ row[0] }}</dt><dd class="govuk-summary-list__value">{{ row[1] }}</dd></div>
 {% endfor %}</dl>
 <p class="govuk-body"><a class="govuk-link" href="{{ pv.editGovernance }}">{{ gw.editGovernance }}</a></p>
-<p class="govuk-body"><a class="govuk-link" href="{{ pv.settingsHref }}">{{ leafWords.seeSettings }}</a> · <a class="govuk-link" href="{{ pv.profileHref }}">{{ leafWords.seeProfile }}</a></p>
-{% if s.refresh.trigger == "watch" %}<form method="post" action="/studio/sources" novalidate>
+{#- D-229: Pause and Resume, and Read now, are left out for a person without their right; the source's own details stay. -#}
+{% if s.refresh.trigger == "watch" and not (pv.whySchedule and pv.whySchedule.noRight) %}<form method="post" action="/studio/sources" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="source" value="{{ s.id }}">
@@ -51,18 +59,18 @@
 {{ gated(pw.pause, pv.whySchedule, "pause", "action", "pause") }}
 {% endif %}</form>
 {% endif %}
-{% if s.readThroughConnection %}<form method="post" action="/studio/sources" novalidate>
+{% if s.readThroughConnection and not (pv.whyRead and pv.whyRead.noRight) %}<form method="post" action="/studio/sources" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="source" value="{{ s.id }}">
 {{ gated(pw.readNow, pv.whyRead, "read", "action", "read") }}
 </form>
 {% endif %}
-<h3 class="govuk-heading-m">{{ pw.defaultMarking }}</h3>
+<h2 class="govuk-heading-m">{{ pw.defaultMarking }}</h2>
 <p class="govuk-body">{{ pw.defaultIntro }}</p>
 <p class="govuk-body">{{ pv.defaultLine }}</p>
 <p class="govuk-body"><a class="govuk-link" href="{{ pv.editDefault }}">{{ gw.changeDefault }}</a></p>
-<h3 class="govuk-heading-m">{{ pw.profile }}</h3>
+<h2 class="govuk-heading-m">{{ pw.profile }}</h2>
 {% if pv.profile %}<p class="govuk-body">{{ pv.profileLine }}</p>
 {% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-visually-hidden">{{ pw.profile }}</caption>
@@ -73,7 +81,7 @@
 </table>{% endcall %}
 {% else %}<p class="govuk-body" role="alert">{{ pw.unreadableProfile }}</p>
 {% endif %}
-<h3 class="govuk-heading-m">{{ pw.lineage }}</h3>
+<h2 class="govuk-heading-m">{{ pw.lineage }}</h2>
 {% if pv.lineage == null %}<p class="govuk-body" role="alert">{{ pw.unreadableLineage }}</p>
 {% elif pv.lineage | length == 0 %}<p class="govuk-body">{{ pw.noLineage }}</p>
 {% else %}{% call listTableFrame() %}<table class="govuk-table">
@@ -84,5 +92,7 @@
 {% endfor %}</tbody>
 </table>{% endcall %}
 {% endif %}
+{% endset %}
+{{ details({ id: "source-more", summary: pw.more, html: moreHtml, open: pv.moreOpen }) }}
 {% endif %}
 {% endblock %}

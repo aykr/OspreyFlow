@@ -2,140 +2,198 @@
   "answers": [
     {
       "body": {
-        "alerts_by_week": [
-          {
-            "count": 1,
-            "typology": "structuring",
-            "week_start": "2026-11-09"
-          }
-        ],
         "alerts_total": 1,
         "as_of": "2026-11-23",
         "drawing": null,
         "generated_at": "2026-11-23T09:00:00Z",
+        "groups": [
+          {
+            "label": "typology",
+            "typology": "structuring"
+          }
+        ],
         "held": {
           "held": 2,
           "rejected": 1,
           "released": 5
         },
+        "hotlist_matches": 0,
         "kyc": null,
-        "monitoring": {
-          "closed_by_outcome": [],
-          "hotlist_matches": [],
-          "open_by_source": [
-            {
-              "age": "7 to 30 days",
-              "count": 1,
-              "label": "typology",
-              "typology": "structuring"
-            }
-          ],
-          "raised_by_rule": [
-            {
-              "count": 1,
-              "label": "typology",
-              "typology": "structuring",
-              "week_start": "2026-11-09"
-            }
-          ],
-          "team": [
-            {
-              "closed": 0,
-              "label": "typology",
-              "mine": 0,
-              "not_of_interest": 0,
-              "older_than_week": 1,
-              "typology": "structuring",
-              "unassigned": 1
-            }
-          ],
-          "time_to_close": [
-            {
-              "label": "under a day",
-              "value": 0
-            },
-            {
-              "label": "1 to 7 days",
-              "value": 0
-            },
-            {
-              "label": "7 to 30 days",
-              "value": 0
-            },
-            {
-              "label": "over 30 days",
-              "value": 0
-            }
-          ]
-        },
-        "open_by_age": [
-          {
-            "label": "under a day",
-            "value": 0
-          },
-          {
-            "label": "1 to 7 days",
-            "value": 0
-          },
-          {
-            "label": "7 to 30 days",
-            "value": 1
-          },
-          {
-            "label": "over 30 days",
-            "value": 0
-          }
-        ],
-        "outcomes": [
-          {
-            "claimed": 0,
-            "closed": 0,
-            "duplicate": 0,
-            "false_positive": 0,
-            "no_further_action": 0,
-            "open": 1,
-            "referred": 0,
-            "true_positive": 0,
-            "typology": "structuring"
-          }
-        ],
+        "open": 1,
         "period_weeks": 12,
         "pole": {
-          "classes": [
-            {
-              "pole_class": "person",
-              "total": 0,
-              "types": []
-            },
-            {
-              "pole_class": "object",
-              "total": 0,
-              "types": []
-            },
-            {
-              "pole_class": "location",
-              "total": 0,
-              "types": []
-            },
-            {
-              "pole_class": "event",
-              "total": 0,
-              "types": []
-            },
-            {
-              "pole_class": "organisation",
-              "total": 0,
-              "types": []
-            }
-          ],
           "counted_at": "2026-11-23T09:00:00Z",
-          "links": 0,
-          "other": []
-        }
+          "links": 0
+        },
+        "raised": 1,
+        "rule": null,
+        "tables": [
+          {
+            "id": "open",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  0,
+                  0,
+                  1,
+                  0
+                ],
+                "label": "typology",
+                "typology": "structuring"
+              }
+            ],
+            "total": 1
+          },
+          {
+            "id": "week",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  1
+                ],
+                "label": "2026-11-09",
+                "typology": ""
+              }
+            ],
+            "total": 1
+          },
+          {
+            "id": "rule",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  1
+                ],
+                "label": "typology",
+                "typology": "structuring"
+              }
+            ],
+            "total": 1
+          },
+          {
+            "id": "outcome",
+            "page": 1,
+            "page_size": 100,
+            "rows": [],
+            "total": 0
+          },
+          {
+            "id": "time",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  0
+                ],
+                "label": "under a day",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "1 to 7 days",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "7 to 30 days",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "over 30 days",
+                "typology": ""
+              }
+            ],
+            "total": 4
+          },
+          {
+            "id": "team",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  1,
+                  0,
+                  1,
+                  0,
+                  0
+                ],
+                "label": "typology",
+                "typology": "structuring"
+              }
+            ],
+            "total": 1
+          },
+          {
+            "id": "pole",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  0
+                ],
+                "label": "person",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "object",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "location",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "event",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "organisation",
+                "typology": ""
+              }
+            ],
+            "total": 5
+          },
+          {
+            "id": "pole_types",
+            "page": 1,
+            "page_size": 100,
+            "rows": [],
+            "total": 0
+          }
+        ]
       },
       "method": "GET",
       "path": "/v1/investigations/case-nothing-closed/reports",
       "query": {
+        "page_size": "100",
         "weeks": "12"
       },
       "status": 200

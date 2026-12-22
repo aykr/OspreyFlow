@@ -4,6 +4,7 @@
 // Which test fails if it is broken (rule 12):
 //  - the strip, its bars or its form missing without a script, or a word about dragging in it                -> SO1
 //  - the form not choosing the dates with no script, or the bars not marking them                            -> SO1
+//  - Play, Speed or Select what is shown offered with no script, where they cannot work                      -> SO1
 import { expect, test } from "@playwright/test";
 
 import { buildPackedAssets, viaProxy } from "../helpServer.js";
@@ -31,7 +32,14 @@ test("SO1: with scripts off the strip is whole: bars, words and the form; the fo
       await expect(strip.locator("[data-strip-shown]")).toHaveText("Shown: all dates");
       // No drag is promised with scripts off: the dock's drag hint is drawn hidden, shown by its module alone.
       await expect(strip.locator("[data-strip-note]")).toBeHidden();
-      // The dock's More with no script: a details element; Choose dates opens its panel by its address (:target).
+      // No Play with scripts off (0.7.6 item 6.2): Play, Speed and Select what is shown need the module, so none is offered, and nothing is read.
+      await expect(strip.locator("#case-map-play")).toBeHidden();
+      await expect(strip.getByRole("button", { name: "Play" })).toHaveCount(0);
+      await expect(strip.getByRole("radio")).toHaveCount(0);
+      await expect(strip.getByRole("button", { name: "Select what is shown" })).toHaveCount(0);
+      // D-296 as corrected at 07:14 (v9's map, screen 10): open as the page arrives, with no script too. Then More, a details element;
+      // Choose dates opens its panel by its address (:target).
+      await expect(page.locator("#case-map-strip-fold")).toHaveAttribute("open", "");
       await strip.locator("#case-map-strip-more > summary").click();
       await strip.getByRole("link", { name: "Choose dates" }).click();
       await strip.locator("#case-map-strip-from").fill("2026-03-10");

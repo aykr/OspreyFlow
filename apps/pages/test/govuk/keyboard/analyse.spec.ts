@@ -1,7 +1,7 @@
 // FC2 (R96, R97; `CLAUDE.md` rule 13): the Analyse panel on the case's graph, by keyboard alone. How are these connected? from From
-// and To: each end a radio chosen by Space, Up to left at 6, Find the connection by Enter, the steps said; the panel's tabs, each a link
-// opened by Enter, Query on to the query builder. No `page.mouse`, no `.click()`. `scripts-off/analyse.spec.ts` is the same walk with
-// no script.
+// and To: each end a drop-down (082: v9's) chosen by the keyboard (focus it, type the item's name), Up to left at 6, Find the connection by Enter, the steps said; the panel's tabs (028: with
+// scripts a tab list, one tab stop, the arrow keys, Home and End), Query on to the query builder. No `page.mouse`, no `.click()`.
+// `scripts-off/analyse.spec.ts` is the same walk with no script, where the tabs stay links.
 import { expect, test } from "@playwright/test";
 
 import { assertAllCovered, registerCovered } from "../../../../provedActions.js";
@@ -37,10 +37,18 @@ test.describe("the Analyse panel by keyboard", () => {
       async (server) => {
         await openLive(page, server.base, `${LIVE_PATH}&analyse=connected`);
         const panel = page.locator("#analyse");
-        await panel.getByRole("group", { name: "From" }).getByRole("radio", { name: "Vance, Ryan" }).focus();
-        await page.keyboard.press("Space");
-        await panel.getByRole("group", { name: "To" }).getByRole("radio", { name: "07700 900418" }).focus();
-        await page.keyboard.press("Space");
+        // 082: From and To are drop-downs, each named by its label, in the order From, To, Up to, Find the connection
+        await panel.getByRole("combobox", { name: "From", exact: true }).focus();
+        await page.keyboard.type("Vance, Ryan");
+        await expect(panel.getByRole("combobox", { name: "From", exact: true })).toHaveValue("n-ryan");
+        await page.keyboard.press("Tab");
+        await expect(panel.getByRole("combobox", { name: "To", exact: true })).toBeFocused();
+        await page.keyboard.type("07700");
+        await expect(panel.getByRole("combobox", { name: "To", exact: true })).toHaveValue("n-phone");
+        await page.keyboard.press("Tab");
+        await expect(panel.getByRole("combobox", { name: "Up to", exact: true })).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(panel.getByRole("button", { name: "Find the connection" })).toBeFocused();
         await panel.getByRole("button", { name: "Find the connection" }).focus();
         await page.keyboard.press("Enter");
         await expect(page.locator("#analyse [data-analyse-said]")).toHaveText("2 steps, shown on the graph:");
@@ -55,17 +63,21 @@ test.describe("the Analyse panel by keyboard", () => {
     );
   });
 
-  test("AK2: the panel's tabs by Enter: Metrics names the most connected, Query opens the query builder", async ({ page }) => {
+  test("AK2: the panel's tab list by the arrow keys: Metrics names the most connected, Query opens the query builder", async ({ page }) => {
     await withLive(
       assets,
       async (server) => {
         await openLive(page, server.base, `${LIVE_PATH}&analyse=connected`);
-        await page.locator("#analyse").getByRole("link", { name: "Metrics" }).focus();
-        await page.keyboard.press("Enter");
+        const panel = page.locator("#analyse");
+        await panel.getByRole("tab", { name: "How are these connected?" }).focus();
+        await page.keyboard.press("End");
+        await expect(panel.getByRole("tab", { name: "Metrics" })).toBeFocused();
+        await expect(panel.getByRole("tab", { name: "Metrics" })).toHaveAttribute("aria-selected", "true");
         await expect(page.locator("#analyse [data-analyse-most] li").first()).toHaveText("Seized handset (2 links)");
-        await page.locator("#analyse").getByRole("link", { name: "Query" }).focus();
-        await page.keyboard.press("Enter");
-        await page.locator("#analyse").getByRole("link", { name: "Build a query" }).focus();
+        await expect(page.locator("#analyse [data-analyse-body='connected']")).toBeHidden();
+        await page.keyboard.press("ArrowLeft");
+        await expect(panel.getByRole("tab", { name: "Query" })).toHaveAttribute("aria-selected", "true");
+        await panel.getByRole("link", { name: "Build a query" }).focus();
         await page.keyboard.press("Enter");
         await expect(page).toHaveURL(/\/cases\/patterns\?case=/);
         registerCovered("ANALYSE_ACTIONS", "open-the-analyse-tabs-by-keyboard");
@@ -77,7 +89,7 @@ test.describe("the Analyse panel by keyboard", () => {
   // 0.7.5 P5 (the owner's 7c; rule 13): Metrics and Query are this panel's tabs, and the one Arrange control is the column's. Reached by
   // Tab alone (AK2 above focuses its link), each tab activated by Enter: Metrics shows its most connected, with the ranking in the same
   // panel; Query opens the query builder.
-  test("AK10: Tab reaches the panel's Metrics tab and Query tab, Enter on each opens it; the panel is the only home of both (no Metrics or Query builder panel)", async ({ page }) => {
+  test("AK10: Tab reaches the panel's tab list at its one stop, the arrows open Metrics and Query in place; the panel is the only home of both (no Metrics or Query builder panel)", async ({ page }) => {
     await withLive(
       assets,
       async (server) => {
@@ -85,15 +97,66 @@ test.describe("the Analyse panel by keyboard", () => {
         await expect(page.locator('[data-panel-slot="metrics"], [data-panel-slot="query-builder"]')).toHaveCount(0);
         // The ranking's figures are in this panel, not in a panel of their own.
         await expect(page.locator("#analyse #live-metrics")).toHaveCount(1);
-        await tabTo(page, page.locator("#analyse").getByRole("link", { name: "Metrics" }));
-        await page.keyboard.press("Enter");
-        await expect(page).toHaveURL(/[?&]analyse=metrics(&|$|#)/);
+        // 028: one tab stop, the chosen tab; the others are reached by the arrows, never by Tab.
+        await tabTo(page, page.locator("#analyse").getByRole("tab", { name: "How are these connected?" }));
+        await page.keyboard.press("ArrowLeft");
+        await expect(page.locator("#analyse").getByRole("tab", { name: "Metrics" })).toBeFocused();
         await expect(page.locator("#analyse [data-analyse-most] li").first()).toHaveText("Seized handset (2 links)");
-        await tabTo(page, page.locator("#analyse").getByRole("link", { name: "Query" }));
-        await page.keyboard.press("Enter");
-        await expect(page).toHaveURL(/[?&]analyse=query(&|$|#)/);
+        await page.keyboard.press("ArrowLeft");
+        await expect(page.locator("#analyse").getByRole("tab", { name: "Query" })).toBeFocused();
         await expect(page.locator("#analyse").getByRole("link", { name: "Build a query" })).toBeVisible();
         registerCovered("ANALYSE_ACTIONS", "open-the-analyse-tabs-by-keyboard");
+      },
+      { analyse: ANALYSE_WORLD, snapshots: [ANALYSE_SNAPSHOT] },
+    );
+  });
+
+  // 028 (v9's hint, "Or Shift-click 2 to 25 items on the graph"): two chosen on the canvas by keyboard fill From and To in the panel, and
+  // Find the connection by Enter answers beside the graph, lit, with no page load.
+  test("AK11: two chosen on the graph by keyboard fill From and To; Find the connection by Enter answers in place and lights the route", async ({ page }) => {
+    await withLive(
+      assets,
+      async (server) => {
+        await openLive(page, server.base, `${LIVE_PATH}&analyse=metrics`);
+        const canvas = page.getByRole("application", { name: "The case's live graph" });
+        await canvas.focus();
+        await page.keyboard.press("Control+Shift+ArrowRight");
+        await page.keyboard.press("Space");
+        await expect(canvas).toHaveAttribute("data-selected", "2");
+        const panel = page.locator("#analyse");
+        await expect(panel.getByRole("tab", { name: "How are these connected?" })).toHaveAttribute("aria-selected", "true");
+        await expect(panel.locator("[data-analyse-chosen]")).toHaveText("From and To filled in from the 2 items chosen on the graph.");
+        const from = await panel.locator("select[name='source']").inputValue();
+        const to = await panel.locator("select[name='target']").inputValue();
+        expect(from).toBeTruthy();
+        expect(to).toBeTruthy();
+        expect(from).not.toBe(to);
+        const url = page.url();
+        await panel.getByRole("button", { name: "Find the connection" }).focus();
+        await page.keyboard.press("Enter");
+        await expect(panel.locator("[data-analyse-result] [data-analyse-said], [data-analyse-result] [data-analyse-problem]")).toHaveCount(1);
+        expect(page.url()).toBe(url);
+        registerCovered("ANALYSE_ACTIONS", "find-how-two-items-are-connected-by-keyboard");
+      },
+      { analyse: ANALYSE_WORLD, snapshots: [ANALYSE_SNAPSHOT] },
+    );
+  });
+
+  // 028 slice b: the query builder's run brought to Query by its Show on the graph (`match=`): the matches listed and lit on the graph with
+  // the link among them; Metrics' Links between groups reached by the tab list's arrows.
+  test("AK12: the query builder's matches on Query are listed and lit on the graph; Links between groups on Metrics by the arrows", async ({ page }) => {
+    await withLive(
+      assets,
+      async (server) => {
+        await openLive(page, server.base, `${LIVE_PATH}&analyse=query&match=n-ryan&match=n-handset&match=n-kestrel`);
+        const panel = page.locator("#analyse");
+        await expect(panel.locator("[data-analyse-matches] li")).toHaveText(["Vance, Ryan", "Seized handset"]);
+        const canvas = page.getByRole("application", { name: "The case's live graph" });
+        await expect(canvas).toHaveAttribute("data-path-lit", "2");
+        await panel.getByRole("tab", { name: "Query" }).focus();
+        await page.keyboard.press("ArrowRight");
+        await expect(panel.getByRole("tab", { name: "Metrics" })).toHaveAttribute("aria-selected", "true");
+        await expect(panel.locator("[data-analyse-between] li")).toHaveText(["Seized handset", "Vance, Ryan"]);
       },
       { analyse: ANALYSE_WORLD, snapshots: [ANALYSE_SNAPSHOT] },
     );

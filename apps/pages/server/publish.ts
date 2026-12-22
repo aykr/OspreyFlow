@@ -60,7 +60,7 @@ import {
   ownedExternallyRefusal,
 } from "./views/scheduleWords.js";
 import type { ScheduleForm, ScheduleKind } from "./views/scheduleWords.js";
-import { refusalWords, whyNot } from "./views/studioWords.js";
+import { refusalWords, whyNot, type Why } from "./views/studioWords.js";
 
 declare module "express-session" {
   interface SessionData {
@@ -92,7 +92,7 @@ interface ScheduleView {
   days: { value: string; label: string }[];
   zones: string[];
   preview: { words: string; runs: string[] } | null;
-  why: { schedule: string | null; update: string | null };
+  why: { schedule: Why; update: Why };
   watchHint: string;
   watchDisabled: boolean;
   paused: string | null;
@@ -111,9 +111,11 @@ interface PageView {
   /** sol2 006: the one Pipeline choice of a chosen pipeline's page: the dataset's pipelines, the open one selected. */
   choices: { id: string; name: string; selected: boolean }[];
   pipelineId: string | null;
+  /** v9's intro, with the dataset's own limit on a run's changes in it (p62). */
+  intro: string;
   draft: Draft | null;
   status: string;
-  why: { deploy: string | null; deployRun: string | null; run: string | null; testLoad: string | null; reopen: string | null };
+  why: { deploy: Why; deployRun: Why; run: Why; testLoad: Why; reopen: Why };
   schedule: ScheduleView | null;
   back: string;
   /** The draft's Test (slice IS5g1). */
@@ -148,6 +150,7 @@ function bare(frame: Frame, kind: PageView["kind"], problem: string | null = nul
     pipelines: [],
     choices: [],
     pipelineId: null,
+    intro: "",
     draft: null,
     status: "",
     why: { deploy: null, deployRun: null, run: null, testLoad: null, reopen: null },
@@ -254,6 +257,9 @@ async function showPipeline(
     render(req, res, frame, bare(frame, "unreadable", DEPLOY_WORDS.unreadableDraft), 502);
     return;
   }
+  // The dataset's own limit on a run's changes, for v9's intro (item 8.13); a read that fails or is refused claims no limit.
+  const limits = await ask(frame.conduit, { path: v1("datasets", frame.datasetId, "load-rules") });
+  const limit = limits?.status === 200 ? (limits.json as { change_limit?: unknown }).change_limit : undefined;
   const held = req.session.deploySaid;
   if (held !== undefined) delete req.session.deploySaid;
   const banner = over.banner ?? (held !== undefined && held.datasetId === frame.datasetId && held.pipeline === pipeline ? held.lines : null);
@@ -264,6 +270,7 @@ async function showPipeline(
     {
       ...bare(frame, "pipeline", over.problem ?? null),
       choices: choicesOf(frame, pipeline),
+      intro: DEPLOY_WORDS.runIntro(typeof limit === "number" ? limit : null),
       banner,
       pipelineId: pipeline,
       test: `/studio/verify?${new URLSearchParams({ dataset: frame.datasetId, pipeline }).toString()}`,

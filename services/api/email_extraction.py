@@ -30,6 +30,7 @@ from pydantic import BaseModel
 from services.extract.profile import ExtractionProfile
 
 from conduit_common.identity import new_edge_id
+from ontology.handling import HandlingScheme
 from ports.analytics import AnalyticsPort
 from ports.graph import GraphPort
 from ports.model import ModelPort
@@ -408,15 +409,17 @@ class EmailExtractionService:
         event_id: str,
         candidate_id: str,
         principal: Principal,
+        *,
+        scheme: HandlingScheme,
     ) -> None:
         """Rejects one of an email's findings (owner, 6 October 2026): it is marked rejected and
         nothing is written. Only through the email it was found in, by someone who can see the
         link."""
         await self._event_on_link(investigation_id, edge_id, event_id, principal)
-        record = await self._candidates.get_authorized(candidate_id, principal)
+        record = await self._candidates.get_authorized(candidate_id, principal, scheme=scheme)
         if record.document_id != email_document_id(event_id):
             raise EmailNotFoundError("candidate")
-        await reject_candidate(self._candidates, candidate_id, principal)
+        await reject_candidate(self._candidates, candidate_id, principal, scheme=scheme)
 
     async def accept(
         self,
@@ -425,10 +428,12 @@ class EmailExtractionService:
         event_id: str,
         candidate_id: str,
         principal: Principal,
+        *,
+        scheme: HandlingScheme,
     ) -> EmailAcceptResult:
         await self._event_on_link(investigation_id, edge_id, event_id, principal)
         document_id = email_document_id(event_id)
-        record = await self._candidates.get_authorized(candidate_id, principal)
+        record = await self._candidates.get_authorized(candidate_id, principal, scheme=scheme)
         if record.document_id != document_id:
             raise EmailNotFoundError("candidate")
 
@@ -441,7 +446,9 @@ class EmailExtractionService:
         )
         # L3.2 item 3: a case not yet converted writes nothing; refused before the node.
         await refuse_writing_in_an_unconverted_case()
-        node_id = await accept_candidate(self._candidates, self._graph, candidate_id, principal)
+        node_id = await accept_candidate(
+            self._candidates, self._graph, candidate_id, principal, scheme=scheme
+        )
         now = datetime.now(UTC)
         mention = EdgeWrite(
             id=new_edge_id(),

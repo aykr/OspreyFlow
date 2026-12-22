@@ -78,12 +78,13 @@ def applies(config: OspreyConfig) -> bool:
 
 
 def names(config: OspreyConfig) -> tuple[str, ...]:
-    """The names the leaf carries: the deployment's site, its identity name and its dashboards'
-    name, as `harness.site.sites` makes them (lower case, no port)."""
+    """The names the leaf carries: the deployment's site and its identity name, as
+    `harness.site.sites` makes them (lower case, no port). The dashboards' `bi.` went with
+    Superset in 0.7.6 (ADR-156)."""
     from harness.site import sites
 
     found = sites(config)
-    return (found.host, found.identity_host, found.dashboards_host)
+    return (found.host, found.identity_host)
 
 
 def permitted_subtree(host: str) -> str:

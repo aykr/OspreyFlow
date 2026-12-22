@@ -41,9 +41,10 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 from services.ingest.ceiling import refuse_writes_above_the_ceiling
+from services.ingest.seed_marking import relabel_all, seed_marking
 
 from ports.graph import BulkGraphLoader, GraphPort, LinkCloned
 from schemas.domain import (
@@ -455,6 +456,10 @@ def outside_any_case(principal: Principal) -> Principal:
     return principal.model_copy(update={"datasets": []})
 
 
+#: A node or a link write (the stamping graph's two kinds).
+Written = TypeVar("Written", NodeWrite, EdgeWrite)
+
+
 def _stamp_nodes(nodes: Sequence[NodeWrite], into: str | None) -> list[NodeWrite]:
     if into is None:
         return list(nodes)
@@ -547,6 +552,12 @@ class DatasetStampingGraph:
         if missing := wanted - held:
             raise UnknownDatasetError(sorted(missing))
 
+    def _at_the_seed_marking(self, writes: list[Written]) -> list[Written]:
+        """D-219 question 2 (a): a seed's writes (it names its dataset) in a single-marking
+        deployment, at the one marking (`seed_marking`: the seed's switch and the `off` mode
+        together). A request's write names no dataset and is as given."""
+        return relabel_all(writes, seed_marking() if self._dataset is not None else None)
+
     def _into(self) -> str | None:
         if self._dataset is not None:
             return self._dataset
@@ -596,7 +607,7 @@ class DatasetStampingGraph:
                 raise CompositeReadOnlyError(in_a_case=False)
 
     async def upsert_nodes(self, nodes: Sequence[NodeWrite], tx: Any) -> list[NodeId]:
-        stamped = _stamp_nodes(nodes, self._into())
+        stamped = self._at_the_seed_marking(_stamp_nodes(nodes, self._into()))
         await self._refuse_into_a_composite(_named(stamped))
         await self._checked(stamped)
         refuse_writes_above_the_ceiling(stamped)  # ADR-148 decision 10, the backstop
@@ -606,7 +617,7 @@ class DatasetStampingGraph:
 
     async def insert_nodes(self, nodes: Sequence[NodeWrite], tx: Any) -> list[NodeId]:
         """`upsert_nodes`'s stamping and refusals, then the adapter's create-only write."""
-        stamped = _stamp_nodes(nodes, self._into())
+        stamped = self._at_the_seed_marking(_stamp_nodes(nodes, self._into()))
         await self._refuse_into_a_composite(_named(stamped))
         await self._checked(stamped)
         refuse_writes_above_the_ceiling(stamped)  # ADR-148 decision 10, the backstop
@@ -615,7 +626,7 @@ class DatasetStampingGraph:
         return ids
 
     async def upsert_edges(self, edges: Sequence[EdgeWrite], tx: Any) -> list[str]:
-        stamped = _stamp_edges(edges, self._into())
+        stamped = self._at_the_seed_marking(_stamp_edges(edges, self._into()))
         await self._refuse_into_a_composite(_named(stamped))
         await self._checked(stamped)
         refuse_writes_above_the_ceiling(stamped)  # ADR-148 decision 10, the backstop
@@ -808,7 +819,7 @@ class BulkDatasetStampingGraph(DatasetStampingGraph):
 
     async def bulk_load_edges(self, edges: Sequence[EdgeWrite], **kwargs: Any) -> Any:
         inner: Any = self.inner
-        stamped = _stamp_edges(edges, self._into())
+        stamped = self._at_the_seed_marking(_stamp_edges(edges, self._into()))
         await self._refuse_into_a_composite(_named(stamped))
         await self._checked(stamped)
         refuse_writes_above_the_ceiling(stamped)  # ADR-148 decision 10, the backstop

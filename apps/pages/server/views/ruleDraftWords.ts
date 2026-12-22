@@ -57,7 +57,7 @@ export const DRAFT_WORDS = {
   team: "… for",
   caseTeam: "This case's team",
   teamReach: (count: number, team: string): string =>
-    `Its alerts will appear in Alerts, seen by the ${count} member${count === 1 ? "" : "s"} of ${team} and the home case's Authors.`,
+    `Its alerts will appear in Alerts, seen by the ${count} member${count === 1 ? "" : "s"} of ${team} and the Authors of the dataset's case.`,
   runs: "It runs",
   onHit: "Before each load commits, a hit",
   scope: "Whose rule",

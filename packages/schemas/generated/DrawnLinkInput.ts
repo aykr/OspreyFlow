@@ -1,6 +1,6 @@
 // AUTO-GENERATED — do not edit by hand.
 // Source: packages/schemas/domain.py, analytics.py, ingest.py, profile.py, model.py and compute.py, via generate_ts.py
-export type Label = string;
+export type Label = string | null;
 export type Marking = string;
 export type GradingSchemeName = string;
 export type GradeSource = string;
@@ -20,9 +20,9 @@ export type Directed = boolean;
  * `new_type`, its type is that new kind of link (FC8 part 2).
  */
 export interface DrawnLinkInput {
-  label: Label;
+  label?: Label;
   marking: Marking;
-  grading: Grading;
+  grading?: Grading | null;
   source_note?: SourceNote;
   source_document?: DocumentId | null;
   type: Type;

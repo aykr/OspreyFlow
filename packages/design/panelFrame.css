@@ -95,10 +95,10 @@
 .panel-frames__timeline-body { box-sizing: border-box; height: var(--panel-frame-timeline-height, 130px); padding: 0 var(--sp-8); }
 .panel-frames__timeline[data-panel-open="false"] > .panel-frames__timeline-body { display: none; }
 
-/* Below 1200px the column lies over the canvas, with a shadow and no hairline (DESIGN.md §6), and has no sash. On a page
+/* Below 1024px (079 step 4: it was 1200; v9 keeps the panel docked and open at 1024) the column lies over the canvas, with a shadow and no hairline (DESIGN.md §6), and has no sash. On a page
    with Details it starts under the Details row, so it never covers the button that closes it, which may have focus
    (WCAG 2.4.11). Closed, that page shows no strip, since Details brings it back; a page without keeps the strip. */
-@media (max-width: 1199.98px) {
+@media (max-width: 1023.98px) {
   .panel-frames__side[data-panel-mode="normal"] {
     position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; padding-left: 0;
     border-left: 0; box-shadow: var(--overlay-shadow);

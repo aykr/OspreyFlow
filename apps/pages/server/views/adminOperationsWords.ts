@@ -185,7 +185,22 @@ export interface RollupView {
   quotaRows: { scope: string; key: string; share: number; forWhat: string; runs: string }[];
 }
 
-export function rollupView(body: unknown): RollupView | undefined {
+/** The unit keys a rollup names (its rows', its unit quotas' and the units it read), for one read of their display names (D-208). */
+export function rollupUnitsOf(body: unknown): string[] {
+  if (!isObject(body)) return [];
+  const rows = Array.isArray(body["rows"]) ? (body["rows"] as unknown[]) : [];
+  const quotas = Array.isArray(body["quotas"]) ? (body["quotas"] as unknown[]) : [];
+  const units = Array.isArray(body["units"]) ? (body["units"] as unknown[]) : [];
+  return [
+    ...rows.map((r) => (isObject(r) ? r["unit"] : undefined)),
+    ...quotas.map((q) => (isObject(q) && q["scope"] === "unit" ? q["key"] : undefined)),
+    ...units,
+  ].filter(isString);
+}
+
+/** `shown`: what the page shows for a unit key (D-208, `unitNames.ts`); the key itself unless given. A unit quota's `key` stays the
+ * key: it is what the quota's form sends. */
+export function rollupView(body: unknown, shown: (unit: string) => string = (unit) => unit): RollupView | undefined {
   if (!isObject(body) || !Array.isArray(body["rows"]) || !isObject(body["scheduler"])) return undefined;
   const rows: string[][] = [];
   for (const r of body["rows"]) {
@@ -196,7 +211,7 @@ export function rollupView(body: unknown): RollupView | undefined {
     rows.push([
       formatDay(r["day"]),
       r["pipeline_label"],
-      r["unit"],
+      shown(r["unit"]),
       TRIGGER_WORDS[r["trigger"]] ?? r["trigger"],
       formatNumber(r["runs"] as number),
       `${formatNumber(r["succeeded"] as number)}, ${formatNumber(r["refused"] as number)}, ${formatNumber(r["failed"] as number)}`,
@@ -245,11 +260,11 @@ export function rollupView(body: unknown): RollupView | undefined {
       scope: q["scope"],
       key: q["key"],
       share,
-      forWhat: ADMIN_OPERATIONS_WORDS.quotaFor(q["scope"], q["key"]),
+      forWhat: ADMIN_OPERATIONS_WORDS.quotaFor(q["scope"], q["scope"] === "unit" ? shown(q["key"]) : q["key"]),
       runs: isNumber(q["runs_per_day"]) ? String(q["runs_per_day"]) : "",
     });
     quotas.push([
-      ADMIN_OPERATIONS_WORDS.quotaFor(q["scope"], q["key"]),
+      ADMIN_OPERATIONS_WORDS.quotaFor(q["scope"], q["scope"] === "unit" ? shown(q["key"]) : q["key"]),
       isNumber(q["runs_per_day"]) ? formatNumber(q["runs_per_day"]) : ADMIN_OPERATIONS_WORDS.noLimit,
       `${Math.round(share * 100)}%`,
     ]);
@@ -257,7 +272,7 @@ export function rollupView(body: unknown): RollupView | undefined {
   const units = body["units"] ?? [];
   if (!Array.isArray(units) || !units.every(isString)) return undefined;
   return {
-    units: ADMIN_OPERATIONS_WORDS.unitsRead(units),
+    units: ADMIN_OPERATIONS_WORDS.unitsRead((units as string[]).map(shown)),
     rows,
     health: { sentence: ADMIN_OPERATIONS_WORDS.healthSentence(s["running_now"] as number, s["skipped"] as number, s["missed"] as number), refused, paused },
     external,
@@ -268,7 +283,7 @@ export function rollupView(body: unknown): RollupView | undefined {
 }
 
 /** A run is the shape `runInWords` reads: its outcome is one of the ledger's. */
-const OUTCOMES = new Set(["running", "succeeded", "failed", "refused", "blocked", "skipped", "missed"]);
+const OUTCOMES = new Set(["running", "succeeded", "failed", "refused", "blocked", "skipped", "missed", "waiting"]);
 const isRun = (r: unknown): r is ScheduleRunView =>
   isObject(r) && isString(r["run_id"]) && isString(r["started_at"]) && isString(r["trigger"]) && OUTCOMES.has(r["outcome"] as string) && optionalString(r["slot"]);
 

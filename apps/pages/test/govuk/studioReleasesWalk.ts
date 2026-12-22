@@ -22,6 +22,14 @@ export async function openReleases(page: Page, base: string): Promise<void> {
 }
 
 /** Presses a control with the keyboard: focused, then Enter (or Space). A disabled control takes neither, so it is waited for. */
+/** 090 (D-320): Import is folded after Export on Publish and export; a reader opens it from its summary by Enter (a native details). */
+export async function openImport(page: Page): Promise<void> {
+  const summary = page.locator("details.studio-release-import > summary");
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("details.studio-release-import")).toHaveAttribute("open", "");
+}
+
 export async function press(target: Locator, key = "Enter"): Promise<void> {
   await expect(target).toBeEnabled();
   await target.focus();

@@ -3,7 +3,7 @@
 // script. `../keyboard/help.spec.ts` is the same walk with scripts on.
 import { expect, test } from "@playwright/test";
 
-import { HELP_TAB_ORDER, buildScratchAssets, openHelp, startGovuk, tabOrder, viaProxy } from "../helpServer.js";
+import { HELP_TAB_ORDER, buildScratchAssets, openHelp, openHelpRoles, startGovuk, tabOrder, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { focusThenEnter } from "../focusThenEnter.js";
 
@@ -33,7 +33,8 @@ test.describe("the Help page with scripts switched off", () => {
   test("HO2: the skip link, a section's link and the way back work by Enter with no script", async ({ page }) => {
     const s = await startGovuk(assets);
     try {
-      await openHelp(page, s.base);
+      // 068 (the owner's D-272): the sections' links are on the reference's own page.
+      await openHelpRoles(page, s.base);
       await page.keyboard.press("Tab");
       await expect(page.getByRole("link", { name: "Skip to main content" })).toBeFocused();
       await page.keyboard.press("Enter");
@@ -41,7 +42,7 @@ test.describe("the Help page with scripts switched off", () => {
       await focusThenEnter(page, page.getByRole("link", { name: "Teams, leads and Authors" }));
       await expect(page).toHaveURL(/#help-teams$/);
       await focusThenEnter(page, page.getByRole("link", { name: "Back to Home" }));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
     } finally {
       await s.stop();
     }

@@ -166,9 +166,11 @@ class StagedEntity:
     properties: dict[str, Any]
     #: ADR-094: `{"kind": ..., "value": ...}` (the text, or the file's path) when it holds content.
     content: dict[str, str] | None = None
-    #: ADR-127 decision 3: this row's `handling` override with its columns read, when the element
-    #: binds a part of its marking to one.
+    #: ADR-127 decision 3: this row's `handling` override, when the element binds a part of its
+    #: marking to a column. D-213: its literal parts alone; a bound cell is no longer read into it.
     handling: dict[str, Any] | None = None
+    #: D-213 (hand-off 049): what the row stated in those columns, recorded on its provenance.
+    stated: str | None = None
 
 
 @dataclass(frozen=True)
@@ -274,6 +276,7 @@ def read_staged_rows(path: str, *, storage: ObjectStorageConfig) -> list[StagedR
                 properties=e["properties"],
                 content=e.get("content"),
                 handling=e.get("handling"),
+                stated=e.get("stated"),
             )
             for e in json.loads(record["entities_json"])
         ]

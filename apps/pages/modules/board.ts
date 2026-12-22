@@ -78,6 +78,8 @@ function start(): void {
       panel.querySelector("h2")?.after(chosenLine);
     }
     chosenLine.textContent = `${MOVE_WORDS.chosen} ${names[i] ?? ""}, ${typeTexts[i]?.textContent ?? ""}`;
+    const line = document.getElementById("board-choose");
+    if (line) line.hidden = true;
   };
 
   // B5: the add panel beside the board.
@@ -376,6 +378,9 @@ function start(): void {
   // What the module adds, said now that it runs.
   const hint = document.getElementById("board-hint");
   if (hint) hint.hidden = false;
+  // D-322: v9's *Your sketch* line, true only once the module runs (choosing, double-clicking), until an item is chosen.
+  const chooseLine = document.getElementById("board-choose");
+  if (chooseLine) chooseLine.hidden = false;
 }
 
 start();

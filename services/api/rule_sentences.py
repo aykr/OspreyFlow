@@ -38,7 +38,7 @@ from typing import Any, Literal
 
 from ontology.handling import HandlingScheme
 from ports.analytics import AnalyticsPort
-from ports.graph import GraphPort
+from ports.graph import GraphPort, RarityTooLarge
 from schemas.analytics import (
     FREQUENCY_NODES_MAX,
     EventFilter,
@@ -51,7 +51,6 @@ from schemas.domain import (
     EdgeTypeDef,
     EdgeWrite,
     EntityTypeDef,
-    ExpandRequest,
     Interval,
     Node,
     NodeWrite,
@@ -71,13 +70,15 @@ from schemas.sentences import (
     EqualsCondition,
     LinkedRelationship,
     PreviewExample,
+    RarityReaches,
     RulePreview,
     RuleSentence,
     SentenceCondition,
     SentenceRefusal,
     SentenceRuleParams,
+    StrengthReaches,
 )
-from schemas.strength import ActiveInfluencer, RarityMeasure, StrengthComposition
+from schemas.strength import ActiveInfluencer, LinkStrength, RarityMeasure, StrengthComposition
 
 from .alert_queue import node_name
 from .working_set.models import MAX_NODES, LimitExceeded, LimitExceededError
@@ -89,6 +90,8 @@ OTHER_VAR = "other"
 _PATTERN_WHERE_MAX = 3
 #: R254: the subjects one `GraphPort.reaching` read is asked about. The reads are sent one after
 #: another, so a cancelled judgement (its client gone, or its time limit passed) stops within one.
+#: ADR-133 Amendment 13: the same chunks for `links_of`, `connection_strengths` and
+#: `shared_attribute_rarity` ("at a place in an area" and the strength conditions).
 REACH_CHUNK = 500
 
 _TEXT = frozenset({PropertyType.STRING, PropertyType.ENUM})
@@ -701,15 +704,54 @@ async def _reached(
     return found
 
 
+def _chunks(subjects: Sequence[Node]) -> list[list[str]]:
+    """The subjects' ids, without repeats, in order, in chunks of `REACH_CHUNK`."""
+    ids = sorted({n.id for n in subjects})
+    return [ids[start : start + REACH_CHUNK] for start in range(0, len(ids), REACH_CHUNK)]
+
+
+async def _located(
+    subjects: Sequence[Node], sentence: RuleSentence, author: Principal, ctx: SentenceContext
+) -> dict[str, str]:
+    """ADR-133 Amendment 13: for an "at a place in an area" sentence, the words for each subject
+    linked by its link type to a `Location` whose place is inside the area, as the author may see
+    them (`GraphPort.links_of`, the access step at the subject, the link and the place); empty for
+    any other. One `links_of` and one geometry read a chunk of `REACH_CHUNK`, one chunk after
+    another. Of two places inside the area, the one with the smaller id is named (`links_of`'s
+    order). It was one `expand` per subject."""
+    relationship = sentence.relationship
+    if relationship is None or relationship.kind != "at_location" or not subjects:
+        return {}
+    said: dict[str, str] = {}
+    for chunk in _chunks(subjects):
+        linked = await ctx.graph.links_of(chunk, author, edge_types=[relationship.link_type])
+        locations = {
+            subject: list({n.id: n for _, n in pairs if n.type == "Location"}.values())
+            for subject, pairs in linked.items()
+        }
+        refs = [str(n.properties["geometry_ref"]) for found in locations.values() for n in found
+                if n.properties.get("geometry_ref")]  # fmt: skip
+        places = await _places(refs, author, ctx)
+        for subject, found in locations.items():
+            for location in found:
+                point = places.get(str(location.properties.get("geometry_ref")))
+                if point is not None and _inside(relationship.area, *point):
+                    said[subject] = f"at {node_name(location)}, within {relationship.area.name}"
+                    break
+    return said
+
+
 async def _meets_relationship(
     node: Node,
     sentence: RuleSentence,
     author: Principal,
     ctx: SentenceContext,
     nearest: dict[str, Node] | None = None,
+    located: dict[str, str] | None = None,
 ) -> str | None:
     """`None` when the subject fails the relationship; else the words it adds (may be empty).
-    `nearest` is `_reached`'s answer for the subjects being judged (needed for "within N steps")."""
+    `nearest` is `_reached`'s answer and `located` `_located`'s, for the subjects being judged
+    (needed for "within N steps" and "at a place in an area")."""
     relationship = sentence.relationship
     if relationship is None or relationship.kind == "linked":
         return ""  # a link is the drawn pattern's, matched pinned to the subject as the author
@@ -717,19 +759,7 @@ async def _meets_relationship(
         near = (nearest or {}).get(node.id)
         return f"within {relationship.steps} step(s) of {node_name(near)}" if near else None
     if relationship.kind == "at_location":
-        reached = await ctx.graph.expand(
-            ExpandRequest(node_ids=[node.id], depth=1, edge_types=[relationship.link_type]),
-            author,
-        )
-        locations = [n for n in reached.nodes if n.type == "Location" and n.id != node.id]
-        refs = [str(n.properties["geometry_ref"]) for n in locations
-                if n.properties.get("geometry_ref")]  # fmt: skip
-        places = await _places(refs, author, ctx)
-        for location in locations:
-            point = places.get(str(location.properties.get("geometry_ref")))
-            if point is not None and _inside(relationship.area, *point):
-                return f"at {node_name(location)}, within {relationship.area.name}"
-        return None
+        return (located or {}).get(node.id)
     if relationship.kind == "on_hotlist":
         hotlisted = ctx.hotlisted or frozenset()
         values = _identifiers(node, ctx.ontology)
@@ -751,66 +781,109 @@ async def _meets_relationship(
     return f"a {hits[0].score:.2f} match to an entry on a screening list"
 
 
-async def _meets_strength(
-    node: Node, sentence: RuleSentence, author: Principal, ctx: SentenceContext
-) -> str | None:
-    """ADR-139 decision 8: `None` when the subject's strength (or rarity) does not reach the
-    sentence's figure, as the author may see it; else the words it adds. Both are worked out in
-    the graph adapter under the author's access, so evidence the author could not read never
-    raises an alert."""
-    strength = sentence.strength
-    if strength is None:
-        return ""
-    if strength.kind == "connection_strength":
-        reached = await ctx.graph.expand(
-            ExpandRequest(
-                node_ids=[node.id], depth=1,
-                edge_types=[strength.link_type] if strength.link_type else [],
-            ),
-            author,
-        )  # fmt: skip
-        others = {n.id: n for n in reached.nodes}
-        ends: dict[str, str] = {}
-        for edge in reached.edges:
-            if node.id not in (edge.source, edge.target):
-                continue
-            other_id = edge.target if edge.source == node.id else edge.source
-            other = others.get(other_id)
-            if other is None or (strength.other_type and other.type != strength.other_type):
-                continue
-            ends[edge.id] = other_id
+async def _connection_strengths(
+    subjects: Sequence[Node], strength: StrengthReaches, author: Principal, ctx: SentenceContext
+) -> dict[str, str]:
+    """The connection strength condition for many subjects: per chunk, one `links_of` (the
+    subject's links of the type, as the author may see them, to a node of the other type) and one
+    `connection_strengths` over every such link of the chunk. A link's strength is its own,
+    whichever subjects are asked with it (`GraphPort.connection_strengths`), so each subject's best
+    is the one it had read alone."""
+    said: dict[str, str] = {}
+    for chunk in _chunks(subjects):
+        linked = await ctx.graph.links_of(
+            chunk, author, edge_types=[strength.link_type] if strength.link_type else None
+        )
+        ends: dict[str, dict[str, Node]] = {}
+        for subject, pairs in linked.items():
+            for edge, other in pairs:
+                if strength.other_type and other.type != strength.other_type:
+                    continue
+                ends.setdefault(subject, {})[edge.id] = other
         if not ends:
-            return None
+            continue
         found = await ctx.graph.connection_strengths(
-            sorted(ends), author, influencers=ctx.influencers, composition=ctx.composition
-        )
-        if strength.scale == "client":
-            # The client's raw sum exists only under client parity (Amendment 2).
-            sums = [s for s in found if s.raw_sum is not None]
-            best = max(sums, key=lambda s: (s.raw_sum or 0.0, s.edge_id), default=None)
-            if best is None or (best.raw_sum or 0.0) < strength.reaches:
-                return None
-            return (
-                f"connection strength {best.raw_sum:.2f} on the raw-sum scale with "
-                f"{node_name(others[ends[best.edge_id]])}"
+            sorted({e for mine in ends.values() for e in mine}), author,
+            influencers=ctx.influencers, composition=ctx.composition,
+        )  # fmt: skip
+        by_edge: dict[str, list[LinkStrength]] = {}
+        for link in found:
+            by_edge.setdefault(link.edge_id, []).append(link)
+        for subject, mine in ends.items():
+            own = [link for e in sorted(mine) for link in by_edge.get(e, [])]
+            if strength.scale == "client":
+                # The client's raw sum exists only under client parity (Amendment 2).
+                sums = [s for s in own if s.raw_sum is not None]
+                best = max(sums, key=lambda s: (s.raw_sum or 0.0, s.edge_id), default=None)
+                if best is None or (best.raw_sum or 0.0) < strength.reaches:
+                    continue
+                said[subject] = (
+                    f"connection strength {best.raw_sum:.2f} on the raw-sum scale with "
+                    f"{node_name(mine[best.edge_id])}"
+                )
+                continue
+            best = max(own, key=lambda s: (s.strength, s.edge_id), default=None)
+            if best is None or best.strength < strength.reaches:
+                continue
+            said[subject] = (
+                f"connection strength {best.strength:.2f} with {node_name(mine[best.edge_id])}"
             )
-        best = max(found, key=lambda s: (s.strength, s.edge_id), default=None)
-        if best is None or best.strength < strength.reaches:
-            return None
-        return (
-            f"connection strength {best.strength:.2f} with {node_name(others[ends[best.edge_id]])}"
-        )
-    result = await ctx.graph.shared_attribute_rarity(
-        [node.id], author, scope=strength.scope, partners="any",
-        exclude_types=ctx.rarity_exclude_types, measure=ctx.rarity_measure,
-    )  # fmt: skip
-    value = result.node_values.get(node.id)
-    if value is None or value < strength.reaches:
-        return None
-    partner = next((p.b for p in result.pairs if p.a == node.id), None)
-    named = await ctx.graph.get_nodes([partner], author) if partner else []
-    with_whom = f" with {node_name(named[0])}" if named else ""
-    return f"shared-attribute rarity {value:.2f}{with_whom}"
+    return said
+
+
+async def _rarities(
+    subjects: Sequence[Node], strength: RarityReaches, author: Principal, ctx: SentenceContext
+) -> dict[str, str]:
+    """The shared-attribute rarity condition for many subjects: per chunk, one
+    `shared_attribute_rarity` with `partners="any"` (each subject's best with anyone of its type,
+    worked out for each alone, so asking many together changes no value or partner) and one
+    `get_nodes` naming the partners. A chunk whose scoring passes the port's cap
+    (`RarityTooLarge`) is asked again one subject at a time, as before, so each subject gets the
+    answer, or the refusal, it got alone."""
+    said: dict[str, str] = {}
+    for chunk in _chunks(subjects):
+
+        async def scored(ids: list[str]) -> Any:
+            return await ctx.graph.shared_attribute_rarity(
+                ids, author, scope=strength.scope, partners="any",
+                exclude_types=ctx.rarity_exclude_types, measure=ctx.rarity_measure,
+            )  # fmt: skip
+
+        try:
+            whole = await scored(chunk)
+            results = dict.fromkeys(chunk, whole)
+        except RarityTooLarge:
+            results = {subject: await scored([subject]) for subject in chunk}
+        reached: dict[str, tuple[float, str | None]] = {}
+        for subject in chunk:
+            result = results[subject]
+            value = result.node_values.get(subject)
+            if value is None or value < strength.reaches:
+                continue
+            reached[subject] = (value, next((p.b for p in result.pairs if p.a == subject), None))
+        partners = sorted({p for _, p in reached.values() if p})
+        named = {n.id: n for n in await ctx.graph.get_nodes(partners, author)} if partners else {}
+        for subject, (value, partner) in reached.items():
+            whom = named.get(partner) if partner else None
+            with_whom = f" with {node_name(whom)}" if whom else ""
+            said[subject] = f"shared-attribute rarity {value:.2f}{with_whom}"
+    return said
+
+
+async def _strengths(
+    subjects: Sequence[Node], sentence: RuleSentence, author: Principal, ctx: SentenceContext
+) -> dict[str, str]:
+    """ADR-139 decision 8: the words for each subject whose strength (or rarity) reaches the
+    sentence's figure, as the author may see it; a subject that does not is absent. Both are worked
+    out in the graph adapter under the author's access, so evidence the author could not read never
+    raises an alert. ADR-133 Amendment 13: read for many subjects at once, chunk by chunk; it was
+    one `expand` (or one rarity read) per subject."""
+    strength = sentence.strength
+    if strength is None or not subjects:
+        return {}
+    if strength.kind == "connection_strength":
+        return await _connection_strengths(subjects, strength, author, ctx)
+    return await _rarities(subjects, strength, author, ctx)
 
 
 #: The most frequency pages read at once (S1): enough to overlap a large dataset's pages, few
@@ -905,11 +978,15 @@ async def judge_subjects(
     tested = sentence.conditions if conditions is None else conditions
     meeting = [node for node in subjects if await _meets_conditions(node, tested, author, ctx)]
     nearest = await _reached(meeting, sentence, author, ctx)
+    located = await _located(meeting, sentence, author, ctx)
+    related: list[tuple[Node, str]] = []
     for node in meeting:
-        said = await _meets_relationship(node, sentence, author, ctx, nearest)
-        if said is None:
-            continue
-        strong = await _meets_strength(node, sentence, author, ctx)
+        said = await _meets_relationship(node, sentence, author, ctx, nearest, located)
+        if said is not None:
+            related.append((node, said))
+    strengths = await _strengths([n for n, _ in related], sentence, author, ctx)
+    for node, said in related:
+        strong = "" if sentence.strength is None else strengths.get(node.id)
         if strong is None:
             continue
         kept.append((node, [w for w in (said, strong) if w]))

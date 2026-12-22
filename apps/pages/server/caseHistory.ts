@@ -120,7 +120,7 @@ async function historyGet(req: Request, res: Response): Promise<void> {
     res.render(LIST, {
       title: HISTORY_WORDS.title(found.name),
       words: HISTORY_WORDS,
-      view: { kind: "steps", rows, restores, toGraph: graphHref(caseId), toCase: caseHref(caseId) },
+      view: { kind: "steps", caseName: found.name, rows, restores, toGraph: graphHref(caseId), toCase: caseHref(caseId) },
     });
     return;
   }

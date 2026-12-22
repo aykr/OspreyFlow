@@ -55,6 +55,7 @@ import { editorPage } from "./pipelineEditor.js";
 import { MAP_WORDS, drawnData, mapAsked } from "./mapStep.js";
 import type { EditView } from "./pipelineEditor.js";
 import { EDIT_WORDS } from "./pipelineEditing.js";
+import { SUGGEST_WORDS } from "./suggestedPipeline.js";
 import { ACTION_WORDS, isAction, runAction } from "./pipelineActions.js";
 import { CANVAS_WORDS, canvasOf } from "./views/pipelineCanvasWords.js";
 import type { CanvasView } from "./views/pipelineCanvasWords.js";
@@ -221,6 +222,7 @@ function draw(res: Response, status: number, view: GovukView, datasetId: string 
     aw: ACTION_WORDS,
     cw: CANVAS_WORDS,
     mw: MAP_WORDS,
+    sgw: SUGGEST_WORDS,
     // The Map step's drawn row template (slice IS4m2a): its data block, when the step is open and read.
     mapData: view.kind === "pipeline" && view.editor?.map?.drawn ? drawnData(view.editor.map.drawn) : null,
     // The graph preview (slice PV2): its data block, when the preview is a graph with something to draw.

@@ -27,7 +27,7 @@ function notFound(res: Response): void {
 export function timelineLight(req: Request, res: Response): void {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const caseId = body["case"];
-  const view = body["view"] === "lanes" ? "lanes" : "list";
+  const view = body["view"] === "lanes" || body["view"] === "time" ? "time" : "list";
   const asked = body["event"];
   const ids = (typeof asked === "string" ? [asked] : Array.isArray(asked) ? asked : []).filter((v): v is string => plain(v));
   if (!plain(caseId) || ids.length === 0 || ids.length > MOST_LIT) return notFound(res);
@@ -51,19 +51,22 @@ export function clearLit(req: Request, res: Response): boolean {
 export function markLit(req: Request, caseId: unknown, body: Body | string | { right: string }): { says: string; clear: string } | undefined {
   const kept = req.session.litEvents;
   if (kept === undefined || kept.caseId !== caseId || typeof body === "string" || "right" in body) return undefined;
-  if (body.kind !== "list" && body.kind !== "lanes") return undefined;
+  if (body.kind !== "list" && body.kind !== "density") return undefined;
   const ids = new Set(kept.ids);
   let n = 0;
-  for (const row of body.rows) {
-    if (ids.has(row.id)) {
-      row.lit = true;
-      n++;
+  if (body.kind === "list") {
+    for (const row of body.rows) {
+      if (ids.has(row.id)) {
+        row.lit = true;
+        n++;
+      }
     }
   }
-  if (body.kind === "lanes") {
+  if (body.kind === "density") {
     for (const lane of body.chart.lanes) {
       for (const mark of lane.marks) {
         if (ids.has(mark.id)) {
+          n++;
           mark.lit = true;
           mark.title = TIMELINE_WORDS.fromTheAlert + ": " + mark.title;
         }

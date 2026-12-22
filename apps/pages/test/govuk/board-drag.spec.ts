@@ -91,11 +91,14 @@ test("BP3: a double-click on an empty space opens the choice of type with that p
       if (!at) throw new Error("no picture");
       // Three quarters across and near the bottom: no item stands there in the keyboard world.
       await page.mouse.dblclick(at.x + at.width * 0.75, at.y + at.height * 0.85);
-      await expect(page).toHaveURL(/&add=item&x=0\.7\d\d?&y=0\.\d\d?\d?$/);
-      const [, x, y] = /&x=([\d.]+)&y=([\d.]+)$/.exec(page.url()) ?? [];
-      await page.getByRole("link", { name: "Person", exact: true }).click();
-      await expect(page.locator("form input[name='x']")).toHaveValue(x as string);
-      await expect(page.locator("form input[name='y']")).toHaveValue(y as string);
+      // 071: the choice opens beside the board, in the Your sketch panel (0.7.5 group 4, B5), not as a page of its own; the place goes
+      // with it to the type's form.
+      const panel = page.locator("#board-add-panel");
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Add an item to this sketch");
+      await panel.getByRole("link", { name: "Person", exact: true }).click();
+      await expect(panel.getByRole("heading", { level: 2 })).toHaveText("New Person");
+      await expect(panel.locator("form input[name='x']")).toHaveValue(/^0\.7\d\d?$/);
+      await expect(panel.locator("form input[name='y']")).toHaveValue(/^0\.\d\d?\d?$/);
       expect(world.layout_calls).toEqual([]);
     },
     DRAWS,
@@ -135,7 +138,8 @@ test("BP4: a file dropped on one's own item opens its picture's form, filled, an
       await expect(page.locator("#board-drop-title")).toBeFocused();
       expect(await page.locator("#drop-file").evaluate((input) => Array.from((input as HTMLInputElement).files ?? []).map((f) => f.name))).toEqual(["harbour.png"]);
       await expect(page.locator("#board-drop input[name='node']")).toHaveValue("k-tall");
-      await page.locator("#board-drop").getByRole("radio", { name: "OFFICIAL" }).first().check();
+      // 071: the marking is the drop-down (UX21 M8).
+      await page.locator("#board-drop").getByRole("combobox", { name: "Handling marking" }).selectOption("OFFICIAL");
       await page.locator("#board-drop").getByRole("textbox", { name: "Source note" }).fill("Taken at the quay");
       await page.getByRole("button", { name: "Attach the picture" }).click();
       await expect(page.getByRole("alert")).toContainText("Picture added to Tall man.");

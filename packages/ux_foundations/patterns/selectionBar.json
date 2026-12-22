@@ -1,0 +1,31 @@
+{
+  "params": {
+    "id": "answers-selected",
+    "label": "Selected answers",
+    "for": "answers",
+    "count": 2,
+    "words": {
+      "one": "answer selected",
+      "many": "answers selected"
+    },
+    "actions": [
+      {
+        "text": "Send to a dossier",
+        "button": {
+          "form": "answers-form",
+          "formaction": "/sample/send-to-dossier",
+          "formmethod": "get"
+        }
+      }
+    ],
+    "clear": {
+      "text": "Clear",
+      "href": "/sample?selected="
+    }
+  },
+  "shows": [
+    "2 answers selected",
+    "Send to a dossier",
+    "Clear"
+  ]
+}

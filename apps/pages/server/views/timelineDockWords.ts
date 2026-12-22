@@ -16,6 +16,17 @@
 
 export const DOCK = { width: 1000, height: 170, left: 46, right: 992, top: 10, base: 140, view: "0 0 1000 170", zoomView: "0 0 1000 34", zoomTop: 2, zoomHeight: 28, gutter: 8 } as const;
 
+/** The chart's height and where its bars stand, in its own units: the map's strip draws the prototype's 170, the graph's dock a smaller one. */
+export interface DockFrame {
+  height: number;
+  top: number;
+  base: number;
+}
+export const DOCK_FRAME: DockFrame = { height: DOCK.height, top: DOCK.top, base: DOCK.base };
+/** The graph's dock, smaller (the owner's D-046 of 16 December 2026: "timeline docked under the graph, open by default, smaller"): 120 high,
+ * the bars between y 10 and 90, the dates under them; the same width, scale and axis rules. */
+export const GRAPH_DOCK_FRAME: DockFrame = { height: 120, top: 10, base: 90 };
+
 /** The right edge of the bars in a drawing `width` wide. */
 const rightOf = (width: number): number => width - DOCK.gutter;
 
@@ -113,6 +124,8 @@ export interface DockChart {
   axis: { x: number; text: string; anchor: "start" | "middle" | "end" }[];
   left: number;
   right: number;
+  /** The top and the foot of the bars (the frame's). */
+  top: number;
   base: number;
 }
 
@@ -120,7 +133,7 @@ export interface DockChart {
  * The chart, inside `zoom` (the whole case when null). `title` words a period for its bar's title. A period is "on" when no span is chosen
  * or it meets the span.
  */
-export function dockChart(own: readonly DockPeriod[], other: readonly DockPeriod[] | null, span: DockSpan | null, zoom: DockSpan | null, interval: number, title: (p: DockPeriod) => string, width: number = DOCK.width): DockChart {
+export function dockChart(own: readonly DockPeriod[], other: readonly DockPeriod[] | null, span: DockSpan | null, zoom: DockSpan | null, interval: number, title: (p: DockPeriod) => string, width: number = DOCK.width, frame: DockFrame = DOCK_FRAME): DockChart {
   const right = rightOf(width);
   const all = [...own, ...(other ?? [])];
   const t0 = all.length ? Math.min(...all.map((p) => p.start)) : 0;
@@ -131,9 +144,9 @@ export function dockChart(own: readonly DockPeriod[], other: readonly DockPeriod
   const inside = (p: DockPeriod): boolean => p.end > from && p.start < to;
   const most = Math.max(1, ...all.filter(inside).map((p) => p.count));
   const { step, top } = scaleStep(most);
-  const tall = DOCK.base - DOCK.top;
+  const tall = frame.base - frame.top;
   const scale: DockChart["scale"] = [];
-  for (let v = 0; v <= top; v += step) scale.push({ y: r1(DOCK.base - (v / top) * tall), text: v.toLocaleString("en-GB") });
+  for (let v = 0; v <= top; v += step) scale.push({ y: r1(frame.base - (v / top) * tall), text: v.toLocaleString("en-GB") });
   const x = (t: number): number => r1(DOCK.left + ((Math.min(to, Math.max(from, t)) - from) / length) * (right - DOCK.left));
   const bar = (p: DockPeriod, compare: boolean) => {
     const x0 = x(p.start);
@@ -142,7 +155,7 @@ export function dockChart(own: readonly DockPeriod[], other: readonly DockPeriod
     const height = r1((p.count / top) * tall);
     return {
       x: r1(x0 + 0.5 + (compare ? half : 0)),
-      y: r1(DOCK.base - height),
+      y: r1(frame.base - height),
       width: r1(Math.max(0.6, half)),
       height,
       on: span === null || (p.end > span.from && p.start < span.to),
@@ -159,7 +172,7 @@ export function dockChart(own: readonly DockPeriod[], other: readonly DockPeriod
     axis.push({ x: r1(x(at) + ((right - DOCK.left) * interval) / length / 2), text: tickWords(at, interval), anchor: k === 0 ? "start" : k === ticks ? "end" : "middle" });
   }
   return {
-    viewBox: `0 0 ${width} ${DOCK.height}`,
+    viewBox: `0 0 ${width} ${frame.height}`,
     width,
     chosen: span !== null,
     from,
@@ -170,7 +183,8 @@ export function dockChart(own: readonly DockPeriod[], other: readonly DockPeriod
     axis,
     left: DOCK.left,
     right,
-    base: DOCK.base,
+    top: frame.top,
+    base: frame.base,
   };
 }
 

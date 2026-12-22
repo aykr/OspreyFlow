@@ -114,7 +114,12 @@ export interface AccessView {
   levels: string[];
   /** The declared units; the default unit is sent and stored as a unit's name (020). */
   units: { id: string; name: string }[];
+  /** D-208: what the page shows for a unit's name, its display name (`unitNames.ts`); the name itself unless given. */
+  unitShown?: (unit: string) => string;
 }
+
+/** D-208: a unit as the page shows it; the name, where the view was given no names. */
+const shownOf = (view: AccessView, unit: string): string => (view.unitShown ? view.unitShown(unit) : unit);
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const orNull = (v: unknown): string | null | undefined => (v === null ? null : typeof v === "string" ? v : undefined);
@@ -166,7 +171,7 @@ export function summaryOf(view: AccessView) {
   ];
   const defaults = [
     { key: W.noClearance, value: view.defaultClearance ?? W.refusedAtSignIn, action: change("defaults", W.changeNoClearance) },
-    { key: W.noUnit, value: view.defaultUnit ?? W.refusedAtSignIn, action: change("defaults", W.changeNoUnit) },
+    { key: W.noUnit, value: view.defaultUnit === null ? W.refusedAtSignIn : shownOf(view, view.defaultUnit), action: change("defaults", W.changeNoUnit) },
   ];
   const both = view.defaultClearance !== null && view.defaultUnit !== null;
   return {
@@ -247,14 +252,14 @@ export function checkLines(preview: Preview, view: AccessView, p: Proposal): str
   if (p.change === "defaults") {
     const clearance = p.defaultClearance === "" ? null : p.defaultClearance;
     const unit = p.defaultUnit === "" ? null : p.defaultUnit;
-    out.push(W.defaultsLine(clearance, unit));
+    out.push(W.defaultsLine(clearance, unit === null ? null : shownOf(view, unit)));
     const people = Math.max(preview.needing.clearance, preview.needing.org_unit);
     out.push(W.defaultsPeople(people, clearance !== null && unit !== null));
   } else {
     const name = p.change as FieldName;
     const entra = p.source !== "administrator";
     out.push(W.willBe(name, entra));
-    const dflt = name === "clearance" ? view.defaultClearance : name === "org_unit" ? view.defaultUnit : null;
+    const dflt = name === "clearance" ? view.defaultClearance : name === "org_unit" && view.defaultUnit !== null ? shownOf(view, view.defaultUnit) : null;
     if (!entra && !p.copy) out.push(W.willNeed(preview.needing[name], name, dflt));
     else if (!entra) out.push(W.copied(preview.copied[name], preview.needing[name], dflt));
     else out.push(W.keptNotRead);

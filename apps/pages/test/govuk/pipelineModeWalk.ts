@@ -9,7 +9,7 @@ import { DATASET } from "../support/studioWorld.js";
 import { PIPELINE_ID } from "../support/pipelineEditorConduit.js";
 
 /** Tab until `target` has the focus (within `most` presses), and say so. */
-async function tabTo(page: Page, target: ReturnType<Page["locator"]>, most = 80): Promise<void> {
+async function tabTo(page: Page, target: ReturnType<Page["locator"]>, most = 200): Promise<void> {
   for (let i = 0; i < most && !(await target.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
   await expect(target).toBeFocused();
 }

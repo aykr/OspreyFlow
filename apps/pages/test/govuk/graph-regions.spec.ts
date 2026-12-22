@@ -19,7 +19,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { buildPackedAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
-import { READY, edgeOf, nodeOf, openLive, withLive } from "./liveGraphServer.js";
+import { READY, edgeOf, nodeOf, openKey, openLive, withLive, openMore, moreTool } from "./liveGraphServer.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -63,7 +63,9 @@ function run(body: (page: Page) => Promise<void>, width = 1440) {
 }
 
 async function communitiesOn(page: Page): Promise<void> {
-  const button = page.getByRole("button", { name: "Communities", exact: true });
+  // 083 step 5 (v9's toolbar): the display group is in Tools.
+  await openMore(page);
+  const button = moreTool(page, "communities");
   await button.focus();
   await page.keyboard.press("Enter");
   await expect(button).toHaveAttribute("aria-pressed", "true");
@@ -114,6 +116,7 @@ test(
   "RN4: Collapse all and Expand all, in the legend, fold and open every group",
   run(async (page) => {
     await communitiesOn(page);
+    await openKey(page); // UX09b (v9): the legend opens folded, a Key button; opened first, by keyboard.
     const legend = page.locator("#live-graph-legend");
     await legend.getByRole("button", { name: "Collapse all" }).click();
     await expect(page.locator("#live-graph-groups-status")).toHaveText("2 groups, 2 folded");
@@ -125,6 +128,7 @@ test(
 test(
   "RN5: each link type in the legend has a tick box named for it, and unticking leaves its links out of the drawing",
   run(async (page) => {
+    await openKey(page); // UX09b (v9): the legend opens folded, a Key button; opened first, by keyboard.
     const tick = page.getByRole("checkbox", { name: /^Show .* links$/ }).first();
     await expect(tick).toBeChecked();
     await tick.focus();
@@ -141,8 +145,10 @@ test(
   run(async (page) => {
     const toolbar = page.locator(".live-graph__toolbar");
     await expect(page.getByRole("button", { name: "Draw your graph" })).toBeVisible();
-    for (const name of ["Communities", "Ranking", "Grid", "Labels", "Icons"]) await expect(toolbar.getByRole("button", { name, exact: true })).toBeVisible();
+    // 083 step 5 (v9's toolbar): Tools and Analyse on the row; Communities, Ranking, Grid, Labels and Icons are in Tools.
     await expect(toolbar.locator("summary", { hasText: "Tools" })).toBeVisible();
+    await expect(toolbar.getByRole("button", { name: "Analyse", exact: true })).toBeVisible();
+    for (const action of ["communities", "ranking-fold", "grid", "labels", "icons"]) await expect(toolbar.locator(`details.live-graph__more button[data-action="${action}"]`)).toHaveCount(1);
     await expect(page.getByRole("combobox", { name: "Layout" })).toBeVisible();
     await expect(page.getByRole("combobox", { name: /strictness/i })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Layout" }).locator("option")).toContainText(["Bubbles by type", "Bubbles by community"]);
@@ -155,6 +161,7 @@ test(
 test(
   "RN7: Connection strength is folded in the legend and opens to its words",
   run(async (page) => {
+    await openKey(page); // UX09b (v9): the legend opens folded, a Key button; opened first, by keyboard.
     const strength = page.locator("#live-graph-legend details.live-graph__legend-strength");
     await expect(strength).toBeVisible();
     await expect(strength).not.toHaveAttribute("open", "");

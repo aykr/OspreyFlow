@@ -13,7 +13,9 @@
 .timeline-dock__title { font-weight: 700; }
 .timeline-dock h2.timeline-dock__title { display: inline; margin: 0; font-size: var(--fs-16); line-height: var(--lh-16); }
 .timeline-dock__sep, .timeline-dock__meta { color: var(--text-secondary); }
-.timeline-dock__mini { width: 12.5rem; max-width: 30vw; height: 1.25rem; }
+/* 105 (batch 68's GW179 at 1024): the folded line stays one line where the side column stays open (seat 3's 079): the sparkline takes the room
+   left on the line, up to its 12.5rem, before it would wrap to a second; it is aria-hidden, so the count and the dates are never cut. */
+.timeline-dock__mini { flex: 1 1 3rem; width: auto; max-width: min(12.5rem, 30vw); height: 1.25rem; }
 .timeline-dock__mini rect { fill: var(--brass); }
 .timeline-dock__fold[open] .timeline-dock__mini { display: none; }
 .timeline-dock__shown { margin-left: auto; }

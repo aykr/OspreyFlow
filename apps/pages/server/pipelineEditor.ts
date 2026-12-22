@@ -35,8 +35,10 @@ import {
 } from "./pipelineEditing.js";
 import type { Columns, Edited, Gate, OfferedList, Source } from "./pipelineEditing.js";
 import { KIND_NAMES } from "./views/datasetMapWords.js";
-import { DERIVE_OPERATIONS, FUZZY_BLOCKS, FUZZY_METHODS, KEY_LABELS, SETTING_LABELS, drawerOf } from "./views/pipelineWords.js";
+import { DERIVE_OPERATIONS, FUZZY_BLOCKS, FUZZY_METHODS, KEY_LABELS, MATCH_LIBRARY_SAID, MATCH_MADE_BY, SETTING_LABELS, THRESHOLD_HINT, drawerOf, thresholdSaid } from "./views/pipelineWords.js";
 import { readPipeline } from "./views/pipelinesWords.js";
+import { pipelineCanvas } from "@ospreyflow/glass-shared";
+
 import { ITEM_TIP, LINK_TIP, SOURCE_TIP, STEP_TIPS, canvasOf, readinessOf, withArticle } from "./views/pipelineCanvasWords.js";
 import type { CanvasView } from "./views/pipelineCanvasWords.js";
 import type { DrawnStep } from "./views/pipelinesWords.js";
@@ -48,6 +50,8 @@ import type { MapState, MapView, Template as MapTemplate } from "./mapStep.js";
 import type { ActionsView } from "./pipelineActions.js";
 import { PREVIEW_WORDS, previewOf } from "./pipelinePreview.js";
 import { ConduitUnreachable, v1 } from "./conduit.js";
+import { APPLIED_VIA, SUGGEST_WORDS, comparisonOf, suggestedPipelineOf } from "./suggestedPipeline.js";
+import type { Suggested, SuggestionView } from "./suggestedPipeline.js";
 import { readProfile } from "./views/sourcePageWords.js";
 
 /**
@@ -130,8 +134,42 @@ export type Field =
   | { kind: "textarea"; name: string; label: string; value: string; hint?: string }
   | { kind: "code"; label: string; value: string };
 
+/** 8.21's `PUT …/recipes/{id}/label` as the person: the name stored, or the page's own sentence for its refusal (nothing of its words). */
+async function renamePipeline(conduit: Conduit, where: { datasetId: string; pipelineId: string }, typed: string): Promise<{ kind: "renamed"; label: string } | { kind: "refused"; words: string }> {
+  const W = EDIT_WORDS.rename;
+  const label = typed.trim();
+  if (label === "" || label.length > 200 || /[\r\n]/.test(label)) return { kind: "refused", words: W.oneLine };
+  let reply: { status: number; json?: unknown };
+  try {
+    reply = await conduit({ method: "PUT", path: v1("datasets", where.datasetId, "ingest", "recipes", where.pipelineId, "label"), json: { label } });
+  } catch (error) {
+    if (error instanceof ConduitUnreachable) return { kind: "refused", words: W.failed };
+    throw error;
+  }
+  if (reply.status >= 200 && reply.status < 300) return { kind: "renamed", label };
+  if (reply.status === 403) return { kind: "refused", words: W.right };
+  if (reply.status === 409) return { kind: "refused", words: W.notDraft };
+  if (reply.status === 422) return { kind: "refused", words: W.oneLine };
+  if (reply.status === 404) return { kind: "refused", words: W.gone };
+  return { kind: "refused", words: W.failed };
+}
+
 export interface EditView {
   heading: string;
+  /** 0.7.6 item 8.21p: the pipeline's name after a rename made on this post; null otherwise (the name read stands). */
+  name: string | null;
+  /** Whether the name is drawn as v8's field with Rename (a holder of `edit_pipelines`). */
+  renameOffered: boolean;
+  /** UX06: a rename refused, in the page's words, said at the name's own field (and in the summary, linked to the field); null otherwise. */
+  renameRefusal: string | null;
+  /** UX06: v9's "Edit as SQL" in the bar: the action it posts (the existing `sql:<box>`), on the open box, else the last step; null when not offered. */
+  sqlAction: string | null;
+  /** v9's "Use the suggested mapping" (D-205; ADR-140 Amendment 23b): offered to a holder of `edit_pipelines`, as Rename is. */
+  suggestOffered: boolean;
+  /** Its before and after, drawn when it was pressed (or Accept refused); null otherwise. Nothing is changed by drawing it. */
+  suggestion: SuggestionView | null;
+  /** `use_suggested_mapping` once an accepted suggestion is in the working copy, carried in every form for the save to name; else "". */
+  via: string;
   /** Back to the dataset map (batch 1, slice 8; ruling R9): the map of the pipeline's own dataset, with the pipeline chosen. */
   backToMapHref: string;
   notSaved: string;
@@ -145,7 +183,7 @@ export interface EditView {
   problems: string[];
   /** dfl 021: the one error summary, a change refused then the gate's refusals, each a link to what it names (`summaryOf`). */
   summary?: { text: string; href: string }[];
-  steps: (DrawnStep & { action: string; slug: string })[];
+  steps: (DrawnStep & { action: string; slug: string; toggle: string; folded: boolean })[];
   add: { sources: { value: string; label: string }[] | null; sourcesWords: string | null; steps: { value: string; label: string }[] };
   reads: { value: string; label: string }[];
   open: {
@@ -169,7 +207,7 @@ export interface EditView {
     whereSet?: WhereSet | null;
   } | null;
   /** What takes the focus after a posted change (dfl 009): the problem, the Map step, the drawer, or the words saying what changed. */
-  focus?: "problem" | "map" | "drawer" | "said" | null;
+  focus?: "problem" | "map" | "drawer" | "said" | "suggestion" | null;
   /** In Expert with the canvas drawn, the drawers and How to build a pipeline are drawn beside the canvas (dfl 009). */
   side?: boolean;
   /** What Check SQL said: the sandbox's gate's words, or that it refuses nothing, or why it could not be asked. */
@@ -205,6 +243,12 @@ export interface EditView {
   readiness?: string | null;
   /** The columns ignored, carried in every form (slice IS4m1a), and the Map step when it is open. */
   unmapped: string;
+  /** D-254 (p50): the boxes folded to their title row, their keys joined by a comma, carried in every form; the working copy is untouched. */
+  collapsed: string;
+  /** v9.2 (hand-off 097 point 3): the bar's "Fold every box", or "Unfold every box" once none is open; null with no box to fold. */
+  foldAll: string | null;
+  /** v9.2: the fold just pressed (a box's key, or "all" for the bar's), given the focus when the page is drawn again (scripts off as on). */
+  foldFocus: string | null;
   map: MapView | null;
 }
 
@@ -212,7 +256,7 @@ export interface EditView {
 export interface TargetsView {
   table: string;
   writesNothing: boolean;
-  things: { heading: string; kind: string; name: string; action: string; slug: string }[];
+  things: { heading: string; kind: string; name: string; action: string; slug: string; toggle: string; folded: boolean }[];
   types: { group: string; options: { value: string; label: string }[] }[] | null;
   typesWords: string | null;
   items: { value: string; label: string }[];
@@ -233,6 +277,19 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 const str = (value: unknown): string => (typeof value === "string" ? value : typeof value === "number" ? String(value) : "");
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
+/** The matching library, with its version, as the Conduit names it (`GET …/probable-match-rules`, read as the person; P.A): undefined where it
+ * is not read (no right, a failed read), never guessed. */
+async function libraryOf(conduit: Conduit, datasetId: string): Promise<string | undefined> {
+  try {
+    const reply = await conduit({ path: v1("datasets", datasetId, "probable-match-rules") });
+    const library = (reply.json as { library?: unknown } | undefined)?.library;
+    return reply.status === 200 && typeof library === "string" ? library : undefined;
+  } catch (error) {
+    if (error instanceof ConduitUnreachable) return undefined;
+    throw error;
+  }
+}
+
 /** The fields of an open step's settings form, its stored values filled in, each repeating group with one blank row more. */
 /** A key column of one side: a select of the box's columns where they are known, a sentence where they are withheld, else a field. */
 function keyField(name: string, label: string, value: string, columns: Columns | undefined): Field[] {
@@ -241,7 +298,7 @@ function keyField(name: string, label: string, value: string, columns: Columns |
   return [{ kind: "text", name, label, value, hint: EDIT_WORDS.typeColumns }];
 }
 
-function fieldsOf(node: NonNullable<Graph["nodes"]>[number], graph: Graph, lists: OfferedList[] | null, sides: { left?: Columns; right?: Columns } = {}, refs?: string[]): { fields: Field[]; words: string | null } {
+function fieldsOf(node: NonNullable<Graph["nodes"]>[number], graph: Graph, lists: OfferedList[] | null, sides: { left?: Columns; right?: Columns } = {}, refs?: string[], library?: string): { fields: Field[]; words: string | null } {
   const L = KEY_LABELS;
   const c = node.config ?? {};
   const tables = (graph.nodes ?? [])
@@ -372,11 +429,12 @@ function fieldsOf(node: NonNullable<Graph["nodes"]>[number], graph: Graph, lists
       const blocks = list(c["block_on"]).filter(isObject);
       const same = isObject(c["same_as"]) ? c["same_as"] : {};
       const items = [{ value: "", label: EDIT_WORDS.noneChosen }, ...(refs ?? []).map((r) => ({ value: r, label: r }))];
+      // P.A: each column is chosen from its own table's columns where they are known (a sentence where withheld, a field only where unread).
       const pairRows = (prefix: string, rowsIn: Record<string, unknown>[], methods: Record<string, string>, legend: string): Field[] => [
         { kind: "legend", text: legend },
         ...[...rowsIn, {}].flatMap((r, i): Field[] => [
-          { kind: "text", name: `${prefix}${i + 1}_left`, label: `Left column ${i + 1}`, value: str((r as Record<string, unknown>)["left"]) },
-          { kind: "text", name: `${prefix}${i + 1}_right`, label: `Right column ${i + 1}`, value: str((r as Record<string, unknown>)["right"]) },
+          ...keyField(`${prefix}${i + 1}_left`, `Left column ${i + 1}`, str((r as Record<string, unknown>)["left"]), sides.left),
+          ...keyField(`${prefix}${i + 1}_right`, `Right column ${i + 1}`, str((r as Record<string, unknown>)["right"]), sides.right),
           { kind: "select", name: `${prefix}${i + 1}_method`, label: prefix === "cmp" ? `Compared by ${i + 1}` : `Pairs agree on ${i + 1}`, value: str((r as Record<string, unknown>)["method"]), options: Object.entries(methods).map(([v, w]) => ({ value: v, label: w })) },
         ]),
       ];
@@ -389,10 +447,13 @@ function fieldsOf(node: NonNullable<Graph["nodes"]>[number], graph: Graph, lists
           { kind: "select", name: "s_right", label: L.rightTable, value: str(c["right"]), options: [{ value: "", label: EDIT_WORDS.noneChosen }, ...tables] },
           ...pairRows("cmp", compare, FUZZY_METHODS, L.comparisons),
           ...pairRows("blk", blocks, FUZZY_BLOCKS, L.blocking),
-          { kind: "text", name: "s_threshold", label: L.threshold, value: str(c["threshold"]) },
+          { kind: "text", name: "s_threshold", label: L.threshold, value: str(c["threshold"]), hint: THRESHOLD_HINT },
+          ...(str(c["threshold"]) !== "" && thresholdSaid(c["threshold"]) !== str(c["threshold"]) ? [{ kind: "words", text: `${L.threshold}: ${thresholdSaid(c["threshold"])}` } as Field] : []),
+          { kind: "words", text: MATCH_MADE_BY },
+          ...(library === undefined ? [] : [{ kind: "words", text: MATCH_LIBRARY_SAID(library) } as Field]),
           { kind: "legend", text: L.bringAcross },
           ...[...added, {}].flatMap((a, i): Field[] => [
-            { kind: "text", name: `a${i + 1}_column`, label: EDIT_WORDS.column(i + 1), value: str((a as Record<string, unknown>)["column"]) },
+            ...keyField(`a${i + 1}_column`, EDIT_WORDS.column(i + 1), str((a as Record<string, unknown>)["column"]), sides.right),
             { kind: "text", name: `a${i + 1}_as`, label: EDIT_WORDS.nameIt(i + 1), value: str((a as Record<string, unknown>)["as"]) },
           ]),
           { kind: "legend", text: L.sameAs },
@@ -452,7 +513,7 @@ function summaryOf(view: EditView, graph: Graph, side: boolean): { text: string;
     return side ? `#box-${slugOf(`${n.kind === "load" ? "end" : "step"}:${n.id}`)}` : `#edit-${slugOf(`step:${n.id}`)}`;
   };
   const lines = [...view.problems, ...(view.notice !== null ? [view.notice] : []), ...(view.gate.kind === "list" ? view.gate.problems : [])];
-  return lines.map((text) => ({ text, href: hrefOf(text) }));
+  return lines.map((text) => ({ text, href: view.renameRefusal !== null && text === view.renameRefusal ? "#pipeline-name" : hrefOf(text) }));
 }
 
 /** The editor: the working copy read back, the action applied, the gate asked, the page drawn; or the save, or a refusal. */
@@ -481,6 +542,9 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
   if (template === undefined || readTemplate(baseTemplate) === undefined) return { kind: "tampered" };
   // The columns ignored (slice IS4m1a), carried beside the template and re-read as it is.
   const storedUnmapped = JSON.stringify(Array.isArray(at.body["unmapped_fields"]) ? at.body["unmapped_fields"] : []);
+  // D-254 (p50): the boxes folded to their title row, carried; a toggle flips one. Only keys of the page's own boxes are kept.
+  let foldFocus: string | null = null;
+  const foldedKeys = new Set(posted && typeof form["collapsed"] === "string" ? form["collapsed"].split(",").filter((k) => /^(step|item|link):[A-Za-z0-9_.-]+$/.test(k)) : []);
   let unmapped = readUnmapped(posted && typeof form["unmapped"] === "string" ? form["unmapped"] : storedUnmapped);
   if (unmapped === undefined) return { kind: "tampered" };
   let mapState: MapState | null = posted ? mapCarried(form) : at.mapAsked;
@@ -507,10 +571,49 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
   // Finish and return to the dataset map (dfl 006; the prototype's): the same save, through the same gates, then the map with this
   // pipeline chosen; refused in the same words as Save.
   const saving = action === "save" || action === "finish";
-  if (saving && unchosen.length > 0) {
+  let renamed: string | null = null;
+  let renameRefusal: string | null = null;
+  // D-205 (ADR-140 Amendment 23b): an accepted suggestion in the working copy, carried until the save names it; read strictly.
+  let via = posted && form["via"] === APPLIED_VIA ? APPLIED_VIA : "";
+  let suggested: Suggested | null = null;
+  let suggestWords: string | null = null;
+  if (action === "rename") {
+    // 0.7.6 item 8.21p: 8.21's rename, as the person; the working pipeline is carried on, never saved by it.
+    const said = await renamePipeline(at.conduit, where, str(form["label"]));
+    if (said.kind === "renamed") {
+      renamed = said.label;
+      edited = { ...edited, said: EDIT_WORDS.rename.done(said.label) };
+    } else {
+      renameRefusal = said.words;
+      edited = { ...edited, notice: said.words, refused: true };
+    }
+  } else if (action === "suggest" || action === "suggest-accept" || action === "suggest-close") {
+    // v9's "Use the suggested mapping" (D-205): pressed, its before and after are drawn and nothing changes; Accept applies it as one
+    // change of the working copy, only when what is worked out again is what was shown; Not now changes nothing. The reads are the
+    // person's; the right gates only what is offered, as Rename's does, and the Conduit decides the save.
+    if (!rights.includes("edit_pipelines")) {
+      edited = { ...edited, notice: SUGGEST_WORDS.needsRight, refused: true };
+    } else if (action !== "suggest-close") {
+      suggested = await suggestedPipelineOf(at.conduit, where, { template: template as unknown as MapTemplate, unmapped, model });
+      if (action === "suggest-accept") {
+        const shown = readTemplate(str(form["suggested"]) || "null");
+        if (suggested.kind !== "suggested" || suggested.applied.length === 0) {
+          edited = { ...edited, notice: suggested.kind === "refused" ? SUGGEST_WORDS.refused : suggested.kind === "failed" ? SUGGEST_WORDS.failed : SUGGEST_WORDS.nothing, refused: true };
+        } else if (shown === undefined || canonical(shown) !== canonical(suggested.after)) {
+          suggestWords = SUGGEST_WORDS.notShown;
+          edited = { ...edited, notice: SUGGEST_WORDS.notShown, refused: true };
+        } else {
+          targeted = { template: suggested.after as unknown as typeof template, changed: true, notice: null, open: null };
+          via = APPLIED_VIA;
+          edited = { ...edited, said: SUGGEST_WORDS.applied(suggested.applied.length) };
+          suggested = null;
+        }
+      }
+    }
+  } else if (saving && unchosen.length > 0) {
     problems = unchosen.map((e) => TARGET_WORDS.choiceMissing(e.ref));
   } else if (saving) {
-    const said = await savePipeline(at.conduit, where, working, base, { now: template, base: baseTemplate, unmapped });
+    const said = await savePipeline(at.conduit, where, working, base, { now: template, base: baseTemplate, unmapped, ...(via === "" ? {} : { via }) });
     if (said.kind === "saved") return { kind: "saved", location: action === "finish" ? mapBackOf(at) : `${at.here}&saved=1` };
     problems = said.kind === "stepsOnly" ? [TARGET_WORDS.stepsSavedOnly, ...said.problems] : said.problems;
     // The steps are stored now: what the next save is held to is what this one wrote.
@@ -610,6 +713,31 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
       const said = await sqlCheckOf(at.conduit, where, edited.graph, id);
       sqlCheck = "problems" in said ? { problems: said.problems, clean: said.problems.length === 0, refused: null } : { problems: [], clean: false, refused: said.refused };
     }
+  } else if (action.startsWith("toggle:")) {
+    // A view state, not a change: the working copy and the count of changes are as they were.
+    const key = action.slice(7);
+    const known = new Set<string>([
+      ...(working.nodes ?? []).map((n) => `step:` + n.id),
+      ...template.entities.map((_, i) => `item:` + String(i + 1)),
+      ...template.edges.map((_, i) => `link:` + String(i + 1)),
+    ]).has(key);
+    if (known) {
+      if (foldedKeys.has(key)) foldedKeys.delete(key);
+      else foldedKeys.add(key);
+      foldFocus = key;
+    }
+  } else if (action === "foldall") {
+    // v9.2 (hand-off 097 point 3): every box folds, or, when every box the drawing draws is folded already, every box opens (the editor
+    // list's entries with them, D-254's, the steps the drawing does not draw among them). A view state, as a toggle.
+    const items = [...template.entities.map((_, i) => `item:` + String(i + 1)), ...template.edges.map((_, i) => `link:` + String(i + 1))];
+    const drawnKeys = [...(working.nodes ?? []).filter((n) => n.kind !== "load" && !pipelineCanvas.FOLDED_KINDS.includes(n.kind)).map((n) => `step:` + n.id), ...items];
+    const allKeys = [...(working.nodes ?? []).map((n) => `step:` + n.id), ...items];
+    const anyOpen = drawnKeys.some((k) => !foldedKeys.has(k));
+    for (const k of allKeys) {
+      if (anyOpen) foldedKeys.add(k);
+      else foldedKeys.delete(k);
+    }
+    foldFocus = "all";
   } else if (action.startsWith("open:")) {
     const id = action.slice(5);
     edited = (working.nodes ?? []).some((n) => n.id === id) ? { ...edited, open: id } : { ...edited, notice: EDIT_WORDS.notInCopy, refused: true };
@@ -640,8 +768,8 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
     table: TARGET_WORDS.table(tableName(edited.graph)),
     writesNothing: !writesSomething(kept),
     things: [
-      ...kept.entities.map((e, i) => ({ heading: TARGET_WORDS.item(i + 1), kind: TARGET_WORDS.itemKind, name: `${e.type} ${e.ref}`, action: `open:item:${e.ref}`, slug: slugOf(`item:${i + 1}`) })),
-      ...kept.edges.map((l, i) => ({ heading: TARGET_WORDS.link(i + 1), kind: TARGET_WORDS.linkKind, name: TARGET_WORDS.linkFromTo(l.type, named(l.from), named(l.to)), action: `open:link:${i}`, slug: slugOf(`link:${i + 1}`) })),
+      ...kept.entities.map((e, i) => ({ heading: TARGET_WORDS.item(i + 1), kind: TARGET_WORDS.itemKind, name: `${e.type} ${e.ref}`, action: `open:item:${e.ref}`, slug: slugOf(`item:${i + 1}`), toggle: `item:${i + 1}`, folded: foldedKeys.has(`item:${i + 1}`) })),
+      ...kept.edges.map((l, i) => ({ heading: TARGET_WORDS.link(i + 1), kind: TARGET_WORDS.linkKind, name: TARGET_WORDS.linkFromTo(l.type, named(l.from), named(l.to)), action: `open:link:${i}`, slug: slugOf(`link:${i + 1}`), toggle: `link:${i + 1}`, folded: foldedKeys.has(`link:${i + 1}`) })),
     ],
     types:
       model === null
@@ -676,12 +804,12 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
   };
 
   const drawn = readPipeline({ ...at.body, pipeline: graph }, at.datasetId, at.pipelineId);
-  const steps = drawn === "refused" || drawn === "unreadable" ? [] : (drawn.drawing?.steps ?? []).map((s) => ({ ...s, action: `open:${s.id}`, slug: slugOf(`step:${s.id}`) }));
+  const steps = drawn === "refused" || drawn === "unreadable" ? [] : (drawn.drawing?.steps ?? []).map((s) => ({ ...s, action: `open:${s.id}`, slug: slugOf(`step:${s.id}`), toggle: `step:${s.id}`, folded: foldedKeys.has(`step:${s.id}`) }));
   // The boxes a new step may read: a source, or a step (React's `addStagingStep` reads one of these and nothing else).
   const boxes = (graph.nodes ?? []).filter((n) => n.kind === "source" || ["lookup", "join", "filter", "derive", "union", "dedupe", "sql", "fuzzy_match"].includes(n.kind));
   // A Join's key selects list each side's columns, read as the person may read them (the staging preview, or the sample).
   const sides: { left?: Columns; right?: Columns } = {};
-  if (open?.kind === "join") {
+  if (open?.kind === "join" || open?.kind === "fuzzy_match") {
     for (const side of ["left", "right"] as const) {
       const box = str(open.config?.[side]);
       if (box !== "") sides[side] = await columnsOf(at.conduit, where, edited.graph, box);
@@ -694,9 +822,27 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
       ? null
       : readOnly
         ? { words: EDIT_WORDS.expertReadOnly, fields: readOnlyFields(at, graph, open.id) }
-        : fieldsOf(open, graph, lists, sides, targeted.template.entities.map((e) => e.ref));
+        : fieldsOf(open, graph, lists, sides, targeted.template.entities.map((e) => e.ref), open.kind === "fuzzy_match" ? await libraryOf(at.conduit, at.datasetId) : undefined);
   const view: EditView = {
-    heading: EDIT_WORDS.heading(at.name),
+    heading: EDIT_WORDS.heading(renamed ?? at.name),
+    // 0.7.6 item 8.21p: the name as it stands after a rename, and Rename offered by right (the route decides all the same).
+    name: renamed,
+    renameOffered: rights.includes("edit_pipelines"),
+    renameRefusal,
+    suggestOffered: rights.includes("edit_pipelines"),
+    suggestion: suggested === null ? null : comparisonOf(template as unknown as MapTemplate, suggested, steps.map((s) => (s.heading + " " + s.name).trim()), suggestWords),
+    via,
+    // v9's Edit as SQL (UX06): the existing `sql:<box>` action, on the open box, else on the last step drawn, else on the last source.
+    sqlAction: ((): string | null => {
+      if (!expert || mode !== "expert") return null;
+      if (open !== null) return open.kind === "fuzzy_match" ? null : "sql:" + open.id;
+      // The box nothing else reads (the last transformation, as the canvas draws it), never a fuzzy match (no SQL beside it); else a source.
+      const nodes = (edited.graph.nodes ?? []) as { id: string; kind: string }[];
+      const readBy = new Set(((edited.graph.edges ?? []) as { source: string; target: string }[]).filter((e) => nodes.some((n) => n.id === e.target && n.kind !== "map" && n.kind !== "load")).map((e) => e.source));
+      const stagings = nodes.filter((n) => ["lookup", "join", "filter", "derive", "union", "dedupe", "sql"].includes(n.kind));
+      const pick = [...stagings].reverse().find((n) => !readBy.has(n.id)) ?? stagings[stagings.length - 1] ?? [...nodes].reverse().find((n) => n.kind === "source");
+      return pick === undefined ? null : "sql:" + pick.id;
+    })(),
     backToMapHref: mapBackOf(at),
     notSaved: EDIT_WORDS.notSaved(total),
     working: JSON.stringify(edited.graph),
@@ -747,6 +893,9 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
     modeLinks: { guided: at.here + "&view=edit&mode=guided#editor", expert: at.here + "&view=edit&mode=expert#editor" },
     keep: { chosen, restoreHref: posted || chosen || fromMenu ? null : at.here + "&view=edit&mode=expert#editor" },
     unmapped: JSON.stringify(unmapped),
+    collapsed: [...foldedKeys].join(","),
+    foldAll: null,
+    foldFocus,
     map: null,
   };
   // The Map step, when it is open (slice IS4m1a): drawn from the working copy's template, its reads made as the person.
@@ -803,12 +952,15 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
       here: at.here,
       datasetName: at.datasetName,
       chosen: chosenKey,
-      edit: { expertRight: expert, named: nouns, tips, columns: boxColumns, focus: focusAfter(action, edited, targeted, working as Graph, chosenKey), inputs: inputsOf(edited.graph as Graph), linkTypes: linkTypesOf(kept, model) },
+      edit: { expertRight: expert, collapsed: foldedKeys, named: nouns, tips, columns: boxColumns, focus: focusAfter(action, edited, targeted, working as Graph, chosenKey), inputs: inputsOf(edited.graph as Graph), linkTypes: linkTypesOf(kept, model) },
     },
   );
   // Guided mode draws the picture with nothing to press: the same canvas without its editing module's data (the numbered list's forms are
   // the way to edit); expert mode is the canvas as the editor.
   if (view.canvas !== null && view.canvas !== "tooLarge" && mode === "guided") view.canvas = { ...view.canvas, editing: null };
+  // v9.2: the bar offers to fold every box while one is open, else to unfold them.
+  if (view.canvas !== null && view.canvas !== "tooLarge" && view.canvas.boxes.some((b) => b.fold !== null))
+    view.foldAll = view.canvas.boxes.some((b) => b.fold !== null && !b.collapsed) ? EDIT_WORDS.foldAll : EDIT_WORDS.unfoldAll;
   // dfl 009: after a posted change the page gives the focus to what changed, with no script, in Guided and Expert alike (trial 92: it
   // went to the top of the page). A drawer opened takes it, its box still the canvas's chosen one (PC14b: only an add moves the canvas's
   // own focus, `data-focus`, which then follows). In Expert the words saying what changed do not take it: the canvas keeps its own
@@ -818,7 +970,9 @@ export async function editorPage(req: Request, at: At, posted: boolean): Promise
     ? null
     : view.problems.length > 0 || view.notice !== null
       ? "problem"
-      : view.map !== null && MAP_ACTION.test(action)
+      : view.suggestion !== null
+        ? "suggestion"
+        : view.map !== null && MAP_ACTION.test(action)
         ? "map"
         : drawerOpen
           ? "drawer"

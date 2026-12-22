@@ -6,7 +6,10 @@ import { expect, test } from "@playwright/test";
 
 import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
-import { FEEDS_CASE, FEEDS_TAB_ORDER, withFeeds } from "../dataFeedsServer.js";
+import { FEEDS_CASE, FEEDS_COLUMNS, FEEDS_TAB_ORDER, withFeeds } from "../dataFeedsServer.js";
+import { withResizeStops } from "../resizeStops.js";
+
+// Rule 13 (070 item 2): with scripts on, a resize handle for each column follows the table's frame (v9's columns, `FEEDS_COLUMNS`); the scripts-off walk keeps its list.
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -21,20 +24,25 @@ test.describe("the data feeds page with scripts", () => {
     await withFeeds(assets, async (base) => {
       await page.goto(`${base}/session/sign-in`);
       await page.goto(`${base}/reports/data-feeds?case=${FEEDS_CASE}`);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Data feeds");
+      await expect(page.getByRole("heading", { level: 2, name: "Data feeds", exact: true })).toBeVisible();
       await expect(page.getByRole("table", { name: "Data feeds" }).getByRole("rowheader")).toHaveCount(5);
-      expect(await tabOrder(page)).toEqual(FEEDS_TAB_ORDER);
+      expect(await tabOrder(page)).toEqual(withResizeStops(FEEDS_TAB_ORDER, "div: Data feeds table", FEEDS_COLUMNS));
     });
   });
 
-  test("DK3 (hand-off 030, rule 13): Enter on a feed's full count opens the sentence the short line leaves out", async ({ page }) => {
+  test("DK3 (hand-off 086, rule 13): v9's table is one stop, its frame, then its columns' resize handles, and the arrow keys widen a column", async ({ page }) => {
     await withFeeds(assets, async (base) => {
       await page.goto(base + "/session/sign-in");
       await page.goto(base + "/reports/data-feeds?case=" + FEEDS_CASE);
-      const fold = page.locator("main summary", { hasText: "The full count" }).first();
-      await fold.focus();
-      await page.keyboard.press("Enter");
-      await expect(page.locator("main details[open]").first()).toContainText("rows read");
+      await expect(page.locator("main details")).toHaveCount(0);
+      await expect(page.getByRole("table", { name: "Data feeds" }).getByRole("columnheader")).toHaveText(FEEDS_COLUMNS);
+      const handle = page.getByRole("separator", { name: "Resize column Items added or changed" });
+      await handle.focus();
+      const header = page.getByRole("columnheader", { name: "Items added or changed" });
+      const before = (await header.boundingBox())?.width ?? 0;
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+      expect((await header.boundingBox())?.width ?? 0).toBeGreaterThan(before);
     });
   });
 

@@ -78,8 +78,18 @@ export const CASE_MAP_WORDS = {
   headers: { name: "Name", type: "Type", where: "Where" },
   // izi 017: the key to the places' types and the line above the map, drawn from the places the reader's own read returned.
   legendLabel: "Key to the places on the map",
-  summary: (places: number, types: number): string =>
-    `${places.toLocaleString("en-GB")} ${places === 1 ? "place" : "places"} on the map, of ${types.toLocaleString("en-GB")} ${types === 1 ? "type" : "types"}.`,
+  /** 0.7.6 item 7.5 (v9's map): under the key, when the places are drawn sized by the events the reader's read counted there. */
+  legendSized: "Larger = more events",
+  /** 073 (v9's line above the map, "21 places · 14 links · 289 events"): the places and links drawn, then the events at them when read. */
+  summary: (places: number, links: number, events?: number, listed?: number): string =>
+    [
+      `${places.toLocaleString("en-GB")} ${places === 1 ? "place" : "places"}`,
+      // 081: the links the map draws; where the table below lists more (a link with an unlocated end is listed and never drawn), of how many.
+      listed !== undefined && listed !== links
+        ? `${links.toLocaleString("en-GB")} of ${listed.toLocaleString("en-GB")} links`
+        : `${links.toLocaleString("en-GB")} ${links === 1 ? "link" : "links"}`,
+      ...(events === undefined ? [] : [`${events.toLocaleString("en-GB")} ${events === 1 ? "event" : "events"}`]),
+    ].join(" · "),
   noPlaces: "Nothing on the case's graph has a map position.",
   // The module's own words: the table stays, and the page says why there is no map.
   // REQ-044 (0.7.5 batch 6, slice M2): each says what the person can do, not only what went wrong.
@@ -123,6 +133,9 @@ export const CASE_MAP_FOLD_WORDS = {
   gazetteers: (n: number): string => (n === 1 ? "1 gazetteer" : `${n.toLocaleString("en-GB")} gazetteers`),
   notRead: "not read just now",
   belowLabel: "The map's tables",
+  /** UX11a (v9): the button that shows the tables under the dock, naming them; and the one that hides them again. */
+  showMore: (names: readonly string[]): string => "Show " + String(names.length) + " more sections: " + names.join(", "),
+  hideMore: (n: number): string => "Hide these " + String(n) + " sections",
 } as const;
 
 /**

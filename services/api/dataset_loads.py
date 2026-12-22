@@ -80,6 +80,7 @@ from .dataset_run_order import (
     refuse_a_cycle,
 )
 from .recipe_run import RecipeRunDeps, begin_run, continue_run
+from .recipe_runs import RunWaitsForUndoError
 from .run_quotas import QuotaRefused
 from .run_source import SourceChangedSinceVerifyError
 from .studio_map import resolve_source_handling
@@ -432,8 +433,9 @@ async def _run_one(
             investigation_id=load.investigation_id,
             trigger="dataset_load",
         )
-    except QuotaRefused as refused:
-        # `begin_run` recorded the refusal in the ledger, as the starter's, before raising.
+    except (QuotaRefused, RunWaitsForUndoError) as refused:
+        # `begin_run` recorded the refusal in the ledger, as the starter's, before raising: a quota
+        # used, or an undo of the dataset under way (ADR-127 Amendment 50).
         return replace(step, outcome="not_run", reason="refused", words=str(refused))
     except Exception:  # noqa: BLE001 - a start that could not be recorded fails the step alone
         log.exception(

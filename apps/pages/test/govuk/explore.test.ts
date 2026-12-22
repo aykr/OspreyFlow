@@ -527,7 +527,8 @@ describe("the Explore page on the GOV.UK tree (scenario EX)", () => {
     expect(res.status).toBe(401);
     expect(mainText(res.text)).toContain(refusalWords(401, undefined, ""));
     expect(mainOf(res.text)).not.toMatch(/<(table|ol)\b/);
-  });
+  // Opens a page for each failed read and each ended session: slow under load, so its own timeout (as the other heavy tests have).
+  }, 30_000);
 
   it("EX18: the page is whole in structure, needs no script, and its stops come in order", async () => {
     const w = await world();

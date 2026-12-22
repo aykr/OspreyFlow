@@ -1,0 +1,17 @@
+{#- dialog (UX foundations 1.1.0, 0.7.6 F3; the frozen v8 prototype's `.ofmodal`, `map.html` and `timeline.html`): a modal, named by its
+    heading, and the control that opens it. Parameters: id, title, html (its body: markup of the page's own), close (the close button's words),
+    opener { text, href, html, classes } (html, optional: its words as markup the caller escapes, so a visually hidden part of its name stays
+    hidden; classes, optional: its look in place of a secondary button's, as a palette's small Add; both Unreleased, hand-off 090); submit { text, form } (optional, 1.4.0: a primary submit button for the form `form` in its body, drawn before the
+    close button so the two sit together, as the prototype's Send and Cancel do; `sendToDossier`).
+    With scripts off the opener is a link to `opener.href`, a plain page that holds the same thing (the adopting page serves it), and the
+    dialog is never shown (a closed dialog element is not drawn). `modules/dialog.ts` replaces the link with a button that opens the dialog
+    (pattern 2), puts the focus on its first control, keeps the focus inside, closes it on Esc or its close button, and returns the focus to
+    the button. No motion: it appears and goes at once. -#}
+{% macro dialog(p) -%}
+<a href="{{ p.opener.href }}" class="{{ p.opener.classes or "govuk-button govuk-button--secondary" }} app-dialog__opener" data-dialog-opener="{{ p.id }}">{% if p.opener.html %}{{ p.opener.html | safe }}{% else %}{{ p.opener.text }}{% endif %}</a>
+<dialog class="app-dialog" id="{{ p.id }}" aria-modal="true" aria-labelledby="{{ p.id }}-title" data-dialog>
+<h2 class="govuk-heading-m" id="{{ p.id }}-title">{{ p.title }}</h2>
+<div class="app-dialog__body">{{ p.html | safe }}</div>
+<div class="govuk-button-group">{% if p.submit %}<button type="submit" form="{{ p.submit.form }}" class="govuk-button" data-module="govuk-button">{{ p.submit.text }}</button>{% endif %}<button type="button" class="govuk-button govuk-button--secondary" data-dialog-close>{{ p.close }}</button></div>
+</dialog>
+{%- endmacro %}

@@ -23,6 +23,9 @@ export const TEAM_WORDS: {
 };
 export const RIGHT_WORDS: Readonly<Partial<Record<string, string>>>;
 export function rightName(right: string): string;
+/** A right's name (`help/roles.ts`'s `Right`, the built-in roles' rights): `server/mayDo.ts` takes one. Wider here (any string), so the
+ * build accepts what the root typecheck, which reads the package's own union, holds to a real right's name. */
+export type Right = string;
 export function rightSays(right: string): string;
 
 /** The shared package's words for a pack and a trend (`packages/glass-shared/src/reports/packText.ts`), for another server file
@@ -274,6 +277,8 @@ export declare namespace pipelineCanvas {
     rows: number;
   }
   function canvasLayout(graph: LayoutGraph, template: { entities: { ref: string }[]; edges: { from: string; to: string }[] } | null): CanvasLayout;
+  /** The stored node kinds the drawing folds out and does not draw (`pipelineEditor.ts`'s Fold every box leaves them out of its count; v9.2, 097). */
+  const FOLDED_KINDS: readonly string[];
 }
 
 /*
@@ -494,7 +499,7 @@ export interface ScheduleRunView {
   slot?: string | null;
   started_at: string;
   finished_at?: string | null;
-  outcome: "running" | "succeeded" | "failed" | "refused" | "blocked" | "skipped" | "missed";
+  outcome: "running" | "succeeded" | "failed" | "refused" | "blocked" | "skipped" | "missed" | "waiting";
   run_as: string;
   withheld?: boolean;
   rows_read?: number | null;
@@ -630,7 +635,7 @@ export interface AuditEntryShape {
   recorded_at: string;
   who: string;
   action: string;
-  kind: "assertions" | "loads_and_promotions" | "types" | "people_and_roles" | "datasets" | "rules" | "models" | "reads_and_other";
+  kind: "assertions" | "loads_and_promotions" | "types" | "people_and_roles" | "access_sources" | "datasets" | "rules" | "models" | "ask_safeguards" | "reads_and_other";
   held_in: "case_and_admin" | "rules" | "models";
   investigation_id?: string | null;
   case_name?: string | null;

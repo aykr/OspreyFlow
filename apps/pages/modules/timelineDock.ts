@@ -16,8 +16,8 @@
  *
  * Pointer events only: mouse, pen and touch alike. Nothing here reads or writes the Conduit.
  */
-import { DOCK, DOCK_WORDS, dayUnder, dockChart, dockZoom, momentUnder, zoomMoved } from "../server/views/timelineDockWords.js";
-import type { DockChart, DockPeriod, DockSpan, DockZoom } from "../server/views/timelineDockWords.js";
+import { DOCK, DOCK_FRAME, DOCK_WORDS, dayUnder, dockChart, dockZoom, momentUnder, zoomMoved } from "../server/views/timelineDockWords.js";
+import type { DockChart, DockFrame, DockPeriod, DockSpan, DockZoom } from "../server/views/timelineDockWords.js";
 
 export interface DockData {
   /** [start, end, count] in milliseconds, the case's own. */
@@ -39,6 +39,62 @@ export interface DockOptions {
   storageKey: string;
   /** Opens an address (the page's own `location.assign`). */
   go?: (href: string) => void;
+  /** The chart's height and where its bars stand, as the server drew it (the graph's dock is smaller: `GRAPH_DOCK_FRAME`). */
+  frame?: DockFrame;
+  /** Where the person's own fold (open or folded) is kept for this tab (0.7.6 item 5.25; the graph's dock, open by default by the owner's
+   * D-046). Kept in sessionStorage, a convenience only; never over a fold the server drew open for what the address asked
+   * (`data-dock-asked`). The map's strip keeps its own too (D-296, 07:14). None: the fold is the server's alone. */
+  foldKey?: string;
+}
+
+/** The person's own fold, kept for the tab: put back on arrival unless the address asked for what the dock shows, and kept as it changes. */
+export function keepFold(section: HTMLElement, key: string, storage: Pick<Storage, "getItem" | "setItem"> | undefined): void {
+  const fold = section.querySelector<HTMLDetailsElement>("details.timeline-dock__fold");
+  if (!fold || !storage) return;
+  try {
+    const kept = storage.getItem(key);
+    if (kept === "folded" && !fold.hasAttribute("data-dock-asked")) fold.open = false;
+    else if (kept === "open") fold.open = true;
+  } catch {
+    // Storage refused: the fold is as the server drew it.
+  }
+  fold.addEventListener("toggle", () => {
+    try {
+      storage.setItem(key, fold.open ? "open" : "folded");
+    } catch {
+      // Storage refused: the fold lasts as long as the page.
+    }
+  });
+}
+
+/**
+ * D-296: the opener is a real button (adviser hand-off 101, added 06:39; v9's `.oftl-tw`, a button with `aria-expanded`). The fold is a
+ * native `details`, so with scripts off the native fold's summary opens it; with them, the title's word becomes a `button` "Timeline"
+ * that says whether the strip is open (`aria-expanded`) and which part it opens (`aria-controls`, the fold's body), and the summary around
+ * it leaves the tab order, so the button is the fold's one tab stop. A press anywhere else on the line still opens it, as before.
+ */
+export function foldOpener(section: HTMLElement): HTMLButtonElement | null {
+  const fold = section.querySelector<HTMLDetailsElement>("details.timeline-dock__fold");
+  const summary = fold?.querySelector<HTMLElement>(":scope > summary") ?? null;
+  const title = summary?.querySelector<HTMLElement>(".timeline-dock__title") ?? null;
+  const body = fold?.querySelector<HTMLElement>(":scope > .timeline-dock__body") ?? null;
+  if (!fold || !summary || !title || title.querySelector("button")) return null;
+  const opener = document.createElement("button");
+  opener.type = "button";
+  opener.className = "timeline-dock__opener";
+  opener.textContent = (title.textContent ?? "").trim();
+  if (body?.id) opener.setAttribute("aria-controls", body.id);
+  const said = (): void => opener.setAttribute("aria-expanded", String(fold.open));
+  said();
+  title.replaceChildren(opener);
+  summary.setAttribute("tabindex", "-1");
+  opener.addEventListener("click", (event) => {
+    // The summary's own toggle is not left to run as well: the button opens or folds the strip, once.
+    event.preventDefault();
+    fold.open = !fold.open;
+  });
+  fold.addEventListener("toggle", said);
+  return opener;
 }
 
 const NS = "http://www.w3.org/2000/svg";
@@ -60,7 +116,7 @@ export function drawChart(svg: SVGSVGElement, c: DockChart): void {
     svgEl("line", { class: "timeline-dock__gridline", x1: c.left, x2: c.right, y1: s.y, y2: s.y }, svg);
     svgEl("text", { class: "timeline-dock__count", x: c.left - 6, y: s.y + 4 }, svg).textContent = s.text;
   }
-  if (c.span) svgEl("rect", { class: "graph-timeline__span timeline-dock__span", x: c.span.x, y: 10, width: c.span.width, height: 130 }, svg);
+  if (c.span) svgEl("rect", { class: "graph-timeline__span timeline-dock__span", x: c.span.x, y: c.top, width: c.span.width, height: c.base - c.top }, svg);
   for (const b of c.bars) {
     const cls = `graph-timeline__bar${b.compare ? " graph-timeline__bar--compare" : ""}${b.on ? "" : " timeline-dock__bar--off"}`;
     const attrs: Record<string, string | number> = { class: cls, x: b.x, y: b.y, width: b.width, height: b.height };
@@ -219,8 +275,18 @@ export function mountDock(section: HTMLElement | null, data: DockData | undefine
   const go = options.go ?? ((href: string) => window.location.assign(href));
   for (const p of Array.from(section.querySelectorAll<HTMLElement>(".graph-timeline__scripted"))) p.hidden = false;
   for (const p of Array.from(section.querySelectorAll<HTMLElement>(".graph-timeline__unscripted"))) p.hidden = true;
+  foldOpener(section);
   mountTabs(section);
   mountPanels(section);
+  if (options.foldKey !== undefined) {
+    let storage: Storage | undefined;
+    try {
+      storage = window.sessionStorage;
+    } catch {
+      storage = undefined;
+    }
+    keepFold(section, options.foldKey, storage);
+  }
   const chartSvg = section.querySelector<SVGSVGElement>("svg.timeline-dock__chart");
   const zoomSvg = section.querySelector<SVGSVGElement>("svg.timeline-dock__zoom");
   if (!data || !chartSvg || data.periods.length === 0) return null;
@@ -239,7 +305,7 @@ export function mountDock(section: HTMLElement | null, data: DockData | undefine
   // The chart and the strip drawn at their own width in pixels, so their words are the frame's own size, never stretched.
   const widthNow = (): number => Math.max(320, Math.round(chartSvg.getBoundingClientRect().width || DOCK.width));
   let width = widthNow();
-  let chart = dockChart(own, other, span, zoom, data.interval, options.titleOf, width);
+  let chart = dockChart(own, other, span, zoom, data.interval, options.titleOf, width, options.frame ?? DOCK_FRAME);
   const handles = zoomSvg ? Array.from(zoomSvg.querySelectorAll<SVGRectElement>("[data-handle]")) : [];
   const sayHandles = (): void => {
     handles.forEach((h, i) => {
@@ -251,7 +317,7 @@ export function mountDock(section: HTMLElement | null, data: DockData | undefine
     });
   };
   const redraw = (): void => {
-    chart = dockChart(own, other, span, zoom, data.interval, options.titleOf, width);
+    chart = dockChart(own, other, span, zoom, data.interval, options.titleOf, width, options.frame ?? DOCK_FRAME);
     drawChart(chartSvg, chart);
     if (zoomSvg) drawZoom(zoomSvg, dockZoom(own, span, zoom, width));
     sayHandles();

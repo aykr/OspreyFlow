@@ -102,10 +102,12 @@ describe("Test before loading: one Pipeline choice, then Test it (dfl 001, p60)"
     expect(textOf(form)).toContain("Choose the pipeline to test");
   });
 
-  it("TB6: without Verify pipelines, Test it is disabled with the reason, and a forged post is still the Conduit's to refuse", async () => {
+  it("TB6 (D-229, hand-off 053): without Verify pipelines, Test it and its form are left out, and a forged post is still the Conduit's to refuse", async () => {
     const w = await make(PIPELINES, ALL_RIGHTS);
-    const form = formOf(placeOf((await w.get(BARE)).text));
-    expect(form).toMatch(/value="test" disabled aria-describedby="why-test">Test it<\/button>\s*<p id="why-test" class="govuk-hint" data-why-not>You need Verify pipelines\./);
+    const place = placeOf((await w.get(BARE)).text);
+    expect(formOf(place)).toBe("");
+    expect(place).not.toContain('value="test"');
+    expect(place).not.toContain("data-why-not");
     const forged = await w.post("/studio/verify", { dataset: DATASET, pipeline: "r1", action: "test" });
     expect(forged.status).toBe(403);
   });

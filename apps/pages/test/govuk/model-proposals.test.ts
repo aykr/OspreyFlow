@@ -93,7 +93,8 @@ describe("the proposed link types on the GOV.UK tree (Scenario MP)", () => {
     expect(works.text).toContain("Proposed by bob-2 on 2026-11-20.");
     expect(cards[1]?.text).toContain("Person and Person, either way.");
     expect(cards[1]?.text).toContain("Decided by dave-4: “Seen in visits”");
-    expect(works.actions.map((a) => a.text)).toEqual(["Add Works with to the draft model…", "Decline Works with…"]);
+    // 0.7.6 item 8.18 (D-190): v9's one button, Make version N live, which adds it to the draft first (OB1 to OB5).
+    expect(works.actions.map((a) => a.text.replace(/\d+/, "N"))).toEqual(["Make version N live, adding Works with to the draft model first…", "Decline Works with…"]);
     // Accepted and in the draft: nothing to decide. Accepted and lost from the model: added again, never declined.
     // izi 053: its one way on is the existing Make live page, naming the version it would make; no decision.
     expect(cards[1]?.actions.map((x) => x.text.replace(/\d+/, "N"))).toEqual(["Make version N live…"]);
@@ -275,7 +276,10 @@ describe("the proposed link types' access control (rules 3 and 4)", () => {
     const w = await make();
     await w.get(PAGE);
     expect(lists(w)).toHaveLength(1);
-    expect(w.conduit.calls.filter((c) => c.path.includes("/proposals/"))).toEqual([]);
+    // 0.7.6 item 8.18p: beside the list, only each shown proposal's impact (8.18r's read), once each, and no decision.
+    const asked = w.conduit.calls.filter((c) => c.path.includes("/proposals/"));
+    expect(asked.every((c) => c.method === "GET" && c.path.endsWith("/impact"))).toBe(true);
+    expect(new Set(asked.map((c) => c.path)).size).toBe(asked.length);
     for (const call of w.conduit.calls) {
       expect(call.headers["authorization"], call.path).toBe(`Bearer ${w.me.token}`);
       expect(call.headers["cookie"]).toBeUndefined();
@@ -295,7 +299,7 @@ describe("the proposed link types' access control (rules 3 and 4)", () => {
       expect(res.status, field).toBe(502);
       expect(summaryOf(res.text), field).toContain("The proposed link types could not be read. Try again in a few minutes.");
       expect(cardsOf(res.text), field).toEqual([]);
-      expect(textOf(res.text)).not.toContain("No link types have been proposed");
+      expect(textOf(res.text)).not.toContain("No proposals waiting");
     }
     const w = await make();
     w.conduit.failing.add("/model/proposals");
@@ -303,7 +307,7 @@ describe("the proposed link types' access control (rules 3 and 4)", () => {
     expect(failed.status).toBe(502);
     expect(cardsOf(failed.text)).toEqual([]);
     const empty = await make(person({ id: ME }), {}, []);
-    expect(textOf((await empty.get(PAGE)).text)).toContain("No link types have been proposed for this dataset.");
+    expect(textOf((await empty.get(PAGE)).text)).toContain("No proposals waiting");
   });
 
   it("MP14: on the GOV.UK tree the reminder and the Model page's link go to this page, on the same case", async () => {

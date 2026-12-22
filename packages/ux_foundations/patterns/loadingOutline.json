@@ -1,0 +1,9 @@
+{
+  "params": {
+    "id": "sample-loading",
+    "for": "sample-canvas",
+    "words": "Loading the picture",
+    "shape": "canvas"
+  },
+  "shows": ["Loading the picture"]
+}

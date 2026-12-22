@@ -522,20 +522,7 @@ describe("refusals", () => {
 });
 
 describe("who may ask", () => {
-  it("PQ30: a reader without ask_model is offered no form; their hand post is the route's 403, said in words, nothing drawn of a proposal", async () => {
-    const e = await world({ reader: "engineer" });
-    const page = await getAs(e, builderOf());
-    expect(page.status).toBe(200);
-    expect(calls(e.conduit)).toEqual([...FRAME, ...FRAME_READS]);
-    expect(formNamed(page.text, W.propose)).toBeUndefined();
-    expect(mainText(page.text)).not.toContain(W.heading);
-    e.conduit.calls.splice(0);
-    const res = await postAs(e, asking(LINES));
-    expect(calls(e.conduit)).toEqual([...FRAME, ASK]);
-    expect(res.status).toBe(403);
-    expect(errorsOf(res.text)).toEqual([W.needRight]);
-    expect(proposedOf(res.text)).toBe("");
-    expect(stateOf(res.text)).toEqual(createEmptyPattern());
+  it("PQ30: a reader without the right to investigate (no ask_model either) is shown no builder and nothing is asked; since D-221/D-224 no built-in role holds investigate without ask_model, so there is no reader left to be offered the builder and no form", async () => {
     // A reader without even the right to investigate is not shown the builder at all: the 404 page, nothing asked.
     const none = await world({ reader: "no-right" });
     const unknown = await getAs(none, NOWHERE);
@@ -649,7 +636,7 @@ describe("the fixture", () => {
     const refused = WORLD.refusals.ask;
     expect(await straight("no-right", { question: LINES })).toEqual(refused["no_right"]);
     expect(await straight("no-right", { question: LINES }, "c-no-such-case")).toEqual(refused["no_right_no_case"]);
-    expect(await straight("engineer", { question: "" })).toEqual(refused["engineer_blank"]);
+    expect(await straight("no-right", { question: "" })).toEqual(refused["no_right_blank"]);
     expect(await straight("unshared", { question: LINES })).toEqual(refused["unshared"]);
     expect(await straight("analyst", { question: "" }, "c-no-such-case")).toEqual(refused["no_case_blank"]);
     expect(await straight("analyst", { question: "" })).toEqual(refused["blank"]);
@@ -665,7 +652,8 @@ describe("the fixture", () => {
     expect(refused["declined"]).toMatchObject({ status: 422, body: { error: "could_not_express", reason: "model_declined" } });
     const words = read(PAGES_DIR, "server", "views", "patternsWords.ts");
     expect(words).toContain('AskToSearchRequest: { sent: ["question"], left: ["selected_node_ids", "engine"] }');
-    expect(words).toContain('PatternProposal: { drawn: ["pattern", "explanation", "estimated_count", "is_floor", "engine", "model"], checked: [], left: [] }');
+    // AS-17 (0.7.6 item 2.5): the trace is left out by this page; the 0.7.6 Ask page draws it.
+    expect(words).toContain('PatternProposal: { drawn: ["pattern", "explanation", "estimated_count", "is_floor", "engine", "model"], checked: [], left: ["trace"] }');
     expect(words).toContain('CouldNotExpressBody: { drawn: ["reason"], checked: ["error"], left: ["detail"] }');
   });
 

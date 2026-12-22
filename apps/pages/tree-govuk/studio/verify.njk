@@ -4,13 +4,14 @@
     Entities, Edges, the rejected rows by cause, and the alerts the sample would raise. Complete without a script. Above the tables, after
     a Test with a graph to draw (slice IS5g2), the region "The graph this sample would make": with scripts on, the graph module
     (`modules/graph/studio-verify.page.ts`) hides its sentence, shows the drawn part, which stays hidden without it, and draws the sample's
-    graph read-only from the page's data block; with scripts off the region is its one sentence. Past the gate's size the region says the
+    graph read-only from the page's data block, in the shared canvas frame (0.7.6 item 5.25); with scripts off the region is its one sentence. Past the gate's size the region says the
     graph is not drawn, and there is no data block. With nothing to draw there is no region. The words are `server/views/verifyWords.ts`'s. -#}
 {% extends "studio/frame.njk" %}
 {% from "ui/listTable.njk" import listTableFrame %}
 {% from "ui/emptyState.njk" import emptyState %}
 {% from "studio/rights.njk" import gated %}
 {% from "studio/pipeline-choice.njk" import pipelineChoice %}
+{% from "ui/canvasFrame.njk" import canvasFrame %}
 {% block place %}
 {% if vv.kind == "none" %}{% if vv.problem %}<p class="govuk-body">{{ vv.problem }}</p>{% endif %}
 {% elif vv.kind == "refused" %}
@@ -19,12 +20,14 @@
 <p class="govuk-body">{{ vw.intro }}</p>
 {% if vv.choiceProblem %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><ul class="govuk-list govuk-error-summary__list"><li><a href="#pipeline">{{ vv.choiceProblem }}</a></li></ul></div></div>
 {% endif %}
-<form method="post" action="{{ vv.action }}" novalidate>
+{#- D-229: the test's form is left out for a person without Verify pipelines; a result already shown stays. -#}
+{% if not (vv.why and vv.why.noRight) %}<form method="post" action="{{ vv.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
 {{ pipelineChoice(vv.choices, vw.pipelineLabel, vv.choiceProblem) }}
 {{ gated(vw.run, vv.why, "test", "action", "test") }}
 </form>
+{% endif %}
 <p class="govuk-body-s">{{ vw.detail }} {{ vw.again }}</p>
 {% if r or vv.problem %}<h2 class="govuk-heading-m">{{ vw.resultHeading(vv.label) }}</h2>
 {% endif %}
@@ -41,11 +44,7 @@
 {% else %}<p class="govuk-body" id="verify-graph-scripts-off">{{ vw.graphNeedsScripts }}</p>
 <div class="studio-verify-graph__drawn" id="verify-graph-drawn" hidden>
 <p id="verify-graph-help" class="govuk-hint">{{ vw.canvasHelp }}</p>
-<div class="studio-verify-graph__zoom" role="group" aria-label="Zoom">
-<button type="button" class="govuk-button govuk-button--secondary" data-action="zoom-in">{{ vw.zoomIn }}</button>
-<button type="button" class="govuk-button govuk-button--secondary" data-action="zoom-out">{{ vw.zoomOut }}</button>
-<button type="button" class="govuk-button govuk-button--secondary" data-action="fit">{{ vw.fit }}</button>
-</div>
+{{ canvasFrame({ classes: "studio-verify-graph__zoom" }) }}
 <div class="studio-verify-graph__canvas network-canvas" id="graph" role="application" tabindex="0" aria-label="{{ vw.canvasLabel }}" aria-describedby="verify-graph-help"></div>
 <p class="studio-verify-graph__announce" id="verify-graph-announce" role="status" aria-live="polite"></p>
 </div>

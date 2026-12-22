@@ -30,12 +30,14 @@ dependencies = [
     # `xml.etree.ElementTree` is vulnerable to XXE/billion-laughs against
     # exactly that kind of input; `defusedxml` is the safe drop-in.
     "defusedxml>=0.7.1",
-    # Pinned exactly, not >=: 4.x/5.x add a hard, non-optional dependency on
-    # `igraph`, which is GPL-licensed and fails `make licence-check` —
-    # `spec/06_DECISIONS.md` ADR-021 has the full finding. 3.9.9 depends on
-    # `phonetics` (MIT) instead. Re-check `igraph` is still absent from
-    # `requires_dist` on PyPI before ever bumping this pin.
-    "splink==3.9.9",
+    # Pinned exactly, not >=. 4.x had a hard dependency on `igraph` (GPL, refused by
+    # `make licence-check`, ADR-021); 5.0.0 makes it an optional extra (`splink[igraph]`),
+    # never installed here (0.7.6 item P.U, checked in `requires_dist`). Re-check `igraph`
+    # is still optional before ever bumping this pin.
+    "splink==5.0.0",
+    # Splink 3.9.9 brought pandas with it; 5.0.0 does not. The resolver, training and the staging
+    # fuzzy step build their frames with it, so it is named here (BSD-3-Clause).
+    "pandas>=2.2",
     # ADR-150's index feed and ADR-149's search service: the OpenSearch client (Apache-2.0), with its
     # async transport (aiohttp), for every shape that runs OpenSearch (v0.5.2).
     "opensearch-py[async]>=2.8",
@@ -105,6 +107,9 @@ python_version = "3.12"
 strict = true
 namespace_packages = true
 explicit_package_bases = true
+# Splink 5.0.0 (ADR-021 Amendment 4) ships py.typed, but some of its own methods are unannotated
+# (`SplinkDataFrame.as_pandas_dataframe`): calling them is allowed; everything else stays strict.
+untyped_calls_exclude = ["splink"]
 
 [[tool.mypy.overrides]]
 module = "pyarrow.*"
@@ -133,8 +138,8 @@ ignore_missing_imports = true
 module = "msgpack.*"
 ignore_missing_imports = true
 
-# `splink==3.9.9` (spec/06_DECISIONS.md ADR-021) and its own transitive `phonetics`/`pandas`
-# dependencies ship no type stubs or py.typed marker.
+# `splink==5.0.0` (spec/06_DECISIONS.md ADR-021 Amendment 4) is typed; its transitive `phonetics`/`pandas`
+# ship no type stubs or py.typed marker. The splink entry stays for older checkouts' caches only.
 [[tool.mypy.overrides]]
 module = "splink.*"
 ignore_missing_imports = true

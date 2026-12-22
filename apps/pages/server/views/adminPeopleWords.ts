@@ -18,8 +18,13 @@ export const ADMIN_PEOPLE_WORDS = {
   title: "Admin: People",
   lede: "The people the service lists, the roles each one holds and the state of each account. This page only shows them.",
   caption: "People and their roles",
-  // The 6 December prototype's columns. It has "Last signed in" too, which no route answers yet.
-  columns: ["Name", "Sign-in name", "Units", "Roles", "Clearance", "Status"],
+  // The 6 December prototype's columns; "Last signed in" since 8.17 (D-165), as the frozen v8 draws it.
+  columns: ["Name", "Sign-in name", "Units", "Roles", "Clearance", "Status", "Last signed in"],
+  /** 8.17: "Last signed in", as v8 draws it, in UTC (`lastSignedInWords`). */
+  notYet: "Not yet",
+  justNow: "Now",
+  today: (clock: string): string => `Today, ${clock}`,
+  yesterday: "Yesterday",
   notSet: "Not set",
   /** sol2 020: where a value came from, each person's read saying so (`<field>_source`): Directory, Set here, Default, or Not set. */
   sourceTag: { entra: "Directory", administrator: "Set here", default: "Default", none: "Not set" } as Record<string, string>,
@@ -62,6 +67,31 @@ export interface PersonRow {
   clearanceSource: string | null;
   roles: string[];
   state: string[];
+  /** 8.17: when they last signed in, in words (`lastSignedInWords`). */
+  lastSignedIn: string;
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** 8.17 (D-165): a person's latest sign-in as v8 draws it, by the UTC calendar: "Not yet" with none; "Now" within five minutes;
+ * "Today, 08:41"; "Yesterday"; the weekday within the past week ("Thursday"); else the date ("2 November", with the year when it is
+ * not this year's). `undefined` when the value is neither null nor an instant: the page then draws no table (rule 2). */
+export function lastSignedInWords(at: unknown, now: Date): string | undefined {
+  if (at === null || at === undefined) return ADMIN_PEOPLE_WORDS.notYet;
+  if (typeof at !== "string" || !ISO_INSTANT.test(at)) return undefined;
+  const when = new Date(at);
+  if (Number.isNaN(when.getTime())) return undefined;
+  if (now.getTime() - when.getTime() < 5 * 60 * 1000) return ADMIN_PEOPLE_WORDS.justNow;
+  const dayOf = (d: Date): number => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const daysAgo = Math.round((dayOf(now) - dayOf(when)) / DAY_MS);
+  if (daysAgo === 0) return ADMIN_PEOPLE_WORDS.today(`${String(when.getUTCHours()).padStart(2, "0")}:${String(when.getUTCMinutes()).padStart(2, "0")}`);
+  if (daysAgo === 1) return ADMIN_PEOPLE_WORDS.yesterday;
+  if (daysAgo > 1 && daysAgo < 7) return WEEKDAYS[when.getUTCDay()] as string;
+  const date = `${when.getUTCDate()} ${MONTHS[when.getUTCMonth()] as string}`;
+  return when.getUTCFullYear() === now.getUTCFullYear() ? date : `${date} ${when.getUTCFullYear()}`;
 }
 
 /** The list without the tags only Entra ID can mean (Directory, Set here); Default and Not set still say something real on any provider. */
@@ -113,7 +143,7 @@ export function stateWords(enabled: boolean, mustSetPassword: boolean, organisat
 }
 
 /** What the page draws from the two answers, or `undefined` when either is not the shape the page draws from (said as a failure). */
-export function peopleView(people: unknown, roles: unknown): PeopleView | undefined {
+export function peopleView(people: unknown, roles: unknown, now: Date = new Date()): PeopleView | undefined {
   const catalogue = catalogueOf(roles);
   if (catalogue === undefined || !Array.isArray(people)) return undefined;
   const rows: PersonRow[] = [];
@@ -122,6 +152,8 @@ export function peopleView(people: unknown, roles: unknown): PeopleView | undefi
     const held = person["roles"];
     if (!Array.isArray(held) || !(held as unknown[]).every(isText)) return undefined;
     const roleList = held as string[];
+    const lastSignedIn = lastSignedInWords(person["last_signed_in"], now);
+    if (lastSignedIn === undefined) return undefined;
     rows.push({
       id: isText(person["id"]) ? person["id"] : "",
       name: person["name"].trim() === "" ? person["username"] : person["name"],
@@ -132,6 +164,7 @@ export function peopleView(people: unknown, roles: unknown): PeopleView | undefi
       clearanceSource: sourceWords(person["clearance_source"]),
       roles: roleList.length === 0 ? [ADMIN_PEOPLE_WORDS.noRoles] : roleList.map((role) => roleWords(role, catalogue)),
       state: stateWords(person["enabled"], person["must_set_password"] === true, person["organisation_linked"] === true, person["guest"] === true, person["signed_in"] !== false),
+      lastSignedIn,
     });
   }
   return rows.length === 0 ? { kind: "empty" } : { kind: "table", rows };

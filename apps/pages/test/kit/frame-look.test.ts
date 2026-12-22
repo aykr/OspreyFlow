@@ -244,7 +244,8 @@ describe("the frame, with the stylesheet the build writes", () => {
   }, 60_000);
 
   it("FL6: the Matrix view's rows, as the graph module draws them, meet WCAG 2.2 AA contrast", async () => {
-    const page = await openPage(GRAPH, { recording: "graph", app: { frame: FRAME } });
+    // UX09a (v9): the matrix is under the graph, hidden as the page opens; drawn with the sections shown.
+    const page = await openPage(GRAPH + "&below=shown", { recording: "graph", app: { frame: FRAME } });
     // The table `modules/graph/live-graph.page.ts` (drawTable) writes into the scripted half, which it shows: its own classes and cells.
     const table = `<table class="govuk-table matrix-grid" id="live-matrix-entities-grid" data-matrix="entities" aria-describedby="live-matrix-keys"><caption>Items on the graph</caption><thead><tr><th scope="col">Item</th><th scope="col">Type</th><th scope="col">Links</th><th scope="col">On the graph</th></tr></thead><tbody><tr><th scope="row">Vance, Leah</th><td>Person</td><td>3</td><td><button type="button" class="govuk-button govuk-button--secondary">Show</button></td></tr><tr aria-selected="true"><th scope="row">Yard 03</th><td>Place</td><td>1</td><td><button type="button" class="govuk-button govuk-button--secondary">Show</button></td></tr></tbody></table>`;
     const html = page.html
@@ -255,7 +256,9 @@ describe("the frame, with the stylesheet the build writes", () => {
     expect(saidOf(problems)).toEqual([]);
   }, 60_000);
 
-  it.each([1280, 1440])("FL7: at %ipx a working page's frame (frameWidth \"full\") is the window's width less 30px gutters, and the default is GOV.UK's 960px", async (width) => {
+  // Adviser hand-off 054 (D-215) changed FL7 and FL8: a page's column is its type's, centred (a frame given no `frameColumn` is standard, 1040px),
+  // and its text runs the column's width (no 640px measure); a working page's (frameWidth "full") is still the window less the gutters.
+  it.each([1280, 1440])("FL7: at %ipx a working page's frame (frameWidth \"full\") is the window's width less 30px gutters, and the default is the standard 1040px column, centred", async (width) => {
     const env = new nunjucks.Environment(new nunjucks.FileSystemLoader([join(PAGES, "views"), ...packTemplateFolders("govuk"), join(PAGES, "tree-govuk")]), { autoescape: true });
     const child = (full: boolean): string => `{% extends "layout.njk" %}${full ? '{% set frameWidth = "full" %}' : ""}{% block content %}<p id="probe">Work</p>{% endblock %}`;
     const boxes: Record<string, { left: number; width: number }> = {};
@@ -273,12 +276,11 @@ describe("the frame, with the stylesheet the build writes", () => {
         await browser.close();
       }
     }
-    // izi 040: the default column starts at the frame's left gutter too (FL8); the full variant is the same box, the text's measure aside.
-    expect(boxes["false"]).toEqual({ left: 30, width: width - 60 });
+    expect(boxes["false"]).toEqual({ left: (width - 1040) / 2, width: 1040 });
     expect(boxes["true"]).toEqual({ left: 30, width: width - 60 });
   }, 60_000);
 
-  it.each([1024, 1440])("FL8: at %ipx a signed-in default-width page's column starts where the service navigation's bar and a full-width page's column do; the signed-out frame stays centred; a paragraph is at most 640px", async (width) => {
+  it.each([1024, 1440])("FL8: at %ipx a default page's column is the standard 1040px, centred, or the window less the gutters below that (where a full-width page's column starts); the signed-out frame the same; a paragraph runs the column's width", async (width) => {
     const env = new nunjucks.Environment(new nunjucks.FileSystemLoader([join(PAGES, "views"), ...packTemplateFolders("govuk"), join(PAGES, "tree-govuk")]), { autoescape: true });
     const child = (extra: string): string => `{% extends "layout.njk" %}${extra}{% block content %}<p id="probe">${"A long line of text that should wrap within the measure. ".repeat(30)}</p><table class="govuk-table" id="wide"><tbody><tr><td>Wide table</td></tr></tbody></table>{% endblock %}`;
     const read = async (extra: string, context: Record<string, unknown> = {}): Promise<{ column: number; probe: number; table: number; nav: number }> => {
@@ -302,12 +304,12 @@ describe("the frame, with the stylesheet the build writes", () => {
     };
     const plain = await read("");
     const full = await read('{% set frameWidth = "full" %}');
-    expect(plain.column).toBe(full.column);
-    expect(plain.probe).toBeLessThanOrEqual(640);
-    expect(plain.table).toBeGreaterThan(640);
-    // At 1440 the service navigation's bar has the same gutter; at 1024 its own is 15px (R223) and the working pages' 30px, as before.
-    if (width === 1440) expect(plain.column).toBe(plain.nav);
+    const columnWidth = Math.min(1040, width - 60);
+    expect(plain.column).toBe(Math.round((width - columnWidth) / 2));
+    if (width === 1024) expect(plain.column).toBe(full.column);
+    expect(plain.probe).toBe(columnWidth);
+    expect(plain.table).toBe(columnWidth);
     const out = await read("", { frameSignedOut: true });
-    expect(out.column).toBe(Math.round((width - 960) / 2));
+    expect(out.column).toBe(plain.column);
   }, 60_000);
 });

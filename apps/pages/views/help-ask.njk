@@ -1,0 +1,32 @@
+{#- Ask AI outside a case, `/help/ask` (adviser hand-off 053; ADR-098 Amendment 18, PROPOSED, D-218; the frozen v9 prototype's Ask start page,
+    `ask.html` `drawStart()`, scoped to "OspreyFlow help"). Drawn on the server and complete with scripts off, on the pack's own Ask parts:
+    the heading; what it reads (the help guides alone, no case data) and that answers here are not kept; a problem in the pack's error
+    summary; the answer just given, once (`askAnswer`, as the case's Ask draws one); then the question box (`askComposer`), empty for the
+    next question, its one Model chip saying help questions stay on this service; and on the start page v9's three starter questions, each
+    a link that puts its words in the box. A refusal (the right, the service unreachable, the deadline) is the pack's problem component in
+    place of the box. Nothing here is kept or read again: `server/helpAsk.ts`. -#}
+{% extends "layout.njk" %}
+{% from "ui/askAnswer.njk" import askAnswer %}
+{% from "ui/askComposer.njk" import askComposer %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/inset.njk" import inset %}
+{% from "ui/problem.njk" import problem %}
+{% block content %}
+{% if refusal %}<h1>{{ refusal.title }}</h1>
+{{ problem({ happened: refusal.happened, todo: refusal.todo }) }}
+{% else %}
+{% if problems.length %}{{ errorSummary({ errors: problems }) }}
+{% endif %}<h1>{{ words.title }}</h1>
+<p>{{ words.lead }}</p>
+{{ inset({ text: words.notKept }) }}
+{% if answer %}<div class="app-help-ask__answer" data-help-ask-answer>{{ askAnswer(answer) }}</div>
+{% endif %}
+{{ askComposer({ id: "ask", start: true, form: { action: action, csrf: csrfToken, hidden: [] }, model: { name: "engine", label: words.model, groups: models }, question: { name: "question", value: typed, error: beside, hint: words.hint }, ask: { name: "action", value: "ask" }, wait: words.wait, recorded: words.recorded }) }}
+{% if starters.length %}<h2>{{ words.starters }}</h2>
+<ul>
+{% for s in starters %}<li><a href="{{ s.href }}">{{ s.question }}</a> ({{ s.for }})</li>
+{% endfor %}</ul>
+{% endif %}
+<p>{{ words.inCase }}</p>
+{% endif %}
+{% endblock %}

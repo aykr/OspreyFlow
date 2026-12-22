@@ -61,6 +61,7 @@ test.describe("the case map's camera (batch 7, piece 2)", () => {
       expect(await attr(page, "data-drawn-places")).toBe("12");
       expect(await attr(page, "data-drawn-links")).toBe("9");
       // PV-MAP item 5: the links' table is folded below the map; opened by its summary.
+      await page.locator("#case-map-below-toggle").click(); // UX11a: the tables under the dock are hidden until the button shows them
       await page.locator("details:has(#links-heading) > summary").click();
       await expect(page.getByRole("table", { name: "Links between places" }).getByRole("row", { name: /Night driver/ })).toContainText("One end has no map position.");
     }, LINKS);
@@ -216,6 +217,7 @@ test.describe("the case map's camera (batch 7, piece 2)", () => {
       await expect(page.locator("#case-map-side")).toBeHidden();
       await expect(page.getByRole("button", { name: "Zoom in" })).toBeHidden();
       await expect(page.getByRole("button", { name: "Fit to the places" })).toBeHidden();
+      await page.locator("#case-map-below-toggle").click(); // UX11a: the tables under the dock are hidden until the button shows them
       await page.locator("details:has(#links-heading) > summary").click();
       await expect(page.getByRole("table", { name: "Links between places" }).getByRole("row")).toHaveCount(11);
       await expect(page.locator(DRAWN)).toHaveCount(0);

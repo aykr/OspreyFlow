@@ -10,7 +10,7 @@
     the side column's Inspector panel and, with scripts off, is drawn open from the address's `&link=` or `&node=`, its note forms plain
     POST forms. The explanation of a group is a panel inside the region, filled by the module (`modules/graph/liveExplainUi.ts`). The
     words are `server/views/liveGraphWords.ts`'s and `server/views/matchStrictnessWords.ts`'s. -#}
-{% from "ui/segmentedChoice.njk" import segmentedChoice %}
+{% from "ui/timelineDock.njk" import dockSpeed %}
 {% extends "layout.njk" %}
 {% from "panel-frame.njk" import panelFrame %}
 {% from "ui/button.njk" import button %}
@@ -55,15 +55,6 @@
 {% if view.strictness.kind == "read" %}<label class="live-graph__select"><select id="live-graph-strictness" aria-label="{{ matchWords.heading }}"{% if not view.strictness.edits %} disabled{% endif %}>
 {% for stop in view.strictness.stops %}<option value="{{ stop.stop }}"{% if stop.checked %} selected{% endif %}>{{ words.strictness }}: {{ stop.label }}</option>{% endfor %}{% if view.strictness.custom %}<option value="" selected>{{ words.strictness }}: {{ words.strictnessCustom }}</option>{% endif %}
 </select></label>{% endif %}
-{#- The owner's answer 2 (5 December 2026): Communities and Ranking, display options; Grid, Labels and Icons beside them, one segmented group. The
-    groups are said in the legend, the ranking's figures in the side column's Analyse panel (the module moves them there). -#}
-<span class="live-graph__seg" role="group" aria-label="{{ words.showOnGraph }}">
-<button type="button" class="live-graph__tool" data-action="communities" aria-pressed="false">{{ words.communities }}</button>
-<button type="button" class="live-graph__tool" data-action="ranking-fold" aria-expanded="false" aria-controls="live-metrics-body">{{ words.ranking }}</button>
-<button type="button" class="live-graph__tool" data-action="grid" aria-pressed="false">{{ words.grid }}</button>
-<button type="button" class="live-graph__tool" data-action="labels" aria-expanded="false" aria-controls="live-graph-labels">{{ words.labels }}</button>
-<button type="button" class="live-graph__tool" data-action="icons" aria-expanded="false" aria-controls="live-graph-icons">{{ words.icons }}</button>
-</span>
 </div>
 </div>
 {#- P3 (the owner's R225: one graph toolbar menu, not More and Tools side by side): Tools, the toolbar's last control, a native disclosure
@@ -75,6 +66,14 @@
 <details class="live-graph__more" id="live-graph-more"{% if not view.tools.length %} hidden{% endif %}><summary class="govuk-button govuk-button--secondary">{{ words.toolbarMore }}</summary>
 <div class="live-graph__more-panel">
 <div class="live-graph__more-items" id="live-graph-more-canvas" role="group" aria-label="{{ words.toolbarMoreGroup }}" hidden>
+{#- 083 step 5 (v9's graph.html: Draw your graph, Layout, Strictness, Tools, Analyse on one row): the display group (the owner's answer 2 of 5
+    December 2026: Communities and Ranking, then Grid, Labels and Icons) is in Tools, each control as it was, its action and its state. The
+    groups are said in the legend, the ranking's figures in the side column's Analyse panel (the module moves them there). -#}
+<button type="button" class="govuk-button govuk-button--secondary live-graph__tool" data-action="communities" aria-pressed="false">{{ words.communities }}</button>
+<button type="button" class="govuk-button govuk-button--secondary live-graph__tool" data-action="ranking-fold" aria-expanded="false" aria-controls="live-metrics-body">{{ words.ranking }}</button>
+<button type="button" class="govuk-button govuk-button--secondary live-graph__tool" data-action="grid" aria-pressed="false">{{ words.grid }}</button>
+<button type="button" class="govuk-button govuk-button--secondary live-graph__tool" data-action="labels" aria-expanded="false" aria-controls="live-graph-labels">{{ words.labels }}</button>
+<button type="button" class="govuk-button govuk-button--secondary live-graph__tool" data-action="icons" aria-expanded="false" aria-controls="live-graph-icons">{{ words.icons }}</button>
 <button type="button" class="govuk-button govuk-button--secondary" data-action="previous-positions" aria-pressed="false" hidden>{{ words.previousPositions }}</button>
 <button type="button" class="govuk-button govuk-button--secondary" data-action="links-among" hidden>{{ words.showLinksAmong }}</button>
 <button type="button" class="govuk-button govuk-button--secondary" data-action="export-chart" hidden>{{ words.exportChart }}</button>
@@ -85,6 +84,9 @@
 {% endfor %}</ul>{% endif %}
 </div>
 </details>
+{#- 083 step 5: v9's Analyse, the toolbar's last control: it opens the Analyse panel in the side column (shown if hidden, unfolded if folded).
+    It needs the side column's script, so it is drawn hidden and the module shows it. -#}
+<button type="button" class="govuk-button govuk-button--secondary live-graph__analyse" data-action="open-analyse" hidden>{{ words.analyseButton }}</button>
 </div>
 {#- The Preview's graph gaps (the owner's prints, 6 December 2026, item 3; the final prototype has no help text on the page): what
     Draw your graph does, the three jumps to the graph's main controls (REQ-033: still above the canvas) and the keyboard's help, behind
@@ -92,7 +94,7 @@
     what only the module draws, so the module shows them. -#}
 <details class="live-graph__how" id="live-graph-how"><summary>{{ words.howToUse }}</summary>
 <p id="graph-draw-hint" class="govuk-hint">{{ words.drawHint }}</p>
-<ul class="live-graph__jumps" id="live-graph-jumps" hidden><li><a href="#live-matrix">{{ words.matrixEntry }}</a></li><li><a href="#live-metrics">{{ words.rankingEntry }}</a></li><li><a href="#live-graph-communities">{{ words.communities }}</a></li></ul>
+<ul class="live-graph__jumps" id="live-graph-jumps" hidden><li><a href="{{ view.below.show | replace("#graph-below", "#live-matrix") if view.below.hidden else "#live-matrix" }}">{{ words.matrixEntry }}</a></li><li><a href="#live-metrics">{{ words.rankingEntry }}</a></li><li><a href="#live-graph-communities">{{ words.communities }}</a></li></ul>
 <p id="live-graph-help" class="govuk-hint live-graph__help" hidden>{{ words.canvasHelp }}</p>
 </details>
 {#- R201: the empty state, drawn by the server when the graph holds nothing (no script needed): the sentence linking to Where to start,
@@ -116,7 +118,15 @@
 <h2 id="live-graph-start-heading">{{ words.whereToStart }}</h2>
 <p>{{ words.startSays }}</p>
 {% if startHere %}<details><summary>{{ words.holds }}</summary><p><a href="{{ whereToStart }}">{{ words.holdsLink }}</a></p></details>
-<details><summary>{{ words.addMany }}</summary><p><a href="{{ startLinks.list }}">{{ words.addManyLink }}</a></p></details>
+{#- 083 step 7b (D-298, v9): the box itself, posting to the add page's count step (the same route and check); the count and the confirm
+    are that page's. Drawn only to a reader the add would take (investigate, Editor), as the link was. -#}
+{% if startLinks.list %}<details class="live-graph__add-many"><summary>{{ words.addMany }}</summary><form method="post" action="{{ startLinks.list }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="step" value="count">
+<label class="govuk-label" for="live-graph-add-many">{{ words.addManyPaste }}</label>
+<textarea class="govuk-textarea" id="live-graph-add-many" name="identifiers" rows="3"></textarea>
+<button type="submit" class="govuk-button">{{ words.addManyButton }}</button>
+</form></details>{% endif %}
 <details open><summary>{{ words.mostConnected }}</summary>
 <ol aria-label="{{ words.mostConnected }}">
 {% for row in startHere.rows %}<li><span data-part="item">{{ row.text }}</span>{% if startHere.mayPut %}
@@ -177,19 +187,33 @@
 {#- izi 033 item 2 (the owner, 14 December 2026): over a graph that holds items, Where to start is a small card in a corner of the canvas that covers no item
     (the module leaves its room out of the drawing's fit); Dismiss, or acting, folds it to a one-line tab, kept per case in the browser. A native disclosure, so
     the tab is reached by Tab and opened by Enter. The module shows it only while the graph holds items; an empty graph has the cards above. -#}
+{#- UX09e (v9's Live graph): Find on the graph, a green button at the canvas's top left, opening a small search form in its place: an
+    item drawn on this graph found by part of its name and chosen there, said in the form's own status line; Close or Escape folds it back.
+    The module shows the button while the graph holds items (the live graph needs a script, so there is nothing to find without one). -#}
+<button type="button" class="live-graph__find-open" id="live-graph-find-open" data-action="find-open" aria-expanded="false" aria-controls="live-graph-find" hidden>{{ words.find.open }}</button>
+<form class="live-graph__find" id="live-graph-find" role="group" aria-label="{{ words.find.label }}" novalidate hidden>
+<label for="live-graph-find-input" class="govuk-visually-hidden">{{ words.find.label }}</label>
+<input type="search" class="live-graph__find-input" id="live-graph-find-input" placeholder="{{ words.find.placeholder }}" autocomplete="off" spellcheck="false">
+<button type="submit" class="live-graph__find-go">{{ words.find.find }}</button>
+<button type="button" class="live-graph__find-close" data-action="find-close">{{ words.find.close }}</button>
+<p class="live-graph__find-said" id="live-graph-find-said" role="status"></p>
+</form>
 {% if cornerStart %}<details class="live-graph__corner" id="live-graph-corner" hidden>
 <summary>{{ words.whereToStart }}</summary>
 <p>{{ words.startSays }}</p>
-<ul><li><a href="{{ whereToStart }}">{{ words.holds }}</a></li><li><a href="{{ startLinks.list }}">{{ words.addMany }}</a></li></ul>
+<ul><li><a href="{{ whereToStart }}">{{ words.holds }}</a></li>{% if startLinks.list %}<li><a href="{{ startLinks.list }}">{{ words.addMany }}</a></li>{% endif %}</ul>
 <p><button type="button" class="govuk-button govuk-button--secondary" data-action="corner-close" hidden>{{ words.dismissCards }}</button></p>
 </details>{% endif %}
 {{ canvasFrame({ classes: "live-graph__zoom" }) }}
-<section class="live-graph__legend" id="live-graph-legend" data-position="top-right" aria-labelledby="live-graph-legend-heading">
-<h2 id="live-graph-legend-heading"><button type="button" class="govuk-button govuk-button--secondary" data-action="legend-fold" aria-expanded="true">{{ words.legend }}</button></h2>
+{#- UX09b (hand-off 047; v9's Live graph): the legend folded into a Key button at the canvas's top right as the page opens; it opens in
+    place, Legend at its head, then its lists and Move the legend. With scripts off the live graph is not drawn, so nothing is lost. -#}
+<section class="live-graph__legend" id="live-graph-legend" data-position="top-right" data-folded aria-labelledby="live-graph-legend-heading">
+<h2 id="live-graph-legend-heading"><button type="button" class="govuk-button govuk-button--secondary live-graph__key-button" data-action="legend-fold" aria-expanded="false"><span class="live-graph__key-mark" aria-hidden="true"></span>{{ words.key }}</button></h2>
 {#- G4 GRAPH (d, row 7): the item types on the graph, with how many of each, then its link types, each with its count and its switch. -#}
 {#- The Preview's graph gaps, item 4: the rows in a part of their own that scrolls when the box is taller than the canvas, so the
     heading and Move the legend are always whole; on paper nothing scrolls (`graphPage.css`'s print rules). -#}
-<div class="live-graph__legend-body">
+<div class="live-graph__legend-body" id="live-graph-legend-body" hidden>
+<p class="live-graph__legend-label">{{ words.legend }}</p>
 <ul class="live-graph__legend-items" id="live-graph-legend-items" aria-label="{{ words.legendItems }}"></ul>
 <ul class="live-graph__legend-types" id="live-graph-legend-types" aria-label="{{ words.legendLinks }}"></ul>
 {#- 0.7.5 group 2: while Communities is on, each group's colour and how many items it holds, beside the canvas. -#}
@@ -214,7 +238,7 @@
 <ul class="live-graph__legend-icons" id="live-graph-legend-icons" aria-labelledby="live-graph-legend-icons-heading"></ul></details>
 <details class="live-graph__legend-strength"><summary>{{ words.connectionStrength }}</summary><p>{{ words.connectionStrengthSays }}</p></details>
 </div>
-<button type="button" class="govuk-button govuk-button--secondary" data-action="legend-move">{{ words.moveLegend }}</button>
+<button type="button" class="govuk-button govuk-button--secondary" data-action="legend-move" hidden>{{ words.moveLegend }}</button>
 </section>
 {#- The review's S5: an empty graph says on the canvas how to start; the module shows it while the graph holds nothing. -#}
 <div class="live-graph__canvas network-canvas network-canvas--no-grid" id="graph" role="application" tabindex="0" aria-label="{{ words.canvasLabel }}" aria-describedby="live-graph-help live-graph-labels-note"></div>
@@ -353,9 +377,8 @@
     is something to play), then Select what is shown (GG3h, shown by the module when dates or cells are chosen); More is the dock's own. -#}
 {% set dockControls %}<div class="live-graph__playback timeline-dock__play" id="live-graph-playback" role="group" aria-label="{{ words.playback }}" hidden>
 <button type="button" class="govuk-button govuk-button--secondary" data-action="play" aria-pressed="false">{{ words.play }}</button>
-{#- Speed is the shared segmented choice (pattern 9; izi 021), the same five radios: one name, the arrow keys, no script. The prototype draws a select; five short choices stay radios (REQ-006). -#}
-{% set speedItems = [] %}{% for speed in [0.5, 1, 2, 4, 8] %}{% set speedItems = (speedItems.push({ value: speed, text: speed ~ "×", checked: speed == 1 }), speedItems) %}{% endfor %}
-<div class="timeline-dock__speed" id="live-graph-speed">{{ segmentedChoice({ name: "speed", id: "live-graph-speed-choice", legend: words.speed, items: speedItems }) }}</div>
+{#- Speed is v9's drop-down (D-294), the dock's own `dockSpeed`, which the case map calls too (hand-off 101 step 1; it departs from REQ-006). -#}
+{{ dockSpeed({ id: "live-graph-speed", name: "speed", label: words.speed }) }}
 </div>
 <button type="button" class="govuk-button govuk-button--secondary" data-action="select-lit" hidden>{{ words.selectLit }}</button>{% endset %}
 {#- Under the fold, seen folded or open: what the graph holds and how many items the timeline dims (filled by the module, which needs a
@@ -385,8 +408,8 @@
 {#- Batch 8 (0.7.5; the owner's R50 (E), sketch 0.3 key E): the sections under the graph, each the pack's fold, drawn open; *Hide this
     section* is a link to this page with `&below=hidden`, which draws none of them (scripts off), and the module folds them in place. -#}
 <section class="live-graph__below" id="graph-below" aria-label="{{ words.belowLabel }}">
-{% if view.below.hidden %}<p>{{ button({ text: words.showBelow, href: view.below.show, kind: "secondary" }) }} {{ words.showBelowSays }}</p>
-{% else %}<p>{{ button({ text: words.hideBelow, href: view.below.hide, kind: "secondary", attributes: { "data-action": "hide-below" } }) }} {{ words.hideBelowSays }}</p>
+{% if view.below.hidden %}<p>{{ button({ text: view.below.showWords, href: view.below.show, kind: "secondary" }) }}</p>
+{% else %}<p>{{ button({ text: words.hideBelow, href: view.below.hide, kind: "secondary", attributes: { "data-action": "hide-below", "data-show-words": view.below.showWords } }) }} {{ words.hideBelowSays }}</p>
 {% set matrixHtml %}<section class="matrix-view matrix-view--in-flow" id="live-matrix" aria-label="{{ words.matrix }}">
 <p id="live-matrix-scripts-off">{{ words.matrixNeedsScripts }}</p>
 <div id="live-matrix-scripted" hidden>

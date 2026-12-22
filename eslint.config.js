@@ -58,6 +58,17 @@ export default [
     },
   },
   {
+    // The prototype specification pack's script (ADR-157): most of it is Node, and the functions it hands to the page
+    // (`page.evaluate`) run in the browser, so it reads the browser's globals too (049 #14, 053).
+    files: ["tools/prototype_spec/spec.mjs"],
+    languageOptions: {
+      globals: {
+        document: "readonly", window: "readonly", location: "readonly", getComputedStyle: "readonly", CSS: "readonly",
+        URL: "readonly",
+      },
+    },
+  },
+  {
     // The plain ES5 scripts put into pages that are not React as they are (the sign-in page's
     // form and the light/dark cookie, ADR-072): browser globals, and `catch (e)` kept, since ES5
     // has no catch without a binding. The sign-in page's GOV.UK chrome moved into its theme's

@@ -74,6 +74,14 @@ describe("the build's layout", () => {
     expect(existsSync(join(out, "assets", manifest["pages.css"] as string))).toBe(true);
   });
 
+  it("BL-areas (ADR-160, 9.5): writes each area folder's help topics beside the compiled code, where the built server looks", () => {
+    const areas = readdirSync(join(PAGES, "areas")).filter((name) => existsSync(join(PAGES, "areas", name, "help-topics.json")));
+    expect(areas.length).toBeGreaterThan(0);
+    for (const area of areas) {
+      expect(readFileSync(join(out, "areas", area, "help-topics.json"), "utf8")).toBe(readFileSync(join(PAGES, "areas", area, "help-topics.json"), "utf8"));
+    }
+  });
+
   it("writes no copy of the test fixtures into the built tree", () => {
     expect(existsSync(join(out, "test"))).toBe(false);
   });

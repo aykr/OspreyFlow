@@ -30,9 +30,6 @@ export const SAVED_VIEW_WORDS = {
   canvasLabel: "The saved view as a graph",
   canvasHelp:
     "Tab to the graph to start at its first item. Arrow keys follow a link; Ctrl and an arrow key moves within the selection; Ctrl, Shift and an arrow key walks every item. Plus and minus zoom, and F fits the graph to the view.",
-  zoomIn: "Zoom in",
-  zoomOut: "Zoom out",
-  fit: "Fit to view",
   drawing: "Drawing the graph…",
   panelTitle: "Selected item",
   panelItem: "Item",

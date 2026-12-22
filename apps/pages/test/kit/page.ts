@@ -13,7 +13,10 @@
  *  - answers a request it holds no recording for with 501, and the page's test fails naming it: a page is never quietly
  *    given an answer nobody recorded;
  *  - answers the sign-in's own report (`POST /v1/session-events`, sent in the background) itself: it is the sign-in's
- *    request, not the page's, and appears in neither `calls` nor `unrecorded`.
+ *    request, not the page's, and appears in neither `calls` nor `unrecorded`;
+ *  - answers `GET /v1/units/display-names` (D-208) where the recording holds no answer for it, as the real route answers in a
+ *    deployment where no unit has a display name: each key asked, as itself, and none it was not asked. It is a call the page makes
+ *    (in `calls`); a recording that names units records its own answer, which is taken first.
  */
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -31,6 +34,7 @@ import { ALL_PAGES } from "../../server/allPages.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
+import { asTheRouteAnswers } from "../support/pagedList.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 
@@ -85,6 +89,9 @@ export async function closeAll(): Promise<void> {
   while (open.length > 0) await open.pop()?.close();
 }
 
+/** D-208: the read of units' display names, answered as an unnamed deployment answers it when the recording holds no answer. */
+const UNIT_NAMES_READ = "GET /v1/units/display-names";
+
 /** A Conduit on a free port that answers only from `rec`, and only to `token`. */
 export async function recordedConduit(rec: Recording, token: string): Promise<RecordedConduit> {
   const calls: string[] = [];
@@ -113,15 +120,23 @@ export async function recordedConduit(rec: Recording, token: string): Promise<Re
       if (body !== "") sent.push({ request: bare, body });
       const fits = (a: Answer, request: string, conditioned: boolean): boolean =>
         a.request === request && (conditioned ? a.when !== undefined && sends(body, a.when) : a.when === undefined);
+      // D-202: the same ask without its page (`page`, `page_size`, `level`), for a recording made of the whole list.
+      const unpaged = new URLSearchParams([...url.searchParams].filter(([k]) => !["page", "page_size", "level"].includes(k))).toString();
+      const asWhole = `${req.method} ${url.pathname}${unpaged === "" ? "" : `?${unpaged}`}`;
       const answer =
         rec.answers.find((a) => fits(a, withQuery, true)) ??
         rec.answers.find((a) => fits(a, bare, true)) ??
         rec.answers.find((a) => fits(a, withQuery, false)) ??
+        rec.answers.find((a) => fits(a, asWhole, false)) ??
         rec.answers.find((a) => fits(a, bare, false));
+      if (!answer && bare === UNIT_NAMES_READ) return send(200, { names: Object.fromEntries(url.searchParams.getAll("unit").map((k) => [k, k])) });
       if (!answer) {
         unrecorded.push(withQuery);
         return send(501, { detail: `no recording: ${withQuery}` });
       }
+      // D-202 (hand-off 042): a recording of the whole list answers a page's ask as the route pages it (`support/pagedList.ts`); an answer
+      // recorded for the paged ask itself is taken as it is.
+      if (answer.request !== withQuery) return send(answer.status, asTheRouteAnswers(url.pathname, url.searchParams, answer.status, answer.body));
       send(answer.status, answer.body);
     });
   });

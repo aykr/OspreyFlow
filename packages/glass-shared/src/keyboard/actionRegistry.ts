@@ -71,6 +71,8 @@ export const CANVAS_ACTIONS = defineActionRegistry("CANVAS_ACTIONS", [
   "legend-folds-by-keyboard",
   "legend-leaves-out-a-link-type-by-keyboard",
   "legend-moves-by-keyboard",
+  // UX09e (v9's Live graph): Find on the graph, a name on this graph found and chosen.
+  "find-on-the-graph-by-keyboard",
   "show-previous-positions-by-keyboard",
   "grid-toggles-by-keyboard",
   "show-links-among-all-by-keyboard",

@@ -55,6 +55,7 @@ from schemas.admin import (
 )
 from schemas.domain import Principal
 from schemas.rights import Right, rights_for
+from schemas.units import units_of
 
 from . import audit_section
 from .entra_people import STALE_ACCESS_WORDS, access_current
@@ -163,7 +164,7 @@ def may_review(
     person_id: str,
     roles: Iterable[str],
     clearance: str | None,
-    org_unit: str | None,
+    units: Sequence[str],
     p: PendingPromotion,
     authors: Iterable[str],
     custom: Mapping[str, Iterable[Right]] | None = None,
@@ -175,8 +176,9 @@ def may_review(
     and to the highest marking of the items it carries. The unit is asked of an Author too: the
     case recognises an Author grant only for a person of its own unit (`get_authorized`'s
     `owning_unit`), and a grant outlives a move. The Operations read lists a promotion to these
-    people alone, and the alert goes to them."""
-    if org_unit != p.dataset_unit:
+    people alone, and the alert goes to them. `units`: every unit of the person's (R92), asked
+    through the one helper by each caller."""
+    if p.dataset_unit not in units:
         return False
     if not (
         cleared_to(clearance, p.dataset_marking, scheme)
@@ -204,7 +206,7 @@ def recipients_of(
     reviewers = [
         person for person in people
         if person.enabled and not person.system_account and person.id != p.proposed_by
-        and may_review(person.id, person.roles, person.clearance, person.org_unit, p, authors,
+        and may_review(person.id, person.roles, person.clearance, units_of(person), p, authors,
                        custom, scheme)
     ]  # fmt: skip
     stale = sum(1 for person in reviewers if not access_current(person))

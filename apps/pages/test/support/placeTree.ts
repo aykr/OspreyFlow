@@ -38,20 +38,22 @@ export interface TreeLink {
  */
 /** Whether a reader with `rights` can open the leaf's page (`server/navSections.json`'s checks; the frame answers review, should-fix
  * 2): an Alert rules or Alerts leaf asks the Rules and alerts gate (an opening right and the queue's read), Several items and Hotlists
- * `keep_watches` too; a Reports leaf its page's own right. `rights` left out: every leaf, as before. */
+ * `keep_watches` too, One kind of item `author_rules` too (0.7.6 item 8.27);a Reports leaf its page's own right. `rights` left out: every leaf, as before. */
 const REPORT_RIGHT: Record<string, string> = { canvas: "investigate", figures: "read_reports", trends: "run_analysis", published: "read_reports", feeds: "read_data_feeds", dashboards: "read_reports" };
 
 export function opensLeaf(id: string, rights?: readonly string[]): boolean {
   if (rights === undefined) return true;
   if (REPORTS.has(id)) return rights.includes(REPORT_RIGHT[id] as string);
   const gate = (rights.includes("triage_alerts") || rights.includes("author_rules")) && rights.includes("read_alert_queue");
+  // 0.7.6 item 8.27 (cowork 124b): One kind of item (writing a rule) is offered only to a reader holding author_rules.
+  if (id === "rules-one") return gate && rights.includes("author_rules");
   return id === "rules-several" || id === "hotlists" ? gate && rights.includes("keep_watches") : gate;
 }
 
-/** Rules and alerts' tree's links: Alert rules and Alerts. Reports left the tree for the case's own tab row (owner, 5 December 2026, 14:55):
- * `reports` is kept for the callers' shape and draws nothing; a Reports page's tabs are `reportTabLinks`. */
+/** Rules and alerts' tree's links: Alert rules, Alerts, and Reports again (hand-off 055 item 3; D-233; v9 rules.html), the case's Reports
+ * pages but the report canvas list, which v9's group does not hold. `reports` is kept for the callers' shape. */
 export function treeLinks(caseId: string, current: string | null, _reports?: readonly string[], rights?: readonly string[]): TreeLink[] {
-  return TREE_LEAVES.filter(([id]) => id !== current && !REPORTS.has(id) && opensLeaf(id, rights)).map(([, text, path, tail]) => ({
+  return TREE_LEAVES.filter(([id]) => id !== current && id !== "canvas" && opensLeaf(id, rights)).map(([, text, path, tail]) => ({
     text,
     href: `${path}?case=${encodeURIComponent(caseId)}${tail}`,
   }));

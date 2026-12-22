@@ -49,10 +49,12 @@ describe("the open minors on izi's pages (izi 025)", () => {
     expect(source).toContain("govuk-character-count");
   });
 
+  // 0.7.6 P1: the 15-minute warning and its two buttons went with the old form; the composer (F6's `askComposer`) says the time under its
+  // one button, Ask, with space between them.
   it("OM5 (p23): the 15-minute warning has space before the buttons under it", () => {
     const css = readFileSync(join(PAGES, "..", "..", "packages", "themes", "govuk", "plain.css"), "utf8");
-    expect(css).toMatch(/app-ask-wait[^{]*\{[^}]*margin-bottom/);
-    expect(read("views", "ask.njk")).toContain("app-ask-wait");
+    expect(css).toMatch(/app-ask-composer__note[^{]*\{[^}]*margin: 6px 0 0/);
+    expect(read("views", "ask.njk")).toContain("askComposer(");
   });
   it("OM6 (p37): Connection strength has no heading stacked on the table's caption, and its cells carry the table's classes (left-aligned)", () => {
     const source = read("tree-govuk", "connection-strength.njk");

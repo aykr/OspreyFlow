@@ -35,6 +35,10 @@ async def feed_resources(*, database: str = "ospreyflow") -> AsyncIterator[FeedR
     config = SearchIndexConfig.from_env()
     arcadedb = ArcadeDBClient(ArcadeDBConfig.from_env(database=database))
     schema = load_deployment_ontology()
+    # UX17 M4 (ADR-157 decision 3): the managed markings list's order, as the Conduit's.
+    from services.api.markings import follow_once
+
+    await follow_once(PostgresConfig.from_env().dsn, load_uk_le_scheme())
     source = GraphArcadeDBAdapter(arcadedb, load_uk_le_scheme())
     try:
         await source.apply_schema(schema)

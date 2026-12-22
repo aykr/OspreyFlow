@@ -17,6 +17,7 @@
  *  - a script, a hidden field a script would show                                                          -> OA1
  */
 import type { Express } from "express";
+import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../../server/app.js";
@@ -83,11 +84,11 @@ interface World {
   csrf: string;
 }
 
-async function world(rights: string[] = [MANAGE_PEOPLE, "administer_system"], options: Partial<AdminConduitOptions> = {}, unit = NORTH): Promise<World> {
+async function world(rights: string[] = [MANAGE_PEOPLE, "administer_system"], options: Partial<AdminConduitOptions> = {}, unit = NORTH, roles?: string[]): Promise<World> {
   const token = bearer();
   const conduit = await adminConduit({
     // The access pages review M3: the administrator is of a unit, and every read is held to it as the real routes are.
-    readers: [{ token, rights, clearance: "SECRET", codes: ["H"], unit }],
+    readers: [{ token, rights, clearance: "SECRET", codes: ["H"], unit, ...(roles ? { roles } : {}) }],
     people: PEOPLE.map((p) => ({ ...p })),
     units: [NORTH, SOUTH],
     cases: CASE_ROWS(),
@@ -146,7 +147,7 @@ describe("Admin › Organisation and units (R89)", () => {
     expect(mainOf(res.text)).toContain('href="/admin?section=themes"');
     expect(said(res.text)).toContain(UW.unitsSays);
     // Another unit's counts not sent are said as not counted, never as none.
-    const uncounted = await world(undefined, { units_answer: { status: 200, body: { units: [{ name: SOUTH, people: null, datasets: null, cases: null }], not_on_the_list: [] } } });
+    const uncounted = await world(undefined, { units_answer: { status: 200, body: { units: [{ name: SOUTH, display_name: SOUTH, people: null, datasets: null, cases: null }], not_on_the_list: [] } } });
     expect(tableRows((await getAs(uncounted, UNITS)).text)).toEqual([`${SOUTH} | ${UW.notCounted} | ${UW.notCounted} | ${UW.notCounted}`]);
   });
 
@@ -177,7 +178,8 @@ describe("Admin › Organisation and units (R89)", () => {
     const north = await getAs(holder, `${UNITS}&unit=${encodeURIComponent(NORTH)}`);
     expect(north.status).toBe(200);
     expect(said(north.text)).toContain(UW.notRemovable);
-    expect(mainOf(north.text)).not.toMatch(/<form\b/);
+    // No Remove form (the holder's form to change the unit's display name, D-191, is there).
+    expect(mainOf(north.text)).not.toMatch(/name="action" value="remove"/);
     // Another unit is not counted for this administrator (review S1): its page says so.
     const south = await getAs(w, `${UNITS}&unit=${encodeURIComponent(SOUTH)}`);
     expect(said(south.text)).toContain(UW.notCounted);
@@ -305,9 +307,123 @@ describe("Admin › Cases (R90)", () => {
   });
 });
 
+/** ADR-052 Amendment 15 (D-151): the unit's administrator, who holds Remove a case through the administrator role. */
+const UNIT_ADMIN = [MANAGE_PEOPLE, "administer_system", "remove_case"];
+const removedRows = (html: string): string[] =>
+  [...mainOf(html).matchAll(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/g)].slice(1).flatMap((body) =>
+    [...(body[1] as string).matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((r) =>
+      [...(r[1] as string).matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => textOf(c[1] as string).replace(/\s+/g, " ").trim()).join(" | "),
+    ),
+  );
+
+describe("Admin › Cases: removing a case and restoring it (ADR-052 Amendment 15, D-151)", () => {
+  it("CR1: the case's page offers Remove this case; its question says what happens, with a warning button and Cancel; nothing is sent yet", async () => {
+    const w = await world(UNIT_ADMIN, {}, NORTH, ["osprey-admin"]);
+    const page = await getAs(w, `${CASES}&case=c-fm`);
+    expect(mainOf(page.text)).toContain(`<a href="${CASES.replace("&", "&amp;")}&amp;case=c-fm&amp;action=remove">${CW.removeLink}</a>`);
+    const question = await getAs(w, `${CASES}&case=c-fm&action=remove`);
+    expect(question.status).toBe(200);
+    expect(said(question.text)).toContain(CW.removeTitle("Fenwick Moor throw-overs"));
+    expect(said(question.text)).toContain(CW.removeSaid);
+    expect(mainOf(question.text)).toMatch(/<button\b[^>]*govuk-button--warning[^>]*>\s*Remove the case\s*<\/button>/);
+    expect(mainOf(question.text)).toContain(`<a href="${CASES.replace("&", "&amp;")}&amp;case=c-fm">${CW.cancel}</a>`);
+    expect(writes(w.conduit)).toEqual([]);
+    expect(scriptsOff(question.text)).toEqual([]);
+  });
+
+  it("CR2: Remove the case is one DELETE of the soft remove, a 303 and a banner; the case leaves the list and is offered back with Restore", async () => {
+    const w = await world(UNIT_ADMIN, {}, NORTH, ["osprey-admin"]);
+    const done = await postTo(w, CASES, { action: "remove", case: "c-fm", confirm: "yes" });
+    expect([done.status, done.headers["location"]]).toEqual([303, CASES]);
+    expect(writes(w.conduit)).toEqual(["DELETE /v1/admin/cases/c-fm"]);
+    const after = await getAs(w, CASES);
+    expect(said(after.text)).toContain(CW.removed("Fenwick Moor throw-overs"));
+    expect(tableRows(after.text).some((r) => r.startsWith("Fenwick Moor"))).toBe(false);
+    expect(said(after.text)).toContain(CW.removedHeading);
+    const [row] = removedRows(after.text);
+    expect(row).toMatch(/^Fenwick Moor throw-overs \| \d{1,2} \w+ \d{4} \| \d{1,2} \w+ \d{4} \| Restore Fenwick Moor throw-overs$/);
+    expect(scriptsOff(after.text)).toEqual([]);
+    w.conduit.calls.splice(0);
+    const back = await postTo(w, CASES, { action: "restore", case: "c-fm" });
+    expect([back.status, back.headers["location"]]).toEqual([303, CASES]);
+    expect(writes(w.conduit)).toEqual(["POST /v1/admin/cases/c-fm/restore"]);
+    const restored = await getAs(w, CASES);
+    expect(said(restored.text)).toContain(CW.restored("Fenwick Moor throw-overs"));
+    expect(tableRows(restored.text).some((r) => r.startsWith("Fenwick Moor"))).toBe(true);
+    expect(said(restored.text)).not.toContain(CW.removedHeading);
+  });
+
+  it("CR3: no Remove for one without Remove a case; another unit's case, a missing confirmation and a case not removed are the page that is not there, nothing sent", async () => {
+    const plain = await world();
+    expect(said((await getAs(plain, `${CASES}&case=c-fm`)).text)).not.toContain(CW.removeLink);
+    expect(await isNotFound(plain, await getAs(plain, `${CASES}&case=c-fm&action=remove`))).toBe(true);
+    // An administrator without the administrator role is answered no removed case at all (the store's own reach).
+    expect(said((await getAs(plain, CASES)).text)).not.toContain(CW.removedHeading);
+    const w = await world(UNIT_ADMIN, {}, NORTH, ["osprey-admin"]);
+    expect(await isNotFound(w, await getAs(w, `${CASES}&case=c-south&action=remove`))).toBe(true);
+    expect(await isNotFound(w, await postTo(w, CASES, { action: "remove", case: "c-south", confirm: "yes" }))).toBe(true);
+    expect(await isNotFound(w, await postTo(w, CASES, { action: "remove", case: "c-fm" }))).toBe(true);
+    expect(await isNotFound(w, await postTo(w, CASES, { action: "restore", case: "c-oc" }))).toBe(true);
+    expect(await isNotFound(w, await getAs(w, `${CASES}&action=remove`))).toBe(true);
+    expect(writes(w.conduit)).toEqual([]);
+  });
+
+  it("CR4: a dataset's home case is kept, said on the question in the route's words, and stays listed", async () => {
+    const w = await world(UNIT_ADMIN, {}, NORTH, ["osprey-admin"]);
+    const home = await postTo(w, CASES, { action: "remove", case: "c-home", confirm: "yes" });
+    expect(home.status).toBe(409);
+    expect(said(home.text)).toContain(CW.removeHomeCase);
+    expect(said(home.text)).toContain(CW.removeTitle("Prison Intelligence Dataset (synthetic demo)"));
+    expect(tableRows((await getAs(w, CASES)).text)).toHaveLength(3);
+  });
+
+  it("CR5: removed cases that cannot be read are said in their place, never shown as none", async () => {
+    // A removed list in a shape the route never sends (a name that is not text) is a failed read.
+    const odd = { id: "c-x", name: 42 as unknown as string, unit: NORTH, dataset: null, authors: [], no_author: false, removed_at: new Date().toISOString() };
+    const broken = await world(UNIT_ADMIN, { removed: [odd] }, NORTH, ["osprey-admin"]);
+    const res = await getAs(broken, CASES);
+    expect(res.status).toBe(200);
+    expect(said(res.text)).toContain(CW.removedUnreadable);
+    expect(said(res.text)).not.toContain(CW.removedHeading);
+  });
+});
+
 describe("Admin › a person (R89, R90)", () => {
+  it("PR2 (adviser 058, D-225): to a holder of manage_people without manage_organisation, the unit is shown, not offered; Save access sends the current unit, so no move", async () => {
+    const w = await world([MANAGE_PEOPLE, "administer_system"]);
+    const res = await getAs(w, "/admin?section=people&person=p-priya");
+    expect(res.status).toBe(200);
+    // Shown as words, not offered: no unit radio, none drawn disabled, no other units' checkboxes.
+    expect(choicesOf(res.text, "org_unit")).toEqual([]);
+    expect(mainOf(res.text)).not.toMatch(/<input\b[^>]*type="radio"[^>]*name="org_unit"/);
+    expect(mainOf(res.text)).not.toMatch(/<input\b[^>]*name="also_units"[^>]*type="checkbox"/);
+    expect(said(res.text)).toContain(`${PW.unit} ${NORTH}`);
+    // The form carries the current unit unchanged, so the clearance-and-unit pair it sends is whole.
+    expect(mainOf(res.text)).toMatch(new RegExp(`<input type="hidden" name="org_unit" value="${NORTH}">`));
+    // What the page's own Access form sends, as a browser would: its hidden inputs, the checked choices and the clearance chosen.
+    const form = [...new JSDOM(res.text).window.document.querySelectorAll("form")].find((f) => f.querySelector('input[name="action"][value="access"]'));
+    expect(form, "the Access form").toBeDefined();
+    const fields: Record<string, string | string[]> = {};
+    for (const input of [...(form?.querySelectorAll("input") ?? [])] as HTMLInputElement[]) {
+      if (input.name === "_csrf" || input.disabled) continue;
+      if ((input.type === "radio" || input.type === "checkbox") && !input.checked) continue;
+      const had = fields[input.name];
+      fields[input.name] = had === undefined ? input.value : [...(Array.isArray(had) ? had : [had]), input.value];
+    }
+    for (const select of [...(form?.querySelectorAll("select") ?? [])] as HTMLSelectElement[]) fields[select.name] = select.value;
+    expect(fields["org_unit"]).toBe(NORTH);
+    const saved = await postTo(w, "/admin?section=people", fields);
+    expect(saved.status).toBe(303);
+    const sent = w.conduit.calls.filter((c) => c.method === "PUT" && c.url.endsWith("/v1/admin/people/p-priya/access"));
+    expect(sent.length).toBe(1);
+    expect(JSON.parse(sent[0]?.body ?? "{}").org_unit ?? NORTH).toBe(NORTH);
+    // The route stays the control: a forged unit change is refused 403 for manage_organisation (test_admin_routes.py
+    // test_a_person_is_moved_only_by_manage_organisation_previewed_confirmed_and_their_old_grants_end).
+  });
+
   it("PR1: what the person can reach, by unit, datasets, role, clearance and codes, and the unit chosen from the list, never typed", async () => {
-    const w = await world();
+    // A holder of Manage the organisation is offered the unit (adviser 058: one without it is shown it, PR2).
+    const w = await world([MANAGE_PEOPLE, "administer_system", MANAGE_ORGANISATION]);
     const res = await getAs(w, "/admin?section=people&person=p-priya");
     expect(res.status).toBe(200);
     expect(said(res.text)).toContain(PW.reachHeading("Priya Shah"));

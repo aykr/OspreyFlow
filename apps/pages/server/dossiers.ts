@@ -351,15 +351,17 @@ async function drawMode(req: Request, res: Response, conduit: Conduit, caseId: s
       questionHref: dossierHref(caseId, dossier.id, "&question=1"),
       sides: (["for", "against"] as const).map((side) => ({
         side,
-        caption: W.evidence(side, dossier.entries.filter((e) => e.side === side && e.kind !== "result").length),
-        entries: dossier.entries.filter((e) => e.side === side && e.kind !== "result").map((e) => ({
+        caption: W.evidence(side, dossier.entries.filter((e) => e.side === side && e.kind !== "result" && e.kind !== "answer").length),
+        entries: dossier.entries.filter((e) => e.side === side && e.kind !== "result" && e.kind !== "answer").map((e) => ({
           ...e,
           href: e.kind === "dossier" ? dossierHref(caseId, e.ref) : `/cases/graph?case=${encodeURIComponent(caseId)}&node=${encodeURIComponent(e.ref)}`,
           detailLine: e.kind === "dossier" ? W.dossierDetail(e.version ?? 1, e.detail, e.marking) : `${e.detail} · ${e.marking}`,
           newer: e.kind === "dossier" && e.latest_version !== null && e.version !== null && e.latest_version > e.version ? e.latest_version : undefined,
         })),
       })),
-      analysis: dossier.entries.filter((e) => e.kind === "result").map((e) => ({ ...e, sideWords: SIDE_WORDS[e.side] ?? e.side })),
+      // D-206: a cited Ask answer is cited analysis, as a saved result is (v9's `d.res`): its question, its words, and the names of what it
+      // cites, as its person sent it.
+      analysis: dossier.entries.filter((e) => e.kind === "result" || e.kind === "answer").map((e) => ({ ...e, sideWords: SIDE_WORDS[e.side] ?? e.side, sourcesLine: e.kind === "answer" && e.sources.length > 0 ? W.answerSources(e.sources) : undefined })),
       citeResultHref: dossierHref(caseId, dossier.id, "&add=result"),
       addItemHref: dossierHref(caseId, dossier.id, "&add=item"),
       citeHref: dossierHref(caseId, dossier.id, "&add=dossier"),

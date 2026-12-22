@@ -1,9 +1,10 @@
-// The timeline module (FC6 part 3; R100; the final prototype's timeline screen; scenario TL28 to TL31, keyboard TK9). It runs only when
+// The timeline module (FC6 part 3; R100; the final prototype's timeline screen; scenario TL28 to TL31, keyboard TK9). Its chart part
+// (0.7.6 item 5.25, `timeline/chart.ts`) makes a drawn chart a canvas in the shared frame on any timeline page. Its player runs only when
 // the page's data block is the timeline's with a week by week to play (`page: "timeline"`, `play`, which the server writes where the page
 // offers Show one week at a time); with no script, the player stays hidden and Show one week at a time and each week's Previous week and
 // Next week links do what Play does.
 //
-// It shows the player (`#timeline-player`): Play, which becomes Stop while playing, and the speed (three radios, a week every 2 seconds,
+// It shows the player (`#timeline-player`): Play, which becomes Stop while playing, and the speed (a drop-down of three, a week every 2 seconds,
 // every second, or every 0.4 seconds). Each step opens the next week as the server drew it (`modules/timeline/play.ts`): first the page's
 // own Show one week at a time, then each shown week's Next week, read through the same address a person would follow, as the person; the
 // week's part of the page takes the place of the shown one, and the address becomes the week's, so a reload or a link shared shows the
@@ -20,6 +21,7 @@
 //
 // No markup is written as a string and no style is set: text by `textContent`, the week's part adopted as nodes.
 import { prefersReducedMotion } from "./reducedMotion.js";
+import { mountTimelineCharts } from "./timeline/chart.js";
 import { firstWeekOf, isPastEnd, nextWeekOf, stepInto, weekSaid, weekStartOf } from "./timeline/play.js";
 
 interface PlayWords {
@@ -60,9 +62,8 @@ function start(): void {
   if (!data || !player || !button || !line) return;
   const said: HTMLElement = line;
   const { end, words } = data.play;
-  const speeds = Array.from(player.querySelectorAll<HTMLInputElement>("input[type=radio][name=timeline_speed]"));
-  const checked = speeds.find((radio) => radio.checked);
-  let speed = Number(checked?.value ?? "1000");
+  const speedBox = player.querySelector<HTMLSelectElement>("select[name=timeline_speed]");
+  let speed = Number(speedBox?.value ?? "1000");
   let playing = false;
   let timer: number | undefined;
   // Each Play is a run of its own: a step that comes back after Stop, or after a later Play, is dropped.
@@ -107,6 +108,8 @@ function start(): void {
     }
     if (mine !== run || !playing) return;
     if (fetched === undefined || !stepInto(document, fetched)) return halt(words.failed);
+    // The week's chart, swapped in with its part, is a canvas too.
+    mountTimelineCharts();
     if (pushed) window.history.replaceState({ timeline: "played" }, "", href);
     else window.history.pushState({ timeline: "played" }, "", href);
     pushed = true;
@@ -136,21 +139,20 @@ function start(): void {
     if (playing) setPlaying(false);
     window.location.reload();
   });
-  for (const radio of speeds) {
-    radio.addEventListener("change", () => {
-      if (!radio.checked) return;
-      speed = Number(radio.value);
-      report();
-      // A new speed takes effect at once: the wait for the next week starts again at it.
-      if (playing && timer !== undefined) {
-        window.clearTimeout(timer);
-        const mine = run;
-        timer = window.setTimeout(() => void step(mine), speed);
-      }
-    });
-  }
+  speedBox?.addEventListener("change", () => {
+    speed = Number(speedBox.value);
+    report();
+    // A new speed takes effect at once: the wait for the next week starts again at it.
+    if (playing && timer !== undefined) {
+      window.clearTimeout(timer);
+      const mine = run;
+      timer = window.setTimeout(() => void step(mine), speed);
+    }
+  });
   player.hidden = false;
   report();
 }
 
+// The chart, wherever one is drawn (0.7.6 item 5.25): a canvas in the shared frame, whether or not there is a week by week to play.
+mountTimelineCharts();
 start();

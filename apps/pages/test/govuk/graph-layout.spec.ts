@@ -25,7 +25,7 @@ import { buildAssets } from "../../scripts/assets.mjs";
 import { packStylesheet } from "../../../../packages/themes/govuk/pack.mjs";
 import { viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
-import { READY, edgeOf, nodeOf, openLive, withLive } from "./liveGraphServer.js";
+import { READY, edgeOf, nodeOf, openKey, openLive, withLive } from "./liveGraphServer.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -122,7 +122,10 @@ async function drawnExtent(page: Page): Promise<{ left: number; top: number; rig
 async function pinnedFoot(page: Page): Promise<number> {
   const nav = await page.locator(".govuk-service-navigation").boundingBox();
   if (nav === null) throw new Error("no service navigation");
-  return nav.y + nav.height;
+  // 0.7.6 (hand-off 088): the Search and Ask AI row under the navigation is pinned too (UX-27, `plain.css`: the side column is held below
+  // it, "never under it": 130px), so the pinned rows' foot is its bottom while it is pinned; it was the navigation's before.
+  const row = (await page.locator("html[data-search-ask-pin='on'] [data-search-ask-row]").count()) > 0 ? await page.locator("[data-search-ask-row]").boundingBox() : null;
+  return Math.max(nav.y + nav.height, row === null ? 0 : row.y + row.height);
 }
 
 for (const width of [1280, 1440]) {
@@ -174,22 +177,23 @@ for (const width of [1280, 1440]) {
 
   // The owner's answer 2 (5 December 2026): Communities and Ranking are display options in the toolbar beside Layout; the ranking's
   // figures are in the side column's Metrics panel.
-  test(`GLB1b at ${width}: Communities and Ranking in the toolbar beside Layout; Ranking's figures in the side column's Metrics`, async ({ page }) => {
+  test(`GLB1b at ${width}: Communities and Ranking first in Tools (083 step 5, v9's toolbar); Ranking's figures in the side column's Metrics`, async ({ page }) => {
     await open(page, width, 900, async () => {
-      const toolbar = page.locator(".live-graph__toolbar");
-      const communities = toolbar.getByRole("button", { name: "Communities", exact: true });
-      const ranking = toolbar.getByRole("button", { name: "Ranking", exact: true });
+      const more = page.locator(".live-graph__toolbar details.live-graph__more");
+      await more.locator("summary").click();
+      const communities = more.getByRole("button", { name: "Communities", exact: true });
+      const ranking = more.getByRole("button", { name: "Ranking", exact: true });
       await expect(communities).toBeVisible();
       await expect(ranking).toBeVisible();
-      // Beside Layout: the layout's list, then Communities and Ranking, in that order, before Labels.
-      const order = await toolbar.locator("select, button").evaluateAll((els) => els.map((el) => (el.tagName === "SELECT" ? "Layout" : (el.textContent ?? "").trim())));
+      // In Tools, the display group first: Communities, then Ranking, before Labels.
+      const order = await more.locator(".live-graph__more-items > button").evaluateAll((els) => els.map((el) => (el.textContent ?? "").trim()));
       const at = (name: string): number => order.indexOf(name);
-      expect(at("Layout")).toBeGreaterThanOrEqual(0);
-      expect(at("Communities")).toBeGreaterThan(at("Layout"));
+      expect(at("Communities")).toBe(0);
       expect(at("Ranking")).toBeGreaterThan(at("Communities"));
       expect(at("Labels")).toBeGreaterThan(at("Ranking"));
       await ranking.click();
-      await expect(ranking).toHaveAttribute("aria-expanded", "true");
+      // Chosen, Tools closes: the button is read where it is, by its action.
+      await expect(more.locator('button[data-action="ranking-fold"]')).toHaveAttribute("aria-expanded", "true");
       // Opened in the side column's Analyse panel (P5), which Ranking unfolds. (This world answers no metric: the figures themselves are
       // keyboard/live-metrics.spec.ts MT15a's, in a world that does.)
       const figures = page.locator('#analyse #live-metrics-body');
@@ -206,7 +210,7 @@ for (const width of [1280, 1440]) {
       await page.locator("[data-panel-frames]").evaluate((el) => el.scrollIntoView({ block: "start" }));
       // A little past the frames' top, so the side column is held there: a scroll lands on a whole pixel, and the frame above may not
       // (FE2's case header), so at the frames' very top the column can sit a fraction of a pixel below the window's top, not yet held.
-      await page.evaluate(() => window.scrollBy(0, 40));
+      await page.evaluate(() => window.scrollBy(0, 100));
       const canvas = await box(canvasOf(page));
       const column = await box(side(page));
       expect(canvas.y + canvas.height).toBeLessThanOrEqual(900);
@@ -270,6 +274,10 @@ for (const width of [1280, 1440]) {
   // The review's S1: the legend covered labels at 1280. The drawing, labels included, keeps clear of the legend's box.
   test(`GLB3c at ${width}: no item or label of the drawing lies under the legend`, async ({ page }) => {
     await open(page, width, 900, async () => {
+      // UX09b (v9): the legend opens folded, a Key button (the drawing then fits the whole canvas: `graph-key.spec.ts` KY3). The
+      // review's S1 was the open legend over labels, so it is opened first, by keyboard, and the drawing is held clear of it.
+      await openKey(page);
+      await page.waitForTimeout(600);
       const canvas = await box(canvasOf(page));
       const legend = await box(page.locator("#live-graph-legend"));
       const drawn = await drawnExtent(page);
@@ -367,8 +375,10 @@ for (const width of [1280, 1440]) {
           if (el.closest("svg, canvas")) continue;
           // ADR-155 decision 3: a canvas's own controls (the shared zoom control) are 14px.
           if (el.closest(".canvas-zoom")) continue;
-          // ADR-155 decision 3: the toolbar and the legend are the canvas's own tool surface: 14px, and never under 12px (izi 002: so is the timeline strip's one-line hint, as the prototype's 15px hint is one line).
-          const inTool = el.closest(".live-graph__toolbar, .live-graph__legend, #live-graph-legend, .timeline-dock__hint, .live-graph__labels-note") !== null;
+          // ADR-155 decision 3: the toolbar and the legend are the canvas's own tool surface: 14px, and never under 12px (izi 002: so is the timeline strip's one-line hint, as the prototype's 15px hint is one line;
+          // 0.7.6 (hand-off 088): and Find on the graph and the empty canvas's Where to start cards, v9's canvas overlays at 14px (`.ws` 14px, the Find button the same);
+          // D-294, hand-off 101: and the strip's status line, v9's `.oftl-status` at 15px).
+          const inTool = el.closest(".live-graph__toolbar, .live-graph__legend, #live-graph-legend, .timeline-dock__hint, .timeline-dock__status, .live-graph__labels-note, .live-graph__find-open, .live-graph__empty, .live-graph__corner") !== null;
           const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent ?? "").trim() !== "");
           if (!own) continue;
           const rect = el.getBoundingClientRect();
@@ -419,3 +429,28 @@ for (const width of [1280, 1440]) {
     });
   });
 }
+
+// UX09c (v9's `.oftl-h`, by ruling D-046 left open by default): the timeline's one line, folded, as v9 draws it: Timeline in bold at
+// 17px, the count and range in secondary grey, the sparkline a 200 by 20 line in link blue, shown only while folded.
+test("GLB9 at 1440: folded, the timeline's line is v9's: Timeline bold at 17px, grey count and range, a 200 by 20 blue sparkline", async ({ page }) => {
+  await open(page, 1440, 900, async () => {
+    const fold = page.locator("#graph-timeline-fold");
+    const mini = fold.locator(".graph-timeline__mini");
+    // 073: folded as the page arrives (v9's one-line strip, closed by default, reversing D-046 here); open, the sparkline goes.
+    await expect(fold).not.toHaveAttribute("open", "");
+    await expect(mini).toBeVisible();
+    await fold.locator("summary.timeline-dock__head").click();
+    await expect(fold).toHaveAttribute("open", "");
+    await expect(mini).toBeHidden();
+    await fold.locator("summary.timeline-dock__head").click();
+    await expect(mini).toBeVisible();
+    const look = await page.evaluate(() => {
+      const title = getComputedStyle(document.querySelector("#graph-timeline-fold .timeline-dock__title") as HTMLElement);
+      const meta = getComputedStyle(document.querySelector("#graph-timeline-fold .timeline-dock__meta") as HTMLElement);
+      const line = getComputedStyle(document.querySelector("#graph-timeline-fold .graph-timeline__mini polyline") as SVGElement);
+      const spark = (document.querySelector("#graph-timeline-fold .graph-timeline__mini") as SVGElement).getBoundingClientRect();
+      return { title: `${title.fontWeight} ${title.fontSize}`, meta: meta.color, stroke: line.stroke, fill: line.fill, spark: `${Math.round(spark.width)}x${Math.round(spark.height)}` };
+    });
+    expect(look).toEqual({ title: "700 17px", meta: "rgb(80, 90, 95)", stroke: "rgb(29, 112, 184)", fill: "none", spark: "200x20" });
+  });
+});

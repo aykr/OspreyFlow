@@ -43,7 +43,7 @@ import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
-import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, CASE_LIST_READ, FRAME_READS } from "../support/frameRead.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { boardView } from "../../server/views/boardsWords.js";
 import { LEVEL_REFUSAL, NOT_CREATOR, NOT_FOUND_BOARD, NOT_FOUND_CASE, boardsConduit, openedOf, rightRefusal } from "./boardsConduit.js";
@@ -52,15 +52,15 @@ import { withoutCaseBar } from "../support/caseBar.js";
 
 // ------------------------------------------------------------------------------------------------ the words
 
-const DRAW = "Draw on this board";
+const DRAW = "Draw on this sketch";
 const ADD = "Add an item";
 const LINK = "Draw a link";
 const GOES = "Links and pictures drawn to it are withdrawn with it. Nothing is deleted.";
-const OTHER_REFUSAL = "The board could not take that. Nothing was changed.";
+const OTHER_REFUSAL = "The sketch could not take that. Nothing was changed.";
 const NOT_IN_MODEL = "That type is not in this case's model";
 const ABOVE_YOU = "You cannot mark it higher than your own clearance";
 const ABOVE_DEPLOYMENT = "above the highest marking this deployment holds";
-const CANNOT_DRAW = "You cannot draw on this board";
+const CANNOT_DRAW = "You cannot draw on this sketch";
 const NEEDS_NOTE = "Give a source note: where this comes from.";
 const PROMOTED = "This item has been promoted into a dataset: it is changed only by reverting its promotion";
 const MERGED = "This drawing has been merged into a dataset: it is kept read-only";
@@ -201,6 +201,10 @@ const radios = (form: Form | undefined, name: string): { value: string; checked:
     .map((m) => m[1] as string)
     .filter((a) => attr(a, "type") === "radio" && attr(a, "name") === name)
     .map((a) => ({ value: attr(a, "value") ?? "", checked: /\schecked\b/.test(a) }));
+/** The marking drop-down's choices (UX21 M8: the shared `markingSelect`), by code, with which is chosen; its empty first choice left
+ * out. */
+const marks = (form: Form | undefined): { value: string; checked: boolean }[] =>
+  optionsOf(form, "marking").filter((o) => o.value !== "").map((o) => ({ value: o.value, checked: o.selected }));
 /** A choice's options, by value and words, with which is chosen: a select's options, or, for a short choice drawn as radios (0.7.5,
  * REQ-006), its radios with their labels' words (no "Choose": a radio group has no placeholder). */
 const optionsOf = (form: Form | undefined, name: string): { value: string; text: string; selected: boolean }[] => {
@@ -269,9 +273,15 @@ function stops(html: string): string[] {
 const bannerOf = (html: string): string | undefined =>
   /<div class="govuk-notification-banner govuk-notification-banner--success" role="alert"[\s\S]*?<p class="govuk-notification-banner__heading">([\s\S]*?)<\/p>/.exec(mainOf(html))?.[1]?.trim().replace(/&#39;/g, "'");
 
-/** The labels the reader's own items' summary list holds, in order. */
-const ownListed = (html: string): string[] =>
-  [...(/<dl class="board-mine">([\s\S]*?)<\/dl>/.exec(mainOf(html))?.[1] ?? "").matchAll(/<dt>([\s\S]*?)<\/dt>/g)].map((m) => unescape(textOf(m[1] as string)).trim());
+/** The labels of the reader's own items, in order: the rows of the drawn items' table that carry their actions (p32, 041: the actions are in
+ * the row, not in a list of their own). */
+const ownListed = (html: string): string[] => {
+  const doc = new JSDOM(`<main>${mainOf(html)}</main>`).window.document;
+  const table = Array.from(doc.querySelectorAll("table")).find((t) => t.querySelector("caption")?.textContent?.trim() === "Drawn items on this sketch");
+  return Array.from(table?.querySelectorAll("tbody tr") ?? [])
+    .filter((r) => r.querySelector("td:last-child a") !== null)
+    .map((r) => unescape(textOf(r.querySelector("th")?.innerHTML ?? "")).replace(/\s*Drawn, not loaded\s*$/, "").trim());
+};
 
 // ------------------------------------------------------------------------------------------------ the checks (BD47 plants on each)
 
@@ -279,7 +289,7 @@ const ownListed = (html: string): string[] =>
 function offeredProblems(html: string, mine: { label: string; item: string }[], link: boolean): string[] {
   const found: string[] = [];
   const text = mainText(html);
-  if (!text.includes(DRAW)) found.push("no drawing section");
+  if (text.includes(DRAW)) found.push("the old drawing section (p32, 041: the tools are in the tool row and the actions in the items' rows)");
   if (hrefOf(html, ADD) !== addOf()) found.push(`Add an item goes to ${String(hrefOf(html, ADD))}`);
   if ((hrefOf(html, LINK) === linkOf()) !== link) found.push(`Draw a link is ${link ? "not " : ""}offered`);
   if (JSON.stringify(ownListed(html)) !== JSON.stringify(mine.map((m) => m.label))) found.push(`the reader's own items are ${JSON.stringify(ownListed(html))}`);
@@ -380,9 +390,12 @@ function formProblems(html: string, csrf: string): string[] {
   const page = strip(html);
   const found: string[] = [];
   for (const form of formsOf(html)) {
-    if (form.method !== "post") found.push(`a form with the method ${form.method}`);
-    if (!form.action.startsWith(`${PATH}?case=`)) found.push(`a form to ${form.action}`);
-    if (form.hidden["_csrf"] !== csrf) found.push("a form without this session's anti-forgery token");
+    // D-322 (hand-off 107): the one GET, Add to this sketch's search, to the sketch's own page with its case and board, never the token
+    // (a GET changes nothing; the token is never in an address).
+    const search = form.method === "get" && form.action === PATH && Object.keys(form.hidden).sort().join() === "board,case";
+    if (form.method !== "post" && !search) found.push(`a form with the method ${form.method}`);
+    if (!search && !form.action.startsWith(`${PATH}?case=`)) found.push(`a form to ${form.action}`);
+    if (!search && form.hidden["_csrf"] !== csrf) found.push("a form without this session's anti-forgery token");
     if (!/<button type="submit"[^>]*>[^<]+<\/button>/.test(form.inner)) found.push("a form with no submit button");
     for (const [name, label] of Object.entries(labelled(form))) if (label === "") found.push(`the field ${name} has no label`);
     for (const fieldset of form.inner.matchAll(/<fieldset\b[^>]*>([\s\S]*?)<\/fieldset>/g)) if (!/<legend\b[^>]*>[^<]*\S[\s\S]*?<\/legend>/.test(fieldset[1] as string)) found.push("a group without its legend");
@@ -429,7 +442,7 @@ async function change(w: World, item: string, typed: Record<string, string>) {
   const form = formFor(page.text, "change");
   if (form === undefined) throw new Error(`no change form: ${page.status}`);
   const kept: Record<string, string> = { label: valueOf(form, "label") ?? "", source_note: "" };
-  const marking = radios(form, "marking").find((r) => r.checked)?.value;
+  const marking = marks(form).find((r) => r.checked)?.value;
   if (marking !== undefined) kept["marking"] = marking;
   for (const part of ["source", "intelligence", "handling"]) kept[`grade.${part}`] = optionsOf(form, `grade.${part}`).find((o) => o.selected)?.value ?? "";
   w.conduit.calls.splice(0);
@@ -446,7 +459,7 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     // Tall man and Lark are Alex's, drawn on this board; Night crew is Blake's, a reference here; Hidden man is not sent.
     expect(offeredProblems(res.text, [{ label: "Tall man", item: "i-tall" }, { label: "Lark", item: "i-sensitive" }], true)).toEqual([]);
     // The board, then (since GG4f1) its matches, the case's drawn watches and the person's own id.
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, `GET ${base}/boards/b-quay/matches`, `GET ${base}/drawn-watches`, "GET /v1/me", `GET ${base}/boards/b-quay/pictures`, `GET ${base}/boards/b-quay/promotions`, `GET ${base}/submissions`, `GET ${base}/documents`, ...CASE_FRAME_READS]);
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, CASE_LIST_READ, `GET ${base}/boards/b-quay/matches`, `GET ${base}/drawn-watches`, "GET /v1/me", `GET ${base}/boards/b-quay/pictures`, `GET ${base}/boards/b-quay/promotions`, `GET ${base}/submissions`, "GET /v1/markings", `GET ${base}/documents`, ...FRAME_READS]);
     // A board showing one item or none offers no link.
     expect(hrefOf((await getAs(w, boardOf("b-lone"))).text, LINK)).toBeUndefined();
     // Blake's shared board, to Alex; Alex's own board, to Alex without the right to draw: nothing, and no drawing page.
@@ -468,22 +481,24 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     const w = await world();
     const choose = await getAs(w, addOf());
     expect(choose.status).toBe(200);
-    expect(h1Of(choose.text)).toBe("Add an item to this board");
+    expect(h1Of(choose.text)).toBe("Add an item to this sketch");
     expect(linksOf(choose.text).filter((l) => l.href.includes("&type=")).map((l) => [l.text, l.href])).toEqual(["Person", "Vessel", "Organisation"].map((t) => [t, addTypeOf(t)]));
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, ...CASE_FRAME_READS]);
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, CASE_LIST_READ, ...FRAME_READS]);
     w.conduit.calls.splice(0);
     const page = await getAs(w, addTypeOf("Person"));
     expect(page.status).toBe(200);
     expect(h1Of(page.text)).toBe("New Person");
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, "GET /v1/ontology", ...CASE_FRAME_READS]);
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, CASE_LIST_READ, "GET /v1/ontology", "GET /v1/markings", ...FRAME_READS]);
     const form = formFor(page.text, "add-item");
     expect(form?.action).toBe(boardOf());
-    expect(labelled(form)).toEqual({ label: "The person's name", "property.family_name": "Family name", source_note: "Source note" });
+    // UX21 M8: the marking is the shared drop-down, labelled as before.
+    expect(labelled(form)).toEqual({ label: "The person's name", "property.family_name": "Family name", marking: "Handling marking", source_note: "Source note" });
     // A grade's parts are short choices, so radios, each with its legend (0.7.5 batch 3, REQ-006: they were selects of six).
-    expect(legends(form)).toEqual({ marking: "Handling marking", "grade.source": "Source", "grade.intelligence": "Intelligence", "grade.handling": "Handling" });
+    expect(legends(form)).toEqual({ "grade.source": "Source", "grade.intelligence": "Intelligence", "grade.handling": "Handling" });
     // The board's markings, cut to the reader, none chosen: never the ceiling's list (SECRET is the case's ceiling, above Alex).
-    // That no form reads the ceiling the answer names is the next case's.
-    expect(radios(form, "marking")).toEqual([{ value: "OFFICIAL", checked: false }, { value: "OFFICIAL-SENSITIVE", checked: false }]);
+    // That no form reads the ceiling the answer names is the next case's. Each shown by its label, after the empty first choice.
+    expect(marks(form)).toEqual([{ value: "OFFICIAL", checked: false }, { value: "OFFICIAL-SENSITIVE", checked: false }]);
+    expect(optionsOf(form, "marking").map((o) => [o.value, o.text, o.selected])).toEqual([["", "Choose a marking", true], ["OFFICIAL", "Official", false], ["OFFICIAL-SENSITIVE", "Official sensitive", false]]);
     expect(optionsOf(form, "grade.source").map((o) => o.value)).toEqual(["A", "B", "C", "D", "E"]);
     expect(mainText(page.text)).toContain("Grading (5x5x5)");
     // A deployment grading in its own scheme: its grades, never the built-in ones.
@@ -498,7 +513,8 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     const unknown = await getAs(w, NOWHERE);
     w.conduit.calls.splice(0);
     expect(notFoundProblems(await getAs(w, addTypeOf("Spaceship")), unknown)).toEqual([]);
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`]);
+    // RR1-F4: and the person's level, read once the board is, before the type is looked for.
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, CASE_LIST_READ]);
   });
 
   it("BD33: each drawing form offers the board's markings whatever ceiling its answer names: the ceiling is never read", async () => {
@@ -513,7 +529,7 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
       expect(boardView(CASE, "b-quay", { ...opened, ceiling })?.draw, String(ceiling)).toEqual(drawn);
       const w = await world({ board_answer: { status: 200, body: { ...opened, ceiling } } });
       for (const [path, action, chosen] of [[addTypeOf("Person"), "add-item", undefined], [linkOf(), "draw-link", undefined], [changeOf("i-tall"), "change", "OFFICIAL"]] as const) {
-        const offered = radios(formFor((await getAs(w, path)).text, action), "marking");
+        const offered = marks(formFor((await getAs(w, path)).text, action));
         expect(offered, `${action} ${String(ceiling)}`).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE"].map((value) => ({ value, checked: value === chosen })));
       }
     }
@@ -528,7 +544,7 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     expect(w.conduit.audits).toEqual([{ action: "draw_item", board_id: "b-quay", item_id: "i-drawn-1", type: "Person", classification: "OFFICIAL" }]);
     w.conduit.calls.splice(0);
     const board = await getAs(w, boardOf());
-    expect(bannerOf(board.text)).toBe("J. Ashdown added to the board, with a watch for it.");
+    expect(bannerOf(board.text)).toBe("J. Ashdown added to the sketch, with a watch for it.");
     expect(mainText(board.text)).toContain("J. Ashdown");
     expect(ownListed(board.text)).toEqual(["Tall man", "Lark", "J. Ashdown"]);
     // Said once; a reload sends nothing; the drawing pages never say it.
@@ -646,7 +662,7 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     expect(writes(w.conduit.calls)).toEqual([]);
     for (const [typed, sentence] of [
       [{ type: "KNOWS", target: "n-vessel" }, "That type of link cannot join these two kinds of item"],
-      [{ source: "d-hidden" }, "Both ends of a link must be items shown on this board"],
+      [{ source: "d-hidden" }, "Both ends of a link must be items shown on this sketch"],
       [{ type: "OWNS", label: "Again" }, "A link of that type is already drawn between these two items"],
       [{ type: "" }, "Choose a type of link"],
       [{ source: "" }, "Choose an item at each end of the link"],
@@ -654,6 +670,29 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
       const res2 = await drawLink(w, { ...KNOWS_LINK, ...typed });
       expect(errorProblems(res2.text, sentence, {}, "draw-link"), sentence).toEqual([]);
     }
+  });
+
+  it("BD-M8: each drawing form offers GET /v1/markings' choices narrowed to the board's own: a retired one never, none widened; unread, no form", async () => {
+    // UX21 M8 (ADR-157 decision 7). OFFICIAL-SENSITIVE retired: offered by no form, and the board's own list still names it.
+    const retired = await world({ retired: ["OFFICIAL-SENSITIVE"] });
+    for (const [path, action, chosen] of [[addTypeOf("Person"), "add-item", undefined], [linkOf(), "draw-link", undefined], [changeOf("i-tall"), "change", "OFFICIAL"]] as const) {
+      expect(marks(formFor((await getAs(retired, path)).text, action)), action).toEqual([{ value: "OFFICIAL", checked: chosen === "OFFICIAL" }]);
+    }
+    // An item holding the retired marking keeps it as its own "keep it" choice, by code; nothing lower is offered.
+    expect(marks(formFor((await getAs(retired, changeOf("i-sensitive"))).text, "change"))).toEqual([{ value: "OFFICIAL-SENSITIVE", checked: true }]);
+    // A reader's list naming more than the board (SECRET, above the case's board markings): the board's narrowing stays (never widened).
+    const wider = await world({ markings_answer: { status: 200, body: { markings: [{ code: "OFFICIAL", label: "Official" }, { code: "OFFICIAL-SENSITIVE", label: "Official sensitive" }, { code: "SECRET", label: "Secret" }] } } });
+    expect(marks(formFor((await getAs(wider, addTypeOf("Person"))).text, "add-item")).map((m) => m.value)).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE"]);
+    // The markings unread, or not the route's shape: no form, and nothing guessed from the board's own list (rule 2).
+    for (const options of [{ markings_no_answer: true }, { markings_answer: { status: 500, body: {} } }, { markings_answer: { status: 200, body: { markings: ["OFFICIAL"] } } }] as WorldOptions[]) {
+      const unread = await getAs(await world(options), addTypeOf("Person"));
+      expect(unread.status, JSON.stringify(options)).toBe(502);
+      expect(formFor(unread.text, "add-item"), JSON.stringify(options)).toBeUndefined();
+    }
+    // The route's refusal of a retired code posted by hand is said at the drop-down, in the board's words.
+    const posted = await addItem(retired, "Person", { ...ASHDOWN, marking: "OFFICIAL-SENSITIVE" });
+    expect(posted.status).toBe(422);
+    expect(errorProblems(posted.text, "That handling marking is retired: choose another from the list", {}, "add-item")).toEqual([]);
   });
 
   it("BD39: Change sends one PATCH of only what changed, offers only markings at or above the item's own, and says a lower one in words", async () => {
@@ -665,9 +704,9 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     expect(valueOf(form, "label")).toBe("Tall man");
     expect(valueOf(form, "source_note")).toBe("");
     expect(mainText(page.text)).not.toContain("Seen from the wall");
-    expect(radios(form, "marking")).toEqual([{ value: "OFFICIAL", checked: true }, { value: "OFFICIAL-SENSITIVE", checked: false }]);
+    expect(marks(form)).toEqual([{ value: "OFFICIAL", checked: true }, { value: "OFFICIAL-SENSITIVE", checked: false }]);
     // Lark is marked OFFICIAL-SENSITIVE: OFFICIAL is never offered.
-    expect(radios(formFor((await getAs(w, changeOf("i-sensitive"))).text, "change"), "marking")).toEqual([{ value: "OFFICIAL-SENSITIVE", checked: true }]);
+    expect(marks(formFor((await getAs(w, changeOf("i-sensitive"))).text, "change"))).toEqual([{ value: "OFFICIAL-SENSITIVE", checked: true }]);
     const res = await change(w, "i-tall", { label: "Tall man, limping" });
     expect(redirectProblems(res, boardOf())).toEqual([]);
     expect(oneWriteProblems(w.conduit.calls, `PATCH ${base}/board-items/i-tall`, { label: "Tall man, limping" }, w.reader.token)).toEqual([]);
@@ -678,7 +717,7 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     expect(JSON.parse((w.conduit.calls[0] as Call).body)).toEqual({ marking: "OFFICIAL-SENSITIVE", source_note: "Second sighting" });
     // Nothing changed: said, nothing sent. A lower marking by hand: the route's refusal in words.
     const same = await change(w, "i-sensitive", {});
-    expect(errorProblems(same.text, "Change something, or go back to the board", {}, "change")).toEqual([]);
+    expect(errorProblems(same.text, "Change something, or go back to the sketch", {}, "change")).toEqual([]);
     expect(writes(w.conduit.calls)).toEqual([]);
     const lower = await change(w, "i-sensitive", { marking: "OFFICIAL" });
     expect(errorProblems(lower.text, "A drawn item's marking is never lowered: to mark it lower, withdraw it and draw it again", { label: "Lark" }, "change")).toEqual([]);
@@ -700,7 +739,7 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
       const res = await change(w, "i-tall", { label: "Taller man" });
       expect(refusedProblems(res, status, sentence, anchor, "change", { label: "Taller man" }), label).toEqual([]);
       expect(h1Of(res.text), label).toBe("Change Tall man");
-      expect(lines(w.conduit.calls), label).toEqual([`PATCH ${base}/board-items/i-tall`, `GET ${base}/boards/b-quay`]);
+      expect(lines(w.conduit.calls), label).toEqual([`PATCH ${base}/board-items/i-tall`, `GET ${base}/boards/b-quay`, "GET /v1/markings"]);
       expect(w.conduit.audits, label).toEqual([]);
       expect(bannerOf((await getAs(w, boardOf())).text), label).toBeUndefined();
     }
@@ -728,10 +767,10 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     // The audit names all three links; the reader is told the two they may see: one on this board, one on another.
     expect(w.conduit.audits).toEqual([{ action: "withdraw_drawn_item", item_id: "i-tall", nodes: ["d-tall"], links: ["l-boards", "l-hidden", "l-elsewhere"] }]);
     const board = await getAs(w, boardOf());
-    expect(bannerOf(board.text)).toBe("Tall man withdrawn, with 2 links drawn to it (Boards at night, 1 on another board). It is kept in the audit.");
+    expect(bannerOf(board.text)).toBe("Tall man withdrawn, with 2 links drawn to it (Boards at night, 1 on another sketch). It is kept in the audit.");
     expect(bannerOf(board.text)).not.toMatch(/Meets|3 links/);
     // Gone from every table: the links table says none is shown (the banner alone names it).
-    expect(mainText(board.text)).toContain("No links are shown on this board.");
+    expect(mainText(board.text)).toContain("No links are shown on this sketch.");
     expect(ownListed(board.text)).toEqual(["Lark"]);
     // An item with no link: its banner says so plainly.
     await getAs(w, withdrawOf("i-sensitive"));
@@ -754,7 +793,7 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     // A picture goes with its node, named apart from the drawn links (`Withdrawn.pictures`), and is said as "and its picture": with
     // links, and with none. One the reader may not see goes too, and is said in nothing (rule 3).
     const pictures: [string, Link, string, string][] = [
-      ["with links", picture("d-tall", "OFFICIAL"), "i-tall", "Tall man withdrawn, with 2 links drawn to it (Boards at night, 1 on another board) and its picture. It is kept in the audit."],
+      ["with links", picture("d-tall", "OFFICIAL"), "i-tall", "Tall man withdrawn, with 2 links drawn to it (Boards at night, 1 on another sketch) and its picture. It is kept in the audit."],
       ["with no link", picture("d-sensitive", "OFFICIAL"), "i-sensitive", "Lark withdrawn and its picture. It is kept in the audit."],
       ["one the reader may not see", picture("d-sensitive", "SECRET"), "i-sensitive", "Lark withdrawn. It is kept in the audit."],
     ];
@@ -869,7 +908,7 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     expect(lines(w.conduit.calls)).toEqual([`POST ${base}/board-items/i-tall/withdraw`]);
     const refused = await addItem(w, "Person", { ...ASHDOWN, marking: "SECRET" });
     expect(refused.status).toBe(409);
-    expect(lines(w.conduit.calls)).toEqual([`POST ${base}/boards/b-quay/items`, `GET ${base}/boards/b-quay`, "GET /v1/ontology"]);
+    expect(lines(w.conduit.calls)).toEqual([`POST ${base}/boards/b-quay/items`, `GET ${base}/boards/b-quay`, "GET /v1/ontology", "GET /v1/markings"]);
     expect(w.conduit.calls.every((c) => !c.body.includes(w.csrf) && !c.url.includes(w.csrf))).toBe(true);
   });
 
@@ -880,6 +919,9 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
       // B1 (0.7.5 group 4): the tool row's Add an item comes first, then Arrange: its choices as radios and its button. The drop's form
       // below the board is hidden until a script shows it, so it is no stop (the next assertion shows it is there).
       "a: Add an item",
+      // p32 (041): Draw a link and Same as… (FC8 part 2, offered where Draw a link is) stand in the tool row beside Add an item.
+      "a: Draw a link",
+      "a: Same as…",
       "input: layout=tidy",
       "input: layout=organic",
       "input: layout=hierarchy",
@@ -890,11 +932,11 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
       "input: top=2",
       "input: top=3",
       "button: Arrange",
+      // D-322 (hand-off 107): Add to this sketch's search, the box and Search, before Suggested from documents' link.
+      "input: find",
+      "button: Search",
       "a: All the case's documents",
       "a: Open Submitted data",
-      "a: Draw a link",
-      // FC8 part 2: Same as…, offered where Draw a link is.
-      "a: Same as…",
       "a: Change Tall man",
       "a: Picture Tall man",
       "a: Withdraw Tall man",
@@ -902,8 +944,8 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
       "a: Picture Lark",
       "a: Withdraw Lark",
       "button: Share with the case",
-      "a: Delete this board",
-      "a: Back to this case's boards",
+      "a: Delete this sketch",
+      "a: Back to this case's sketches",
       "a: Back to Home",
     ]);
     // The hidden drop form is set aside only while hidden: shown, its fields are stops after the board's.
@@ -914,20 +956,19 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     expect(stops(item.text).slice(5, -FOOTER_TAB_STOPS.length)).toEqual([
       "input: label",
       "input: property.family_name",
-      "input: marking=OFFICIAL",
-      "input: marking=OFFICIAL-SENSITIVE",
+      "select: marking",
       // A grade's parts are radios since 0.7.5 (batch 3, REQ-006): each choice a control; a browser makes each group one tab stop.
       ...["A", "B", "C", "D", "E"].map((g) => `input: grade.source=${g}`),
       ...["1", "2", "3", "4", "5"].map((g) => `input: grade.intelligence=${g}`),
       ...["1", "2", "3", "4", "5"].map((g) => `input: grade.handling=${g}`),
       "textarea: source_note",
-      "button: Add to board",
-      "a: Cancel and go back to the board",
+      "button: Add to sketch",
+      "a: Cancel and go back to the sketch",
       "a: Back to Home",
     ]);
     const pages = [board, item, await getAs(w, addOf()), await getAs(w, linkOf()), await getAs(w, changeOf("i-tall")), await getAs(w, withdrawOf("i-tall")), await addItem(w, "Person", { ...ASHDOWN, label: "" })];
     for (const page of pages) expect(formProblems(page.text, w.csrf)).toEqual([]);
-    expect(stops((await getAs(w, withdrawOf("i-tall"))).text).slice(5, -FOOTER_TAB_STOPS.length)).toEqual(["button: Withdraw it", "a: Cancel and go back to the board", "a: Back to Home"]);
+    expect(stops((await getAs(w, withdrawOf("i-tall"))).text).slice(5, -FOOTER_TAB_STOPS.length)).toEqual(["button: Withdraw it", "a: Cancel and go back to the sketch", "a: Back to Home"]);
   });
 
   it("BD46: the fixture's opened board offers the markings within the case's ceiling and the reader's clearance alone, and tells the ceiling no higher", async () => {
@@ -1047,7 +1088,9 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
       const page = (await getAs(w, boardOf())).text;
       const mine = [{ label: "Tall man", item: "i-tall" }, { label: "Lark", item: "i-sensitive" }];
       expect(offeredProblems(page, mine, true)).toEqual([]);
-      expect(offeredProblems(page.replace(/(<dl class="board-mine">[\s\S]*?)<\/dl>/, `$1<dt>Night crew</dt><dd><a href="${changeOf("i-crew").replaceAll("&", "&amp;")}">Change</a></dd></dl>`), mine, true)).not.toEqual([]);
+      const crew = /(<th scope="row"[^>]*>\s*Night crew<p>[\s\S]*?<td class="govuk-table__cell">)(\s*)(<\/td>\s*<\/tr>)/;
+      expect(crew.test(page)).toBe(true);
+      expect(offeredProblems(page.replace(crew, `$1<a href="${changeOf("i-crew").replaceAll("&", "&amp;")}">Change Night crew</a>$3`), mine, true)).not.toEqual([]);
       expect(offeredProblems(page.replace("</main>", "<p>i-tall</p></main>"), mine, true)).not.toEqual([]);
       expect(nothingOfferedProblems(page)).not.toEqual([]);
       const res = await addItem(w, "Person", ASHDOWN);
@@ -1123,7 +1166,8 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
         page.replace(/(<main\b[\s\S]*?<h1\b[\s\S]*?<button type="submit")/, '$1 tabindex="-1"'),
         page.replace(`name="_csrf" value="${w.csrf}">\n<input type="hidden" name="action" value="add-item"`, 'name="_csrf" value="">\n<input type="hidden" name="action" value="add-item"'),
         page.replace("</main>", '<script src="/x.js"></script></main>'),
-        page.replace(/<legend\b[^>]*>[\s\S]*?<\/legend>/, ""),
+        // A group without its legend: the grade's last part (UX21 M8: the marking, the first group before, is now the drop-down).
+        page.replace(/<legend\b[^>]*>\s*Handling\s*<\/legend>/, ""),
       ]) {
         expect(planted).not.toBe(page);
         expect(formProblems(planted, w.csrf)).not.toEqual([]);
@@ -1133,8 +1177,8 @@ describe("drawing on a board on the GOV.UK tree (scenario BD, slice GG4d)", () =
     it("BD47: the refusals' and the withdrawal's checks fail for the markings from the ceiling, the lower ones offered, a withdrawal said alone", async () => {
       const w = await world();
       const form = formFor((await getAs(w, addTypeOf("Person"))).text, "add-item") as Form;
-      const ceilingList = { ...form, inner: form.inner.replace("</fieldset>", '<input class="govuk-radios__input" id="item-marking-9" name="marking" type="radio" value="SECRET"><label for="item-marking-9">SECRET</label></fieldset>') };
-      expect(radios(ceilingList, "marking").map((r) => r.value)).not.toEqual(radios(form, "marking").map((r) => r.value));
+      const ceilingList = { ...form, inner: form.inner.replace("</select>", '<option value="SECRET">Secret</option></select>') };
+      expect(marks(ceilingList).map((r) => r.value)).not.toEqual(marks(form).map((r) => r.value));
       const notFound = await getAs(w, NOWHERE);
       const cannot = await postAs(await world({ rights: ["investigate"] }), boardOf(), { _csrf: "", action: "withdraw", item: "i-tall" });
       expect(notFoundProblems({ status: 403, text: notFound.text }, notFound)).not.toEqual([]);

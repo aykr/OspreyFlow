@@ -1,0 +1,50 @@
+{
+  "params": {
+    "id": "send-to-dossier",
+    "title": "Send to a dossier",
+    "opener": {
+      "text": "Send to a dossier",
+      "href": "/sample/send-to-dossier"
+    },
+    "form": {
+      "action": "/sample/send-to-dossier",
+      "csrf": "sample-anti-forgery-token",
+      "hidden": [
+        {
+          "name": "answer",
+          "value": "turn-2"
+        }
+      ]
+    },
+    "sent": [
+      {
+        "strong": "How is Vance, Ryan linked to the seized handset?",
+        "text": "The answer, version 2, its sources and how it was answered."
+      }
+    ],
+    "name": "dossier",
+    "dossiers": [
+      {
+        "value": "dossier-3",
+        "text": "A family network on Wing F organises the throw-overs"
+      },
+      {
+        "value": "dossier-1",
+        "text": "Ryan Vance runs the handset supply on Wing F"
+      }
+    ],
+    "marking": "OFFICIAL"
+  },
+  "shows": [
+    "Send to a dossier",
+    "How is Vance, Ryan linked to the seized handset?",
+    "The answer, version 2, its sources and how it was answered.",
+    "Which dossier",
+    "A family network on Wing F organises the throw-overs",
+    "Ryan Vance runs the handset supply on Wing F",
+    "A new dossier",
+    "The dossier takes at least the highest marking of what it cites: OFFICIAL. Nothing is added to the case's data.",
+    "Send",
+    "Cancel"
+  ]
+}

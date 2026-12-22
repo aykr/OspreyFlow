@@ -919,3 +919,43 @@ function tabsHref(html: string, label: string): string | undefined {
   const nav = /<nav\b[^>]*aria-label="Load data, in order"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? "";
   return [...nav.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].find((m) => (m[2] as string).startsWith(label))?.[1];
 }
+
+// ------------------------------------------------------------------------------------------------ UX07
+// 0.7.6 item UX07 (the 0.7.5 pen-test triage, known issue 6; the owner's review, UX-5): the registry carries a source's
+// location as the server's container path. The page names the file, never the path: not in the pipeline's "Reads", the
+// table, a source box's title, the source panel's heading or a line's words (rule 7: no source-system identifier).
+describe("a source's server path is never shown (UX07)", () => {
+  const SERVER_PATH = "/var/lib/osprey/ingest/uploaded/ds-visits/visits_2026.csv";
+
+  it("UX07: the map, its table and its panels name the file and never the server's path", async () => {
+    const w = await make(person({ pipelines: [recipe({ source_location: SERVER_PATH })] }));
+    const res = await w.get(PATH);
+    expect(res.status).toBe(200);
+    // Nowhere in the page: not as text, not in an address (encoded) and not in an element's id.
+    for (const form of ["/var/lib/osprey", "ingest/uploaded", "%2Fvar%2Flib%2Fosprey", "var-lib-osprey"]) expect(res.text, form).not.toContain(form);
+    expect(res.text).toContain("visits_2026.csv");
+    const hrefs = [...res.text.matchAll(/href="([^"]*chosen=[^"]*)"/g)].map((m) => m[1]?.replace(/&amp;/g, "&") ?? "");
+    expect(hrefs.length).toBeGreaterThan(0);
+    for (const href of hrefs) {
+      const panel = await w.get(href);
+      expect(panel.text, href).not.toContain("/var/lib/osprey");
+      expect(panel.text, href).not.toContain("ingest/uploaded");
+    }
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ 0.7.6 item 8.22 (v8: the list folded)
+// v8's dataset map is the map and its Detail, with no separate list of pipelines under it. The list stays (scripts off, a screen reader,
+// the run order's names), folded closed under its own caption, after the map. Which test fails if it is broken: DM8.22.
+describe("the pipelines list folded into the map (0.7.6 item 8.22)", () => {
+  it("DM8.22: the pipelines table is inside a closed disclosure summarised by its caption; the table itself is unchanged", async () => {
+    const w = await make(person({ pipelines: [recipe(), recipe({ recipe_id: "r-calls", label: "Calls", version: 1, status: "draft" })] }));
+    const html = (await w.get(PATH)).text;
+    const folded = /<details class="govuk-details studio-dataset-map__pipelines" id="dataset-map-pipelines">\s*<summary class="govuk-details__summary"><span class="govuk-details__summary-text">([^<]*)<\/span><\/summary>([\s\S]*?)<\/details>/.exec(html);
+    expect(folded, "the table's disclosure").not.toBeNull();
+    expect(folded?.[1]).toBe(`Pipelines loading ${DATASET_NAME}`);
+    expect(folded?.[2]).toContain(`<caption class="govuk-table__caption govuk-table__caption--m">Pipelines loading ${DATASET_NAME}</caption>`);
+    // Closed: no "open" attribute.
+    expect(html).not.toMatch(/<details class="govuk-details studio-dataset-map__pipelines"[^>]*\bopen\b/);
+  });
+});

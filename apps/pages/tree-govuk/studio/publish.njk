@@ -25,12 +25,23 @@
 <div class="govuk-notification-banner__content"><p class="govuk-notification-banner__heading">{{ dv.banner[0] }}</p>{% if dv.banner | length > 1 %}<ul class="govuk-list">{% for line in dv.banner.slice(1) %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}</div>
 </div>
 {% endif %}
+{#- p62 (hand-off 055, ADR-161): v9's intro first. -#}
+<p class="govuk-body">{{ dv.intro }}</p>
 {#- sol2 006: one Pipeline choice (a GET form, so it works without a script), not a list of links; the open pipeline is selected. -#}
 {% if dv.choices | length %}<form method="get" action="{{ dv.action }}" novalidate>
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
 {% set pipelineItems = [] %}{% for c in dv.choices %}{% set pipelineItems = (pipelineItems.push({ value: c.id, text: c.name, selected: c.selected }), pipelineItems) %}{% endfor %}
 {{ pipelineSelect({ name: "pipeline", id: "run-pipeline", label: dw.pipelineLabel, items: pipelineItems }) }}
 <button type="submit" class="govuk-button govuk-button--secondary">{{ dw.choosePipeline }}</button>
+</form>
+{% endif %}
+{#- 076 (p62): v9's Load now draws Test, then load straight under the Pipeline choice; the page's own additions (the name, the
+    status, what running reads) follow it. -#}
+{% if d.status == "published" %}<form method="post" action="{{ dv.action }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
+<input type="hidden" name="pipeline" value="{{ dv.pipelineId }}">
+{{ gated(dw.testLoad, dv.why.testLoad, "test-load", "action", "test-load") }}
 </form>
 {% endif %}
 <h2 class="govuk-heading-m">{{ d.label }}</h2>
@@ -52,14 +63,8 @@
 </form>
 <p class="govuk-body"><a class="govuk-link" href="{{ dv.test }}">{{ dw.testLink }}</a></p>
 {% elif d.status == "published" %}<p class="govuk-body">{{ dw.runReads }}</p>
-<form method="post" action="{{ dv.action }}" novalidate>
-<input type="hidden" name="_csrf" value="{{ csrfToken }}">
-<input type="hidden" name="dataset" value="{{ f.datasetId }}">
-<input type="hidden" name="pipeline" value="{{ dv.pipelineId }}">
-{{ gated(dw.testLoad, dv.why.testLoad, "test-load", "action", "test-load") }}
-</form>
 {% endif %}
-{% if d.status == "published" or d.status == "flagged" %}<form method="post" action="{{ dv.action }}" novalidate>
+{% if (d.status == "published" or d.status == "flagged") and not (dv.why.reopen and dv.why.reopen.noRight) %}<form method="post" action="{{ dv.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="pipeline" value="{{ dv.pipelineId }}">
@@ -77,7 +82,8 @@
 {% endif %}
 {% if s.preview %}<div class="govuk-inset-text" role="status" aria-label="Schedule preview"><p class="govuk-body">{{ sw.runs(s.preview.words) }}</p><p class="govuk-body">{{ sw.nextFive }}</p><ol class="govuk-list govuk-list--number">{% for r in s.preview.runs %}<li>{{ r }}</li>{% endfor %}</ol></div>
 {% endif %}
-<form method="post" action="{{ dv.action }}" novalidate>
+{#- D-229: the schedule's form is left out for a person without Schedule pipelines; what the schedule is stays said above. -#}
+{% if not (s.why.schedule and s.why.schedule.noRight) %}<form method="post" action="{{ dv.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="pipeline" value="{{ dv.pipelineId }}">
@@ -110,7 +116,8 @@
 {% endif %}
 </div>
 </form>
-{% if s.pause %}<form method="post" action="{{ dv.action }}" novalidate>
+{% endif %}
+{% if s.pause and not (s.why.update and s.why.update.noRight) %}<form method="post" action="{{ dv.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="pipeline" value="{{ dv.pipelineId }}">

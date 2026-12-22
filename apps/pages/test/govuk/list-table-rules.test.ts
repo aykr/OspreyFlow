@@ -46,6 +46,42 @@ export function labelledFramesWithoutStop(html: string): number {
   return [...new JSDOM(html).window.document.querySelectorAll(".app-list-table[aria-label]")].filter((e) => !e.hasAttribute("tabindex") || e.getAttribute("role") !== "group").length;
 }
 
+/** Tables a template draws, by hand or with the `table` atom, that are not opened by `{% call listTableFrame(...) %}` (hand-off 061 item 2, D-239: every table resizes). */
+export function tablesOutsideFrame(source: string): number {
+  const drawn = (source.match(/<table\b|\{\{\s*table\(/g) ?? []).length;
+  const framed = (source.match(/\{% call listTableFrame\([^%]*%\}\s*(?:<table\b|\{\{\s*table\()/g) ?? []).length;
+  return drawn - framed;
+}
+
+/** The seven tables hand-off 061 moved onto the frame: each file, its tables, and the `keep` names its frames carry. */
+const MOVED: Record<string, { tables: number; keeps: string[] }> = {
+  "views/ask-safeguards-guide.njk": { tables: 1, keeps: ["safeguards-marks", "safeguards-owasp", "safeguards-rails"] },
+  // 068 (the owner's D-272): Help's reference, and its two tables, are on their own page, `/help/roles`.
+  "views/help-roles.njk": { tables: 2, keeps: ["help-roles", "help-rights"] },
+  "views/how-this-works.njk": { tables: 2, keeps: ["how-it-works-glossary", "how-it-works-"] },
+  "views/search.njk": { tables: 1, keeps: ["search-results"] },
+  "../../packages/themes/govuk/ui/matchExplain.njk": { tables: 1, keeps: ["match-explain-fields"] },
+};
+
+/** The tables hand-off 070 item 2 moved (seats 4 and 5): each file, how many tables it draws, and the `keep` expressions its frames carry. */
+const MOVED_070: Record<string, { tables: number; keeps: string[] }> = {
+  "views/case-map-near.njk": { tables: 1, keeps: ['"case-map-near"'] },
+  "views/case-map.njk": { tables: 8, keeps: ["throwovers", "places", "hotspots", "heat", "items", "links", "found", "gazetteers"].map((k) => `"case-map-${k}"`) },
+  "views/case-map-respond.njk": { tables: 1, keeps: ['"case-map-keys"'] },
+  "views/case-map-trail.njk": { tables: 2, keeps: ['"case-map-sightings"', '"case-map-together"'] },
+  "views/item-provenance.njk": { tables: 1, keeps: ['"item-provenance"'] },
+  "views/maps-sites.njk": { tables: 1, keeps: ['"maps-sites"'] },
+  "views/site-plans.njk": { tables: 2, keeps: ['"site-plans"', '"site-plan-points"'] },
+  "views/timeline.njk": { tables: 3, keeps: ['"timeline-density"', '"timeline-grid"', '"timeline-list"'] },
+  "views/assessment.njk": { tables: 1, keeps: ['keep'] },
+  "views/data-feeds.njk": { tables: 1, keeps: ['"data-feeds"'] },
+  "views/ownership.njk": { tables: 2, keeps: ['"ownership-documents"', '"ownership-trace"'] },
+  "views/published.njk": { tables: 4, keeps: ['"published-dossiers"', '"published-evidence-" + s.side', '"published-" + b.id + "-points"', '"published-" + b.id + "-rows"'] },
+  "views/report-canvas.njk": { tables: 4, keeps: ['"reports-list"', '"report-" + b.id + "-points"', '"report-" + b.id + "-rows"'] },
+  "views/reports-parts.njk": { tables: 1, keeps: ['id + "-table"'] },
+  "views/risk.njk": { tables: 1, keeps: ['"risk"'] },
+};
+
 function njkFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -57,6 +93,42 @@ describe("the list table's rules", () => {
   it("RT1: every table a page template draws sits in the list frame, so the pattern's alignment, scroll and button rules reach it", () => {
     const files = [...njkFiles(join(PAGES, "tree-govuk")), ...njkFiles(join(PAGES, "views"))];
     expect(files.filter((f) => unframedTables(readFileSync(f, "utf8")) !== 0).map((f) => f.replace(PAGES, ""))).toEqual([]);
+  });
+
+  it("RT4: each of seat 1's seven tables (ask-safeguards-guide, help x2, how-this-works x2, search, matchExplain) sits in a listTableFrame with its own keep name, so its columns resize (061 item 2, D-239)", () => {
+    for (const [file, want] of Object.entries(MOVED)) {
+      const source = readFileSync(join(PAGES, file), "utf8");
+      expect({ file, drawn: (source.match(/<table\b|\{\{\s*(?:table|listTable)\(/g) ?? []).length }).toEqual({ file, drawn: want.tables });
+      expect({ file, outside: tablesOutsideFrame(source) }).toEqual({ file, outside: 0 });
+      for (const keep of want.keeps) expect(source, `${file}: a frame keeps "${keep}"`).toContain(`"${keep}`);
+    }
+  });
+
+  it("RT7: each table of seats 4 and 5 (case map, site plans, timeline, item provenance, reports, published, data feeds, assessment, ownership, risk) sits in a listTableFrame with its own keep name, so its columns resize (070 item 2, D-239)", () => {
+    for (const [file, want] of Object.entries(MOVED_070)) {
+      const source = readFileSync(join(PAGES, file), "utf8");
+      expect({ file, drawn: (source.match(/\{\{\s*(?:table|listTable)\(/g) ?? []).length }).toEqual({ file, drawn: want.tables });
+      expect({ file, outside: tablesOutsideFrame(source) }).toEqual({ file, outside: 0 });
+      if (file.endsWith("assessment.njk")) for (const name of ["judgements", "gaps", "assumptions"]) expect(source).toContain(`, "assessment-${name}") }}`);
+      const keeps = [...source.matchAll(/listTableFrame\([^%]*?\{ keep: ([^}]+?) \}\)/g)].map((m) => m[1]);
+      expect({ file, keeps: [...new Set(keeps)].sort() }).toEqual({ file, keeps: [...want.keeps].sort() });
+    }
+  });
+
+  it("RT5: the moved matchExplain part draws its table in a frame that carries the column widths", () => {
+    const env = new nunjucks.Environment(new nunjucks.FileSystemLoader(packTemplateFolders("govuk")), { autoescape: true });
+    const html = env.renderString('{% from "ui/matchExplain.njk" import matchExplain %}{{ matchExplain(p) }}', {
+      p: { id: "m1", match: { score: 0.9, method: "probabilistic", where_words: "Made by the matcher", fields: [{ name: "date_of_birth", agreed: true, weight: 3.1 }] } },
+    });
+    const frame = new JSDOM(html).window.document.querySelector(".app-list-table[data-column-widths]");
+    expect(frame?.getAttribute("data-keep")).toBe("match-explain-fields");
+    expect(frame?.querySelector("table.app-match-explain__fields")).not.toBeNull();
+  });
+
+  it("RT6: the frame check is red on a planted unframed table", () => {
+    expect(tablesOutsideFrame("{{ table({ head: h, rows: r }) }}")).toBe(1);
+    expect(tablesOutsideFrame('{% call listTableFrame("x", { keep: "k" }) %}{{ table({ head: h, rows: r }) }}{% endcall %}')).toBe(0);
+    expect(tablesOutsideFrame('<table class="govuk-table"></table>')).toBe(1);
   });
 
   it("RT2: the frame check is red on a planted table", () => {

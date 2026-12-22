@@ -10,12 +10,37 @@
 {% from "ui/errorSummary.njk" import errorSummary %}
 {% from "ui/problem.njk" import problem as rightProblem %}
 {% from "ui/radios.njk" import radios %}
-{% from "ui/sideNav.njk" import sideNav %}
+{% from "reports-parts.njk" import reportsFrame %}
 {% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/pagination.njk" import pagination %}
 {% from "ui/tag.njk" import tag %}
 {% from "ui/textField.njk" import textField %}
+{% from "ui/dialog.njk" import dialog %}
+{% from "ui/select.njk" import select %}
 {% macro token(action) %}<input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="action" value="{{ action }}">
+{% endmacro %}
+{#- Hand-off 090 fix 1: v9's question for one kind (`choose()`): its views in v9's words and order, the first chosen; for a kind of item
+    "Property, for a breakdown" (radios, or a list past six: REQ-006); for a kind of event its dates. `prefix` keeps each dialog's ids its
+    own; `shown` (the question on the page) carries the problem said at its field, and its own button. -#}
+{% macro chooserForm(c, prefix, formId, shown) %}<form id="{{ formId }}" method="post" action="{{ c.action }}" novalidate>
+{{ token("add") }}<input type="hidden" name="source" value="{{ c.source }}"><input type="hidden" name="kind" value="{{ c.kind }}"><input type="hidden" name="picker" value="1">
+{% set typedView = view.typed.view if shown else "" %}{% set typedProperty = view.typed.property if shown else "" %}
+{% set pickViews = [] %}{% for v in c.views %}{% set pickViews = (pickViews.push({ value: v.value, text: v.text, checked: ((v.value == typedView) if typedView else loop.first) }), pickViews) %}{% endfor %}
+{{ radios({ name: "view", id: prefix + "view", legend: words.viewLabel, items: pickViews }) }}
+{% if c.source == "item" %}{% set propertyError = (view.problem.text if (shown and view.problem and view.problem.field == "property") else none) %}
+{% if c.properties and c.properties.length <= 6 %}{% set props = [] %}{% for p in c.properties %}{% set props = (props.push({ value: p, text: p, checked: p == typedProperty }), props) %}{% endfor %}
+{{ radios({ name: "property", id: prefix + "property", legend: words.propertyLabel, items: props, error: propertyError }) }}
+{% elif c.properties %}{% set props = [] %}{% for p in c.properties %}{% set props = (props.push({ value: p, text: p, selected: p == typedProperty }), props) %}{% endfor %}
+{{ select({ name: "property", id: prefix + "property", label: words.propertyLabel, items: props, error: propertyError }) }}
+{% else %}{{ textField({ id: prefix + "property", name: "property", label: words.propertyLabel, value: typedProperty, error: propertyError, attributes: { maxlength: "100" } }) }}
+{% endif %}{% endif %}
+{% if c.dates %}{{ textField({ id: prefix + "date_from", name: "date_from", label: words.fromLabel, value: (view.typed.date_from if shown else ""), attributes: { maxlength: "10" } }) }}
+{{ textField({ id: prefix + "date_to", name: "date_to", label: words.toLabel, value: (view.typed.date_to if shown else ""), attributes: { maxlength: "10" } }) }}
+{% endif %}
+{% if shown %}{{ button({ text: words.putOnCanvas }) }}
+{% endif %}</form>
 {% endmacro %}
 {% block content %}
 {% if said %}
@@ -27,10 +52,11 @@
 {% if view.problem %}{{ errorSummary({ title: words.errorTitle, errors: [{ text: view.problem.text, href: "#" + view.problem.field }] }) }}
 {% endif %}
 {% if view.kind == "list" %}
-{#- FC12's tab row (relay 14:41, Q-F2): Reports current, above the list, as the other Reports places draw it. -#}
-{% call sideNav(view.places) %}
-{#- P7 (the prototype's `reports` screen): the title is "Reports" and Create a new report stands at the right of its row. -#}
-<div class="app-title-row"><h1>{{ words.title }}</h1>{% if view.mayChange %}<form class="app-title-row__action" method="post" action="{{ view.createAction }}" novalidate>{{ token("create") }}{{ button({ text: words.create }) }}</form>{% endif %}</div>
+{#- Hand-off 088 item 3 (v9 `reports.html`): the Reports frame every tab shares, the case's name, the h1 "Reports" with Create a new
+    report at the right of its row (for one who may make a report) and the tab row, Reports current; then the list, headed by v9's h2. -#}
+{% set reportsHead = { caseName: framePlaces.where.caseName if (framePlaces and framePlaces.where) else none, csrf: csrfToken } %}
+{% call reportsFrame(view.places, reportsHead) %}
+<h2>{{ words.listHeading }}</h2>
 <p>{{ words.lede if view.mayChange else words.ledeViewer }}</p>
 {% if view.rows.length %}
 {% set rows = [] %}
@@ -42,31 +68,63 @@
 <a href="{{ r.editHref }}">{{ words.edit }}<span class="visually-hidden"> {{ r.title }}</span></a>{% endif %}{% endset %}
 {% set rows = (rows.push([{ html: reportHtml }, { text: r.blocks, numeric: true }, { text: r.version, numeric: true }, { html: lastHtml }, { html: actionHtml }]), rows) %}
 {% endfor %}
-<div id="reports-table">{{ table({ head: [{ text: words.reportHead }, { text: words.blocksHead, numeric: true }, { text: words.versionHead, numeric: true }, { text: words.lastHead }, { text: words.actionHead }], rows: rows, firstCellIsHeader: true }) }}</div>
+<div id="reports-table">{% call listTableFrame(none, { keep: "reports-list" }) %}{{ table({ framed: true, head: [{ text: words.reportHead }, { text: words.blocksHead, numeric: true }, { text: words.versionHead, numeric: true }, { text: words.lastHead }, { text: words.actionHead }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% else %}
 {{ emptyState({ text: words.noReports }) }}
 {% endif %}
 {% endcall %}
 {% elif view.kind == "report" %}
 {% from "ui/canvasFrame.njk" import canvasFrame %}
+{#- Hand-offs 111 and 112 (D-331, D-333; p39): v9's title row. Read: the title, its line and, to one who may change the report, Edit as a
+    secondary button (v9's `data-act='edit'`). Edit: one line, the title, its line, v9's "Editing" tag and Done, so the palette starts
+    under it; Change the title is below the canvas (`report-title-form`). -#}
 <div class="app-title-row app-report-head"><h1>{{ view.report.title }}</h1>
 <p class="app-report-head__line">{{ view.report.line }}</p>
-{% if view.offered and not view.mayChange %}<a class="app-report-head__edit" href="{{ view.editHref }}">{{ words.edit }}<span class="visually-hidden"> {{ view.report.title }}</span></a>
+{% set editName %}{{ words.edit }}<span class="visually-hidden"> {{ view.report.title }}</span>{% endset %}
+{% if view.offered and not view.mayChange %}{{ button({ html: editName, kind: "secondary", href: view.editHref, class: "app-report-head__edit" }) }}
+{% elif view.mayChange %}{{ tag({ text: words.editing, kind: "info" }) }}
+{{ button({ text: words.done, kind: "secondary", href: view.doneHref, class: "app-report-head__edit" }) }}
 {% endif %}</div>
-{% if view.mayChange %}
-<p><a href="{{ view.doneHref }}">{{ words.done }}</a></p>
-<form method="post" action="{{ view.action }}" novalidate>
-{{ token("title") }}
-{{ textField({ id: "title", name: "title", label: words.changeTitle, value: view.typed.title or view.report.title, error: (view.problem.text if (view.problem and view.problem.field == "title") else none), attributes: { maxlength: "200" } }) }}
-{{ button({ text: words.changeTitle, kind: "secondary" }) }}
-</form>
-{% endif %}
 {% if view.mayChange and view.report.blocks.length %}<p id="report-canvas-hint" hidden>{{ words.canvasHint }}</p>
+{% endif %}
+{#- v9 `reportcanvas.html`'s `.cvw` (hand-off 071 item 3): to an editor, the palette at the left of the canvas, its way to add a block. Each
+    Add is a link that opens Add a block (or Add a dossier) below with that kind chosen, so it works with no script; with the editing
+    script an entry dragged onto the canvas follows the same link. One without the right to change the report is drawn no palette. -#}
+{% if view.mayChange %}<div class="report-workspace">
+<section class="report-palette" aria-label="{{ words.paletteLabel }}">
+<p>{{ words.paletteLede.before }}<strong>{{ words.paletteAdd }}</strong>{{ words.paletteLede.after }}</p>
+{#- Hand-off 090 fix 1: each kind with its count (v9's `.pi .k`); its Add opens v9's question in the library's dialog (a link to the
+    same question on the page with scripts off, or while one is being asked); a dossier's Add is its own form, landing it at once. -#}
+{% macro addName(text) %}{{ words.paletteAdd }}<span class="visually-hidden"> {{ text }}</span>{% endmacro %}
+{% macro paletteList(entries) %}<ul class="report-palette__list">
+{% for e in entries %}<li class="report-palette__item" data-add-href="{{ e.href }}"><span>{{ e.text }}{% if e.count is number %} <span class="report-palette__count">{{ e.count }}</span>{% endif %}</span>
+{% if e.dialog %}{% set pickBody %}<div class="report-chooser">{{ chooserForm(e.chooser, e.dialog + "-", e.dialog + "-form", false) }}</div>{% endset %}
+{{ dialog({ id: e.dialog, title: e.chooser.title, html: pickBody, close: words.cancel, submit: { text: words.putOnCanvas, form: e.dialog + "-form" },
+  opener: { href: e.href, html: addName(e.text), classes: "report-palette__add" } }) }}
+{% else %}<a class="report-palette__add" href="{{ e.href }}">{{ addName(e.text) }}</a>{% endif %}</li>
+{% endfor %}</ul>
+{% endmacro %}
+<h2>{{ words.paletteItems }}</h2>
+{% if view.palette.kinds %}{{ paletteList(view.palette.kinds.item) }}{% else %}<p>{{ words.kindsUnread }}</p>
+{% endif %}
+<h2>{{ words.paletteEvents }}</h2>
+{% if view.palette.kinds %}{{ paletteList(view.palette.kinds.event) }}{% else %}<p>{{ words.kindsUnread }}</p>
+{% endif %}
+<h2>{{ words.paletteDossiers }}</h2>
+{% if view.palette.dossiers is undefined %}<p>{{ words.dossiersUnread }}</p>
+{% elif view.palette.dossiers.length == 0 %}<p>{{ words.noDossier }}</p>
+{% else %}<ul class="report-palette__list">
+{% for d in view.palette.dossiers %}<li class="report-palette__item" data-add-href="{{ d.href }}"><span>{{ d.text }}</span>
+<form method="post" action="{{ view.action }}" novalidate>{{ token("add") }}<input type="hidden" name="source" value="dossier"><input type="hidden" name="dossier" value="{{ d.id }}">{{ button({ html: addName(d.text), class: "report-palette__add" }) }}</form></li>
+{% endfor %}</ul>
+{% endif %}
+</section>
 {% endif %}
 <div class="canvas-region" id="report-region">
 <div class="canvas-region__tools" hidden>{{ canvasFrame({ classes: "canvas-region__zoom" }) }}</div>
-<div class="canvas-region__scroll" data-zoom-content data-zoom="100">
-<div class="report-canvas" id="report-canvas" data-editing="{{ "yes" if view.mayChange else "no" }}">
+<div class="canvas-region__scroll">
+<div class="report-zoom" data-zoom-content data-zoom="100">
+<div class="report-canvas" id="report-canvas" role="region" aria-label="{{ words.canvasLabel }}" data-editing="{{ "yes" if view.mayChange else "no" }}"{% if not view.report.blocks.length %} data-empty="yes"{% endif %}>
 {% for b in view.report.blocks %}
 <section class="report-block" aria-labelledby="block-{{ b.id }}" data-block="{{ b.id }}" data-x="{{ b.place.x }}" data-y="{{ b.place.y }}" data-w="{{ b.place.w }}" data-h="{{ b.place.h }}">
 <h2 id="block-{{ b.id }}">{{ b.title }}</h2>
@@ -88,15 +146,17 @@
 {% endfor %}<line class="report-chart__axis" x1="0" y1="78" x2="{{ n * 24 }}" y2="78"></line>
 </svg>
 {% set rows = [] %}{% for p in b.points %}{% set rows = (rows.push([{ text: p.label }, { text: p.value, numeric: true }]), rows) %}{% endfor %}
-<div class="visually-hidden">{{ table({ caption: b.title, head: [{ text: words.periodHead }, { text: words.countHead, numeric: true }], rows: rows, firstCellIsHeader: true }) }}</div>
+<div class="visually-hidden">{% call listTableFrame(none, { keep: "report-" + b.id + "-points" }) %}{{ table({ framed: true, caption: b.title, head: [{ text: words.periodHead }, { text: words.countHead, numeric: true }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% endif %}
 {% if b.rows.length %}
 {% if b.rowBars.length %}{% set drawn = [] %}{% for r in b.rows %}{% set bar %}<svg class="report-databar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="report-databar__fill" x="0" y="0" width="{{ b.rowBars[loop.index0] }}" height="10"></rect></svg>{% endset %}{% set cells = [] %}{% for c in r %}{% set cells = (cells.push({ text: c, numeric: loop.last }), cells) %}{% endfor %}{% set cells = (cells.push({ html: bar }), cells) %}{% set drawn = (drawn.push(cells), drawn) %}{% endfor %}
-{{ table({ caption: b.title, rows: drawn, firstCellIsHeader: true }) }}
-{% else %}
-{{ table({ caption: b.title, rows: b.rows, firstCellIsHeader: true }) }}
+{% call listTableFrame(none, { keep: "report-" + b.id + "-rows" }) %}{{ table({ framed: true, caption: b.title, rows: drawn, firstCellIsHeader: true }) }}{% endcall %}
+{% else %}{#- D-204: each row's cells as the pack's table takes them (a row of words is a list of `text` cells). -#}
+{% set drawn = [] %}{% for r in b.rows %}{% set cells = [] %}{% for c in r %}{% set cells = (cells.push({ text: c }), cells) %}{% endfor %}{% set drawn = (drawn.push(cells), drawn) %}{% endfor %}
+{% call listTableFrame(none, { keep: "report-" + b.id + "-rows" }) %}{{ table({ framed: true, caption: b.title, rows: drawn, firstCellIsHeader: true }) }}{% endcall %}
 {% endif %}
-{% if b.cut %}<p>{{ b.cut }}</p>
+{% if b.pager %}{{ pagination(b.pager) }}
+{% endif %}{% if b.cut %}<p>{{ b.cut }}</p>
 {% endif %}
 {% endif %}
 {% endif %}
@@ -147,18 +207,34 @@
 {% endif %}
 </section>
 {% else %}
-<p>{{ words.noBlocks }}</p>
+<p class="report-canvas__empty">{{ words.emptyCanvas if view.mayChange else words.noBlocks }}</p>
 {% endfor %}
 </div>
 </div>
 </div>
+</div>
+{% if view.mayChange %}</div>
+{% endif %}
+{% if view.mayChange and view.chooser %}
+<section class="report-chooser" aria-labelledby="add-a-block">
+<h2 id="add-a-block" tabindex="-1">{{ view.chooser.title }}</h2>
+{{ chooserForm(view.chooser, "", "add-chosen", true) }}
+<p><a href="{{ view.chooser.cancelHref }}">{{ words.cancel }}</a></p>
+</section>
+{% endif %}
 {% if view.mayChange %}
+<form class="report-title-form" method="post" action="{{ view.action }}" novalidate>
+{{ token("title") }}
+{{ textField({ id: "title", name: "title", label: words.changeTitle, value: view.typed.title or view.report.title, error: (view.problem.text if (view.problem and view.problem.field == "title") else none), attributes: { maxlength: "200" } }) }}
+{{ button({ text: words.changeTitle, kind: "secondary" }) }}
+</form>
+{% if not view.chooser %}
 <h2 id="add-a-block">{{ words.addHeading }}</h2>
 <form method="post" action="{{ view.action }}" novalidate>
 {{ token("add") }}
-{% set sources = [] %}{% for s in words.sourceItems %}{% set sources = (sources.push({ value: s.value, text: s.text, checked: loop.first }), sources) %}{% endfor %}
+{% set sources = [] %}{% for s in words.sourceItems %}{% set sources = (sources.push({ value: s.value, text: s.text, checked: ((s.value == view.chosen.source) if view.chosen.source else loop.first) }), sources) %}{% endfor %}
 {{ radios({ name: "source", id: "source", legend: words.source, items: sources }) }}
-{{ textField({ id: "kind", name: "kind", label: words.kindLabel, value: view.typed.kind, error: (view.problem.text if (view.problem and view.problem.field == "kind") else none), attributes: { maxlength: "100" } }) }}
+{{ textField({ id: "kind", name: "kind", label: words.kindLabel, value: (view.typed.kind or view.chosen.kind), error: (view.problem.text if (view.problem and view.problem.field == "kind") else none), attributes: { maxlength: "100" } }) }}
 {% set views = [] %}{% for v in words.viewItems %}{% set views = (views.push({ value: v.value, text: v.text, hint: v.hint, checked: loop.first }), views) %}{% endfor %}
 {{ radios({ name: "view", id: "view", legend: words.viewLabel, items: views, error: (view.problem.text if (view.problem and view.problem.field == "view") else none) }) }}
 {{ textField({ id: "property", name: "property", label: words.propertyLabel, value: view.typed.property, attributes: { maxlength: "100" } }) }}
@@ -166,12 +242,13 @@
 {{ textField({ id: "date_to", name: "date_to", label: words.toLabel, value: view.typed.date_to, attributes: { maxlength: "10" } }) }}
 {{ button({ text: words.addButton }) }}
 </form>
+{% endif %}
 <h2 id="add-a-dossier">{{ words.dossierHeading }}</h2>
 {% if view.dossiers is undefined %}<p>{{ words.dossiersUnread }}</p>
 {% elif view.dossiers.length == 0 %}<p>{{ words.noDossier }}</p>
 {% else %}<form method="post" action="{{ view.action }}" novalidate>
 {{ token("add") }}<input type="hidden" name="source" value="dossier">
-{% set picks = [] %}{% for d in view.dossiers %}{% set picks = (picks.push({ value: d.id, text: d.title, checked: loop.first }), picks) %}{% endfor %}
+{% set picks = [] %}{% for d in view.dossiers %}{% set picks = (picks.push({ value: d.id, text: d.title, checked: ((d.id == view.chosen.dossier) if view.chosen.dossier else loop.first) }), picks) %}{% endfor %}
 {{ radios({ name: "dossier", id: "dossier", legend: words.dossierLegend, hint: words.dossierHint, items: picks, error: (view.problem.text if (view.problem and view.problem.field == "dossier") else none) }) }}
 {{ button({ text: words.dossierButton }) }}
 </form>
@@ -202,4 +279,4 @@
 {% endif %}
 <p><a href="/">{{ words.back }}</a></p>
 {% endblock %}
-{% block scripts %}{% if view.kind == "report" %}{% set reportZoom = assetIfBuilt('modules/report-zoom.ts') %}{% if reportZoom %}<script type="module" src="{{ reportZoom }}" nonce="{{ cspNonce }}" data-module="report-zoom"></script>{% endif %}{% endif %}{% if view.kind == "report" and view.report.blocks.length %}{% set editing = assetIfBuilt('modules/report-canvas.ts') %}{% if editing %}<script type="module" src="{{ editing }}" nonce="{{ cspNonce }}"></script>{% endif %}{% endif %}{% endblock %}
+{% block scripts %}{% if view.kind == "report" %}{% set reportZoom = assetIfBuilt('modules/report-zoom.ts') %}{% if reportZoom %}<script type="module" src="{{ reportZoom }}" nonce="{{ cspNonce }}" data-module="report-zoom"></script>{% endif %}{% endif %}{% if view.kind == "report" and (view.report.blocks.length or view.mayChange) %}{% set editing = assetIfBuilt('modules/report-canvas.ts') %}{% if editing %}<script type="module" src="{{ editing }}" nonce="{{ cspNonce }}"></script>{% endif %}{% endif %}{# 090: the palette's questions #}{% if view.kind == "report" and view.dialogs %}{% set dialogModule = assetIfBuilt('modules/dialog.ts') %}{% if dialogModule %}<script type="module" src="{{ dialogModule }}" nonce="{{ cspNonce }}" data-module="dialog"></script>{% endif %}{% endif %}{% endblock %}

@@ -1,0 +1,22 @@
+{#- chipSelect (UX foundations 1.1.0, 0.7.6 F1; the frozen v8 prototype's composer chips, `ask.html`): one choice from a few groups, drawn small,
+    as a chip that says the label and the choice ("Model: Harbour Small") and opens the grouped list. Parameters: name, label, id (optional;
+    the name), groups [{ label, items [{ value, text, hint, selected, disabled, reason }] }], opens ("up" for a chip at the foot of the screen,
+    as the composer's; below otherwise).
+    With scripts off it is a native select, its groups as optgroups; an option's hint, or a disabled option's reason, follows its words after
+    a dash, since an option holds one line. `modules/chip-select.ts` replaces the select with the chip, its list (a listbox of named groups,
+    the reason the second line of a disabled option) and a hidden field of the same name, so the form sends the same thing (pattern 2). -#}
+{% macro chipSelect(p) -%}
+{%- set id = p.id or p.name -%}
+<div class="govuk-form-group app-chip-select" data-chip-select data-label="{{ p.label }}"{% if p.opens == "up" %} data-opens="up"{% endif %}>
+<label class="govuk-label" for="{{ id }}">{{ p.label }}</label>
+<select class="govuk-select" id="{{ id }}" name="{{ p.name }}">
+{%- for g in p.groups %}
+<optgroup label="{{ g.label }}">
+{%- for i in g.items %}
+<option value="{{ i.value }}" data-text="{{ i.text }}"{% if i.hint %} data-hint="{{ i.hint }}"{% endif %}{% if i.reason %} data-reason="{{ i.reason }}"{% endif %}{% if i.selected %} selected{% endif %}{% if i.disabled %} disabled{% endif %}>{{ i.text }}{% if i.disabled and i.reason %} – {{ i.reason }}{% elif i.hint %} – {{ i.hint }}{% endif %}</option>
+{%- endfor %}
+</optgroup>
+{%- endfor %}
+</select>
+</div>
+{%- endmacro %}

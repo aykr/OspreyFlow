@@ -71,8 +71,11 @@ export interface ConnectWorld {
   profiles?: Record<string, { status: number; body: unknown }>;
 }
 const WORLDS = new WeakMap<Person, ConnectWorld>();
+// The world is copied when seeded (0.7.6 item 8.30): an upload or a save changes the fake's own copy, never the caller's
+// object. A file's module-level `FILES` was pushed to by CN11's upload, so CN1, run after it, saw a third file (shuffled run,
+// seed 7601). A test reads the fake's state through `connectWorldOf`.
 export function seedConnect(person: Person, world: ConnectWorld): void {
-  WORLDS.set(person, world);
+  WORLDS.set(person, structuredClone(world));
 }
 export const connectWorldOf = (person: Person): ConnectWorld => {
   let world = WORLDS.get(person);
@@ -238,6 +241,17 @@ export function answerConnect(res: ServerResponse, asked: ConnectAsked): boolean
   const unitParts = ["originator", "owning_unit"].filter((p) => p in columns);
   if (unitParts.length > 0 && !(Array.isArray(units) && units.length > 0)) {
     return pydantic(res, ["body", "handling"], `Value error, handling_columns declares a column for ${unitParts.join(" and ")} but the source lists no units: a cell may name only a unit the source declares in units`);
+  }
+  // UX21 M8 (`_connect_marking_chosen`): a chosen code off the list, retired or above the author's clearance, refused before anything
+  // is kept; a blank is the lowest, and a marking the draft already holds is not asked again.
+  const chosen = handling["classification"];
+  const kept = ((stored?.["handling"] ?? {}) as Record<string, unknown>)["classification"];
+  if (typeof chosen === "string" && chosen.trim() !== "" && chosen !== kept) {
+    const levels = SCHEME.classification;
+    if (!levels.includes(chosen)) return json(res, 422, { error: "not_a_marking", detail: `${chosen} is not one of this deployment's markings: choose one from the list` });
+    if ((person.retiredMarkings ?? []).includes(chosen)) return json(res, 422, { error: "marking_retired", detail: `${chosen} is retired: no new source is given it. Choose another marking` });
+    const clearance = person.clearance ?? "OFFICIAL";
+    if (levels.indexOf(chosen) > levels.indexOf(clearance)) return json(res, 409, { error: "above_your_clearance", detail: `${chosen} is above your own clearance, ${clearance}` });
   }
   const location = sent["source_location"];
   if (typeof location === "string" && location !== "" && !world.files.some((f) => f.source_location === location)) {

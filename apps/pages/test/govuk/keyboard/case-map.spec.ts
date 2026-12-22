@@ -46,6 +46,10 @@ test.describe("the case map's place search and gazetteers by keyboard", () => {
       async ({ base }) => {
         await openMap(page, base, TWELVE_PATH);
         // PV-MAP item 5: the search is folded below the map; its fold opens by Enter on its summary.
+        // UX11a: the tables under the dock are hidden; the button that shows them is reached by Tab and opened by Enter.
+        await tabTo(page, "#case-map-below-toggle");
+        await page.keyboard.press("Enter");
+        await expect(page.locator("#case-map-below-sections")).toBeVisible();
         await tabTo(page, "details:has(#find-heading) > summary");
         await page.keyboard.press("Enter");
         await tabTo(page, 'input[name="find"]');
@@ -66,6 +70,10 @@ test.describe("the case map's place search and gazetteers by keyboard", () => {
       assets,
       async ({ base }) => {
         await openMap(page, base, TWELVE_PATH);
+        // UX11a: the tables under the dock are hidden; the button that shows them is reached by Tab and opened by Enter.
+        await tabTo(page, "#case-map-below-toggle");
+        await page.keyboard.press("Enter");
+        await expect(page.locator("#case-map-below-sections")).toBeVisible();
         await tabTo(page, "details:has(#gazetteers-heading) > summary");
         await page.keyboard.press("Enter");
         await tabTo(page, 'button[data-gazetteer="add"]');
@@ -85,6 +93,10 @@ test.describe("the case map's place search and gazetteers by keyboard", () => {
       assets,
       async ({ base }) => {
         await openMap(page, base, TWELVE_PATH);
+        // UX11a: the tables under the dock are hidden; the button that shows them is reached by Tab and opened by Enter.
+        await tabTo(page, "#case-map-below-toggle");
+        await page.keyboard.press("Enter");
+        await expect(page.locator("#case-map-below-sections")).toBeVisible();
         await tabTo(page, "details:has(#gazetteers-heading) > summary");
         await page.keyboard.press("Enter");
         await tabTo(page, 'button[data-gazetteer="remove"]');

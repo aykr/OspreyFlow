@@ -17,62 +17,18 @@ CVE-2026-54499 exp:2027-01-15
 # Extended once, the owner, 14 December 2026 (option A): the CI scan of 14 Dec still finds x/net 0.60.0 in the compose plugin; the harness runs compose only as a client of the local Docker socket and never hands it HTML. Rebuild on a newer docker:*-cli by this date, and drop it.
 CVE-2026-78661 exp:2027-01-15
 
-# Extended once, the owner, 14 December 2026: Superset 7.0 was still a release candidate; the image is removed in 0.7.6 (ADR-156), and these lines go with it.
-# Superset 6.1.0 pins these below their fixes (cryptography <47, msgpack <1.1, pyarrow <19, and
-# pyOpenSSL with cryptography): PKCS#7 decryption and DTLS Superset never uses; msgpack and Arrow it
-# reads only from its own cached results; and it is the optional dashboard, behind the proxy, reading
-# the reporting mart read-only. ADR-111 Amendment 5 has the decision: excepted until Superset 7.0 is
-# released (a release candidate since 13 October 2026); then move to it and drop these lines.
-CVE-2026-69247 exp:2027-01-15
-CVE-2026-69249 exp:2027-01-15
-GHSA-537c-gmf6-5ccf exp:2027-01-15
-GHSA-6v7p-g79w-8964 exp:2027-01-15
-CVE-2026-27459 exp:2027-01-15
-CVE-2026-25087 exp:2027-01-15
+# CVE-2026-97044, -97047, -97048, -97049, -97050, -97053 — Go stdlib 1.27.4 (fixed in 1.26.12 / 1.27.5) and x/net (fixed in 0.64.0), in the
+# docker CLI and compose plugin the harness copies from docker:29-cli. The harness image was rebuilt on the newest docker:*-cli on 20 December
+# 2026 (docker:cli, Docker 29.10.2, Compose v5.8.1, `--pull`), and trivy still finds all six on it: the upstream image has no fixed build yet.
+# Same reason as CVE-2026-78661: the harness runs compose only as a client of the local Docker socket and never parses untrusted HTML or HTTP
+# with it. Excepted by the owner, 20 December 2026 (D-265), until the date below: rebuild on a newer docker:*-cli then, and drop them.
+CVE-2026-97044 exp:2027-01-15
+CVE-2026-97047 exp:2027-01-15
+CVE-2026-97048 exp:2027-01-15
+CVE-2026-97049 exp:2027-01-15
+CVE-2026-97050 exp:2027-01-15
+CVE-2026-97053 exp:2027-01-15
 
-# Found by v0.4.0's release scan (ADR-111 Amendment 7), excepted on Amendment 5's terms, until 7.0.
-# Pillow (Superset 6.1.0 pins <13; fixed in 13.0.0): Superset uses it only to make thumbnails,
-# alert-report screenshots and their PDFs, and this deployment turns none of those on (its feature
-# flags are DASHBOARD_RBAC and EMBEDDED_SUPERSET), so Pillow decodes no image.
-CVE-2026-112390 exp:2027-01-15
-CVE-2026-112392 exp:2027-01-15
-CVE-2026-112393 exp:2027-01-15
-CVE-2026-112397 exp:2027-01-15
-CVE-2026-112398 exp:2027-01-15
-CVE-2026-112399 exp:2027-01-15
-CVE-2026-112400 exp:2027-01-15
-# Found by GitHub run 43385169520 (13 November 2026), on the same terms: a heap overflow in *saving*
-# a TIFF through libtiff, and this deployment saves no image through Pillow.
-CVE-2026-128067 exp:2027-01-15
-CVE-2026-112402 exp:2027-01-15
-CVE-2026-112403 exp:2027-01-15
-CVE-2026-112404 exp:2027-01-15
-CVE-2026-112405 exp:2027-01-15
-CVE-2026-112406 exp:2027-01-15
-CVE-2026-112892 exp:2027-01-15
-CVE-2026-112893 exp:2027-01-15
-CVE-2026-112894 exp:2027-01-15
-CVE-2026-112895 exp:2027-01-15
-CVE-2026-112896 exp:2027-01-15
-CVE-2026-112897 exp:2027-01-15
-CVE-2026-112900 exp:2027-01-15
-CVE-2026-112902 exp:2027-01-15
-CVE-2026-96637 exp:2027-01-15
-CVE-2026-96639 exp:2027-01-15
-CVE-2026-96640 exp:2027-01-15
-CVE-2026-96642 exp:2027-01-15
-CVE-2026-96643 exp:2027-01-15
-CVE-2026-96644 exp:2027-01-15
-CVE-2026-96778 exp:2027-01-15
-GHSA-78g4-xqwv-q3g8 exp:2027-01-15
-# msgpack (`<1.1`; fixed in 1.2.3): as above, it unpacks only Superset's own cached SQL Lab results.
-CVE-2026-114613 exp:2027-01-15
-# dnspython (fixed in 2.9.0, which needs a newer Python than the image's 3.10): Superset does not
-# import it; it comes with an e-mail validator, and the deployment sends no mail from Superset.
-CVE-2026-114605 exp:2027-01-15
-# dnspython again (excessive memory and CPU use; fixed in 2.9.2, on the same newer-Python line as above):
-# found by v0.5.1's release scan on 14 November 2026 and accepted by the owner on the same ground.
-CVE-2026-128089 exp:2027-01-15
 # picomatch 4.0.7 (HIGH: denial of service through repeated extglob patterns; no fixed version yet), found by the merge
 # gate on 18 November 2026 when the vulnerability database updated. Checked that day: it is in no image we build (only
 # build and test tooling: vite, vitest, tinyglobby/fdir, none in a final image or in the production dependency tree), and

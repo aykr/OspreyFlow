@@ -39,7 +39,8 @@ const BARE = `/studio/load-rules?dataset=${DATASET}`;
 const PAGE = `${BARE}&pipeline=r1`;
 const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\/div>\s*<div class="studio-after">/.exec(html)?.[1] ?? html;
 const choiceOf = (html: string): string => /<form method="get" action="\/studio\/load-rules"[\s\S]*?<\/form>/.exec(html)?.[0] ?? "";
-const listOf = (html: string): string => /<dl class="govuk-summary-list"[\s\S]*?<\/dl>/.exec(html)?.[0] ?? "";
+// The pipeline's rules: not the dataset's own four settings above them (p58, `#dataset-load-rules`).
+const listOf = (html: string): string => /<dl class="govuk-summary-list"[^>]*id="load-rules-list"[\s\S]*?<\/dl>/.exec(html)?.[0] ?? "";
 function rowsOf(html: string): { key: string; value: string; change: string; href: string }[] {
   return [...listOf(html).matchAll(/<div class="govuk-summary-list__row[^"]*">([\s\S]*?)<\/div>\s*(?=<div class="govuk-summary-list__row|<\/dl>)/g)].map((m) => {
     const row = m[1] as string;
@@ -69,18 +70,18 @@ describe("Load rules: one Pipeline choice, then its rules as a list with Change 
     expect(rowsOf(place).map((r) => r.key)).toEqual(["Repeated caller", "Late-night calls", "Blocked numbers"]);
     expect(place).not.toContain("<table");
     expect(textOf(place)).not.toContain("Set rules for");
-    // dfl 002 (the owner's "agreed", 14 Dec 20:15): the list is this pipeline's rules, and the one dataset-wide rule that is true today
-    // is said read-only, with no setting and no Change.
+    // The list is this pipeline's rules. The dataset-wide settings dfl 002 said read-only are the dataset's own load rules now (p58,
+    // `studio-load-rules-dataset.test.ts`): four settings above this list, each with a Change, never among the pipeline's rules.
     expect(place).toMatch(/<h2 class="govuk-heading-m">This pipeline(?:'|&#39;)s rules: Calls into events<\/h2>/);
-    expect(textOf(place)).toContain("Rows that don't fit are refused and listed in the run.");
-    expect(rowsOf(place).map((r) => r.key)).not.toContain("Rows that don't fit");
+    expect(textOf(place)).not.toContain("Rows that don't fit are refused and listed in the run.");
+    expect(place).toContain('id="dataset-load-rules"');
   });
 
   it("LR2: each rule's setting is said in words: whether it judges these loads, when it runs, what a hit does, and its scope", async () => {
     const w = await make(PIPELINES, ALL_RIGHTS, { checks: [{ rule_id: "rule-dupe", on_hit: "hold" }], set_by: "dave-4", set_at: "2026-11-20T09:00:00Z" });
     const rows = rowsOf(placeOf((await w.get(PAGE)).text));
-    expect(rows[0]?.value).toBe("Judges these loads before each load commits: a hit holds the rows for review. This case · medium severity");
-    expect(rows[1]?.value).toBe("Does not judge these loads. This case · low severity");
+    expect(rows[0]?.value).toBe("Judges these loads before each load commits: a hit holds the rows for review. A case reading this dataset · medium severity");
+    expect(rows[1]?.value).toBe("Does not judge these loads. A case reading this dataset · low severity");
     expect(rows[2]?.value).toBe(
       "Judges these loads before each load commits: a hit loads with an alert. Whole deployment · applies to every pipeline · high severity · waiting for a second person's approval: it does not run yet",
     );
@@ -136,5 +137,17 @@ describe("Load rules: one Pipeline choice, then its rules as a list with Change 
       expect(textOf(html), path).toContain("Pipeline editor");
       expect(html, path).not.toContain("\u2197");
     }
+  });
+});
+
+// 0.7.6 item 5.12p (the owner's rule of 18 December, ADR-133 Amendment 12): a case's rule is shown to the dataset's editor by its name and
+// what it checks, never by its case. "This case" said one on a dataset's page, where no case is open; the place's name is Rules and alerts.
+describe("Load rules' words (0.7.6 item 5.12p)", () => {
+  it("LR5.12p: no rule is said to be of \"This case\", and the place where rules are written is Rules and alerts", async () => {
+    const { LOAD_RULES_WORDS } = await import("../../server/views/loadRulesWords.js");
+    const all = JSON.stringify(LOAD_RULES_WORDS);
+    expect(all).not.toContain("This case");
+    expect(all).not.toContain("in Monitoring");
+    expect(all).toContain("in Rules and alerts");
   });
 });

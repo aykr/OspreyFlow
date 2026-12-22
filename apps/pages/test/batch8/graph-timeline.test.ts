@@ -6,7 +6,7 @@
  * `test/recorded/graph-timeline.json` through `matchConduit.ts` (the page asks the histogram twice, by the day and by weekday and hour).
  *
  * 0.7.0's features, each with the case that shows it on the new page (the ready report's parity table is this list):
- *  - the folded strip with the date range (`TimelineStrip.tsx`)                                                   -> B8D1
+ *  - the strip with the date range, closed by default (073, reversing D-046 here; v9's one-line strip)           -> B8D1
  *  - the density strip of the whole case, by the day, by the hour when every event is on one day (`math.ts`)       -> B8D2, B8D11
  *  - a window of dates typed ("Set exact dates")                                                                  -> B8D3
  *  - the weekly grid, day by hour, and the switch between the two views (Density / Cyclical)                       -> B8D4
@@ -60,7 +60,7 @@ const harbourHistograms = (a: MatchedAnswer): boolean =>
   a.request === "POST /v1/analytics/histogram" && (a.when?.["filter"] as { investigation_scope?: string } | undefined)?.investigation_scope === "c-harbour";
 
 describe("the timeline on the graph page (R50 D)", () => {
-  it("B8D1: the timeline is a fold under the canvas, open since the case has dated events (R79 point 5), its summary the count and the date range, with a small strip", async () => {
+  it("B8D1: the timeline is a fold under the canvas, closed by default (073, reversing D-046 here), its summary the count and the date range, with v9's sparkline", async () => {
     const page = await openMatched(GRAPH, REC);
     const doc = docOf(page.html);
     const timeline = section(doc);
@@ -70,22 +70,37 @@ describe("the timeline on the graph page (R50 D)", () => {
     expect(timeline?.closest("[data-panel-frames]")).not.toBeNull();
     expect(doc.querySelector("#graph-below #graph-timeline")).toBeNull();
     const fold = timeline?.querySelector("details");
-    // ADR-155 decision 2: folded to one line with its sparkline, as with no dated events (B8D8, and `graph-layout.test.ts` GL3).
+    // Closed by default (073, the owner's word of 20 December 06:21: v9's one-line strip; this reverses D-046's open default here).
     expect(fold?.hasAttribute("open")).toBe(false);
     // The dock's one line (the last UX round): the count and the date range, then what is shown.
-    expect(words(fold?.querySelector("summary"))).toBe("Timeline 256 dated events · 1 March to 30 April 2026 Shown: the whole case.");
-    // The folded strip: the density in small, drawn for the eye alone (its figures are the summary's and the open strip's).
+    // The dock's one line (the last UX round): the count and the date range; what is shown is its own line beside the fold (073).
+    expect(words(fold?.querySelector("summary"))).toBe("Timeline 256 dated events · 1 March to 30 April 2026");
+    expect(words(timeline?.querySelector(":scope > [data-dock-shown]"))).toBe("Shown: the whole case.");
+    // The folded strip: the density in small, drawn for the eye alone (its figures are the summary's and the open strip's). UX09c (v9's
+    // `.oftl-mini`, by ruling D-046 left open by default): a sparkline, one line through the day counts in a 200 by 20 box, each point
+    // at x = i / (n - 1) * 198 + 1 and y = 19 - count / most * 17, as v9 draws it.
     const mini = timeline?.querySelector(".graph-timeline__mini");
     expect(mini?.getAttribute("aria-hidden")).toBe("true");
-    expect(mini?.querySelectorAll("rect").length).toBe(61);
+    expect(mini?.getAttribute("viewBox")).toBe("0 0 200 20");
+    expect(mini?.querySelectorAll("rect").length).toBe(0);
+    const points = (mini?.querySelector("polyline")?.getAttribute("points") ?? "").trim().split(/\s+/);
+    expect(points.length).toBe(61);
+    expect(points[0]?.startsWith("1.0,")).toBe(true);
+    expect(points[60]?.startsWith("199.0,")).toBe(true);
+    for (const point of points) {
+      const y = Number(point.split(",")[1]);
+      expect(y).toBeGreaterThanOrEqual(2);
+      expect(y).toBeLessThanOrEqual(19);
+    }
     await checkPage(page);
   });
 
   it("B8D2: open, Over time draws the whole case by the day, says what is shown, and a span from the address is drawn over it, with a way to clear it", async () => {
     const whole = await openMatched(`${GRAPH}&timeline=time`, REC);
     let doc = docOf(whole.html);
-    // Folded until opened (ADR-155 decision 2); the chart is drawn inside it either way.
-    expect(section(doc)?.querySelector("details")?.hasAttribute("open")).toBe(false);
+    // Open: the address asks the timeline for its view (`timeline=time`, as its own links carry); the chart is drawn inside it either way.
+    expect(section(doc)?.querySelector("details")?.hasAttribute("open")).toBe(true);
+    expect(section(doc)?.querySelector("details")?.hasAttribute("data-dock-asked")).toBe(false);
     const chart = doc.querySelector("#graph-timeline-time svg[role='img']");
     expect(words(chart?.querySelector("title"))).toBe("Dated events by the day, 1 March to 30 April 2026");
     expect(chart?.querySelectorAll("rect.graph-timeline__bar").length).toBe(61);
@@ -95,8 +110,12 @@ describe("the timeline on the graph page (R50 D)", () => {
     const span = await openMatched(`${GRAPH}&from=2026-03-08&to=2026-03-21`, REC);
     expect(histogramsSent(span).every((b) => (b["filter"] as Record<string, unknown>)["window"] === undefined)).toBe(true);
     doc = docOf(span.html);
-    expect(section(doc)?.querySelector("details")?.hasAttribute("open")).toBe(true);
-    expect(words(doc.querySelector("#graph-timeline-shown"))).toBe("Shown: 8 to 21 March 2026. Clear");
+    // 073: dates alone, as the case's tabs carry them, leave the strip folded (its line says them, with Clear; v9's graph).
+    expect(section(doc)?.querySelector("details")?.hasAttribute("open")).toBe(false);
+    // Asked for by the address: open whatever the person's own fold was (`data-dock-asked`, read by `timelineDock.ts`).
+    expect(section(doc)?.querySelector("details")?.hasAttribute("data-dock-asked")).toBe(true);
+    // 090: the row's status says it for a screen reader alone; the one Clear is the Shown line's (v9).
+    expect(words(doc.querySelector("#graph-timeline-shown"))).toBe("Shown: 8 to 21 March 2026.");
     const drawn = doc.querySelector("#graph-timeline-time .graph-timeline__span");
     expect(drawn).not.toBeNull();
     expect(Number(drawn?.getAttribute("width"))).toBeGreaterThan(0);
@@ -108,7 +127,7 @@ describe("the timeline on the graph page (R50 D)", () => {
     const page = await openMatched(`${GRAPH}&timeline=time`, REC);
     const shown = await submit(page, { button: "Show these dates on the graph" }, { from: "2026-03-08", to: "2026-03-21" });
     expect(shown.status).toBe(200);
-    expect(words(docOf(shown.html).querySelector("#graph-timeline-shown"))).toBe("Shown: 8 to 21 March 2026. Clear");
+    expect(words(docOf(shown.html).querySelector("#graph-timeline-shown"))).toBe("Shown: 8 to 21 March 2026.");
     expect(pageDataOf(docOf(shown.html))["window"]).toMatchObject({ from: "2026-03-08", to: "2026-03-21" });
 
     const wrong = await submit(page, { button: "Show these dates on the graph" }, { from: "2026-03-08", to: "2026-02-30" });
@@ -199,7 +218,8 @@ describe("the timeline on the graph page (R50 D)", () => {
       { weekday: 6, hour: 20 },
       { weekday: 6, hour: 21 },
     ]);
-    expect(words(docOf(page.html).querySelector("#graph-timeline summary"))).toBe("Timeline 256 dated events · 1 March to 30 April 2026 Shown: 8 to 21 March 2026.");
+    expect(words(docOf(page.html).querySelector("#graph-timeline summary"))).toBe("Timeline 256 dated events · 1 March to 30 April 2026");
+    expect(words(docOf(page.html).querySelector("#graph-timeline > [data-dock-shown]"))).toMatch(/^Shown: 8 to 21 March 2026\. Clear$/);
   });
 
   it("B8D8: a case with no dated events says so in the fold, with where its datasets' events are, and offers no strip, grid or play", async () => {
@@ -219,7 +239,7 @@ describe("the timeline on the graph page (R50 D)", () => {
   // read the one histogram answer: its total goes to the module, and only that count speaks of the case.
   it("B8D12: the module is given the case's count of dated events the summary says: 256 here, 0 for none, nothing when not read", async () => {
     const read = docOf((await openMatched(GRAPH, REC)).html);
-    expect(words(read.querySelector("#graph-timeline summary"))).toBe("Timeline 256 dated events · 1 March to 30 April 2026 Shown: the whole case.");
+    expect(words(read.querySelector("#graph-timeline summary"))).toBe("Timeline 256 dated events · 1 March to 30 April 2026");
     expect(pageDataOf(read)["datedEvents"]).toBe(256);
     await closeMatched();
     const none = replacing(REC, (a) => (harbourHistograms(a) ? { ...a, body: a.when?.["bucketing"] === "weekday_hour" ? { bucketing: "weekday_hour", buckets: [], total: 0 } : { bucketing: "fixed_interval", buckets: [], total: 0 } } : a));
@@ -246,6 +266,8 @@ describe("the timeline on the graph page (R50 D)", () => {
     const play = doc.querySelector("#live-graph-playback");
     expect(play?.closest("#graph-timeline .timeline-dock__controls")).not.toBeNull();
     expect(play?.hasAttribute("hidden")).toBe(true);
+    // D-294 (hand-off 101): Speed is v9's drop-down, 0.5× to 8×, 1× chosen, the map's own (REQ-006's radios set aside).
+    expect(Array.from(doc.querySelectorAll("#live-graph-speed select[name='speed'] option")).map((o) => [o.getAttribute("value"), (o.textContent ?? "").trim(), o.hasAttribute("selected")])).toEqual([["0.5", "0.5×", false], ["1", "1×", true], ["2", "2×", false], ["4", "4×", false], ["8", "8×", false]]);
   });
 
   it("B8D10: a person without the right to investigate is told which right the timeline needs; the rest of the page is drawn", async () => {

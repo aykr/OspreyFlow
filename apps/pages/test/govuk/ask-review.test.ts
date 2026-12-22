@@ -41,6 +41,9 @@ import { withoutCaseBar } from "../support/caseBar.js";
 const WORLD: World = askWorld();
 const CASE = WORLD.case_id;
 const THE_PAGE = `/cases/ask?case=${CASE}`;
+/** 0.7.6 P1: the pending proposal's answer is on its conversation's own page, and a review's form names that conversation for the way back. */
+const CONVERSATION = "q-documents";
+const DOCS = `${THE_PAGE}&conversation=${CONVERSATION}`;
 const NOWHERE = "/nothing-is-served-here";
 const routeOf = (candidate: string, verb: "accept" | "reject"): string => `/v1/investigations/${CASE}/questions/candidates/${candidate}/${verb}`;
 const PENDING = "cand-pending";
@@ -107,9 +110,9 @@ async function signedIn(options: Options = {}): Promise<Signed> {
   return { app, conduit, token, cookie, csrf: csrfFromPage(home.text) };
 }
 
-const getAs = (w: Signed, path = THE_PAGE) => request(w.app).get(path).set("Cookie", w.cookie);
-const review = (w: Signed, action: "accept" | "reject", candidate = PENDING, answer = AT, path = THE_PAGE) =>
-  request(w.app).post(path).set("Cookie", w.cookie).type("form").send(new URLSearchParams({ _csrf: w.csrf, action, candidate, answer }).toString());
+const getAs = (w: Signed, path = DOCS) => request(w.app).get(path).set("Cookie", w.cookie);
+const review = (w: Signed, action: "accept" | "reject", candidate = PENDING, answer = AT, path = DOCS) =>
+  request(w.app).post(path).set("Cookie", w.cookie).type("form").send(new URLSearchParams({ _csrf: w.csrf, action, candidate, answer, conversation: CONVERSATION }).toString());
 const calls = (c: AskConduit): string[] => c.calls.map((call) => `${call.method} ${call.url}`);
 const posts = (c: AskConduit): string[] => c.calls.filter((call) => call.method === "POST").map((call) => `${call.url} ${JSON.stringify(call.body)}`);
 
@@ -128,6 +131,7 @@ interface ReviewForm {
   action: string;
   candidate: string | undefined;
   answer: string | undefined;
+  conversation: string | undefined;
   button: string;
   csrf: boolean;
   address: string | undefined;
@@ -143,6 +147,7 @@ function reviewForms(html: string): ReviewForm[] {
       action: /<button\b(?=[^>]*\stype="submit")(?=[^>]*\sname="action")[^>]*\svalue="([a-z]+)"/.exec(f.body)?.[1] ?? "",
       candidate: /<input type="hidden" name="candidate" value="([^"]*)">/.exec(f.body)?.[1],
       answer: /<input type="hidden" name="answer" value="([^"]*)">/.exec(f.body)?.[1],
+      conversation: /<input type="hidden" name="conversation" value="([^"]*)">/.exec(f.body)?.[1],
       // As a reader hears it: its `aria-label`, the words then the proposal.
       button: unescape(attr(/<button\b([^>]*)>/.exec(f.body)?.[1] ?? "", "aria-label") ?? textOf(/<button\b[^>]*>([\s\S]*?)<\/button>/.exec(f.body)?.[1] ?? "")).replace(/\s+:/g, ":"),
       csrf: /<input type="hidden" name="_csrf" value="[^"]+">/.test(f.body),
@@ -154,8 +159,8 @@ function reviewForms(html: string): ReviewForm[] {
 function formsProblems(html: string, want: { candidate: string; answer: string; named: string }[]): string[] {
   const made = reviewForms(html);
   const expected = want.flatMap((w) => [
-    { action: "accept", candidate: w.candidate, answer: w.answer, button: `${W.accept} ${w.named}`, csrf: true, address: undefined },
-    { action: "reject", candidate: w.candidate, answer: w.answer, button: `${W.reject} ${w.named}`, csrf: true, address: undefined },
+    { action: "accept", candidate: w.candidate, answer: w.answer, conversation: CONVERSATION, button: `${W.accept} ${w.named}`, csrf: true, address: undefined },
+    { action: "reject", candidate: w.candidate, answer: w.answer, conversation: CONVERSATION, button: `${W.reject} ${w.named}`, csrf: true, address: undefined },
   ]);
   return JSON.stringify(made) === JSON.stringify(expected) ? [] : [`the review forms are ${JSON.stringify(made)}, not ${JSON.stringify(expected)}`];
 }
@@ -199,11 +204,12 @@ describe("reviewing a model's proposal on a case's GOV.UK Ask & Chat page, scrip
     expect(formsProblems(page.text, [{ candidate: PENDING, answer: AT, named: NAMED }])).toEqual([]);
     expect(mainText(page.text)).toContain(W.acceptSays);
     expect(mainText(page.text)).toContain(W.rejectSays);
-    expect(page.text).toContain(`<p id="answer-${AT}" tabindex="-1">`);
+    // 0.7.6 P1: the answer's anchor is its `askAnswer`'s own.
+    expect(page.text).toContain(`<div class="app-ask-answer" id="answer-${AT}" data-ask-answer>`);
     w.conduit.calls.splice(0);
     const res = await review(w, "accept");
     expect(res.status).toBe(303);
-    expect(res.headers["location"]).toBe(`${THE_PAGE}#answer-${AT}`);
+    expect(res.headers["location"]).toBe(`${DOCS}#answer-${AT}`);
     expect(calls(w.conduit)).toEqual([`POST ${routeOf(PENDING, "accept")}`]);
     expect(w.conduit.calls[0]?.body).toBe("");
     const after = await getAs(w);
@@ -273,7 +279,8 @@ describe("reviewing a model's proposal on a case's GOV.UK Ask & Chat page, scrip
     expect(stateOf(res.text, NAMED)).toBe(W.stateAccepted);
     expect(res.text).not.toContain("candidate_not_pending");
     // The page was read again after the refusal.
-    expect(calls(w.conduit)).toEqual([`POST ${routeOf(PENDING, "reject")}`, `GET /v1/investigations/${CASE}/questions`, "GET /v1/me/rights", "GET /v1/investigations"]);
+    // D-206: and, for the answers' dialogs, the dossiers this person may send to and the scheme's order of markings.
+    expect(calls(w.conduit)).toEqual([`POST ${routeOf(PENDING, "reject")}`, `GET /v1/investigations/${CASE}/questions`, "GET /v1/me/rights", "GET /v1/investigations", `GET /v1/investigations/${CASE}/models/engines`, `GET /v1/investigations/${CASE}/dossiers`, "GET /v1/handling-scheme"]);
     // The plant: the 409's body shown in place of the words.
     const shown = planted(res.text, W.already, "candidate_not_pending");
     expect(mainText(shown).includes(W.already) && !shown.includes("candidate_not_pending")).toBe(false);
@@ -385,18 +392,23 @@ describe("reviewing a model's proposal on a case's GOV.UK Ask & Chat page, scrip
     const page = await getAs(await signedIn());
     // Slice GA1e: each answer's actions that stands for items (its *Show all on graph* and *Save as a view*) come between the review
     // buttons and the question (the view's name, an input, is not walked here). A pin added to, not rewritten.
-    const stops = [...strip(page.text).matchAll(/<(a|button|textarea)\b([^>]*)>([\s\S]*?)<\/\1>/g)]
+    // D-206: the answers' dialogs are closed (drawn nowhere, so no stop) and their own openers are not drawn there.
+    const stops = [...strip(page.text).replace(/<div class="app-ask-dialogs">[\s\S]*<\/dialog><\/div>/, "").matchAll(/<(a|button|textarea)\b([^>]*)>([\s\S]*?)<\/\1>/g)]
       .filter((m) => attr(m[2] as string, "tabindex") !== "-1" && !(m[1] === "a" && attr(m[2] as string, "href") === undefined))
       // A button as a reader hears it: its `aria-label` where the pack's button carries one (0.7.5 slice A1).
       .map((m) => (m[1] === "textarea" ? "textarea" : unescape(attr(m[2] as string, "aria-label") ?? textOf(m[3] as string)).replace(/\s+:/g, ":")));
     // FC1 (C-0154, Q1 (a)): *Show all on graph* alone under an answer.
     const acts = (q: string): string[] => [`Show all on graph for “${q}”`];
     // 0.7.5 slice A3 (REQ-004): each answer's marker that acts is a link, before its answer's actions.
-    expect(stops).toEqual(["Skip to main content", "Home", "Analyse networks", "Your account", "Sign out", `${W.accept} ${NAMED}`, `${W.reject} ${NAMED}`, "[G-1] VANCE, Callum, associate of, MARCHBANK, Lewis", ...acts("Who is Vance linked to?"), "[S-1] VANCE, Callum", ...acts("Where is the Kestrel mentioned?"), "textarea", "Check what will be read", "Ask", "Back to the case", "Back to Home", "Accessibility statement", "Cookies", "About this service"]);
-    // The plant: a review button out of the tab order (of the page's seven buttons: the sign-out, two reviews, two actions, two asks).
-    // In the pack's button's own shape (0.7.5 slice A1: its value is followed by its class).
+    // 0.7.6 P1: on the answer's conversation page, New conversation and the other conversations (v9's side column), then the answer's
+    // source numbers, then its review buttons, then the follow-up's question and Ask (its two chips are selects, not walked here). The
+    // other answers' markers and actions are on their own conversations' pages (`ask-actions.test.ts`, `ask-markers.test.ts`).
+    void acts;
+    expect(stops).toEqual(["Skip to main content", "Home", "Analyse networks", "Your account", "Sign out", "New conversation", "What did we hold before the summer? 14 Aug 2026 08:05 UTC · 1 question", "Who is Vance linked to? 20 Sep 2026 14:00 UTC · 1 question", "What did the debrief say? 3 Oct 2026 07:10 UTC · 1 question", "Where is the Kestrel mentioned? 4 Nov 2026 18:20 UTC · 1 question", "How Ask AI is kept safe", "Source [1]: Quay ledger, March", "Source [2]: a document with no title", "Revise", "Cite in a dossier", "Choose for a dossier from the answer to “Which berths does the ledger name?”", `${W.accept} ${NAMED}`, `${W.reject} ${NAMED}`, "Send to a dossier", "Clear", "textarea", "Ask", "How Ask AI is kept safe", "Back to the case", "Back to Home", "Accessibility statement", "Cookies", "About this service"]);
+    // The plant: a review button out of the tab order (of the page's five buttons outside the closed dialogs: the sign-out, two reviews, the
+    // answers' bar's Send to a dossier (D-206), Ask). In the pack's button's own shape (0.7.5 slice A1: its value is followed by its class).
     const out = planted(page.text, 'value="accept"', 'value="accept" tabindex="-1"');
-    expect([...strip(out).matchAll(/<button\b([^>]*)>/g)].filter((m) => attr(m[1] as string, "tabindex") !== "-1")).toHaveLength(6);
+    expect([...strip(out).replace(/<div class="app-ask-dialogs">[\s\S]*<\/dialog><\/div>/, "").matchAll(/<button\b([^>]*)>/g)].filter((m) => attr(m[1] as string, "tabindex") !== "-1")).toHaveLength(4);
   });
 
   it("AC45: the fixture refuses a review as the routes do, in their order: the right, the level, the candidate, then not pending", async () => {

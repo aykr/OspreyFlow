@@ -5,7 +5,7 @@ import { test } from "@playwright/test";
 import { startEditorService } from "../../support/pipelineEditorConduit.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
-import { canvasTargetsWalk, canvasDotsWalk, canvasEditWalk, canvasWalk } from "../pipelineCanvasWalk.js";
+import { canvasTargetsWalk, canvasDotsWalk, canvasEditWalk, canvasFoldWalk, canvasWalk } from "../pipelineCanvasWalk.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -32,6 +32,15 @@ test.describe("the pipeline canvas, with scripts", () => {
       await s.stop();
     }
   });
+  test("PC22f (D-254, p50): in the editor, by keyboard alone: C folds the chosen box to its title row, and its Collapse or Expand button, a tab stop with aria-expanded, opens it again", async ({ page }) => {
+    const s = await startEditorService(assets);
+    try {
+      await canvasFoldWalk(page, s.base);
+    } finally {
+      await s.stop();
+    }
+  });
+
   test("PC22m (dfl 006): the same walk, begun from the side menu's Pipeline editor leaf by Enter, which lands on the editing canvas", async ({ page }) => {
     const s = await startEditorService(assets);
     try {

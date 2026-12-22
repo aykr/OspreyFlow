@@ -74,7 +74,7 @@ def install_glyphs(
         destination = tiles_root / "fonts"
         # The folders this makes, so a write that fails after the checksum (a full disk) takes them
         # away again: the tiles folder is left as it was (the review of 246b75b2a, S7).
-        made = [folder for folder in (tiles_root, destination) if not folder.exists()]
+        made = pinned_download.folders_to_make(destination)
         tiles_root.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".fonts-", dir=tiles_root))
         try:
@@ -86,20 +86,68 @@ def install_glyphs(
                     target.write_bytes(zf.read(name))
                     installed += 1
             destination.mkdir(exist_ok=True)
-            for font in STYLE_FONTS:
-                shutil.rmtree(destination / font, ignore_errors=True)
-                (staging / font).rename(destination / font)
+            _swap_in(staging, destination)
         except BaseException:
-            shutil.rmtree(staging, ignore_errors=True)
-            for folder in reversed(made):
-                try:
-                    folder.rmdir()
-                except OSError:
-                    pass
+            # Staging first (keeping old fonts that could not be put back), then the folders this
+            # made, which are taken away only once empty.
+            _clear_all_but_the_old(staging)
+            pinned_download.remove_made(made)
             raise
-        finally:
+        else:
+            # The old fonts were replaced: the ones moved aside go with the staging folder.
             shutil.rmtree(staging, ignore_errors=True)
     return installed
+
+
+def _clear_all_but_the_old(staging: Path) -> None:
+    """After a failed update: the staging folder taken away, except old fonts moved aside that could
+    not be put back (`OldFontsKept` names where), which are never deleted."""
+    aside = staging / ".old"
+    if aside.is_dir() and any(aside.iterdir()):
+        for child in staging.iterdir():
+            if child.name != ".old":
+                shutil.rmtree(child, ignore_errors=True)
+        return
+    shutil.rmtree(staging, ignore_errors=True)
+
+
+class OldFontsKept(OSError):
+    """A font update failed and some old fonts could not be moved back: they are kept, never
+    deleted, in the folder this names."""
+
+
+def _swap_in(staging: Path, destination: Path) -> None:
+    """Each new font moved into `destination`, the font it replaces moved aside first (into the
+    staging folder, which is removed after), so the update is all or nothing: if any move fails,
+    the new fonts already in are taken out and every old one is put back, and the error goes on."""
+    aside = staging / ".old"
+    aside.mkdir()
+    moved_aside: list[str] = []
+    placed: list[str] = []
+    try:
+        for font in STYLE_FONTS:
+            if (destination / font).exists():
+                (destination / font).rename(aside / font)
+                moved_aside.append(font)
+            (staging / font).rename(destination / font)
+            placed.append(font)
+    except BaseException as failed:
+        for font in reversed(placed):
+            shutil.rmtree(destination / font, ignore_errors=True)
+        not_back: list[str] = []
+        for font in reversed(moved_aside):
+            try:
+                (aside / font).rename(destination / font)
+            except OSError:
+                not_back.append(font)
+        if not_back:
+            raise OldFontsKept(
+                f"the font update failed ({failed}), and the old fonts "
+                f"{', '.join(sorted(not_back))} could not be moved back into {destination}: they "
+                f"are kept, whole, in {aside}. "
+                "Move them back yourself, then fetch the fonts again."
+            ) from failed
+        raise
 
 
 def download_release(directory: Path) -> Path:
@@ -119,8 +167,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     # The exit code is the install's to read (R207): 0 fetched, 1 refused (the whole release arrived
     # and is not the pinned one), 2 the download could not be reached, did not answer, or was too
-    # slow (an offline or slow install), 3 the download broke off before it was whole. Nothing is
-    # written but on 0 (`scripts.pinned_download`; the review of 246b75b2a, S2 and S7).
+    # slow (an offline or slow install), 3 the download broke off before it was whole, 4 an update
+    # failed and old fonts that could not be put back are kept aside (its words name where).
+    # Nothing is written but on 0 (`scripts.pinned_download`; the review of 246b75b2a, S2 and S7).
     try:
         with tempfile.TemporaryDirectory() as tmp:
             archive = args.from_zip or download_release(Path(tmp))
@@ -150,6 +199,11 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    except OldFontsKept as kept:
+        # On standard output: the install reads only that (`subprocess_capture`), and must pass
+        # these words on, since they name the folder the person must move the fonts back from.
+        print(f"the map fonts were not updated: {kept}")
+        return 4
     except OSError as failed:
         print(f"the map fonts could not be fetched or written ({failed}).", file=sys.stderr)
         return 2

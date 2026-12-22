@@ -68,6 +68,37 @@
       }
     },
     {
+      "request": "GET /v1/markings",
+      "status": 200,
+      "body": {
+        "markings": [
+          {
+            "code": "OFFICIAL",
+            "label": "OFFICIAL"
+          },
+          {
+            "code": "OFFICIAL-SENSITIVE",
+            "label": "OFFICIAL-SENSITIVE"
+          },
+          {
+            "code": "SECRET",
+            "label": "SECRET"
+          }
+        ]
+      }
+    },
+    {
+      "request": "GET /v1/me",
+      "status": 200,
+      "body": {
+        "id": "person-synthetic",
+        "clearance": "SECRET",
+        "org_unit": "",
+        "roles": [],
+        "receivable_handling_codes": []
+      }
+    },
+    {
       "request": "GET /v1/me/rights",
       "status": 200,
       "body": {

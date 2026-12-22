@@ -13,14 +13,16 @@ an entity type the ontology declares a `resolution` block for (`Person`, current
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any
 
 import pandas as pd
 import splink
-from splink.duckdb.linker import DuckDBLinker
+from splink import Linker
+from splink.backends.duckdb import DuckDBAPI
 
 from schemas.domain import EntityTypeDef, Node, NodeId, PropertyType
 
@@ -39,6 +41,18 @@ class SameAsCandidate:
     #: comparison vector" `01_DOMAIN_MODEL.md` §4 and `03_CONDUIT_MIDDLEWARE.md` §5.3 both name,
     #: and what Stage 5's `explain` endpoint reads back.
     comparison_vector: dict[str, Any]
+    #: 0.7.6 item P.B (ADR-021 Amendment 1): each compared field's weight in the score (log2 of its
+    #: Bayes factor), and the rules that scored it ("the ontology's rules", or a dataset's version).
+    field_weights: dict[str, float] = field(default_factory=dict)
+    rules: str = "the ontology's rules"
+    #: Added to the link's `model_version` for a dataset's own rules: `-rules-<dataset>:<version>`.
+    rules_tag: str = ""
+    #: Each compared field's highest agreement level (an exact agreement), to tell "exactly" from
+    #: "partly" in the provenance.
+    field_tops: dict[str, int] = field(default_factory=dict)
+    #: 0.7.6 item P.C: "trained" where a dataset's published trained version scored it, and which.
+    weights: str = "default"
+    trained_version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -73,7 +87,13 @@ def resolve_entity_type(nodes: Sequence[Node], entity_type: EntityTypeDef) -> li
 
 
 def resolve_entity_type_with_skips(
-    nodes: Sequence[Node], entity_type: EntityTypeDef
+    nodes: Sequence[Node],
+    entity_type: EntityTypeDef,
+    *,
+    rules: str = "the ontology's rules",
+    rules_tag: str = "",
+    trained: dict[str, Any] | None = None,
+    trained_version: str | None = None,
 ) -> ResolutionOutcome:
     """C249. A record whose date (or date and time) property does not parse as ISO is left out of
     the comparison and named in the outcome; it used to raise `ValueError` out of the cast, so one
@@ -82,7 +102,8 @@ def resolve_entity_type_with_skips(
     if entity_type.resolution is None:
         return ResolutionOutcome([], [])
 
-    settings = build_settings(entity_type)
+    # 0.7.6 item P.C: a dataset's published trained version, trained with these same rules.
+    settings = trained if trained is not None else build_settings(entity_type)
     comparison_cols = comparison_columns(entity_type)
     # The DataFrame Splink reads from needs every column *either* block references — not only
     # comparison columns. Found as a latent bug, not by inspection alone: `Person`'s own ontology
@@ -98,13 +119,30 @@ def resolve_entity_type_with_skips(
 
     con = duckdb_setup.new_connection()
     try:
-        linker = DuckDBLinker(df, settings, connection=con)
-        predictions = linker.predict()
-        return ResolutionOutcome(
-            _extract_candidates(predictions.as_pandas_dataframe(), comparison_cols), skipped
+        db = DuckDBAPI(connection=con)
+        linker = Linker(db.register(df), settings)
+        predictions = linker.inference.predict()
+        outcome = ResolutionOutcome(
+            _extract_candidates(
+                predictions.as_pandas_dataframe(),
+                comparison_cols,
+                rules,
+                rules_tag,
+                {c.output_column_name: c._num_levels - 1 for c in linker._settings_obj.comparisons},
+            ),
+            skipped,
         )
     finally:
         con.close()
+    if trained is None:
+        return outcome
+    return ResolutionOutcome(
+        [
+            replace(c, weights="trained", trained_version=trained_version)
+            for c in outcome.candidates
+        ],
+        outcome.skipped,
+    )
 
 
 def _nodes_to_dataframe(
@@ -164,8 +202,12 @@ class _Uncastable(Exception):
 
 
 def _cast_or_skip(value: Any, prop_type: PropertyType | None) -> Any:
-    if value is None or prop_type is None:
+    if value is None:
         return value
+    if prop_type is None:
+        # ADR-021 Amendment 3 (hand-off 011): a property one dataset's own model adds, which the
+        # deployment's type does not declare, compared as text, casefolded as every text property.
+        return value.casefold() if isinstance(value, str) else value
     if prop_type is PropertyType.DATE and isinstance(value, str):
         try:
             return date.fromisoformat(value)
@@ -181,8 +223,17 @@ def _cast_or_skip(value: Any, prop_type: PropertyType | None) -> Any:
     return value
 
 
-def _extract_candidates(predictions: pd.DataFrame, columns: Sequence[str]) -> list[SameAsCandidate]:
+def _extract_candidates(
+    predictions: pd.DataFrame,
+    columns: Sequence[str],
+    rules: str = "the ontology's rules",
+    rules_tag: str = "",
+    tops: dict[str, int] | None = None,
+) -> list[SameAsCandidate]:
     gamma_columns = [f"gamma_{c}" for c in columns if f"gamma_{c}" in predictions.columns]
+    # Splink 5.0.0 gives each field's match weight itself (`mw_<column>`, log2 of its Bayes factor,
+    # as 3.9.9's `bf_<column>` was turned into here); a null one (a missing value) is no weight.
+    mw_columns = [c for c in columns if f"mw_{c}" in predictions.columns]
     candidates: list[SameAsCandidate] = []
     for row in predictions.to_dict("records"):
         vector = {"match_weight": row["match_weight"]}
@@ -193,9 +244,47 @@ def _extract_candidates(predictions: pd.DataFrame, columns: Sequence[str]) -> li
                 node_b=row["unique_id_r"],
                 score=float(row["match_probability"]),
                 comparison_vector=vector,
+                field_weights={
+                    c: float(row[f"mw_{c}"])
+                    for c in mw_columns
+                    if row[f"mw_{c}"] is not None and math.isfinite(float(row[f"mw_{c}"]))
+                },
+                rules=rules,
+                rules_tag=rules_tag,
+                field_tops=dict(tops or {}),
             )
         )
     return candidates
+
+
+def match_provenance_json(candidate: SameAsCandidate) -> str:
+    """0.7.6 item P.B (the owner's word of 18 December 2026): where, how and with what the link was
+    made, kept on it (`SAME_AS.match_provenance`): the resolution engine; each compared field's
+    agreement level and weight, never a value; the library and version, the default weights (no
+    trained version yet: P.C), and the rules that scored it."""
+    levels = {
+        k.removeprefix("gamma_"): v
+        for k, v in candidate.comparison_vector.items()
+        if k.startswith("gamma_")
+    }
+    return json.dumps(
+        {
+            "where": "resolution_engine",
+            "library": f"Splink {splink.__version__}",
+            "weights": candidate.weights,
+            "trained_version": candidate.trained_version,
+            "rules": candidate.rules,
+            "fields": {
+                name: {
+                    "level": levels.get(name),
+                    "top": candidate.field_tops.get(name),
+                    "weight": candidate.field_weights.get(name),
+                }
+                for name in dict.fromkeys([*levels, *candidate.field_weights])
+            },
+        },
+        sort_keys=True,
+    )
 
 
 def comparison_vector_json(candidate: SameAsCandidate) -> str:

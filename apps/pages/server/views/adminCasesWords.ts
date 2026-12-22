@@ -4,11 +4,19 @@
  * the dataset it reads, its Authors by name and whether it has no Author who can sign in); `GET /v1/admin/people` gives Change Author's
  * choice. An administrator sees a case's name, dataset and Author, never what is in it. Plain words, British English.
  */
+import type { Right } from "@ospreyflow/glass-shared";
+
+import { mayDo } from "../offerRule.js";
+import { onDate } from "./sourcePageWords.js";
+
 export const CASES_SECTION_HREF = "/admin?section=cases";
 export const adminCaseHref = (id: string): string => `${CASES_SECTION_HREF}&case=${encodeURIComponent(id)}`;
+/** ADR-052 Amendment 15: a case's removal question, one page down from its own. */
+export const removeCaseHref = (id: string): string => `${adminCaseHref(id)}&action=remove`;
 
 export const ADMIN_CASES_WORDS = {
   title: "Cases",
+  howItWorks: "How this works",
   lede: "Every case in your unit. A case reads one dataset and belongs to that dataset's unit; every Analyst in the unit can work it and every Reports viewer can read it.",
   caption: "The cases of your unit",
   columns: ["Case", "Reads dataset", "Unit", "Author"],
@@ -29,14 +37,53 @@ export const ADMIN_CASES_WORDS = {
   changed: (who: string, caseName: string): string => `${who} is now the Author of ${caseName}.`,
   choose: "Choose the new Author",
   cannot: (unit: string): string => `That person can't be this case's Author: its Author is an Analyst in ${unit} who can sign in.`,
-  homeCase: "This case is its dataset's home case: its Authors are the dataset's owners, who change in Admin › Datasets.",
+  homeCase: "This is the case for its dataset: its Authors are the dataset's owners, who change in Admin › Datasets.",
   problem: "There is a problem",
   errorPrefix: "Error:",
   toCases: "Back to Cases",
   unreadable: "The cases could not be read just now. Nothing is shown, and nothing has changed. Try again in a few minutes.",
   notDone: "The Author could not be changed just now. Nothing has changed. Try again in a few minutes.",
   back: "Back to Admin",
+  // ADR-052 Amendment 15 (D-151; the words proposed, after v8's "Remove a site plan"): one action on a case's page, its question,
+  // and the cases removed in the last 30 days offered back on the list, shown only when there is one.
+  removeLink: "Remove this case",
+  removeTitle: (name: string): string => `Remove ${name}?`,
+  removeSaid: "It leaves every list at once and nobody can open it. It is kept for 30 days, then deleted; until then it can be restored from Cases. The audit log records who removed it.",
+  removeButton: "Remove the case",
+  cancel: "Cancel",
+  removed: (name: string): string => `${name} is removed. It is kept for 30 days.`,
+  removeHomeCase: "This case is its dataset's home case, which holds the dataset's reports, alerts and promotion reviews, so it is kept while the dataset exists.",
+  removeNotDone: "The case could not be removed just now. Nothing has changed. Try again in a few minutes.",
+  removedHeading: "Removed cases",
+  removedLede: "Cases removed in the last 30 days. Restore one to bring it back as it was; after 30 days it is deleted.",
+  removedCaption: "Cases removed in the last 30 days",
+  removedColumns: ["Case", "Removed", "Kept until", "Restore"],
+  restore: "Restore",
+  restored: (name: string): string => `${name} is restored.`,
+  removedUnreadable: "The removed cases could not be read just now. Try again in a few minutes.",
+  restoreNotDone: "The case could not be restored just now. Nothing has changed. Try again in a few minutes.",
 } as const;
+
+export interface RemovedCaseRow {
+  id: string;
+  name: string;
+  removed: string;
+  until: string;
+}
+
+/** `GET /v1/admin/cases/removed`, read strictly, in the order sent; `undefined` when it is not the route's answer. */
+export function removedCasesOf(body: unknown): RemovedCaseRow[] | undefined {
+  if (!Array.isArray(body)) return undefined;
+  const rows: RemovedCaseRow[] = [];
+  for (const row of body as unknown[]) {
+    if (!isObject(row) || !isText(row["id"]) || !isText(row["name"]) || !isText(row["removed_at"]) || !isText(row["restorable_until"])) return undefined;
+    const removed = onDate(row["removed_at"]);
+    const until = onDate(row["restorable_until"]);
+    if (removed === null || until === null) return undefined;
+    rows.push({ id: row["id"], name: row["name"], removed, until });
+  }
+  return rows;
+}
 
 export interface AdminCaseRow {
   id: string;
@@ -75,16 +122,21 @@ export function adminCasesOf(body: unknown): AdminCaseRow[] | undefined {
   return rows;
 }
 
-/** Who Change Author offers (an offer: the route decides): each enabled person of the unit holding the Analyst or the Data engineer role,
- * by name, from `GET /v1/admin/people`; `undefined` when it is not the route's answer. */
-/** Unused since Change Author takes a sign-in name; kept for the parent to source candidates from a route of this section's right. */
-export function candidatesOf(body: unknown, unit: string): { value: string; text: string }[] | undefined {
+/** The right that makes an Author: the Conduit's change-Author route holds the new Author to `_author_candidates`, each enabled person of
+ * the case's unit whose roles give `work_cases` (`services/api/app.py`; the same right the route's own `author-candidates` read asks of an
+ * Author). Never a role's name: a custom role granting it is a candidate, a built-in role without it is not (D-228). */
+export const AUTHOR_RIGHT: Right = "work_cases";
+
+/** Who Change Author would offer (an offer: the route decides): each enabled person of the unit whose roles, as `rightsOfRoles` gives their
+ * rights (the shared role table's, `rightsOf` of glass-shared, with the custom roles), hold the right that makes an Author, by name, from
+ * `GET /v1/admin/people`; `undefined` when it is not the route's answer. The page itself draws the route's own `author-candidates`. */
+export function candidatesOf(body: unknown, unit: string, rightsOfRoles: (roles: readonly string[]) => ReadonlySet<string>): { value: string; text: string }[] | undefined {
   if (!Array.isArray(body)) return undefined;
   const out: { value: string; text: string }[] = [];
   for (const p of body as unknown[]) {
     if (!isObject(p) || !isText(p["id"]) || !isText(p["name"]) || typeof p["enabled"] !== "boolean" || !Array.isArray(p["roles"])) return undefined;
-    const roles = p["roles"] as unknown[];
-    if (p["enabled"] && p["org_unit"] === unit && (roles.includes("analyst") || roles.includes("data_engineer"))) out.push({ value: p["id"], text: p["name"] });
+    const roles = (p["roles"] as unknown[]).filter((r): r is string => typeof r === "string");
+    if (p["enabled"] && p["org_unit"] === unit && mayDo(rightsOfRoles(roles), AUTHOR_RIGHT)) out.push({ value: p["id"], text: p["name"] });
   }
   return out;
 }

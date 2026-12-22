@@ -2,7 +2,7 @@
 // these give, and the pages' Vitest suite runs them as they are (`test/govuk/live-pictures.test.ts`).
 //
 // **Setting one adds evidence.** A picture is an image Document that `DEPICTS` the item, added as any file is: a marking from the
-// deployment's own scheme (`GET /v1/handling-scheme`, in its order) and a legal basis, which is required. It is sent as a browser's form
+// shared drop-down (`GET /v1/markings`' choices, UX21 M8; formerly the scheme, in its order) and a legal basis, which is required. It is sent as a browser's form
 // upload through the page service's `/v1` forwarder, which reads the form's anti-forgery token as its first part, before any byte of the
 // file, and translates the rest into the route's raw `PUT` (`server/formUpload.ts`): the fields to the query, the file part's name to
 // `?name=`, the bytes raw. Nothing here checks a file's type or size: the route does, and its words are said as they come (an SVG is the
@@ -11,6 +11,8 @@
 // **Reading them.** Which items on this reader's canvas have a picture they may see is the batch read (`POST …/pictures`), and each picture
 // the file (`GET …/nodes/{id}/picture`), both through the shared package's `canvas/entityPictures.ts` with the page's token; an item whose
 // picture is marked above the reader is answered as having none, so nothing on the page says one exists (rule 3).
+import { MARKINGS_PATH, markingChoicesOf, markingRefusal } from "../../server/views/markingChoiceWords.js";
+import type { MarkingChoice } from "../../server/views/markingChoiceWords.js";
 import type { PictureApi } from "@ospreyflow/glass-shared";
 
 export const PICTURE_WORDS = {
@@ -20,6 +22,8 @@ export const PICTURE_WORDS = {
   /** The thumbnail's alt (the owner's condition for 0.7.5, 10 December 2026): it names the item, as the board's pictures do. */
   alt: (name: string): string => (name.trim() === "" ? "Picture of an item with no name" : `Picture of ${name}`),
   needFile: "Choose a picture file. Nothing was sent.",
+  /** UX21 M8: no marking is chosen for the person. */
+  needMarking: "Choose a marking. Nothing was sent.",
   needBasis: "Give the legal basis for adding this picture. Nothing was sent.",
   sending: "Sending the picture…",
   set: "The picture was set. Any earlier one is kept in the case.",
@@ -57,6 +61,9 @@ export function refusalSaid(status: number, body: unknown): string {
   if (status === 403) return PICTURE_WORDS.editor;
   if (record["error"] === "node_not_found") return PICTURE_WORDS.gone;
   if (record["error"] === "picture_not_found") return PICTURE_WORDS.noPicture;
+  // UX21 M8: the route's refusal of the marking chosen (off the list, retired, above the clearance), in the drop-down's words.
+  const marking = markingRefusal(status, body);
+  if (marking !== undefined) return marking;
   const detail = record["detail"];
   if (typeof detail === "string" && detail.trim() !== "" && status !== 401) return detail;
   return PICTURE_WORDS.failed(status);
@@ -91,15 +98,14 @@ export function pictureCalls(caseId: string, csrf: string, fetcher: Fetcher = (u
     return refusalSaid(answer.status, body);
   };
   return {
-    /** The deployment's markings, lowest first; `["OFFICIAL"]` when the scheme cannot be read. */
-    async markings(): Promise<string[]> {
+    /** The markings the person may give a picture (UX21 M8; ADR-157 decision 7): `GET /v1/markings`' choices, read strictly (the shared
+     * reader); `undefined` when they cannot be read, and never a list of the module's own (it fails closed: no choice is drawn). */
+    async markings(): Promise<MarkingChoice[] | undefined> {
       try {
-        const answer = await fetcher("/v1/handling-scheme", { credentials: "same-origin", headers: { Accept: "application/json" } });
-        const body = answer.ok ? ((await answer.json()) as { classification?: unknown }) : {};
-        const order = Array.isArray(body.classification) ? body.classification.filter((c): c is string => typeof c === "string") : [];
-        return order.length > 0 ? order : ["OFFICIAL"];
+        const answer = await fetcher(MARKINGS_PATH, { credentials: "same-origin", headers: { Accept: "application/json" } });
+        return answer.ok ? markingChoicesOf(await answer.json()) : undefined;
       } catch {
-        return ["OFFICIAL"];
+        return undefined;
       }
     },
     /** Sets `file` as the item's own picture: one multipart form, its anti-forgery token first. `null`, or the refusal in words. */

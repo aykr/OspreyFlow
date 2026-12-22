@@ -6,7 +6,7 @@ check fails when a callout's element is not found.
     python scripts/capture_walkthrough.py \\
         --deployment-env ~/.ospreyflow/deployments/sweep/deployment.env \\
         --origin https://sweep.localhost:8090 \\
-        --case <Fenwick Moor's id> --home <the home case's id> --dataset prison-intelligence
+        --case <Fenwick Moor's id> --home <the dataset's case id> --dataset prison-intelligence
 
 It reads `docs/walkthrough/shots.yaml`, groups the shots into the video's chapters, and runs the
 Playwright capture (`apps/pages/test/walkthroughs/capture.spec.ts`) as the three demo personas.
@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--deployment-env", type=Path, required=True)
     parser.add_argument("--origin", required=True)
     parser.add_argument("--case", required=True, help="Fenwick Moor throw-overs' id")
-    parser.add_argument("--home", required=True, help="the dataset's home case's id")
+    parser.add_argument("--home", required=True, help="the id of the dataset's case")
     parser.add_argument("--dataset", default="prison-intelligence")
     parser.add_argument(
         "--empty-case", default="", help="a case with an empty graph, for Where to start (4.2)"

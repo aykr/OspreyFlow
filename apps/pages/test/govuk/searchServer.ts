@@ -53,18 +53,18 @@ const KEYBOARD_CASE: SearchCase = {
   ],
 };
 
-/** "Where from" is one stop (its chosen radio) and More filters the fold's summary; what is inside the fold is no stop while it is closed. */
-/** The page's own tabs come first: "In this case" is the current one (no stop), "Across your cases" a link. */
-export const FILTER_STOPS = ["a: Across your cases", "summary: Filter the results", "input: Everything", "summary: More filters"];
+/** The page's own tabs come first: "In this case" is the current one (no stop), "Everything you can open" a link (v9; hand-off 052).
+ * The filters have no fold of their own (v9): "Where from" is one stop, a drop-down, and More filters the fold's summary; what is inside
+ * that fold is no stop while it is closed. */
+export const FILTER_STOPS = ["a: Everything you can open", "select: Where from", "summary: More filters"];
 
 /** The stops of the page before a search. */
 export const FIRST_TAB_ORDER = [
   "a: Skip to main content",
   "a: Home",
-  // The governing prototype (6 December 2026): the words are the frame's Search's, in the service navigation row, on this page too.
-  "input: Search this case",
-  "button: Search",
   "a: Your account",
+  // The governing prototype (6 December 2026): the words are the frame's Search's, in the row under the navigation since v9 (adviser 045
+  // item 2), on this page too (`SEARCH_PAGE_BAR_STOPS`).
   "button: Sign out", ...SEARCH_PAGE_BAR_STOPS.filter((stop) => stop !== CRUMB_STOP), ...caseNavStops(null, { submitted: true, investigate: false }),
   // The filters, beside the results: their own form, which keeps the words. "Where from" is one stop (the chosen radio); More filters is
   // a native fold, closed, so the dates inside it are no stops until it is opened.
@@ -78,24 +78,25 @@ export const FIRST_TAB_ORDER = [
 export const RESULTS_TAB_ORDER = [
   "a: Skip to main content",
   "a: Home",
-  "input: Search this case",
-  "button: Search",
   "a: Your account",
   "button: Sign out", ...SEARCH_PAGE_BAR_STOPS.filter((stop) => stop !== CRUMB_STOP), ...caseNavStops(null, { submitted: true, investigate: false }),
-  "a: Across your cases",
+  "a: Everything you can open",
   // FE5 (R97): How are these connected? stands above the filters (the prototype's order), then each result's Choose box before its row's
   // own stops.
   "button: How are these connected?",
-  "summary: Filter the results",
   "input: Organisations (22)",
   "input: People (1)",
-  "input: Everything",
+  "select: Where from",
   "summary: More filters",
+  // Shown with scripts off; with scripts on it is hidden until it has the focus (`modules/search-filters.ts`), so a stop either way.
   "button: Filter",
   // The results' table is a scroll region, so a stop (named by its own label).
   "div: Organisation: Results for ‘berth’",
   // Each result of the first page: its Choose box, then its name, a link to the item.
   ...Array.from({ length: 20 }, (_, i) => [`input: Choose Berth operator ${i + 1}`, `a: Berth operator ${i + 1}`, `a: Documents`]).flat(),
+  // D-204 (hand-off 052): the library's pagination, each page by its number (the first the current one), then Next.
+  "a: 1",
+  "a: 2",
   "a: Next page",
   "a: Back to this case",
   "a: Back to Home",
@@ -154,13 +155,13 @@ export async function fieldTabOrder(page: Page): Promise<string[]> {
   // Room for the results page's every stop, the case bar's Ask among them (0.7.5 batch 8): forty was its count before; FE5's Choose
   // boxes and its button add twenty-one.
   const walkToken = `walk-${Date.now()}-${Math.random()}`;
-  for (let i = 0; i < 100; i += 1) {
+  for (let i = 0; i < 120; i += 1) { // 120: the results table's seven resize handles (hand-off 061) are stops too
     await page.keyboard.press("Tab");
     const name = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null;
       if (!el || el === document.body) return "(page)";
       const label =
-        el instanceof HTMLInputElement ? el.labels?.[0]?.textContent : el.tagName === "DIV" && el.getAttribute("aria-label") ? el.getAttribute("aria-label") : el.textContent;
+        el instanceof HTMLInputElement || el instanceof HTMLSelectElement ? el.labels?.[0]?.textContent : (el.tagName === "DIV" || el.getAttribute("role") === "separator") && el.getAttribute("aria-label") ? el.getAttribute("aria-label") : el.textContent;
       // A date's day, month and year (REQ-013) share their labels with the other date's: each is named with its group's legend too.
       const legend = el instanceof HTMLInputElement && el.type === "text" ? el.closest("fieldset")?.querySelector("legend")?.textContent : undefined;
       const said = (text: string | null | undefined): string => (text ?? "").replace(/\s+/g, " ").trim();

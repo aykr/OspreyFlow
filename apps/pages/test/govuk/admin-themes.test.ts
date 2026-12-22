@@ -179,6 +179,8 @@ describe("Admin › Themes (the govuk tree)", () => {
     expect(put.map((c) => `${c.method} ${c.url}`)).toEqual(["PUT /v1/appearance"]);
     expect(JSON.parse(put[0]?.body.toString("utf8") ?? "{}")).toEqual({
       service_name: "Order tracking", organisation: "Deliveries unit", phase: "live", banner_text: "Orders are synthetic.",
+      // D-214: the strip's label, none when the form leaves it empty (the install's then stands).
+      marking_label: null,
       // The wider list (slice AD4e), sent as none when the form leaves it empty.
       header_links: null, footer_links: null, footer_statement: null, sign_in_sentence: null, accessibility_statement: null, privacy_notice: null, cookies: null,
     });
@@ -189,7 +191,16 @@ describe("Admin › Themes (the govuk tree)", () => {
     // An empty field is sent as none, so the Conduit's default holds.
     const blank = await world();
     await post(blank, { ...FULL, banner_text: "", organisation: "" });
-    expect(JSON.parse(writes(blank.conduit)[0]?.body.toString("utf8") ?? "{}")).toEqual({ service_name: "Order tracking", organisation: null, phase: "live", banner_text: null, header_links: null, footer_links: null, footer_statement: null, sign_in_sentence: null, accessibility_statement: null, privacy_notice: null, cookies: null });
+    expect(JSON.parse(writes(blank.conduit)[0]?.body.toString("utf8") ?? "{}")).toEqual({ service_name: "Order tracking", organisation: null, phase: "live", banner_text: null, marking_label: null, header_links: null, footer_links: null, footer_statement: null, sign_in_sentence: null, accessibility_statement: null, privacy_notice: null, cookies: null });
+  });
+
+  // D-214 (hand-off 057): the strip's label is set here, beside the banner words, and sent as the appearance's `marking_label`.
+  it("TH32b: the marking's label: filled from what is in force, sent as typed, and blank sent as none", async () => {
+    const w = await world({ appearance: { govuk_identity: false, marking_label: "PROTECT" } });
+    const main = mainOf((await getAs(w, SECTION)).text);
+    expect(fieldOf(main, "marking_label")).toMatchObject({ name: "marking_label", value: "PROTECT" });
+    await post(w, { ...FULL, marking_label: "OFFICIAL-SENSITIVE" });
+    expect(JSON.parse(writes(w.conduit)[0]?.body.toString("utf8") ?? "{}")).toMatchObject({ marking_label: "OFFICIAL-SENSITIVE" });
   });
 
   it("TH64: a save that changes the service's name says the sign-in page and the emails take it when an operator runs ospreyflow repair-sign-in; one that keeps the name does not (the adviser's answer (b), FC17 part 3)", async () => {

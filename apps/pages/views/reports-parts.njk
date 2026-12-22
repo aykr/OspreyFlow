@@ -4,12 +4,35 @@
     - `trendFigures(trend, id)`: a trend's figures as a plain SVG chart with classes (the owner's ruling of 24 November 2026: its bars are
       `rect` elements placed by their own attributes, coloured by the stylesheet and never by a style or a fill; its text alternative is its
       `title`, whose id is `id`) and, after it, the table of the same figures: a caption, column headers and a row header for each period.
+    - `reportsFrame(places, frame)` (hand-off 088 item 3; v9 `reports.html`): the head every Reports tab shares, called as
+      `{% call reportsFrame(view.places, { caseName, csrf }) %}…{% endcall %}`: the case's name as the caption, the page's one h1
+      "Reports" and, on the right of its row, "Create a new report" (`places.create`, given only to one who may make a report: the
+      Reports tab's own create form, a POST with this session's token, so it works with no script), then the tabs (the pack's
+      sub-tabs), then the tab's own content, whose heading is an h2. With no places (a refusal, a form of the tab's own) the content alone.
     Nothing counts: the part draws what it is given. -#}
 {% from "ui/table.njk" import table %}
+{% from "ui/button.njk" import button %}
+{% from "ui/caption.njk" import caption as captionPart %}
+{% from "ui/sideNav.njk" import subTabs %}
+{% from "ui/listTable.njk" import listTableFrame %}
 
 {% macro trendFigures(trend, id) -%}
 <svg class="pack-trend__chart" viewBox="0 0 {{ trend.chart.width }} {{ trend.chart.height }}" role="img" aria-labelledby="{{ id }}" focusable="false"><title id="{{ id }}">{{ trend.chart.label }}</title>{% for bar in trend.chart.bars %}<rect class="pack-trend__bar" x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.width }}" height="{{ bar.height }}"></rect>{% endfor %}</svg>
 {% set head = [] %}{% for column in trend.table.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for row in trend.table.rows %}{% set cells = [{ text: row.head }] %}{% for cell in row.cells %}{% set cells = (cells.push({ text: cell }), cells) %}{% endfor %}{% set rows = (rows.push(cells), rows) %}{% endfor %}
-{{ table({ caption: trend.table.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame(none, { keep: id + "-table" }) %}{{ table({ framed: true, caption: trend.table.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{%- endmacro %}
+
+{% macro reportsFrame(places, frame) -%}
+{%- if places and places.groups and places.groups.length > 0 -%}
+<div class="app-reports-head">{% if frame.caseName %}{{ captionPart({ text: frame.caseName }) }}{% endif %}
+<div class="app-title-row"><h1>{{ places.frameTitle }}</h1>{% if places.create %}<form class="app-title-row__action" method="post" action="{{ places.create.action }}" novalidate><input type="hidden" name="_csrf" value="{{ frame.csrf }}">
+<input type="hidden" name="action" value="create">
+{{ button({ text: places.create.text }) }}</form>{% endif %}</div>
+</div>
+{{ subTabs(places) }}
+{{ caller() }}
+{%- else -%}
+{{ caller() }}
+{%- endif -%}
 {%- endmacro %}

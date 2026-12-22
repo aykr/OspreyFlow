@@ -8,6 +8,7 @@ export type PrivacyContract = boolean;
 export type Available = boolean;
 export type Reason = string | null;
 export type Engines = OfferedEngine[];
+export type NoModelReady = boolean;
 
 /**
  * `GET /v1/models/engines`, and `GET /v1/investigations/{id}/models/engines` (ADR-136), where
@@ -15,6 +16,7 @@ export type Engines = OfferedEngine[];
  */
 export interface OfferedEngines {
   engines: Engines;
+  no_model_ready?: NoModelReady;
   [k: string]: unknown;
 }
 /**

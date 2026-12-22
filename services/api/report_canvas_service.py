@@ -33,7 +33,8 @@ and the scheme's lowest when nothing is shown (the F2/C4 clearing review's M3 (b
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Any, Literal
 
@@ -54,6 +55,7 @@ from schemas.analytics import (
     WithheldRequest,
 )
 from schemas.domain import Interval, PatternNode, PatternQuery, Principal
+from schemas.rights import Right, rights_for
 
 from .dossier_service import STATUS_WORDS, DossierService
 from .dossiers import clean_text
@@ -79,6 +81,14 @@ from .report_canvas import (
     with_block_reordered,
     with_title,
     without_block,
+)
+from .report_definition import (
+    DefinitionExport,
+    ReportDefinitionPlan,
+    ReportDefinitionPreview,
+    block_lines,
+    definition_file,
+    read_definition,
 )
 from .trends import highest
 
@@ -110,8 +120,13 @@ class BlockFigures(BaseModel):
     marking: str | None = None
     #: Said in words in place of a figure (a breakdown past its cap).
     note: str | None = None
-    #: Said beside a table that draws fewer rows than it holds (rule 2: never cut silently).
+    #: Said beside a table that draws fewer rows than it holds (rule 2: never cut silently), on a
+    #: read that names no page (the published read's).
     cut: str | None = None
+    #: D-204 (hand-off 043): a table block read a page at a time: the page sent (one past the last
+    #: answers the last) and its size; `total` is then the whole table's, as the reader.
+    page: int | None = None
+    page_size: int | None = None
     #: A dossier block's summary.
     status: str | None = None
     confidence: str | None = None
@@ -155,6 +170,40 @@ class PublishedReport(BaseModel):
 
 
 Names = Callable[[Iterable[str]], Awaitable[dict[str, str]]]
+
+
+#: The rights a report's definition is exported or imported with: a change to a report's (0.7.6 item
+#: 8.2b), `record_assessment` and `investigate`, the route's own, asked again here (rule 3).
+DEFINITION_RIGHTS = (Right.RECORD_ASSESSMENT, Right.INVESTIGATE)
+
+
+class DefinitionRightRequired(ReportRefusal):
+    status_code = 403
+    error = "right_required"
+
+    def __init__(self, right: Right) -> None:
+        super().__init__(f"Exporting or importing a report's definition needs {right.value}.")
+        self.right = right
+
+
+def _may_define(principal: Principal) -> None:
+    held = rights_for(principal.roles)
+    for right in DEFINITION_RIGHTS:
+        if right not in held:
+            raise DefinitionRightRequired(right)
+
+
+@dataclass(frozen=True)
+class TablePages:
+    """D-204 (hand-off 043): the pages a report's table blocks are asked for, each by its block's
+    id, and the one page size (`app._table_pages_asked`). A block not named is on its first page."""
+
+    pages: Mapping[str, int]
+    page_size: int
+
+    def of(self, block_id: str, total: int) -> int:
+        """The page a block of `total` rows is sent: the one asked, or its last when past it."""
+        return min(self.pages.get(block_id, 1), max(1, -(-total // self.page_size)))
 
 
 def _cut(shown: int, held: int) -> str | None:
@@ -236,9 +285,11 @@ class ReportCanvasService:
             )
         except TrendLimitExceeded:
             return reader.clearance
-        return highest(counted.classifications, self._scheme.classification)
+        return highest(counted.classifications, self._scheme.classification, fold=self._scheme.fold)
 
-    async def _event_figures(self, case_id: str, block: Block, reader: Principal) -> BlockFigures:
+    async def _event_figures(
+        self, case_id: str, block: Block, reader: Principal, tables: TablePages | None = None
+    ) -> BlockFigures:
         flt = self._filter(case_id, block)
         marking = await self._event_marking(flt, reader)
         withheld = await self._analytics.any_withheld(WithheldRequest(filter=flt), reader)
@@ -268,9 +319,18 @@ class ReportCanvasService:
             )
             figures.total = listed.total
         elif block.view == "table":
+            size = self.TABLE_ROWS if tables is None else tables.page_size
+            page = 1 if tables is None else tables.pages.get(block.id, 1)
             listed = await self._analytics.list_events(
-                EventListRequest(filter=flt, limit=self.TABLE_ROWS), reader
+                EventListRequest(filter=flt, offset=(page - 1) * size, limit=size), reader
             )
+            if tables is not None and tables.of(block.id, listed.total) < page:
+                # D-204: past the last page, the last, read again at its own offset; the total is
+                # the port's own count as the reader, in the adapter's `WHERE` (rule 3).
+                page = tables.of(block.id, listed.total)
+                listed = await self._analytics.list_events(
+                    EventListRequest(filter=flt, offset=(page - 1) * size, limit=size), reader
+                )
             figures.total = listed.total
             ends = sorted({i for e in listed.events for i in (e.source_id, e.target_id)})
             read = await self._graph.get_nodes(ends, reader)
@@ -279,13 +339,16 @@ class ReportCanvasService:
             shown = [n.handling.classification for n in read]
             if figures.marking is not None:
                 shown.append(figures.marking)
-            figures.marking = highest(shown, self._scheme.classification)
+            figures.marking = highest(shown, self._scheme.classification, fold=self._scheme.fold)
             figures.rows = [
                 [e.occurred_at.strftime("%-d %b %Y %H:%M"), named.get(e.source_id, "An item"),
                  named.get(e.target_id, "An item")]
                 for e in listed.events
             ]  # fmt: skip
-            figures.cut = _cut(len(figures.rows), listed.total)
+            if tables is None:
+                figures.cut = _cut(len(figures.rows), listed.total)
+            else:
+                figures.page, figures.page_size = page, size
         elif block.view == "day_hour":
             hist = await self._analytics.histogram(
                 HistogramRequest(filter=flt, bucketing=HistogramBucketing.WEEKDAY_HOUR), reader
@@ -313,7 +376,9 @@ class ReportCanvasService:
             figures.points = [FigurePoint(label=b.cell_id, value=b.count) for b in bins]
         return figures
 
-    async def _item_figures(self, block: Block, reader: Principal) -> BlockFigures:
+    async def _item_figures(
+        self, block: Block, reader: Principal, tables: TablePages | None = None
+    ) -> BlockFigures:
         figures = BlockFigures(block=block, title=self._title(block))
         pattern = PatternQuery(nodes=[PatternNode(var="n", entity_type=block.kind)], edges=[],
                                limit=self.BREAKDOWN_CAP)  # fmt: skip
@@ -331,7 +396,9 @@ class ReportCanvasService:
         nodes = [n for n in matched.nodes if n.type == block.kind]
         figures.total = len(nodes)
         figures.marking = highest(
-            [n.handling.classification for n in nodes], self._scheme.classification
+            [n.handling.classification for n in nodes],
+            self._scheme.classification,
+            fold=self._scheme.fold,
         )
         if block.view == "breakdown":
             values = Counter(
@@ -341,9 +408,16 @@ class ReportCanvasService:
                 FigurePoint(label=label, value=n)
                 for label, n in sorted(values.items(), key=lambda kv: (-kv[1], kv[0]))
             ]
-        else:
+        elif tables is None:
             figures.rows = [[display_name(n), n.type] for n in nodes[: self.TABLE_ROWS]]
             figures.cut = _cut(len(figures.rows), len(nodes))
+        else:
+            # D-204: the page of the items the graph matched as the reader (rule 3), whose number
+            # is the total; past the last page, the last.
+            page, size = tables.of(block.id, len(nodes)), tables.page_size
+            shown = nodes[(page - 1) * size : page * size]
+            figures.rows = [[display_name(n), n.type] for n in shown]
+            figures.page, figures.page_size = page, size
         return figures
 
     async def _count_marking(
@@ -361,6 +435,7 @@ class ReportCanvasService:
         return highest(
             [n.handling.classification for n in matched.nodes if n.type == kind],
             self._scheme.classification,
+            fold=self._scheme.fold,
         )
 
     async def _dossier_figures(
@@ -390,18 +465,28 @@ class ReportCanvasService:
         content: ReportContent,
         reader: Principal,
         published_at: datetime | None = None,
+        tables: TablePages | None = None,
     ) -> list[BlockFigures]:
         out: list[BlockFigures] = []
         for block in content.blocks:
             if block.source == "event":
-                out.append(await self._event_figures(case_id, block, reader))
+                out.append(await self._event_figures(case_id, block, reader, tables))
             elif block.source == "item":
-                out.append(await self._item_figures(block, reader))
+                out.append(await self._item_figures(block, reader, tables))
             else:
                 shown = await self._dossier_figures(case_id, block, reader, published_at)
                 if shown is not None:
                     out.append(shown)
         return out
+
+    def _floored(self, derived: str | None) -> str:
+        """UX-25 (hand-off 037 (a)): the report's derived marking, never below the lowest marking
+        Admin's list still offers (`HandlingScheme.floor`). Still derived: the floor only lifts."""
+        floor = self._scheme.floor()
+        order = self._scheme.classification
+        if derived is None or derived not in order:
+            return floor if derived is None else derived
+        return derived if order.index(derived) >= order.index(floor) else floor
 
     async def _view(
         self,
@@ -410,8 +495,9 @@ class ReportCanvasService:
         latest: int,
         reader: Principal,
         published_at: datetime | None = None,
+        tables: TablePages | None = None,
     ) -> ReportView:
-        blocks = await self._figures(case_id, held.content, reader, published_at)
+        blocks = await self._figures(case_id, held.content, reader, published_at, tables)
         names = await self._names({held.made_by})
         published = sorted(
             p.version
@@ -421,8 +507,13 @@ class ReportCanvasService:
         return ReportView(
             id=held.report_id, version=held.version, latest_version=latest,
             title=held.content.title,
-            marking=highest([b.marking for b in blocks if b.marking], self._scheme.classification)
-            or self._scheme.classification[0],
+            marking=self._floored(
+                highest(
+                    [b.marking for b in blocks if b.marking],
+                    self._scheme.classification,
+                    fold=self._scheme.fold,
+                )
+            ),
             blocks=blocks, published=published, started_by=held.started_by,
             made_by=held.made_by, made_by_name=names.get(held.made_by), made_at=held.made_at,
         )  # fmt: skip
@@ -436,8 +527,17 @@ class ReportCanvasService:
         return held
 
     async def read(
-        self, case_id: str, report_id: str, reader: Principal, version: int | None = None
+        self,
+        case_id: str,
+        report_id: str,
+        reader: Principal,
+        version: int | None = None,
+        *,
+        tables: TablePages | None = None,
     ) -> ReportView:
+        """A version of the report, its figures computed for `reader` now; with `tables`, each
+        table block a page at a time (D-204), else its first twenty rows and "The first 20 of N"
+        as before."""
         latest = await self._latest(case_id, report_id)
         held = latest
         if version is not None:
@@ -445,7 +545,7 @@ class ReportCanvasService:
             if found is None:
                 raise ReportVersionNotFoundError
             held = found
-        return await self._view(case_id, held, latest.version, reader)
+        return await self._view(case_id, held, latest.version, reader, tables=tables)
 
     def _shown(self, content: ReportContent, readable: set[str]) -> set[str]:
         """The ids of the blocks this reader is shown: every event and item block, and a dossier
@@ -663,6 +763,67 @@ class ReportCanvasService:
             case_id, report_id, latest.version, principal.id, self._now()
         )
 
+    # --- the definition as YAML (0.7.6 item 8.2b) -------------------------------------------
+
+    async def export_definition(
+        self, case_id: str, report_id: str, principal: Principal, version: int | None = None
+    ) -> DefinitionExport:
+        """A version of the report (the newest by default) as its definition's file, as the
+        exporter is shown it: a dossier block is never in it, and one they may not read is not
+        told of (`report_definition.definition_file`). The right is asked here as well as at the
+        route (rule 3)."""
+        _may_define(principal)
+        held = await self._latest(case_id, report_id)
+        if version is not None:
+            found = await self.store.version(case_id, report_id, version)
+            if found is None:
+                raise ReportVersionNotFoundError
+            held = found
+        readable = (await self._dossiers.seen_by(case_id, principal)).readable
+        text, blocks, left_out = definition_file(held.content, self._shown(held.content, readable))
+        return DefinitionExport(text=text, version=held.version, blocks=blocks, left_out=left_out)
+
+    async def plan_definition(
+        self, case_id: str, principal: Principal, text: str
+    ) -> ReportDefinitionPlan:
+        """The import's dry run: the file read and checked as a draft is, nothing written."""
+        _may_define(principal)
+        content = read_definition(text)
+        return ReportDefinitionPlan(dry_run=True, title=content.title, blocks=block_lines(content))
+
+    async def preview_definition(
+        self, case_id: str, principal: Principal, text: str
+    ) -> ReportDefinitionPreview:
+        """What the import would make: a new draft, its blocks in words, beside the case's reports
+        already of that title. Nothing written."""
+        _may_define(principal)
+        content = read_definition(text)
+        same = [r.report_id for r in await self.store.list_latest(case_id)
+                if r.content.title == content.title]  # fmt: skip
+        return ReportDefinitionPreview(
+            title=content.title, blocks=block_lines(content), same_title=same
+        )
+
+    async def import_definition(
+        self, case_id: str, principal: Principal, text: str, written: Written | None = None
+    ) -> ReportDefinitionPlan:
+        """The file as a new report of this case, a draft at version 1 made by the importer, each
+        block a new id. Never published, never a change to a report already here: Publish stays a
+        person's audited step."""
+        _may_define(principal)
+        content = read_definition(text)
+        blocks = [b.model_copy(update={"id": f"b-{self._new_id()}"}) for b in content.blocks]
+        held = await self.store.create(
+            case_id, self._new_id(), principal.id, self._now(),
+            content.model_copy(update={"blocks": blocks}),
+        )  # fmt: skip
+        if written is not None:
+            await written(held)
+        return ReportDefinitionPlan(
+            dry_run=False, title=held.content.title, blocks=block_lines(held.content),
+            report_id=held.report_id, version=held.version,
+        )  # fmt: skip
+
     async def withdraw(
         self, case_id: str, report_id: str, version: int, principal: Principal, reason: str
     ) -> ReportPublication:
@@ -674,7 +835,9 @@ class ReportCanvasService:
 
 
 __all__ = [
+    "DEFINITION_RIGHTS",
     "BlockFigures",
+    "DefinitionRightRequired",
     "FigurePoint",
     "PublishedReport",
     "ReportCanvasService",

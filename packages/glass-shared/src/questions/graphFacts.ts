@@ -12,6 +12,8 @@ export interface GraphCitation {
   about?: string | null;
   node_ids: string[];
   link_ids: string[];
+  /** D-207: the classification of what it stands for, as the reader reads it when the answer is sent; null when given none. */
+  classification?: string | null;
 }
 
 /** `services/api/questions.py`'s `SearchCitation` (ADR-129 Amendment 5): an `[S-n]`, a record the
@@ -24,6 +26,8 @@ export interface SearchCitation {
   type: string;
   why: string;
   node_ids: string[];
+  /** D-207: the classification of what it stands for, as the reader reads it when the answer is sent; null when given none. */
+  classification?: string | null;
 }
 
 export type AnswerPart =

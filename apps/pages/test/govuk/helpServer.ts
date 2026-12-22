@@ -71,6 +71,12 @@ export async function viaProxy(context: BrowserContext): Promise<void> {
   await context.route("**/*", (route) => route.continue({ headers: { ...route.request().headers(), "x-forwarded-proto": "https" } }));
 }
 
+/** 068 (the owner's D-272): signs in, then opens Help's reference on its own page, `/help/roles`. */
+export async function openHelpRoles(page: Page, base: string): Promise<void> {
+  await page.goto(`${base}/session/sign-in`);
+  await page.goto(`${base}/help/roles`);
+}
+
 /** Signs in through the real route, then opens the Help page. */
 export async function openHelp(page: Page, base: string): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
@@ -113,17 +119,30 @@ export async function tabOrder(page: Page): Promise<string[]> {
 export const HELP_TAB_ORDER: string[] = [
   "a: Skip to main content",
   "a: Home",
-  "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out",
+  "a: Your account", "button: Sign out", "input: ", "button: Search",
   // The Help page's own links (hand-off 091; the 15 December prototype's Help): the welcome page reopened, the three plain explainers,
   // the guides and the walkthrough, then the contents.
   "a: Open the welcome page again",
   "a: How cases and data work",
   "a: How data reaches a dataset",
   "a: How access works",
-  "a: User guide (PDF)",
-  "a: Developer guide (PDF)",
-  "a: Administration guide (PDF)",
+  // 065 item 1 (p08; D-225): a guide only for a person whose rights open its place, so none for this person, who holds no right; then
+  // v9's About this service.
   "a: Walkthrough: the Prison Intelligence demo",
+  "a: About OspreyFlow",
+  "a: Accessibility statement",
+  "a: Cookies",
+  // 068 (the owner's D-272): the reference is a page of its own, behind this one link; the landing is v9's and ends here.
+  "a: Roles, teams and rights",
+  ...FOOTER_TAB_STOPS,
+];
+
+/** 068 (D-272): the stops of Help's reference on its own page (`/help/roles`): the frame's, the contents' link to each section, the tables'
+ * scroll regions, the user guide's link, then the ways back to Help and to Home. */
+export const HELP_ROLES_TAB_ORDER: string[] = [
+  "a: Skip to main content",
+  "a: Home",
+  "a: Your account", "button: Sign out", "input: ", "button: Search",
   "a: The places",
   "a: Roles",
   "a: Your level in a case",
@@ -135,6 +154,7 @@ export const HELP_TAB_ORDER: string[] = [
   "div: The built-in roles, what each is for and the places it opens",
   "div: Each right, and what it lets a person do",
   "a: Read the user guide (PDF)",
+  "a: Back to Help",
   "a: Back to Home",
   ...FOOTER_TAB_STOPS,
 ];

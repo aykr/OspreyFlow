@@ -40,6 +40,15 @@
  * `LayerDryRun` carries `confirm` (made here from the dataset, case, layer's counts and reader; the Conduit's is a digest of the same, and
  * of the layer's id), and the delete takes `LayerDeleteInput` (`extra="forbid"`: any other key 422), refusing after `no_layer` and
  * before anything is deleted a `confirm` that is missing, empty, or not that dry run's: 409 `dry_run_first` with its words.
+ *
+ * 0.7.6 item 5.2 taught it the move to another unit (`dataset_move_route`, ADR-145 Amendment 27), in that route's order:
+ *  - `GET …/{id}/move/units` (`dataset_move_units_route`): `manage_organisation`, then `manage_people` (403 naming the first
+ *    missing), then a dataset not held 404, then `{"units": [name]}`, every unit on the list but the dataset's own;
+ *  - `POST …/{id}/move`: `manage_organisation` ALONE (not `administer_system`: 403 with that right); the body as `DatasetMoveInput`
+ *    (`extra="forbid"`; `unit` a string of 1 to 60; `confirmed` a boolean, false when left out); a unit not on the list 422
+ *    `unit_not_on_the_list`; a dataset not held 404 `dataset_not_found` (whatever its unit: the move crosses units); a composite's
+ *    member 409 `dataset_in_a_composite`; the same unit 409 `same_unit`; unconfirmed 409 `move_needs_confirming` with the preview,
+ *    nothing changed; then the dataset is the unit's, and the answer is `DatasetMoved`.
  */
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
@@ -49,6 +58,8 @@ import type { AddressInfo } from "node:net";
 import type { Call } from "./adminPeopleConduit.js";
 
 export const ADMINISTER_SYSTEM = "administer_system";
+export const MANAGE_ORGANISATION = "manage_organisation";
+export const MANAGE_PEOPLE = "manage_people";
 export const REFUSAL = { detail: { error: "right_required", right: ADMINISTER_SYSTEM } };
 export const NO_SUCH_DATASET = { error: "dataset_not_found", detail: "There is no such dataset." };
 export const COMPOSITE_WORDS =
@@ -107,6 +118,12 @@ export interface DatasetsConduitOptions {
   cases_fail?: boolean;
   /** `GET /v1/admin/datasets/{id}/authors` answers 500 to a known reader. */
   authors_fail?: boolean;
+  /** 5.2: the organisation's units (`GET /v1/admin/units`), in its order. */
+  units?: string[];
+  /** 5.2: the datasets that are a composite's members, refused a move. */
+  members?: string[];
+  /** 5.2: what the move's preview counts (the cases, the people losing, the records by table). */
+  move_counts?: { cases: number; people_losing: number; records: Record<string, number> };
 }
 
 export interface DatasetsConduit {
@@ -160,9 +177,13 @@ export async function datasetsConduit(options: DatasetsConduitOptions): Promise<
     const path = url.split("?")[0] ?? url;
     const part = /^\/v1\/admin\/datasets\/([^/]+)\/(authors|egress|promotion-policy|owners|cases)$/.exec(path);
     const layer = /^\/v1\/admin\/datasets\/([^/]+)\/cases\/([^/]+)\/(?:([^/]+)\/dry-run|(delete))$/.exec(path);
+    const move = /^\/v1\/admin\/datasets\/([^/]+)\/move$/.exec(path);
+    const moveUnits = /^\/v1\/admin\/datasets\/([^/]+)\/move\/units$/.exec(path);
     const served =
-      path === "/v1/me/rights" || path === "/v1/admin/datasets"
+      path === "/v1/me/rights" || path === "/v1/admin/datasets" || moveUnits
         ? ["GET"]
+        : move
+          ? ["GET", "POST"]
         : part
           ? part[2] === "authors" || part[2] === "cases" ? ["GET"] : ["PUT"]
           : layer
@@ -175,6 +196,15 @@ export async function datasetsConduit(options: DatasetsConduitOptions): Promise<
     const reader = options.readers.find((r) => r.token === token);
     if (!reader) return send(401, { detail: "Not authenticated" });
     if (path === "/v1/me/rights") return send(200, { rights: [...reader.rights].sort() });
+    if (moveUnits) {
+      for (const right of [MANAGE_ORGANISATION, MANAGE_PEOPLE]) {
+        if (!reader.rights.includes(right)) return send(403, { detail: { error: "right_required", right } });
+      }
+      const held = world.find((d) => d.id === decodeURIComponent(moveUnits[1] as string));
+      if (!held) return send(404, { detail: { error: "dataset_not_found", message: "No such dataset." } });
+      return send(200, { units: (options.units ?? []).filter((u) => u !== held.owning_unit) });
+    }
+    if (move) return moveAnswer(req, send, reader, decodeURIComponent(move[1] as string), text);
     if (!reader.rights.includes(ADMINISTER_SYSTEM)) return send(403, REFUSAL);
     if (path === "/v1/admin/datasets") return send(200, world.map(adminDataset));
     if (layer) {
@@ -215,7 +245,7 @@ export async function datasetsConduit(options: DatasetsConduitOptions): Promise<
         if (dataset.kind === "composite") return refuse(409, "composite_read_only", "Nothing can be merged into a composite: it holds none of its members' data.");
         const authors = (dataset.authors ?? []).map((a) => a.id);
         if (!reader.id || !authors.includes(reader.id)) {
-          return refuse(403, "not_an_author", `Only one of the dataset's Authors may merge a removed case's layer into it, in the Ingest Studio's 4 Runs: an Author of its home case.${authors.length ? "" : " It has no Authors yet: they are named at its first Make live."}`, { right: "investigate" });
+          return refuse(403, "not_an_author", `Only one of the dataset's Authors may merge a removed case's layer into it, in the Ingest Studio's 4 Runs: an Author of the dataset's case.${authors.length ? "" : " It has no Authors yet: they are named at its first Make live."}`, { right: "investigate" });
         }
       }
       const counts = `${row.items} items and ${row.links} links (${sizeOf(row.size_bytes)})`;
@@ -301,6 +331,46 @@ export async function datasetsConduit(options: DatasetsConduitOptions): Promise<
     if (dataset.kind === "composite") return send(409, { error: "composite_read_only", detail: COMPOSITE_WORDS });
     dataset.promotion_policy = sent["promotion_policy"] as DatasetWorld["promotion_policy"];
     return send(200, adminDataset(dataset));
+  };
+  const moveAnswer = (req: IncomingMessage, send: (status: number, body: unknown) => void, reader: DatasetsReader, id: string, text: string): void => {
+    if (!reader.rights.includes(MANAGE_ORGANISATION)) return send(403, { detail: { error: "right_required", right: MANAGE_ORGANISATION } });
+    if (req.method !== "POST") return send(405, { detail: "Method Not Allowed" });
+    let sent: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return send(422, { detail: [{ type: "model_attributes_type", loc: ["body"] }] });
+      sent = parsed as Record<string, unknown>;
+    } catch {
+      return send(422, { detail: [{ type: "json_invalid", loc: ["body", 0] }] });
+    }
+    const extra = Object.keys(sent).filter((k) => k !== "unit" && k !== "confirmed");
+    if (extra.length > 0) return send(422, { detail: extra.map((k) => ({ type: "extra_forbidden", loc: ["body", k] })) });
+    const unit = sent["unit"];
+    if (typeof unit !== "string" || unit.length < 1 || unit.length > 60) return send(422, { detail: [{ type: "string_type", loc: ["body", "unit"] }] });
+    const confirmed = sent["confirmed"] ?? false;
+    if (typeof confirmed !== "boolean") return send(422, { detail: [{ type: "bool_type", loc: ["body", "confirmed"] }] });
+    if (!(options.units ?? []).includes(unit)) {
+      return send(422, { detail: { error: "unit_not_on_the_list", message: `${unit} is not one of the organisation's units: choose one from the list, or add it in Admin › Organisation and units` } });
+    }
+    const dataset = world.find((d) => d.id === id);
+    if (!dataset) return send(404, { detail: { error: "dataset_not_found", message: "No such dataset." } });
+    if ((options.members ?? []).includes(id)) {
+      return send(409, { detail: { error: "dataset_in_a_composite", message: "This dataset is a member of a composite: take it out of the composite first, then move it." } });
+    }
+    if (dataset.owning_unit === unit) return send(409, { detail: { error: "same_unit", message: `The dataset is already ${unit}'s.` } });
+    const counts = options.move_counts ?? { cases: 1, people_losing: 0, records: { datasets: 1 } };
+    const before = dataset.owning_unit;
+    if (!confirmed) {
+      return send(409, {
+        detail: {
+          error: "move_needs_confirming",
+          message: "Moving a dataset moves its cases and rewrites its records to the new unit. Check what it touches, then confirm.",
+          preview: { unit_before: before, unit_after: unit, ...counts },
+        },
+      });
+    }
+    dataset.owning_unit = unit;
+    return send(200, { unit_before: before, unit_after: unit, cases: counts.cases, records: counts.records, graph_nodes: 5, graph_edges: 2, graph_shared: 1, events: 7 });
   };
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;

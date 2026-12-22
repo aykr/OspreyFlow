@@ -345,6 +345,34 @@ def check_source_declarations(value: dict[str, Any]) -> dict[str, Any]:
     return value
 
 
+class RenamePipelineInput(BaseModel):
+    """0.7.6 item 8.21: a pipeline's new name, and nothing else (`PUT …/ingest/recipes/{id}/label`).
+    Trimmed; one line of 1 to 200 characters."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=200)
+
+    @field_validator("label")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("a pipeline's name cannot be blank")
+        if any(ch in trimmed for ch in "\r\n\t") or not trimmed.isprintable():
+            raise ValueError("a pipeline's name is one line of plain text")
+        return trimmed
+
+
+class PipelineRenamed(BaseModel):
+    """What a rename answers: the pipeline, its version and its new name alone. Never the draft
+    whole, which carries the server's path to its file (rule 7)."""
+
+    recipe_id: str
+    version: int
+    label: str
+
+
 class ConnectDraftInput(BaseModel):
     """What Connect (§2) actually collects: a connector choice and the
     three mandatory gate answers. Nothing here is optional except
@@ -799,10 +827,12 @@ class RowTemplateUpdateInput(BaseModel):
 
     row_template: RowTemplate
     unmapped_fields: list[UnmappedField] = Field(default_factory=list)
-    #: ADR-140 Amendment 23a: set only by the Studio's *Build the next pipeline for me*, so the
-    #: audit entry of the save says the person made these bindings by that action. The one
-    #: value; any other is refused. A save by hand sends none.
-    applied_via: Literal["build_next_pipeline"] | None = None
+    #: ADR-140 Amendment 23a: set only by the Studio's *Build the next pipeline for me*
+    #: (`build_next_pipeline`), and Amendment 23b: by the Pipeline editor's save of a working copy
+    #: holding an accepted *Use the suggested mapping* (`use_suggested_mapping`), so the audit
+    #: entry of the save says the person made these bindings by that action. These two values;
+    #: any other is refused. A save by hand sends none.
+    applied_via: Literal["build_next_pipeline", "use_suggested_mapping"] | None = None
 
 
 class MapSampleRow(BaseModel):
@@ -1175,6 +1205,12 @@ class LoadReport(BaseModel):
     links_kept_an_occurrence: int = 0
     rows_left_in_place: int = 0
     refresh_notes: list[str] = Field(default_factory=list)
+    #: ADR-140 Amendment 31 (0.7.6 item 8.13), a full snapshot under "keep and mark": the kept keys
+    #: the snapshot no longer carries, marked "no longer in the source" in the ledger with this
+    #: load (hashes, for the ledger alone: never in `LoadReportView`); `None` when the load was no
+    #: such snapshot, so the ledger's marks for the pipeline are left as they are. And the count.
+    marked_gone_row_keys: list[str] | None = None
+    rows_marked_gone: int = 0
     #: ADR-110 Amendment 6 point 1, an incremental refresh: the watermark this load reached (kept
     #: with its record, for the ledger alone), and the rows it did not read because they lay at or
     #: below the kept one, and those it read with no value in the column (counts a route answers).
@@ -1357,6 +1393,9 @@ class LoadReportView(BaseModel):
     rows_withdrawn: int = 0
     links_kept_an_occurrence: int = 0
     rows_left_in_place: int = 0
+    #: ADR-140 Amendment 31: the rows a full snapshot no longer carries, kept and marked "no longer
+    #: in the source"; withheld with the other counts.
+    rows_marked_gone: int = 0
     #: ADR-140 Amendment 12: each staging step's counts, withheld with the other counts.
     staging_steps: list[StagingStepCount] = Field(default_factory=list)
     #: ADR-140 decision 16: the expert steps the run ran, in words. The pipeline's own settings,
@@ -1695,6 +1734,8 @@ class LoadRecord(BaseModel):
 ALL_MODELS: tuple[type[BaseModel], ...] = (
     ConnectorCatalogueEntry,
     ConnectDraftInput,
+    RenamePipelineInput,
+    PipelineRenamed,
     DomainPackEntry,
     PipelineNode,
     PipelineEdge,

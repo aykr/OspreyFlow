@@ -95,8 +95,11 @@ describe("after A1: the heat layer and hotspot cells (slice M3)", () => {
       expect(posts[2]?.body).toEqual({ filter: { investigation_scope: "k-depots", node_ids: NODE_IDS }, bucketing: "categorical", field: "target_id" });
       // The trail's count (R231): one subject, over all time (no window), scoped to the case; it is not a heat read.
       expect(posts[3]?.body).toEqual({ filter: { investigation_scope: "k-depots", node_ids: ["k-person-1"] } });
-      // F04c: the strip's read is the case's events by day, the case alone and no window.
-      expect(posts[4]?.body).toEqual({ filter: { investigation_scope: "k-depots" }, bucketing: "fixed_interval", interval_seconds: 86_400 });
+      // F04c: the strip's read is the case's events by day, no window; 073: at the places this render draws (the twelve depots,
+      // not the view's order and person, which are not places), each once, in order.
+      const drawnPlaces = [...new Set(NODE_IDS.filter((id) => id.startsWith("k-depot-")))].sort();
+      expect(drawnPlaces).toHaveLength(12);
+      expect(posts[4]?.body).toEqual({ filter: { investigation_scope: "k-depots", node_ids: drawnPlaces }, bucketing: "fixed_interval", interval_seconds: 86_400 });
     } finally {
       await captured.close();
     }

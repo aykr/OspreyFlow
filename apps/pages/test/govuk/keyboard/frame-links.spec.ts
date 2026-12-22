@@ -31,7 +31,7 @@ test("FL-K1: the Generic header's home link is the stop after the skip link, and
     await expect(home).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(new RegExp(`^${base}/$`));
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
   });
 });
 
@@ -49,13 +49,12 @@ test("FL-K2: on a case's page, Where you are's place link is the context bar's f
   });
 });
 
-test("FL-K3: outside a case, Shift+Tab from Your account reaches the search of your cases; words typed and Enter open the list kept to them", async ({ page }) => {
+test("FL-K3: outside a case, Tab from Sign out reaches the search of your cases; words typed and Enter open the list kept to them", async ({ page }) => {
   await withCases(assets, async (base) => {
     await openCases(page, base, "/");
-    // FE1 (R96): the search ends the service navigation row, before Your account: Search, then its box, going back.
-    await page.getByRole("link", { name: "Your account" }).focus();
-    await page.keyboard.press("Shift+Tab");
-    await page.keyboard.press("Shift+Tab");
+    // v9 (adviser 045 item 2): the search is the row under the navigation's, its first stop on Home (whose crumb is no link).
+    await page.getByRole("button", { name: "Sign out" }).focus();
+    await page.keyboard.press("Tab");
     const box = page.getByRole("textbox", { name: "Search your cases" });
     await expect(box).toBeFocused();
     await page.keyboard.type("harbour");
@@ -68,7 +67,7 @@ test("FL-K3: outside a case, Shift+Tab from Your account reaches the search of y
     // Search is the box's own button: Tab from the box, Enter on it, the same.
     await page.getByRole("textbox", { name: "Search your cases" }).fill("ferry");
     await page.keyboard.press("Tab");
-    await expect(page.locator(".govuk-service-navigation").getByRole("button", { name: "Search" })).toBeFocused();
+    await expect(page.locator(".app-context-bar").getByRole("button", { name: "Search" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=ferry$`));
     await expect(page.locator("[data-cases-searched]")).toHaveText("1 case has “ferry” in its name.");

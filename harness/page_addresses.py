@@ -302,11 +302,6 @@ def identity_name(host: str) -> str:
     return f"id.{host}"
 
 
-def dashboards_name(host: str) -> str:
-    """The dashboards' name: `bi.` in front of the host."""
-    return f"bi.{host}"
-
-
 # ---- what each check says ---------------------------------------------------------------------
 
 

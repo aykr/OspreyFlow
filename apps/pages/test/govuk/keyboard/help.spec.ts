@@ -5,7 +5,8 @@
 // `../scripts-off/help.spec.ts`.
 import { expect, test } from "@playwright/test";
 
-import { HELP_TAB_ORDER, buildScratchAssets, openHelp, startGovuk, tabOrder, viaProxy } from "../helpServer.js";
+import { withResizeStops } from "../resizeStops.js";
+import { HELP_ROLES_TAB_ORDER, HELP_TAB_ORDER, buildScratchAssets, openHelp, openHelpRoles, startGovuk, tabOrder, viaProxy } from "../helpServer.js";
 import type { Assets, Govuk } from "../helpServer.js";
 
 let assets: Assets;
@@ -28,9 +29,15 @@ async function withService(run: (service: Govuk) => Promise<void>): Promise<void
 test.describe("the Help page with scripts", () => {
   test("HK1: Tab reaches the skip link first, then the sign-out, each section's link and the way back, in the page's order", async ({ page }) => {
     await withService(async (s) => {
+      // 068 (the owner's D-272): the landing, v9's, its last stop the one link to the reference; then the reference's own page.
       await openHelp(page, s.base);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Help");
       expect(await tabOrder(page)).toEqual(HELP_TAB_ORDER);
+      await openHelpRoles(page, s.base);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Roles, teams and rights");
+      // hand-off 061 (D-239): both tables are on the frame, so each column has a handle after its table's stop (scripts-off keeps the order as listed).
+      const roles = withResizeStops(HELP_ROLES_TAB_ORDER, "div: The built-in roles, what each is for and the places it opens", ["Role", "What it is for", "Places it opens"]);
+      expect(await tabOrder(page)).toEqual(withResizeStops(roles, "div: Each right, and what it lets a person do", ["Right", "What it lets you do"]));
     });
   });
 
@@ -50,7 +57,7 @@ test.describe("the Help page with scripts", () => {
 
   test("HK3: Enter on a section's link goes to that section, and Enter on the way back goes to Home", async ({ page }) => {
     await withService(async (s) => {
-      await openHelp(page, s.base);
+      await openHelpRoles(page, s.base);
       await page.getByRole("link", { name: "What each right lets you do" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(/#help-rights$/);
@@ -58,13 +65,13 @@ test.describe("the Help page with scripts", () => {
       await page.getByRole("link", { name: "Back to Home" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${s.base}/$`));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
     });
   });
 
   test("HK4: the landmarks are there, and the roles and the rights are tables a reader can move through by their headers", async ({ page }) => {
     await withService(async (s) => {
-      await openHelp(page, s.base);
+      await openHelpRoles(page, s.base);
       await expect(page.getByRole("banner")).toHaveCount(1);
       await expect(page.getByRole("main")).toHaveCount(1);
       await expect(page.getByRole("navigation", { name: "On this page" })).toHaveCount(1);

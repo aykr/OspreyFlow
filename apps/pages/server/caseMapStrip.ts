@@ -1,5 +1,6 @@
 /**
- * The case map's date strip (0.7.5 item 8, F04c): the case's events by day, as bars under the map, from one read as the person.
+ * The case map's date strip (0.7.5 item 8, F04c): the events by day at the places the map draws (073: `node_ids`, this render's places, so
+ * the scale is what is shown, never the whole case's), as bars under the map, from one read as the person.
  *
  * The read is the graph timeline's own: `POST /v1/analytics/histogram` with `{filter: {investigation_scope}, bucketing: "fixed_interval",
  * interval_seconds: 86400}`, the case alone and no window, so the bars show the case's whole span and the dates chosen mark their days in
@@ -20,7 +21,7 @@ import { MAP_STRIP_WORDS, MOST_STRIP_DAYS, MOST_STRIP_WEEKS } from "./views/case
 import { rightName } from "./views/helpWords.js";
 import { MAP_HEAT } from "./views/batch6MapWords.js";
 import { cellsOf, dateWords, periodsOf } from "./views/timelineWords.js";
-import { gridOf } from "./views/graphTimelineWords.js";
+import { gridOf, sparkOf } from "./views/graphTimelineWords.js";
 import { DOCK_WORDS, dockChart, dockZoom, spanOfDays } from "./views/timelineDockWords.js";
 import type { DockChart, DockPeriod, DockZoom } from "./views/timelineDockWords.js";
 import type { DateWindow } from "./views/timelineWords.js";
@@ -46,6 +47,9 @@ export interface StripPart {
   dock?: { title: string; chart: DockChart; zoom: DockZoom; periods: [number, number, number][]; span?: [number, number]; step: number; scaleSays: string; desc: string };
   /** The By day and hour grid (`gridOf`), or why it is not drawn; absent with no bars. */
   week?: ReturnType<typeof gridOf> | { problem: string };
+  /** 073: the events counted (the line above the map's "N events") and the folded line's sparkline (v9's `.oftl-mini`), with the bars. */
+  total?: number;
+  spark?: string;
 }
 
 const DAY = 86_400_000;
@@ -59,9 +63,13 @@ function rightOf(reply: Reply): string | undefined {
 }
 
 /** The strip's part: the bars, with `window`'s days marked, or why there are none. */
-export async function stripPart(call: (what: Call) => Promise<Reply>, caseId: string, window: DateWindow | null, ended: () => never): Promise<StripPart> {
+export async function stripPart(call: (what: Call) => Promise<Reply>, caseId: string, placeIds: readonly string[], window: DateWindow | null, ended: () => never): Promise<StripPart> {
   if (!MAP_HEAT.reads) return { says: "", problem: MAP_STRIP_WORDS.notYet };
-  const reply = await call({ method: "POST", path: v1("analytics", "histogram"), json: { filter: { investigation_scope: caseId }, bucketing: "fixed_interval", interval_seconds: 86_400 } });
+  // 073 (p29: "scale it to what's shown"): the events at the places the map draws, from this render's own read of them, as the reader may
+  // see them (rule 3: the route's adapter filters in its own `WHERE`). No place drawn, nothing is asked: an empty `node_ids` narrows nothing.
+  if (placeIds.length === 0) return { says: MAP_STRIP_WORDS.none };
+  const filter = { investigation_scope: caseId, node_ids: [...new Set(placeIds)].sort() };
+  const reply = await call({ method: "POST", path: v1("analytics", "histogram"), json: { filter, bucketing: "fixed_interval", interval_seconds: 86_400 } });
   if (reply.status === 401) ended();
   const read = reply.status === 200 ? periodsOf(reply.json) : undefined;
   if (read === undefined) {
@@ -109,9 +117,9 @@ export async function stripPart(call: (what: Call) => Promise<Reply>, caseId: st
     desc: step === 7 ? MAP_STRIP_WORDS.chartDescWeek : MAP_STRIP_WORDS.chartDesc,
   };
   // The By day and hour tab: one more read, the graph's own.
-  const weekly = await call({ method: "POST", path: v1("analytics", "histogram"), json: { filter: { investigation_scope: caseId }, bucketing: "weekday_hour" } });
+  const weekly = await call({ method: "POST", path: v1("analytics", "histogram"), json: { filter, bucketing: "weekday_hour" } });
   if (weekly.status === 401) ended();
   const cells = weekly.status === 200 ? cellsOf(weekly.json) : undefined;
   const week = cells === undefined ? { problem: MAP_STRIP_WORDS.weekFailed } : gridOf(cells.cells, null);
-  return { says, bars, dock, week };
+  return { says, total: read.total, spark: sparkOf(bars), bars, dock, week };
 }

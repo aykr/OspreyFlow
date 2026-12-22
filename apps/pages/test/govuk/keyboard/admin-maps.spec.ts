@@ -10,6 +10,7 @@ import { MemorySessionStore } from "../../../server/sessionStore.js";
 import { main } from "../../../server/start.js";
 import type { Running } from "../../../server/start.js";
 import { FOOTER_TAB_STOPS } from "../../support/footerStops.js";
+import { withResizeStops } from "../resizeStops.js";
 import { generateSecret } from "../../support/secret.js";
 import { bearer } from "../../support/studioWorld.js";
 
@@ -56,6 +57,16 @@ async function withMaps(run: (base: string) => Promise<void>, more: Partial<Para
 
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// D-239 (hand-off 059): with scripts on, each table's column handles are stops right after its frame, in the columns' order (071).
+const TABLE_HANDLES: [string, string[]][] = [
+  ["div: Base maps", ["Map", "Source", "Detail", "Health", "State"]],
+  ["div: Site plans", ["Site plan", "Unit", "Added", "Fit", "Used in", "Remove"]],
+  ["div: Local basemaps", ["Provider", "File", "State"]],
+  ["div: Prefetch areas", ["Area", "Provider", "Box and zooms", "Last run"]],
+  ["div: Maps' history", ["When", "What", "Provider", "Outcome"]],
+];
+const withHandles = (order: string[]): string[] => TABLE_HANDLES.reduce((o, [frame, columns]) => withResizeStops(o, frame, columns), order);
+
 test.describe("Admin › Maps with scripts on", () => {
   test("MG8: Tab reaches the skip link, the sign-out, the way back to Admin, each provider's link and Add a provider (AD3s), and the way back", async ({ page }) => {
     await withMaps(async (base) => {
@@ -63,7 +74,7 @@ test.describe("Admin › Maps with scripts on", () => {
       await page.goto(`${base}/admin?section=maps`);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Maps");
       await expect(page.getByRole("table", { name: "Base maps", exact: true })).toHaveCount(1);
-      expect(await tabOrder(page)).toEqual(["a: Skip to main content", "a: Home", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out", "a: Admin", "a: Admin", "div: Base maps", "a: Local streets", "a: Hosted tiles (synthetic)", "a: OGC service (synthetic)", "a: Add a base map", "a: Add a site plan in a case", "div: Site plans", "a: Remove Fenwick Moor: the site plan", "a: Remove Harwood Grange: the site plan", "div: Local basemaps", "a: Verify the providers", "div: Prefetch areas", "a: Add a prefetch area", "a: Remove the area Depot north", "a: Remove the area Supplier yard", "a: Change the schedule", "a: Fetch every area now", "div: Maps' history", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+      expect(await tabOrder(page)).toEqual(withHandles(["a: Skip to main content", "a: Home", "a: Your account", "button: Sign out", "a: Admin", "input: ", "button: Search", "a: Admin", "div: Base maps", "a: Local streets", "a: Hosted tiles (synthetic)", "a: OGC service (synthetic)", "a: Add a base map", "a: Add a site plan in a case", "div: Site plans", "a: Remove Fenwick Moor: the site plan", "a: Remove Harwood Grange: the site plan", "div: Local basemaps", "a: Verify the providers", "div: Prefetch areas", "a: Add a prefetch area", "a: Remove the area Depot north", "a: Remove the area Supplier yard", "a: Change the schedule", "a: Fetch every area now", "div: Maps' history", "a: Back to Home", ...FOOTER_TAB_STOPS]));
       // The Admin frame's way back by Enter, then the section's card on the index by Enter (the 6 December prototype).
       await page.getByRole("link", { name: "Admin", exact: true }).last().focus();
       await page.keyboard.press("Enter");

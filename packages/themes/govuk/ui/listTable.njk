@@ -7,16 +7,24 @@
     **Row buttons (uxf 005):** forms [{ action, button, hiddenText, name, value, fields { name: value }, disabled, quiet }] in a cell: each one a small POST form carrying
     the page's anti-forgery token (the `csrf` parameter: a macro does not see the page's `csrfToken`), the named hidden fields and one secondary button, so it works
     with scripts off; a button never clips or wraps its own words, and the cell wraps between actions at 1024. `listTableFrame(label)` (used with `{% call %}`) gives a
-    table a page still draws itself the same scroll region, alignment and button rules. -#}
-{% macro listTableFrame(label) -%}
+    table a page still draws itself the same scroll region, alignment and button rules.
+    **Column widths (hand-off 059, D-239):** columns { keep, min, resize, reset } (all optional; `listTableFrame(label, columns)` takes the same):
+    the frame carries `data-column-widths` and these words, and nothing else is drawn, so with scripts off the table keeps its own widths.
+    `modules/list-table-columns.ts` (loaded on every page by the frame) puts a resize handle on each column's header (a `separator` named
+    "<resize> <header>", the arrow keys, Home and End, a drag), no column narrower than `min` px (80 if none), and "<reset>" in the frame;
+    the widths are kept in this browser under `ospreyflow.columns.<keep>` (with no `keep`, the page's name and a hash of the header words). -#}
+{% macro columnWidths(c) -%}
+{%- set c = c or {} %} data-column-widths data-min="{{ c.min or 80 }}"{% if c.keep %} data-keep="{{ c.keep }}"{% endif %} data-name-resize="{{ c.resize or 'Resize column' }}" data-label-reset="{{ c.reset or 'Reset column widths' }}" data-button-class="govuk-button govuk-button--secondary app-list-table__reset"
+{%- endmacro %}
+{% macro listTableFrame(label, columns) -%}
 {#- uxf 030: the frame is a focusable, named region (a table that scrolls must be reachable by keyboard). Its name: the page's `label`, else the caption of the table the page draws inside
     (read from the markup: the caption's text, its entities already escaped), else "Table". -#}
 {% set inner = caller() | string %}{% set cut = inner | replace(r/^[\s\S]*?<caption[^>]*>([\s\S]*?)<\/caption>[\s\S]*$/, "$1") %}{% set found = (cut | striptags | trim | replace('"', "&quot;")) if cut != inner else "" %}
-<div class="app-list-table" role="group" tabindex="0" {% if label %}aria-label="{{ label }}"{% else %}aria-label="{{ (found or "Table") | safe }}"{% endif %}>{{ inner | safe }}</div>
+<div class="app-list-table" role="group" tabindex="0"{{ columnWidths(columns) }} {% if label %}aria-label="{{ label }}"{% else %}aria-label="{{ (found or "Table") | safe }}"{% endif %}>{{ inner | safe }}</div>
 {%- endmacro %}
 {% macro listTable(p) -%}
 {% from "ui/tag.njk" import tag as listTag %}
-<div class="app-list-table" role="group" tabindex="0" aria-label="{{ p.label or p.caption or "Table" }}">
+<div class="app-list-table" role="group" tabindex="0"{{ columnWidths(p.columns) }} aria-label="{{ p.label or p.caption or "Table" }}">
 <table class="govuk-table">
 {% if p.caption %}<caption class="govuk-table__caption govuk-table__caption--m{% if p.captionHidden %} govuk-visually-hidden{% endif %}">{{ p.caption }}</caption>
 {% endif %}<thead class="govuk-table__head"><tr class="govuk-table__row">{% for h in p.head %}<th scope="col" class="govuk-table__header{% if h.numeric %} govuk-table__header--numeric{% endif %}">{% if h.hidden %}<span class="govuk-visually-hidden">{{ h.text }}</span>{% else %}{{ h.text }}{% endif %}</th>{% endfor %}</tr></thead>

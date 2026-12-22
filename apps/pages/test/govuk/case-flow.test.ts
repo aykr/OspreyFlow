@@ -11,7 +11,9 @@
  *  - the navigation's search on a Rules and alerts page searching every case when one is chosen               -> CFU4
  *  - the case's search offered to a reader whose rights are known to lack investigate (a Reports viewer)      -> CFU10
  *  - the case carried by Rules and alerts losing the menu's order (FC13)                                       -> CFU11
- *  - a case's page (Search results, Timeline, Case settings, New case) ending Where you are without its own name -> CFU12
+ *  - a case's page (Search results, Timeline, Case settings) going on past the case in Where you are (adviser 051
+ *    item 3, the frozen v9 prototype: the crumb stops at the case, the page's own name its h1), or New case, in no
+ *    case, ending without its own name                                                                          -> CFU12
  *    (R121's withheld search on a case bar's page falling back to the case's own: `test/batch8/reports-viewer-case.test.ts` RV4)
  *  - a rule started from a case with one dataset asking which (ADR-146 Amendment 8)                             -> CFU5
  *  - a rule started from a case with several offering any but the route's (the case's own: the Conduit's
@@ -141,7 +143,7 @@ describe("the chosen case flows through (R109)", () => {
   });
 });
 
-describe("a case's page ends Where you are with its own name (the final prototype; B7's search review, S4)", () => {
+describe("Where you are on a case's pages (B7's search review, S4; since adviser 051 it stops at the case, as v9's)", () => {
   /** Where you are, as read: the crumbs, the visually hidden separators left out. */
   const crumbs = (html: string): string[] =>
     (doc(html).querySelector("p.app-context-bar__where")?.textContent ?? "")
@@ -149,12 +151,12 @@ describe("a case's page ends Where you are with its own name (the final prototyp
       .split("›")
       .map((c) => c.replace(/^\s*,\s*/, "").replace(/\s+/g, " ").trim());
 
-  it("CFU12: Search results, Timeline, Case settings and New case each end the trail, after the case where there is one", async () => {
+  it("CFU12: inside a case the trail stops at the case (Search results, Timeline, Case settings: adviser 051, v9); New case, in no case, ends with its own name", async () => {
     for (const [path, rec, want] of [
-      ["/cases/search?case=c-quay&q=harbour", "search-results", ["Analyse networks", "Quay lights", "Search results"]],
-      ["/cases/search?case=c-quay", "search-results", ["Analyse networks", "Quay lights", "Search results"]],
-      ["/cases/timeline?case=c-quay&view=time", "timeline-days", ["Analyse networks", "Quay lights", "Timeline"]],
-      ["/cases?case=c-quay&settings=1", "case-page", ["Analyse networks", "Quay lights", "Case settings"]],
+      ["/cases/search?case=c-quay&q=harbour", "search-results", ["Analyse networks", "Quay lights"]],
+      ["/cases/search?case=c-quay", "search-results", ["Analyse networks", "Quay lights"]],
+      ["/cases/timeline?case=c-quay&view=time", "timeline-days", ["Analyse networks", "Quay lights"]],
+      ["/cases?case=c-quay&settings=1", "case-page", ["Analyse networks", "Quay lights"]],
       ["/cases?new=1", "case-page", ["Analyse networks", "New case"]],
       // The case's own page, and its graph, are the case itself: nothing after its name.
       ["/cases?case=c-quay", "case-page", ["Analyse networks", "Quay lights"]],

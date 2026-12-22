@@ -16,6 +16,7 @@
  *  - a team the route does not send offered (rule 4)                                                  -> RU45
  *  - another case's draft, or one not there, drawn (rule 4)                                           -> RU46
  *  - a form drawn below an Author or without author_rules, or a refused save said in words raw (rule 4) -> RU47
+ *  - a Viewer or an Editor of the case told "Page not found", or a case the reader cannot see told a level (rule 3) -> RU47b
  *  - a save without the anti-forgery token taken                                                      -> RU48
  *  - the keyboard's order, or a need for a script                                                     -> RU49
  */
@@ -40,6 +41,8 @@ const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (...parts: string[]): string => readFileSync(join(...parts), "utf8");
 
 const ROUTE = "rule-draft-routes";
+/** The level's refusal as the page says it (0.7.6 item 8.27; written out here, not taken from the words file: rule 15). */
+const LEVEL_SAID = "You need to be this case's Author to write a rule.";
 const CASE = "case-drafting";
 const RULES = `/v1/investigations/${CASE}/rules`;
 const DRAFTS = `${RULES}/drafts`;
@@ -159,8 +162,8 @@ describe("a rule's frame and its draft on the GOV.UK rules page", () => {
     const v = await visit();
     const form = await v.get(`${NEW_PAGE}&dataset=ds-harbour`);
     const text = words(form.text);
-    expect(text).toContain("Its alerts will appear in Alerts, seen by the 2 members of Wing team and the home case's Authors.");
-    expect(text).toContain("Its alerts will appear in Alerts, seen by the 0 members of Desk team and the home case's Authors.");
+    expect(text).toContain("Its alerts will appear in Alerts, seen by the 2 members of Wing team and the Authors of the dataset's case.");
+    expect(text).toContain("Its alerts will appear in Alerts, seen by the 0 members of Desk team and the Authors of the dataset's case.");
     expect(choicesOf(form.text, "team")).toEqual(["case", "team:team-wing", "team:team-desk"]);
     expect(writesOf(v)).toEqual([]);
   });
@@ -254,9 +257,11 @@ describe("a rule's frame and its draft on the GOV.UK rules page", () => {
       for (const leak of ["author access is needed", "right_required", "author_rules"]) expect(res.text, reader).not.toContain(leak);
       expect(res.text, reader).not.toContain('name="subject"');
       if (reader === "draft-viewer") {
-        // The case's own level: the page of a path nothing serves (rule 3).
-        expect(res.status, reader).toBe(404);
-        expect(sameFor(v.csrf, res.text), reader).toBe(sameFor(v.csrf, (await v.get("/nothing-is-served-here")).text));
+        // 0.7.6 item 8.27 (sol 096, walkthrough step 8.2): a Viewer of the case, which they can open, is told the level a rule needs,
+        // never "Page not found" (the Conduit's own 403 for the level, this reader's golden).
+        expect(res.status, reader).toBe(403);
+        expect(words(res.text), reader).toContain(LEVEL_SAID);
+        expect(res.text, reader).not.toContain("Page not found");
       } else {
         // Batch 4, REQ-044: the right, refused before the case, is named (the F1 look's finding 3).
         expect(res.status, reader).toBe(403);
@@ -267,6 +272,38 @@ describe("a rule's frame and its draft on the GOV.UK rules page", () => {
       expect(words(posted.text), reader).toContain("Only an Author of this case who may write rules can save a rule.");
       for (const leak of ["author access is needed", "right_required"]) expect(posted.text, reader).not.toContain(leak);
     }
+  });
+
+  it("RU47b (0.7.6 item 8.27): the case's level, refused, is said with a way back; a case the reader cannot see is the unknown path's page, byte for byte", async () => {
+    // Walkthrough step 8.2: a Viewer (this reader's golden: the Conduit's own 403) and an Editor (the same denial, for that level) of the
+    // case try to write a rule. Each is told the level a rule needs, what to do and a way back to the case's rules: 403, as the frame
+    // draws a refusal, and never "Page not found".
+    const v = await visit("draft-viewer");
+    const viewer = await v.get(NEW_PAGE);
+    v.conduit.fault = { path: `${RULES}/datasets`, status: 403, body: { detail: "author access is needed on this case; this account has editor" } };
+    const editor = await v.get(NEW_PAGE);
+    for (const [who, res] of [["viewer", viewer], ["editor", editor]] as const) {
+      expect(res.status, who).toBe(403);
+      expect(words(res.text), who).toContain("You cannot do this");
+      expect(words(res.text), who).toContain(LEVEL_SAID);
+      expect(words(res.text), who).toContain("Ask the case's Author to give you the Author level, then try again.");
+      expect(mainOf(res.text), who).toContain(`href="/rules?case=${CASE}"`);
+      for (const leak of ["Page not found", "author access is needed", "this account has", 'name="subject"']) expect(res.text, `${who} ${leak}`).not.toContain(leak);
+    }
+    // Rule 3: a case the reader holds no level on, and one not there, are both the Conduit's 404, and the page's answer is the unknown
+    // path's, byte for byte: nothing says a level, nothing tells the two apart.
+    const unknown = sameFor(v.csrf, (await v.get("/nothing-is-served-here")).text);
+    const hidden: string[] = [];
+    for (const path of [NEW_PAGE, "/rules?case=case-no-such&new=1"]) {
+      v.conduit.fault = { path: /\/rules\/datasets$/, status: 404, body: { error: "investigation_not_found" } };
+      const res = await v.get(path);
+      expect(res.status, path).toBe(404);
+      expect(sameFor(v.csrf, res.text), path).toBe(unknown);
+      for (const leak of ["You need to be", "Author level", "investigation_not_found"]) expect(res.text, `${path} ${leak}`).not.toContain(leak);
+      hidden.push(sameFor(v.csrf, res.text));
+    }
+    expect(new Set(hidden).size).toBe(1);
+    v.conduit.fault = undefined;
   });
 
   it("RU48: a save without the anti-forgery token is refused, and nothing is sent", async () => {

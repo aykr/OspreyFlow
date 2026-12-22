@@ -8,6 +8,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { DATASET, PIPELINE_ID, editor, startEditorService } from "../../support/pipelineEditorConduit.js";
+import { ALL_RIGHTS } from "../../support/studioWorld.js";
 import { buildPackedAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 
@@ -44,7 +45,9 @@ test("EB1 (1440): one editor block, its toolbar row first: Back to the dataset m
     const back = bar.getByRole("link", { name: "Back to the dataset map", exact: true });
     const name = bar.locator(".pipeline-editor-block__name");
     const tag = bar.locator(".pipeline-editor-block__status");
-    await expect(name).toHaveText("Pipeline: Supplier orders");
+    // A draft's name is its rename form (8.21): the label, the name as the field's value, and Rename.
+    await expect(name).toContainText("Pipeline:");
+    await expect(name.getByRole("textbox")).toHaveValue("Supplier orders");
     await expect(tag).toHaveText("draft");
     const [b, n, t] = await Promise.all([back.boundingBox(), name.boundingBox(), tag.boundingBox()]);
     if (b === null || n === null || t === null) throw new Error("the toolbar's items are not drawn");
@@ -122,6 +125,32 @@ test("EB4 (1440): under the canvas, Finish and return to the dataset map with it
     // Each once on the page: the form section below the block does not draw them again.
     await expect(page.getByRole("button", { name: "Finish and return to the dataset map", exact: true })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Save the pipeline", exact: true })).toHaveCount(1);
+  } finally {
+    await s.stop();
+  }
+});
+
+// UX06 (hand-off 018 item 3), rule 13: v9's "Change the pipeline by form" is one native disclosure, closed while the canvas runs, opened by the
+// keyboard (its summary focused, then Enter), and then holds the form work whole; Edit as SQL is a button in the bar, reached by Tab.
+test("UX06 (1440): the forms disclosure opens by keyboard and holds the grid and Test and deploy; Edit as SQL is in the bar for a holder", async ({ page }) => {
+  const s = await startEditorService(assets, editor({ rights: [...ALL_RIGHTS, "verify_pipelines", "write_sql_transforms"] }));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${s.base}/session/sign-in`);
+    await page.goto(`${s.base}${EDITOR}`);
+    await expect(page.locator(".pipeline-palette")).toBeVisible();
+    const fold = page.locator("details#pipeline-forms");
+    await expect(fold).toHaveCount(1);
+    await expect(fold).not.toHaveAttribute("open", "");
+    await fold.locator(":scope > summary").focus(); // the fold's own summary: each box's entry has one too (062)
+    await page.keyboard.press("Enter");
+    await expect(fold).toHaveAttribute("open", "");
+    await expect(fold.getByRole("heading", { name: "Test and deploy" })).toBeVisible();
+    await expect(fold.locator("ol.pipeline-steps")).toBeVisible();
+    const sql = page.locator(BAR).getByRole("button", { name: "Edit as SQL", exact: true });
+    await sql.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("textarea[name='s_select']")).toBeVisible();
   } finally {
     await s.stop();
   }

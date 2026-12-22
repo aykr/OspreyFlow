@@ -2316,7 +2316,8 @@
       "is_document": false,
       "marking": "OFFICIAL",
       "on_graph": "no",
-      "held": false
+      "held": false,
+      "how_sure": null
      },
      {
       "node_ids": [
@@ -2334,9 +2335,11 @@
       "is_document": false,
       "marking": "OFFICIAL",
       "on_graph": "no",
-      "held": false
+      "held": false,
+      "how_sure": null
      }
-    ]
+    ],
+    "strictness": "none"
    },
    "viewer|desk": {
     "nodes": [
@@ -2483,7 +2486,8 @@
       "is_document": false,
       "marking": "OFFICIAL",
       "on_graph": "no",
-      "held": false
+      "held": false,
+      "how_sure": null
      },
      {
       "node_ids": [
@@ -2501,9 +2505,11 @@
       "is_document": false,
       "marking": "OFFICIAL",
       "on_graph": "no",
-      "held": false
+      "held": false,
+      "how_sure": null
      }
-    ]
+    ],
+    "strictness": "none"
    },
    "cleared|desk": {
     "nodes": [
@@ -2650,7 +2656,8 @@
       "is_document": false,
       "marking": "OFFICIAL",
       "on_graph": "no",
-      "held": false
+      "held": false,
+      "how_sure": null
      },
      {
       "node_ids": [
@@ -2668,9 +2675,11 @@
       "is_document": false,
       "marking": "OFFICIAL",
       "on_graph": "no",
-      "held": false
+      "held": false,
+      "how_sure": null
      }
-    ]
+    ],
+    "strictness": "none"
    },
    "analyst|Bonded": {
     "nodes": [],
@@ -2688,7 +2697,8 @@
     "page": 1,
     "page_size": 20,
     "more": false,
-    "results": []
+    "results": [],
+    "strictness": "none"
    },
    "cleared|Bonded": {
     "nodes": [
@@ -2782,9 +2792,11 @@
       "is_document": false,
       "marking": "SECRET",
       "on_graph": "no",
-      "held": false
+      "held": false,
+      "how_sure": null
      }
-    ]
+    ],
+    "strictness": "none"
    },
    "analyst|Northgate depot desk": {
     "nodes": [
@@ -2879,9 +2891,11 @@
       "is_document": false,
       "marking": "OFFICIAL",
       "on_graph": "no",
-      "held": false
+      "held": false,
+      "how_sure": null
      }
-    ]
+    ],
+    "strictness": "none"
    },
    "analyst|Harbour supplies desk": {
     "nodes": [
@@ -2975,9 +2989,11 @@
       "is_document": false,
       "marking": "OFFICIAL",
       "on_graph": "no",
-      "held": false
+      "held": false,
+      "how_sure": null
      }
-    ]
+    ],
+    "strictness": "none"
    }
   },
   "add": {
@@ -3884,7 +3900,92 @@
     "estimated_count": 5,
     "is_floor": false,
     "engine": "local",
-    "model": "local-model"
+    "model": "local-model",
+    "trace": {
+     "asked": {
+      "rights": [
+       "ask_model",
+       "investigate"
+      ],
+      "case_level": "viewer"
+     },
+     "selected": 0,
+     "checks": [
+      {
+       "check": "pattern_terms",
+       "result": "passed",
+       "used": null,
+       "limit": null,
+       "found": 3
+      },
+      {
+       "check": "personal_limit",
+       "result": "passed",
+       "used": 1,
+       "limit": 2147483648,
+       "found": null
+      }
+     ],
+     "terms": [
+      {
+       "kind": "type",
+       "term": "Endpoint",
+       "words": []
+      },
+      {
+       "kind": "link",
+       "term": "COMMUNICATED_WITH",
+       "words": []
+      },
+      {
+       "kind": "condition",
+       "term": "Endpoint.name",
+       "words": []
+      }
+     ],
+     "routed": {
+      "asked_for": null,
+      "engine": "local",
+      "engine_label": "This deployment's own model",
+      "model": "local-model",
+      "unusable": []
+     },
+     "model_called": {
+      "engine": "local",
+      "model": "local-model",
+      "seconds": 0.0
+     },
+     "after": {
+      "estimated_count": 5,
+      "is_floor": false
+     },
+     "marks": [
+      {
+       "step": "asked",
+       "result": "passed"
+      },
+      {
+       "step": "read_from",
+       "result": "passed"
+      },
+      {
+       "step": "checks",
+       "result": "passed"
+      },
+      {
+       "step": "routed",
+       "result": "passed"
+      },
+      {
+       "step": "model_called",
+       "result": "passed"
+      },
+      {
+       "step": "after",
+       "result": "waiting"
+      }
+     ]
+    }
    },
    "cleared|lines": {
     "pattern": {
@@ -3930,7 +4031,92 @@
     "estimated_count": 6,
     "is_floor": false,
     "engine": "local",
-    "model": "local-model"
+    "model": "local-model",
+    "trace": {
+     "asked": {
+      "rights": [
+       "ask_model",
+       "investigate"
+      ],
+      "case_level": "viewer"
+     },
+     "selected": 0,
+     "checks": [
+      {
+       "check": "pattern_terms",
+       "result": "passed",
+       "used": null,
+       "limit": null,
+       "found": 3
+      },
+      {
+       "check": "personal_limit",
+       "result": "passed",
+       "used": 1,
+       "limit": 2147483648,
+       "found": null
+      }
+     ],
+     "terms": [
+      {
+       "kind": "type",
+       "term": "Endpoint",
+       "words": []
+      },
+      {
+       "kind": "link",
+       "term": "COMMUNICATED_WITH",
+       "words": []
+      },
+      {
+       "kind": "condition",
+       "term": "Endpoint.name",
+       "words": []
+      }
+     ],
+     "routed": {
+      "asked_for": null,
+      "engine": "local",
+      "engine_label": "This deployment's own model",
+      "model": "local-model",
+      "unusable": []
+     },
+     "model_called": {
+      "engine": "local",
+      "model": "local-model",
+      "seconds": 0.0
+     },
+     "after": {
+      "estimated_count": 6,
+      "is_floor": false
+     },
+     "marks": [
+      {
+       "step": "asked",
+       "result": "passed"
+      },
+      {
+       "step": "read_from",
+       "result": "passed"
+      },
+      {
+       "step": "checks",
+       "result": "passed"
+      },
+      {
+       "step": "routed",
+       "result": "passed"
+      },
+      {
+       "step": "model_called",
+       "result": "passed"
+      },
+      {
+       "step": "after",
+       "result": "waiting"
+      }
+     ]
+    }
    },
    "viewer|lines": {
     "pattern": {
@@ -3976,7 +4162,92 @@
     "estimated_count": 5,
     "is_floor": false,
     "engine": "local",
-    "model": "local-model"
+    "model": "local-model",
+    "trace": {
+     "asked": {
+      "rights": [
+       "ask_model",
+       "investigate"
+      ],
+      "case_level": "viewer"
+     },
+     "selected": 0,
+     "checks": [
+      {
+       "check": "pattern_terms",
+       "result": "passed",
+       "used": null,
+       "limit": null,
+       "found": 3
+      },
+      {
+       "check": "personal_limit",
+       "result": "passed",
+       "used": 1,
+       "limit": 2147483648,
+       "found": null
+      }
+     ],
+     "terms": [
+      {
+       "kind": "type",
+       "term": "Endpoint",
+       "words": []
+      },
+      {
+       "kind": "link",
+       "term": "COMMUNICATED_WITH",
+       "words": []
+      },
+      {
+       "kind": "condition",
+       "term": "Endpoint.name",
+       "words": []
+      }
+     ],
+     "routed": {
+      "asked_for": null,
+      "engine": "local",
+      "engine_label": "This deployment's own model",
+      "model": "local-model",
+      "unusable": []
+     },
+     "model_called": {
+      "engine": "local",
+      "model": "local-model",
+      "seconds": 0.0
+     },
+     "after": {
+      "estimated_count": 5,
+      "is_floor": false
+     },
+     "marks": [
+      {
+       "step": "asked",
+       "result": "passed"
+      },
+      {
+       "step": "read_from",
+       "result": "passed"
+      },
+      {
+       "step": "checks",
+       "result": "passed"
+      },
+      {
+       "step": "routed",
+       "result": "passed"
+      },
+      {
+       "step": "model_called",
+       "result": "passed"
+      },
+      {
+       "step": "after",
+       "result": "waiting"
+      }
+     ]
+    }
    },
    "analyst|orders": {
     "pattern": {
@@ -3995,7 +4266,82 @@
     "estimated_count": 10000,
     "is_floor": true,
     "engine": "local",
-    "model": "local-model"
+    "model": "local-model",
+    "trace": {
+     "asked": {
+      "rights": [
+       "ask_model",
+       "investigate"
+      ],
+      "case_level": "viewer"
+     },
+     "selected": 0,
+     "checks": [
+      {
+       "check": "pattern_terms",
+       "result": "passed",
+       "used": null,
+       "limit": null,
+       "found": 1
+      },
+      {
+       "check": "personal_limit",
+       "result": "passed",
+       "used": 1,
+       "limit": 2147483648,
+       "found": null
+      }
+     ],
+     "terms": [
+      {
+       "kind": "type",
+       "term": "Order",
+       "words": []
+      }
+     ],
+     "routed": {
+      "asked_for": null,
+      "engine": "local",
+      "engine_label": "This deployment's own model",
+      "model": "local-model",
+      "unusable": []
+     },
+     "model_called": {
+      "engine": "local",
+      "model": "local-model",
+      "seconds": 0.0
+     },
+     "after": {
+      "estimated_count": 10000,
+      "is_floor": true
+     },
+     "marks": [
+      {
+       "step": "asked",
+       "result": "passed"
+      },
+      {
+       "step": "read_from",
+       "result": "passed"
+      },
+      {
+       "step": "checks",
+       "result": "passed"
+      },
+      {
+       "step": "routed",
+       "result": "passed"
+      },
+      {
+       "step": "model_called",
+       "result": "passed"
+      },
+      {
+       "step": "after",
+       "result": "waiting"
+      }
+     ]
+    }
    },
    "analyst|long": {
     "pattern": {
@@ -4016,7 +4362,87 @@
     "estimated_count": 1200,
     "is_floor": false,
     "engine": "local",
-    "model": "local-model"
+    "model": "local-model",
+    "trace": {
+     "asked": {
+      "rights": [
+       "ask_model",
+       "investigate"
+      ],
+      "case_level": "viewer"
+     },
+     "selected": 0,
+     "checks": [
+      {
+       "check": "pattern_terms",
+       "result": "passed",
+       "used": null,
+       "limit": null,
+       "found": 2
+      },
+      {
+       "check": "personal_limit",
+       "result": "passed",
+       "used": 1,
+       "limit": 2147483648,
+       "found": null
+      }
+     ],
+     "terms": [
+      {
+       "kind": "type",
+       "term": "Order",
+       "words": []
+      },
+      {
+       "kind": "condition",
+       "term": "Order.status",
+       "words": []
+      }
+     ],
+     "routed": {
+      "asked_for": null,
+      "engine": "local",
+      "engine_label": "This deployment's own model",
+      "model": "local-model",
+      "unusable": []
+     },
+     "model_called": {
+      "engine": "local",
+      "model": "local-model",
+      "seconds": 0.0
+     },
+     "after": {
+      "estimated_count": 1200,
+      "is_floor": false
+     },
+     "marks": [
+      {
+       "step": "asked",
+       "result": "passed"
+      },
+      {
+       "step": "read_from",
+       "result": "passed"
+      },
+      {
+       "step": "checks",
+       "result": "passed"
+      },
+      {
+       "step": "routed",
+       "result": "passed"
+      },
+      {
+       "step": "model_called",
+       "result": "passed"
+      },
+      {
+       "step": "after",
+       "result": "waiting"
+      }
+     ]
+    }
    }
   }
  },
@@ -4442,16 +4868,7 @@
      }
     }
    },
-   "engineer": {
-    "status": 403,
-    "body": {
-     "detail": {
-      "error": "right_required",
-      "right": "ask_model"
-     }
-    }
-   },
-   "engineer_blank": {
+   "no_right_blank": {
     "status": 403,
     "body": {
      "detail": {

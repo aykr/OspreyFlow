@@ -60,7 +60,8 @@ MAX_CONCLUSION_CHARS = 10000
 DossierStatus = Literal["working", "supported", "not_supported"]
 ClosedStatus = Literal["supported", "not_supported"]
 Side = Literal["for", "against"]
-EntryKind = Literal["item", "dossier", "result"]
+#: `answer`: one of its person's own Ask answers (D-206, hand-off 044), kept as they sent it.
+EntryKind = Literal["item", "dossier", "result", "answer"]
 
 _BOOTSTRAP_SQL = """
 CREATE TABLE IF NOT EXISTS dossiers (
@@ -152,6 +153,17 @@ class ItemNotFoundError(DossierError, LookupError):
         super().__init__("That item cannot be found.")
 
 
+class AnswerNotFoundError(DossierError, LookupError):
+    """D-206: no Ask answer of the person's by that id in this case, or one resting on anything they
+    may no longer see. Another person's is refused in the same words (N1, rule 7)."""
+
+    status_code = 404
+    error = "answer_not_found"
+
+    def __init__(self) -> None:
+        super().__init__("That answer cannot be found.")
+
+
 class QuestionNotInCaseError(DossierError, LookupError):
     status_code = 404
     error = "question_not_found"
@@ -235,9 +247,15 @@ class UnknownConfidenceError(DossierError):
 
 class StoredEntry(BaseModel):
     """One thing a dossier cites, for or against its hypothesis. `ref` is an item's node id, a
-    dossier's id (pinned to `version`) or a saved result's id (FS3). `handlings` is what an item or
-    a result rests on, as its adder read it: the store's query decides who reads by them. Never on
-    the wire as stored."""
+    dossier's id (pinned to `version`), a saved result's id (FS3) or an Ask answer's id (D-206).
+    `handlings` is what an item, a result or an answer rests on, as its adder read it: the store's
+    query decides who reads by them. Never on the wire as stored.
+
+    An answer (D-206) is kept as its person sent it, since nobody else may open their conversation
+    (N1): its question (`title`), its words (`words`), its version (`version`) and the names of what
+    it cites (`sources`); and every item and link it rests on (`node_ids`, `link_ids`: what it read
+    and what it cites, with the earlier turns carried with it), which each reader's read reads again
+    through the graph as them (rule 3), as an item's is."""
 
     id: str
     kind: EntryKind
@@ -246,6 +264,11 @@ class StoredEntry(BaseModel):
     version: int | None = None
     comment: str = ""
     handlings: list[Handling] = Field(default_factory=list)
+    node_ids: list[str] = Field(default_factory=list)
+    link_ids: list[str] = Field(default_factory=list)
+    title: str = ""
+    words: str = ""
+    sources: list[str] = Field(default_factory=list)
 
 
 class Gap(BaseModel):
@@ -538,15 +561,36 @@ class DossierStorage(Protocol):
         self, case_id: str, dossier_id: str, version: int, by: str, at: datetime
     ) -> StoredVersion: ...
 
-    async def latest(self, case_id: str, dossier_id: str) -> StoredVersion | None: ...
+    async def latest(
+        self, case_id: str, dossier_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> StoredVersion | None:
+        """The newest version, only when every item of every version rests on handlings `reader`
+        may view (0.2 (c2), rule 3: decided in the store's own read)."""
+        ...
 
     async def version(
-        self, case_id: str, dossier_id: str, version: int
-    ) -> StoredVersion | None: ...
+        self,
+        case_id: str,
+        dossier_id: str,
+        version: int,
+        reader: Principal,
+        scheme: HandlingScheme,
+    ) -> StoredVersion | None:
+        """The version, only when it and every version before it rest on handlings `reader` may
+        view: within their run (R131)."""
+        ...
 
-    async def history(self, case_id: str, dossier_id: str) -> list[StoredVersion]: ...
+    async def history(
+        self, case_id: str, dossier_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[StoredVersion]:
+        """The versions within `reader`'s run, oldest first."""
+        ...
 
-    async def list_latest(self, case_id: str) -> list[StoredVersion]: ...
+    async def list_latest(
+        self, case_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[StoredVersion]:
+        """The newest version of each dossier of the case `reader` may read whole."""
+        ...
 
     async def publish(
         self, case_id: str, dossier_id: str, version: int, by: str, at: datetime
@@ -561,8 +605,11 @@ class DossierStorage(Protocol):
         """Once, with who, when and why (`NotPublishedError`)."""
         ...
 
-    async def publications(self, case_id: str) -> list[Publication]:
-        """Every publication of the case, withdrawn ones included, newest first."""
+    async def publications(
+        self, case_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[Publication]:
+        """Every publication of the case whose version is within `reader`'s run, withdrawn ones
+        included, newest first."""
         ...
 
     async def readable_ids(
@@ -672,18 +719,49 @@ class InMemoryDossiers:
 
         return await self._append(case_id, dossier_id, by, at, make)
 
-    async def latest(self, case_id: str, dossier_id: str) -> StoredVersion | None:
-        held = self._held(case_id, dossier_id)
-        return held[-1] if held else None
+    @staticmethod
+    def _run(held: list[StoredVersion], reader: Principal, scheme: HandlingScheme) -> int:
+        """How many leading versions rest only on handlings `reader` may view (R131)."""
+        run = 0
+        for v in held:
+            if not all(entry_viewable(e, reader, scheme) for e in v.content.entries):
+                break
+            run = v.version
+        return run
 
-    async def version(self, case_id: str, dossier_id: str, version: int) -> StoredVersion | None:
+    async def latest(
+        self, case_id: str, dossier_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> StoredVersion | None:
+        held = self._held(case_id, dossier_id)
+        return held[-1] if held and self._run(held, reader, scheme) == held[-1].version else None
+
+    async def version(
+        self,
+        case_id: str,
+        dossier_id: str,
+        version: int,
+        reader: Principal,
+        scheme: HandlingScheme,
+    ) -> StoredVersion | None:
+        if version > self._run(self._held(case_id, dossier_id), reader, scheme):
+            return None
         return await (await self._lookup_in(case_id))(dossier_id, version)
 
-    async def history(self, case_id: str, dossier_id: str) -> list[StoredVersion]:
-        return list(self._held(case_id, dossier_id))
+    async def history(
+        self, case_id: str, dossier_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[StoredVersion]:
+        held = self._held(case_id, dossier_id)
+        run = self._run(held, reader, scheme)
+        return [v for v in held if v.version <= run]
 
-    async def list_latest(self, case_id: str) -> list[StoredVersion]:
-        found = [v[-1] for v in self.versions.values() if v[0].investigation_id == case_id]
+    async def list_latest(
+        self, case_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[StoredVersion]:
+        found = [
+            v[-1]
+            for v in self.versions.values()
+            if v[0].investigation_id == case_id and self._run(v, reader, scheme) == v[-1].version
+        ]
         return sorted(found, key=lambda v: (v.started_at, v.dossier_id))
 
     async def publish(
@@ -714,8 +792,15 @@ class InMemoryDossiers:
             self.published[(dossier_id, version)] = gone
             return gone
 
-    async def publications(self, case_id: str) -> list[Publication]:
-        mine = [p for p in self.published.values() if p.investigation_id == case_id]
+    async def publications(
+        self, case_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[Publication]:
+        mine = [
+            p
+            for p in self.published.values()
+            if p.investigation_id == case_id
+            and p.version <= self._run(self._held(case_id, p.dossier_id), reader, scheme)
+        ]
         return sorted(mine, key=lambda p: (p.published_at, p.dossier_id, p.version), reverse=True)
 
     async def readable_ids(
@@ -816,6 +901,22 @@ def _publication(row: asyncpg.Record, case_id: str) -> Publication:
         withdrawn_at=row["withdrawn_at"],
         withdrawal_reason=row["withdrawal_reason"],
     )
+
+
+def _within_run(
+    dossier: str, version: str | None, reader: Principal, scheme: HandlingScheme, position: int
+) -> tuple[str, list[object]]:
+    """SQL true when no version of `dossier` (an alias of `dossiers`) up to `version` (a column, or
+    every version when None) cites an item resting on a handling `reader` may not view: R131's run,
+    or with None the whole dossier (`readable_ids`). Its parameters start at `$position`."""
+    viewable, params = viewable_handlings_sql("e->'handlings'", reader, scheme, position)
+    upto = f" AND b.version <= {version}" if version is not None else ""
+    sql = (
+        "NOT EXISTS (SELECT 1 FROM dossier_versions b, "
+        "jsonb_array_elements(b.content->'entries') AS e "
+        f"WHERE b.dossier_id = {dossier}.id{upto} AND NOT {viewable})"
+    )
+    return sql, params
 
 
 class DossierStore:
@@ -961,30 +1062,72 @@ class DossierStore:
 
         return await self._append(case_id, dossier_id, by, at, make)
 
-    async def latest(self, case_id: str, dossier_id: str) -> StoredVersion | None:
-        async with self._pool.acquire() as conn:
-            return await self._lookup_on(conn, case_id)(dossier_id, None)
+    # --- what a reader gets (0.7.6 item 0.2 (c2), rule 3) -------------------------------------
+    #
+    # Every read below decides in its own query, as the reader, which versions leave the database:
+    # a dossier's version only when it and every version before it rest on handlings the reader
+    # may view (R131's run), and its newest only when the whole dossier does (`readable_ids`). The
+    # service still checks each cited item again through the graph, as the reader, now.
 
-    async def version(self, case_id: str, dossier_id: str, version: int) -> StoredVersion | None:
+    async def latest(
+        self, case_id: str, dossier_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> StoredVersion | None:
+        whole, params = _within_run("d", None, reader, scheme, 3)
         async with self._pool.acquire() as conn:
-            return await self._lookup_on(conn, case_id)(dossier_id, version)
-
-    async def history(self, case_id: str, dossier_id: str) -> list[StoredVersion]:
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                f"{_SELECT} WHERE d.id = $1 AND d.investigation_id = $2 ORDER BY v.version",
+            row = await conn.fetchrow(
+                f"{_SELECT} WHERE d.id = $1 AND d.investigation_id = $2 AND {whole} "
+                "ORDER BY v.version DESC LIMIT 1",
                 dossier_id,
                 case_id,
+                *params,
+            )
+        return _row(row) if row else None
+
+    async def version(
+        self,
+        case_id: str,
+        dossier_id: str,
+        version: int,
+        reader: Principal,
+        scheme: HandlingScheme,
+    ) -> StoredVersion | None:
+        run, params = _within_run("d", "v.version", reader, scheme, 4)
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                f"{_SELECT} WHERE d.id = $1 AND d.investigation_id = $2 AND v.version = $3 "
+                f"AND {run}",
+                dossier_id,
+                case_id,
+                version,
+                *params,
+            )
+        return _row(row) if row else None
+
+    async def history(
+        self, case_id: str, dossier_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[StoredVersion]:
+        run, params = _within_run("d", "v.version", reader, scheme, 3)
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"{_SELECT} WHERE d.id = $1 AND d.investigation_id = $2 AND {run} "
+                "ORDER BY v.version",
+                dossier_id,
+                case_id,
+                *params,
             )
         return [_row(r) for r in rows]
 
-    async def list_latest(self, case_id: str) -> list[StoredVersion]:
+    async def list_latest(
+        self, case_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[StoredVersion]:
+        whole, params = _within_run("d", None, reader, scheme, 2)
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"{_SELECT} WHERE d.investigation_id = $1 AND v.version = "
                 "(SELECT MAX(version) FROM dossier_versions m WHERE m.dossier_id = d.id) "
-                "ORDER BY d.started_at, d.id",
+                f"AND {whole} ORDER BY d.started_at, d.id",
                 case_id,
+                *params,
             )
         return [_row(r) for r in rows]
 
@@ -1031,13 +1174,17 @@ class DossierStore:
             raise NotPublishedError
         return _publication(row, case_id)
 
-    async def publications(self, case_id: str) -> list[Publication]:
+    async def publications(
+        self, case_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[Publication]:
+        run, params = _within_run("d", "p.version", reader, scheme, 2)
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT p.* FROM dossier_publications p JOIN dossiers d ON d.id = p.dossier_id "
-                "WHERE d.investigation_id = $1 "
+                f"WHERE d.investigation_id = $1 AND {run} "
                 "ORDER BY p.published_at DESC, p.dossier_id DESC, p.version DESC",
                 case_id,
+                *params,
             )
         return [_publication(r, case_id) for r in rows]
 
@@ -1078,6 +1225,7 @@ __all__ = [
     "MAX_CONCLUSION_CHARS",
     "MAX_TEXT_CHARS",
     "AlreadyCitedError",
+    "AnswerNotFoundError",
     "AlreadyPublishedError",
     "NotClosedError",
     "NotPublishedError",

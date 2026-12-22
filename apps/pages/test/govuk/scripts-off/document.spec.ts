@@ -43,7 +43,7 @@ test.describe("the reader page with scripts switched off", () => {
       await expect(page.locator("[data-case-caption]")).toHaveText("Harbour watch");
       await page.goBack();
       await focusThenEnter(page, page.getByRole("link", { name: "Back to Home" }));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
     });
   });
 
@@ -65,10 +65,13 @@ test.describe("the reader page with scripts switched off", () => {
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/document\\?case=${CASE_ID}&add=1$`));
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add a file to the case");
       expect(await namedTabOrder(page)).toEqual(ADD_TAB_ORDER);
-      // The marking by Space, the legal basis by typing, the file chosen (a browser's own chooser, given its file), then Enter on Add the file.
+      // The marking, the legal basis by typing, the file chosen (a browser's own chooser, given its file), then Enter on Add the file.
+      // The marking drop-down (UX18 M5) shows "Choose a marking" chosen (no marking chosen for the person; proposed, seat 5); with
+      // scripts off it is still a plain select the person chooses from.
       await page.locator("#marking").focus();
-      await page.keyboard.press("Space");
-      await expect(page.locator("#marking")).toBeChecked();
+      await expect(page.locator("#marking")).toHaveValue("");
+      await page.locator("#marking").selectOption("OFFICIAL");
+      await expect(page.locator("#marking")).toHaveValue("OFFICIAL");
       await page.locator("#legal-basis").focus();
       await page.keyboard.type("Synthetic: a made-up power, for this test alone");
       await page.locator("#file-to-add").setInputFiles({ name: "gate-photo.png", mimeType: "image/png", buffer: PNG });

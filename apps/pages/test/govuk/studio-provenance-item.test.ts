@@ -42,6 +42,9 @@ async function make(histories: Record<string, Record<string, unknown>> = { [DATA
   open.push(w);
   return w;
 }
+/** The switch as the module sets it, read before any test's own setting (0.7.6 item 5.15: on). */
+const AS_SHIPPED = { ...ITEM_HISTORY };
+
 beforeEach(() => {
   ITEM_HISTORY.on = false;
   ITEM_HISTORY.find = undefined;
@@ -74,6 +77,22 @@ describe("FC15 part 1: One item, from FC4's route", () => {
     expect(placeOf(html)).not.toContain("Name or number");
     expect(placeOf(html)).not.toMatch(/disabled/);
     expect(itemCalls(w)).toEqual([]);
+  });
+
+  it("PR12 (0.7.6 item 5.15): the switch ships on, with no lookup: an item asked for by its id reads the route; with none asked, no One item is drawn", async () => {
+    expect(AS_SHIPPED).toEqual({ on: true, find: undefined });
+    Object.assign(ITEM_HISTORY, AS_SHIPPED);
+    const w = await make();
+    const bare = (await w.get(PAGE)).text;
+    expect(placeOf(bare)).not.toContain("One item");
+    expect(itemCalls(w)).toEqual([]);
+    const html = (await w.get(`${PAGE}&item=n-vance`)).text;
+    expect(oneOf(html)).toContain("Vance");
+    expect(itemCalls(w)).toEqual([`/v1/datasets/${DATASET}/items/n-vance/provenance`]);
+    // The route's right: a reader without Edit pipelines is refused in words, never shown a history.
+    const without = await world(person({ rights: ALL_RIGHTS.filter((r) => r !== "edit_pipelines"), itemHistories: { [DATASET]: { "n-vance": VANCE } } }), [], { tree: "govuk", pages: ALL_PAGES });
+    open.push(without);
+    expect(oneOf((await without.get(`${PAGE}&item=n-vance`)).text)).not.toContain("Vance");
   });
 
   it("PR9: an item's history in revision order: what happened, through which load or case, by whom; a correction's fields by name, a load's none; withheld said without how much", async () => {

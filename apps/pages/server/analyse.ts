@@ -18,6 +18,20 @@
  * not be read is told so (S1). The graph's items past the working-set cap (the members route's typed 409) are said in the cap's own
  * words, and items that could not be read are said so: neither is an empty graph (M3; rules 2 and 3). A refusal of the paths route is
  * said for what it is (S2).
+ *
+ * 028 (seat 5; v9's `graph.html`, its Analyse panel; D-225). The side column says "Analyse panel" over it. All three tabs' bodies are
+ * drawn, the one asked for shown and the others `hidden`, so with scripts the module (`modules/graph/liveAnalyse.ts`) switches them in
+ * place as a tab list, and without them the tabs stay links. How are these connected? says v9's hint (Shift-click 2 to 25 items) and keeps
+ * Find connections and Find paths as pages of their own; Query holds the builder's first steps, Ask in words and a part to find, each a
+ * plain post to the query builder's page (`/cases/patterns`), which stays their no-script route and deep link; Metrics hands the module
+ * the most connected to light. Nothing new is read: what the page already read (the rights, the members) draws it.
+ *
+ * **Rights (D-225: by right, never role; hidden, not disabled).** Each tab is offered by the right its own page and route take
+ * (`TAB_RIGHTS`): How are these connected? the paths route's (`investigate`), Query the query builder's (`investigates`), Metrics the
+ * members route's (`CASE_GRAPH_READS`). A tab whose right the reader does not hold is not drawn, and with none the panel is not drawn
+ * (`hidden`): never a disabled control. Ask in words is offered only with `ask_model` as well, the ask route's two rights. Rights that
+ * could not be read are said so, with no tab. The routes refuse all the same (rule 4); the graph page answers a reader without
+ * `investigate` with the case's 404 page before the panel is reached (R151), so this is the panel's own guard, not the only one.
  */
 import { createHmac } from "node:crypto";
 
@@ -26,6 +40,7 @@ import type { Call, Reply } from "./conduit.js";
 import { ANALYSE_WORDS } from "./views/analyseWords.js";
 import { CONNECT_MOST } from "./searchConnect.js";
 import { capOf } from "./views/batchWords.js";
+import { ASK_WORDS as PATTERN_ASK_WORDS, PATTERNS_WORDS, patternOf } from "./views/patternsWords.js";
 
 /** FC1 part 3 (the review's M1): the check of the route the panel showed, so Add them to the case adds that route or nothing: HMAC-SHA256,
  * under the page's derived key (`app.locals["routeCheckKey"]`), of the reader (the session's subject), the case and the route's node and
@@ -49,6 +64,13 @@ export const OFFERED_ANALYSE_ACTIONS = [
 export type AnalyseTab = "connected" | "query" | "metrics";
 const TABS: readonly AnalyseTab[] = ["connected", "query", "metrics"];
 
+/** 028 (D-225): the right each tab is offered by, the one its own page and route take: How are these connected? the paths route's
+ * (`require_right(Right.INVESTIGATE)`), Query the query builder's (`investigates`, and every pattern route's), Metrics the members
+ * route's (`CASE_GRAPH_READS`). A tab whose right is not held is not drawn. */
+export const TAB_RIGHTS: Readonly<Record<AnalyseTab, string>> = { connected: "investigate", query: "investigate", metrics: "investigate" };
+/** Ask in words takes the ask route's two rights: `ask_model` as well as the tab's own. */
+export const ASK_IN_WORDS_RIGHTS: readonly string[] = ["ask_model", "investigate"];
+
 /** The tab asked for: `null` for none (the first, How are these connected?), `undefined` for a value the panel has none of (a 404). */
 export function analyseTabOf(query: Record<string, unknown>): AnalyseTab | null | undefined {
   const asked = query["analyse"];
@@ -70,7 +92,10 @@ export interface AnalyseView {
   tab: AnalyseTab;
   /** The address asked for the panel (`&analyse=`): it opens unfolded (`data-open-asked`). */
   asked: boolean;
-  tabs: { text: string; href: string | null; current: boolean }[];
+  /** 028: the tabs the reader's rights allow (`TAB_RIGHTS`), in v9's order; none when the rights were not read. */
+  tabs: { tab: AnalyseTab; text: string; href: string | null; current: boolean }[];
+  /** 028 (D-225): no tab's right is held, so the panel is not drawn at all. */
+  hidden?: true;
   needsRight?: string;
   /** The panel cannot analyse: the rights or the graph's items unread, or the items past the cap; said in place of the tab. */
   blocked?: string;
@@ -87,6 +112,19 @@ export interface AnalyseView {
   addPath?: { source: string; target: string; steps: number; route: string };
   /** FC1: what Add them to the case did, said once on the way back. */
   added?: string;
+  /** 065 item 2 (p19, p21): what Save result or Cite in a dossier did, said once on the way back. */
+  saved?: string;
+  /** 065 item 2 (v9): under a found route, to a holder of `SAVE_RIGHTS`: the search Save result posts and Cite in a dossier's step. */
+  save?: { source: string; target: string; steps: number; citeHref: string };
+  /** 065 item 2: Cite in a dossier's step (`&cite=1`): the case's dossiers to choose from, or why there are none to choose. */
+  cite?: { dossiers: { id: string; title: string }[]; said?: string };
+  /** 065 item 2 (v9): Clear, back to the empty question, under any answer. */
+  clearHref?: string;
+  /** 065 item 2 (p20; v9's Query tab): the pattern the query builder ran, as v9's sentence (each part's type, each link's type, in
+   * order), its words as one line for a saved result's title, and the pattern itself for Run the query and Save result. */
+  queryRun?: { parts: { text: string; link: boolean }[]; title: string; pattern: string; action: string };
+  /** 065 item 2 (p20): under the matches, to a holder of `SAVE_RIGHTS`: the pattern Save result posts and Cite in a dossier's step. */
+  querySave?: { pattern: string; citeHref: string };
   problem?: string;
   /** FC3 (C-2108): over the tool's own answer to a question Ask AI's Try link put (`&via=ai`); never over a check or a refusal. */
   via?: { lead: string; rest: string };
@@ -94,7 +132,21 @@ export interface AnalyseView {
   /** Metrics: items on the graph, but no link between any two of them (S4). */
   noLinks?: boolean;
   queryHref: string;
+  /** 028: Find connections and Find paths, the pages of their own the tab keeps as deep links. */
+  pages: { connections: string; paths: string };
+  /** 028: Query's first steps, each a post to the query builder's page: the kinds of item on the case's graph for a part to find, and
+   * Ask in words only for a holder of `ask_model` too (`ASK_IN_WORDS_RIGHTS`). The pattern they start from is the empty one. */
+  query?: { action: string; pattern: string; types: string[]; ask: boolean };
+  /** 028: Metrics' most connected, in the order said, for the module to light (never written as text). */
+  mostIds?: string[];
+  /** 028 slice b: the query builder's matches on Query: how many it sent, those on the graph by name, how many are not. */
+  matched?: { said: string; names: string[]; offGraph?: string };
+  /** 028 slice b: a `match=` the panel cannot take, said in place of the matches. */
+  matchProblem?: string;
+  /** 028 slice b: Metrics' Links between groups, by name, the first `BETWEEN_SHOWN`, and how many more (never cut silently). */
+  between?: { names: string[]; more: number };
   words: typeof ANALYSE_WORDS;
+  patternWords: { ask: typeof PATTERN_ASK_WORDS; typeLabel: string; addPart: string };
 }
 
 export interface Lit {
@@ -125,6 +177,10 @@ const listOf = (body: unknown, key: string): Record<string, unknown>[] => {
 
 const href = (caseId: string, tab: AnalyseTab): string => `/cases/graph?case=${encodeURIComponent(caseId)}&analyse=${tab}#analyse`;
 
+/** 065 item 2: How are these connected?'s search, as its form asks it: the address Save result and Cite in a dossier come back to. */
+export const searchHref = (caseId: string, source: string, target: string, steps: number | string): string =>
+  `/cases/graph?case=${encodeURIComponent(caseId)}&analyse=connected&source=${encodeURIComponent(source)}&target=${encodeURIComponent(target)}&steps=${steps}`;
+
 /** The graph's items as the members route answered this reader: read, past the cap (its typed 409), or unread. */
 export type MembersRead = { kind: "read"; json: unknown } | { kind: "over"; body: unknown } | { kind: "unread" };
 
@@ -142,6 +198,45 @@ function pathsRefused(status: number | undefined): string {
   if (status === 404) return words.caseGone;
   if (status === 422) return words.notAsked;
   return words.unreadable;
+}
+
+/** 065 item 2 (p19, p21; D-225): the rights the Conduit's `POST …/results` takes (`require_right(Right.RECORD_ASSESSMENT)` and
+ * `require_right(Right.INVESTIGATE)`), so Save result and Cite in a dossier are offered only to a holder of both: hidden, not disabled. */
+export const SAVE_RIGHTS = ["record_assessment", "investigate"] as const;
+
+/** 065 item 2 (p20): the pattern the query builder ran, as v9 says it: "Find **Person** → *uses* → **Device**." Each part's type (and its
+ * pinned item's name, where it has one), each link's type in words, in the links' order from the first part. */
+export function patternSentence(raw: unknown, caseId: string): AnalyseView["queryRun"] | undefined {
+  const state = patternOf(raw);
+  if (state === undefined || state.nodes.length === 0) return undefined;
+  const typeOf = new Map(state.nodes.map((n) => [n.var, n.pinnedLabel !== null ? `${n.entityType} ${n.pinnedLabel}` : n.entityType]));
+  const first = state.nodes[0] as { var: string };
+  const parts: { text: string; link: boolean }[] = [{ text: typeOf.get(first.var) ?? "", link: false }];
+  for (const e of state.edges) parts.push({ text: e.edgeType.toLowerCase().replace(/_/g, " "), link: true }, { text: typeOf.get(e.toVar) ?? "", link: false });
+  const title = `${ANALYSE_WORDS.sentenceFind} ${parts.map((p) => p.text).join(" → ")}.`;
+  return { parts, title, pattern: raw as string, action: `/cases/patterns?case=${encodeURIComponent(caseId)}` };
+}
+
+/** 065 item 2: a case's dossiers as `GET …/dossiers` answers them, each by its hypothesis; `undefined` where the body is not the route's. */
+function dossierChoices(body: unknown): { id: string; title: string }[] | undefined {
+  const list = (body as Record<string, unknown> | null)?.["dossiers"];
+  if (!Array.isArray(list)) return undefined;
+  const out: { id: string; title: string }[] = [];
+  for (const d of list as unknown[]) {
+    const row = d as Record<string, unknown> | null;
+    if (row === null || typeof row !== "object" || typeof row["id"] !== "string" || typeof row["hypothesis"] !== "string") return undefined;
+    out.push({ id: row["id"], title: row["hypothesis"] });
+  }
+  return out;
+}
+
+/** 065 item 2: Cite in a dossier's step: the case's dossiers (`GET …/dossiers`, as the person), or why there are none to choose. */
+async function citeChoices(ask: (call: Call) => Promise<Reply | undefined>, caseId: string): Promise<NonNullable<AnalyseView["cite"]> | "ended"> {
+  const words = ANALYSE_WORDS;
+  const read = await ask({ path: v1("investigations", caseId, "dossiers") });
+  if (read?.status === 401) return "ended";
+  const dossiers = read?.status === 200 ? dossierChoices(read.json) : undefined;
+  return dossiers === undefined ? { dossiers: [], said: words.dossiersUnread } : dossiers.length === 0 ? { dossiers, said: words.noDossiers } : { dossiers };
 }
 
 /** The panel for this request, or `ended` when the paths route said the session has ended. `lit` is what the module lights. */
@@ -168,32 +263,66 @@ export async function analysePanel(input: {
   const nodes = listOf(graph, "nodes").filter((n) => typeof n["id"] === "string");
   const items: Item[] = nodes.map((n) => ({ id: n["id"] as string, label: labelOf(n) })).sort((a, b) => a.label.localeCompare(b.label, "en-GB"));
   const labels = new Map(items.map((i) => [i.id, i.label]));
-  const view: AnalyseView = {
-    tab,
+  const q = `?case=${encodeURIComponent(caseId)}`;
+  const held = Array.isArray(input.held) ? (input.held as unknown[]) : undefined;
+  // 028 (D-225): the tabs this reader's rights allow; the one asked for, or the first allowed when its right is not held.
+  const allowed = held === undefined ? [] : TABS.filter((t) => held.includes(TAB_RIGHTS[t]));
+  const shown = allowed.includes(tab) ? tab : (allowed[0] ?? tab);
+  const bare: AnalyseView = {
+    tab: shown,
     asked: input.tab !== null,
-    tabs: TABS.map((t) => ({ text: words.tabs[t], href: t === tab ? null : href(caseId, t), current: t === tab })),
-    items,
+    tabs: allowed.map((t) => ({ tab: t, text: words.tabs[t], href: t === shown ? null : href(caseId, t), current: t === shown })),
+    items: [],
     form: { source: "", target: "", steps: words.stepsDefault },
     stepChoices: words.stepChoices,
-    queryHref: `/cases/patterns?case=${encodeURIComponent(caseId)}`,
+    queryHref: `/cases/patterns${q}`,
+    pages: { connections: `/cases/connections${q}`, paths: `/cases/paths${q}` },
     words,
+    patternWords: { ask: PATTERN_ASK_WORDS, typeLabel: PATTERNS_WORDS.typeLabel, addPart: PATTERNS_WORDS.addPart },
   };
-  if (!Array.isArray(input.held)) return { view: { ...view, blocked: words.rightsUnread } };
-  if (!(input.held as unknown[]).includes("investigate")) return { view: { ...view, needsRight: words.needsRight } };
-  if (input.members.kind === "over") return { view: { ...view, blocked: `${capOf(input.members.body) ?? ""} ${words.overCap}` } };
-  if (input.members.kind === "unread") return { view: { ...view, blocked: words.itemsUnread } };
-  if (tab === "metrics") {
+  if (held === undefined) return { view: { ...bare, blocked: words.rightsUnread } };
+  // No tab's right held: nothing of the panel is drawn, and nothing is asked (hidden, never disabled).
+  if (allowed.length === 0) return { view: { ...bare, hidden: true } };
+  if (input.members.kind === "over") return { view: { ...bare, blocked: `${capOf(input.members.body) ?? ""} ${words.overCap}` } };
+  if (input.members.kind === "unread") return { view: { ...bare, blocked: words.itemsUnread } };
+  const view: AnalyseView = { ...bare, items: allowed.includes("connected") ? items : [] };
+  if (allowed.includes("query")) {
+    const types = [...new Set(nodes.map((n) => n["type"]).filter((t): t is string => typeof t === "string" && t !== ""))].sort((a, b) => a.localeCompare(b, "en-GB"));
+    view.query = { action: `/cases/patterns${q}`, pattern: JSON.stringify({ nodes: [], edges: [] }), types, ask: ASK_IN_WORDS_RIGHTS.every((r) => held.includes(r)) };
+  }
+  if (allowed.includes("metrics")) {
     const counts = new Map<string, number>();
     for (const e of listOf(graph, "edges")) {
       for (const end of [e["source"], e["target"]]) if (typeof end === "string" && labels.has(end)) counts.set(end, (counts.get(end) ?? 0) + 1);
     }
-    const most = [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || (labels.get(a[0]) ?? "").localeCompare(labels.get(b[0]) ?? "", "en-GB"))
-      .slice(0, 3)
-      .map(([id, n]) => `${labels.get(id) ?? ""} (${words.links(n)})`);
-    return { view: { ...view, most, ...(most.length === 0 && items.length > 0 ? { noLinks: true } : {}) } };
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || (labels.get(a[0]) ?? "").localeCompare(labels.get(b[0]) ?? "", "en-GB")).slice(0, 3);
+    view.most = top.map(([id, n]) => `${labels.get(id) ?? ""} (${words.links(n)})`);
+    view.mostIds = top.map(([id]) => id);
+    if (top.length === 0 && items.length > 0) view.noLinks = true;
+    // Slice b: Links between groups, from the same members: the items each the only way between groups of others.
+    if (top.length > 0) {
+      const joins = joiningItems(nodes.map((n) => n["id"] as string), listOf(graph, "edges"));
+      const named = joins.map((j) => ({ ...j, label: labels.get(j.id) ?? "" })).sort((a, b) => b.pieces - a.pieces || a.label.localeCompare(b.label, "en-GB"));
+      view.between = { names: named.slice(0, BETWEEN_SHOWN).map((j) => j.label), more: Math.max(0, named.length - BETWEEN_SHOWN) };
+    }
   }
-  if (tab !== "connected") return { view };
+  // Slice b: the query builder's matches (`match=`, from its run's Show on the graph), drawn on Query alone.
+  if (allowed.includes("query") && shown === "query" && query["match"] !== undefined) {
+    const matched = matchedPanel(query["match"], view, labels, listOf(graph, "edges"));
+    // 065 item 2 (p20; v9): the pattern the builder ran, its Run, and under the matches Save result, Cite in a dossier (by right) and Clear.
+    const run = matched.view.matched ? patternSentence(query["pattern"], caseId) : undefined;
+    if (run === undefined) return matched;
+    const mayKeep = SAVE_RIGHTS.every((r) => held.includes(r));
+    const here = `/cases/graph?case=${encodeURIComponent(caseId)}&analyse=query&pattern=${encodeURIComponent(run.pattern)}&${choiceList(query["match"])?.map((id) => `match=${encodeURIComponent(id)}`).join("&") ?? ""}`;
+    const kept: AnalyseView = { ...matched.view, queryRun: run, clearHref: href(caseId, "query"), ...(mayKeep ? { querySave: { pattern: run.pattern, citeHref: `${here}&cite=1#analyse` } } : {}) };
+    if (mayKeep && query["cite"] === "1") {
+      const cite = await citeChoices(input.ask, caseId);
+      if (cite === "ended") return "ended";
+      kept.cite = cite;
+    }
+    return { view: kept, ...(matched.lit ? { lit: matched.lit } : {}) };
+  }
+  if (shown !== "connected") return { view };
   // R97: 2 to 25 items chosen (Shift-click on the graph, or the case's search), as `choose=`.
   if (query["choose"] !== undefined) return chosenPanel(input, view, labels);
   const source = query["source"];
@@ -225,10 +354,80 @@ export async function analysePanel(input: {
   const nodeIds = routeNodes.map((n) => n["id"]).filter((id): id is string => typeof id === "string");
   const linkIds = routeEdges.map((e) => e["id"]).filter((id): id is string => typeof id === "string");
   const addPath = may && input.routeKey ? { addPath: { source, target, steps, route: input.routeKey(nodeIds, linkIds) } } : {};
+  // 065 item 2 (v9): Save result and Cite in a dossier, to a holder of the results route's rights; Cite's step reads the case's dossiers.
+  const mayKeep = held !== undefined && SAVE_RIGHTS.every((r) => held.includes(r));
+  const save = mayKeep ? { save: { source, target, steps, citeHref: searchHref(caseId, source, target, steps) + "&cite=1#analyse" } } : {};
+  let cite: { cite?: AnalyseView["cite"] } = {};
+  if (mayKeep && query["cite"] === "1") {
+    const read = await citeChoices(input.ask, caseId);
+    if (read === "ended") return "ended";
+    cite = { cite: read };
+  }
   return {
-    view: { ...asked, ...via, said: words.found(routeEdges.length), steps: stepsOf, ...(off > 0 ? { offGraph: words.offGraph(off) } : {}), ...addPath },
+    view: { ...asked, ...via, said: words.found(routeEdges.length), steps: stepsOf, ...(off > 0 ? { offGraph: words.offGraph(off) } : {}), ...addPath, ...save, ...cite, clearHref: href(caseId, "connected") },
     lit: { nodes: routeNodes.map((n) => n["id"] as string), edges: routeEdges.map((e) => e["id"] as string) },
   };
+}
+
+/** Slice b: the most the query builder's Show on the graph sends (`patterns.ts` offers no link past it, and says so). */
+export const MATCH_MOST = 100;
+/** Slice b: how many of Links between groups are named; the rest are counted. */
+const BETWEEN_SHOWN = 5;
+const plainId = (v: unknown): v is string => typeof v === "string" && v !== "" && v !== "." && v !== ".." && !v.includes("/");
+
+/** Slice b: the query builder's matches on Query. Only those the graph holds (its members as this reader may see them) are named and lit,
+ * with the links among them alone; the rest are counted, as an id the reader may not see is not on their graph. A `match=` the panel
+ * cannot take (none, more than `MATCH_MOST`, one twice, not an id) is said in words, and nothing is drawn or lit. */
+function matchedPanel(raw: unknown, view: AnalyseView, labels: Map<string, string>, edges: Record<string, unknown>[]): { view: AnalyseView; lit?: Lit } {
+  const words = ANALYSE_WORDS;
+  const ids = choiceList(raw);
+  if (ids === undefined || ids.length === 0 || ids.length > MATCH_MOST || new Set(ids).size !== ids.length || !ids.every(plainId)) return { view: { ...view, matchProblem: words.matchesBad } };
+  const on = ids.filter((id) => labels.has(id));
+  const held = new Set(on);
+  const off = ids.length - on.length;
+  const linked = edges.filter((e) => held.has(e["source"] as string) && held.has(e["target"] as string)).map((e) => e["id"]).filter((id): id is string => typeof id === "string");
+  return {
+    view: { ...view, matched: { said: words.matched(ids.length), names: on.map((id) => labels.get(id) ?? ""), ...(off > 0 ? { offGraph: words.offGraph(off) } : {}) } },
+    ...(on.length > 0 ? { lit: { nodes: on, edges: linked } } : {}),
+  };
+}
+
+/** Slice b: the items each the only way between groups of others on the case's graph (cut vertices: taking one away leaves its piece of
+ * the graph in more pieces), with how many pieces it leaves. Counted from the members alone; at most the working set's cap of items. */
+export function joiningItems(ids: readonly string[], edges: readonly Record<string, unknown>[]): { id: string; pieces: number }[] {
+  const near = new Map<string, Set<string>>(ids.map((id) => [id, new Set<string>()]));
+  for (const e of edges) {
+    const a = e["source"];
+    const b = e["target"];
+    if (typeof a === "string" && typeof b === "string" && a !== b && near.has(a) && near.has(b)) {
+      near.get(a)?.add(b);
+      near.get(b)?.add(a);
+    }
+  }
+  const out: { id: string; pieces: number }[] = [];
+  for (const cut of ids) {
+    const others = near.get(cut) ?? new Set<string>();
+    if (others.size < 2) continue;
+    // The pieces its neighbours fall into once it is taken away.
+    const seen = new Set<string>([cut]);
+    let pieces = 0;
+    for (const start of others) {
+      if (seen.has(start)) continue;
+      pieces += 1;
+      const stack = [start];
+      seen.add(start);
+      while (stack.length > 0) {
+        for (const next of near.get(stack.pop() as string) ?? []) {
+          if (!seen.has(next)) {
+            seen.add(next);
+            stack.push(next);
+          }
+        }
+      }
+    }
+    if (pieces >= 2) out.push({ id: cut, pieces });
+  }
+  return out;
 }
 
 const choiceList = (value: unknown): string[] | undefined => {

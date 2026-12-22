@@ -45,7 +45,9 @@ from dulwich.repo import Repo
 from services.ingest.engine import (
     USE_IT_ONLY_RULE_ID,
     RowRejected,
+    distinct_markings,
     recipe_handlings,
+    row_group_keys,
     row_marking,
     run_recipe,
 )
@@ -88,6 +90,7 @@ from schemas.ingest import (
     stored_digest,
 )
 
+from .load_rules import ChangesMeasured, LoadTerms
 from .rule_evaluation import (
     PreCommitVerdict,
     RuleGate,
@@ -780,9 +783,12 @@ async def run_published_recipe(
     withdraw_dropped: bool = False,
     refresh: RefreshRead | None = None,
     held_store: HeldRowSink | None = None,
+    mark_dropped: bool = False,
+    terms: LoadTerms | None = None,
 ) -> LoadReport:
     """`refresh` (ADR-110 Amendment 6 point 1): how a source refresh reads the file. A full
-    snapshot with *withdraw* withdraws its dropped rows (as `withdraw_dropped`); an incremental one
+    snapshot with *withdraw* withdraws its dropped rows (as `withdraw_dropped`), and one under
+    *keep and mark* marks them (as `mark_dropped`, ADR-140 Amendment 31); an incremental one
     loads only the rows past the watermark this pipeline last reached for the case
     (`watermark.read_past`), and its record keeps the one it reaches.
 
@@ -814,6 +820,7 @@ async def run_published_recipe(
     # loop it starves the keep-alive of the transaction the run opens next.
     rows = await asyncio.to_thread(lambda: list(_read_recipe_rows(read_from)))
     withdraw_dropped = withdraw_dropped or (refresh is not None and refresh.withdraws)
+    mark_dropped = mark_dropped or (refresh is not None and refresh.marks)
     past: WatermarkRead | None = None
     row_numbers: list[int] | None = None
     if refresh is not None and refresh.incremental:
@@ -836,6 +843,8 @@ async def run_published_recipe(
         row_numbers=row_numbers,
         past=past,
         held_store=held_store,
+        mark_dropped=mark_dropped,
+        terms=terms,
     )
     if analytics is not None and sink is not None:
         await withdraw_dropped_rows_events(report, sink, analytics)
@@ -934,6 +943,8 @@ async def load_with_rules(
     past: WatermarkRead | None = None,
     staged: PreparedStaging | None = None,
     held_store: HeldRowSink | None = None,
+    mark_dropped: bool = False,
+    terms: LoadTerms | None = None,
 ) -> tuple[LoadReport, list[EventRecord], frozenset[int]]:
     """One load in one graph transaction, judged by the case's pre-commit rules before it commits
     (`06_DECISIONS.md` ADR-109 ruling 1). A hit loads with its alert: the `Alert` node is written
@@ -957,7 +968,16 @@ async def load_with_rules(
     `held_store` (IS4f, ADR-152 X4): where a row whose "use it only" item was not found is held,
     with its reason, at its own row's marking; the case's rules' own store when not given. A load
     that must hold such a row and has neither is refused before it commits, in words, and nothing
-    of it is written (rule 2: a row is never dropped silently)."""
+    of it is written (rule 2: a row is never dropped silently).
+
+    ADR-140 Amendment 31 (0.7.6 item 8.13), the dataset's load rules, as `terms` and
+    `mark_dropped`: a row that doesn't fit is held for review in the dataset's held rows, where
+    the rules say so and a store to hold it in is at hand (else refused and listed, as before, and
+    said);
+    a full snapshot under *keep and mark* marks the kept rows it no longer carries "no longer in the
+    source", in the ledger with the load's record; and a load whose changes would take the run past
+    its change limit stops **before the commit** (`ChangeLimitReached`), the transaction rolled
+    back, so nothing of it is kept."""
     if withdraw_dropped and (sink is None or recipe.deduplicate is None):
         raise RecipeRuleError(
             [
@@ -1084,6 +1104,8 @@ async def load_with_rules(
             if withdraw_dropped:
                 assert sink is not None
                 await _withdraw_dropped_rows(recipe, rows, report, sink, investigation_scope)
+            elif mark_dropped:
+                await _mark_dropped_rows(recipe, rows, report, sink, investigation_scope)
             if own_links is not None:
                 merged = _own_key_merges(report, own_links.own, own_links.priors)
                 # And each as this load left it, read again in its transaction after its write:
@@ -1120,12 +1142,38 @@ async def load_with_rules(
                         "run has no store to hold them in, so nothing was loaded."
                     ]
                 )
+            # ADR-140 Amendment 31: rows that don't fit, held for review where the rules say so.
+            unfit: list[HeldRow] = []
+            if terms is not None and terms.unfit_rows == "hold":
+                hold_unfit = _unmatched_store(held_store, rules)
+                if staged is not None:
+                    # A held row is released by loading it again, which a staging step's row
+                    # cannot be: refused and listed, as before, and said.
+                    if report.rejections:
+                        report.rule_notes.append(UNFIT_STAGED_WORDS)
+                elif hold_unfit is None or scheme is None:
+                    if report.rejections:
+                        report.rule_notes.append(UNFIT_NOT_HELD_WORDS)
+                else:
+                    unfit = _unfit_held_rows(
+                        report, rows, recipe, row_numbers=row_numbers, scheme=scheme,
+                        load_id=load_id, source=source, dataset_id=investigation_scope,
+                    )  # fmt: skip
+                    hold_unmatched = hold_unmatched or (hold_unfit if unfit else None)
+            if terms is not None:
+                # Before the commit: past the run's change limit, nothing of this load is kept.
+                changes = rows_changed(report, not_written=len(skip) + len(unmatched) + len(unfit))
+                terms.judge(changes)
+                if terms.measuring:
+                    raise ChangesMeasured(changes)
         except BaseException:
             # Anything but a refusal (`RowRejected` is handled per row above) leaves the open
             # transaction rolled back, not abandoned: nothing of this load is committed.
             await rollback_keeping_failure(graph, tx)
             raise
         await graph.commit_transaction(tx)
+        if terms is not None:
+            terms.changed += changes
         if rules is not None:
             _fold_rule_writes(report, verdict.writes)
         # The load's record, now: the graph holds it, and everything after (the rules, the events,
@@ -1145,9 +1193,9 @@ async def load_with_rules(
         rules.last_written = written
         await rules.record_expiries(written)
     if hold_unmatched is not None:
-        await hold_unmatched.hold(unmatched)
-        report.rows_held += len(unmatched)
-    return report, events, skip | {h.row_index for h in unmatched}
+        await hold_unmatched.hold([*unmatched, *unfit])
+        report.rows_held += len(unmatched) + len(unfit)
+    return report, events, skip | {h.row_index for h in [*unmatched, *unfit]}
 
 
 class HeldRowSink(Protocol):
@@ -1219,6 +1267,121 @@ def _use_it_only_held_rows(
             )
         )
     return held
+
+
+#: ADR-140 Amendment 31: what a held row that didn't fit is held under, as a rule's id.
+UNFIT_ROW_RULE_ID = "load_rules_unfit"
+UNFIT_STAGED_WORDS = (
+    "The dataset's load rules hold rows that don't fit for review, but this pipeline's rows come "
+    "through staging steps, which a held row cannot be loaded through again, so they were refused "
+    "and listed in the run instead."
+)
+UNFIT_NOT_HELD_WORDS = (
+    "The dataset's load rules hold rows that don't fit for review, but this run has no store to "
+    "hold them in, so they were refused and listed in the run instead."
+)
+
+
+def rows_changed(report: LoadReport, *, not_written: int) -> int:
+    """ADR-140 Amendment 31: the rows a load changes, as its dataset's change limit counts them: the
+    rows it writes (read, less those already loaded, folded into another of the file, refused, or
+    held: `not_written`), and the rows a full snapshot withdraws or marks "no longer in the
+    source"."""
+    written = (
+        report.rows_read
+        - report.rows_already_loaded
+        - report.rows_deduplicated
+        - len(report.rejections)
+        - not_written
+    )
+    return max(0, written) + report.rows_withdrawn + report.rows_marked_gone
+
+
+def _unfit_held_rows(
+    report: LoadReport,
+    rows: Sequence[Mapping[str, str]],
+    recipe: Recipe,
+    *,
+    row_numbers: Sequence[int] | None,
+    scheme: HandlingScheme,
+    load_id: str,
+    source: str,
+    dataset_id: str,
+) -> list[HeldRow]:
+    """ADR-140 Amendment 31 (the owner's Q1): each row the load refused, held for a reviewer in the
+    dataset's held rows instead, with its reason, at its own row's marking (`row_marking`, as a
+    rule's hold is marked, which the store's every read filters on: rule 3). Taken out of the
+    report's rejections. A row this load cannot find again, or none can be marked for, stays a
+    rejection, listed in the run, as under "refuse": never a row lost (rule 2)."""
+    numbers = list(row_numbers) if row_numbers is not None else list(range(len(rows)))
+    position = {n: i for i, n in enumerate(numbers)}
+    now = datetime.now(UTC)
+    held: list[HeldRow] = []
+    kept: list[RejectionRecord] = []
+    for rejection in report.rejections:
+        at = position.get(rejection.row_index)
+        if at is None:
+            kept.append(rejection)
+            continue
+        row = rows[at]
+        try:
+            marking = row_marking(recipe, row, scheme)
+        except RowRejected:
+            kept.append(rejection)
+            continue
+        held.append(
+            HeldRow(
+                id=new_id(),
+                recipe_id=recipe.id,
+                recipe_version=recipe.version,
+                load_id=load_id,
+                source=source,
+                row_index=rejection.row_index,
+                row={k: "" if v is None else str(v) for k, v in row.items()},
+                rule_id=UNFIT_ROW_RULE_ID,
+                reason=rejection.reason,
+                handling=marking,
+                held_at=now,
+                dataset_id=dataset_id,
+            )
+        )
+    report.rejections = kept
+    return held
+
+
+async def _mark_dropped_rows(
+    recipe: Recipe,
+    rows: list[dict[str, str]],
+    report: LoadReport,
+    sink: LoadSink | None,
+    case: str,
+) -> None:
+    """ADR-140 Amendment 31, a full snapshot under *keep and mark*: the kept rows it no longer
+    carries are kept, their items and events as they are, and marked "no longer in the source" in
+    the ledger with the load's record (`marked_gone_row_keys`), which also unmarks a row back again.
+    Decided under the lock that serialises the runs, as a withdrawal is, by this pipeline's own kept
+    keys in this case and nothing of any other's. A pipeline with no deduplication key, or a run
+    with no ledger, cannot tell a dropped row: said, never silent (rule 2)."""
+    if sink is None or recipe.deduplicate is None:
+        report.refresh_notes.append(
+            "Rows this snapshot no longer carries could not be marked: this pipeline has no "
+            "deduplication key to tell them by."
+        )
+        return
+    present = await asyncio.to_thread(
+        lambda: {k for k in row_group_keys(recipe, rows) if k is not None}
+    )
+    dropped = await sink.dropped_row_keys(recipe.id, case, present=present)
+    report.marked_gone_row_keys = [d.row_key for d in dropped]
+    report.rows_marked_gone = len(report.marked_gone_row_keys)
+    # 0.7.6 item 8.12 (rule 3): as a withdrawal's, the marked rows' markings are the run's too.
+    report.markings = distinct_markings(report.markings, *(d.markings for d in dropped))
+    if report.rows_marked_gone:
+        n = report.rows_marked_gone
+        report.refresh_notes.append(
+            f"{n} row{'' if n == 1 else 's'} this snapshot no longer carries "
+            f'{"was" if n == 1 else "were"} kept and marked "no longer in the source"'
+        )
 
 
 async def _rows_past_the_watermark(
@@ -1330,6 +1493,9 @@ async def _withdraw_dropped_rows(
     plan = await plan_withdrawal(recipe, rows, case=case, ledger=sink)
     report.withdrawn_row_keys = plan.row_keys
     report.rows_withdrawn = len(plan.row_keys)
+    # 0.7.6 item 8.12 (rule 3): the run counts rows earlier loads wrote, so their markings are the
+    # run's too; a reader who may not view one of them is told none of its counts.
+    report.markings = distinct_markings(report.markings, plan.markings)
     report.rows_left_in_place = plan.rows_left_in_place
     report.refresh_notes = plan.notes
 

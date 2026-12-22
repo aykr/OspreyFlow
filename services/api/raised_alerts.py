@@ -77,8 +77,8 @@ async def raise_alert(
         if home_case is None:
             raise RaiseRefused(
                 "no_home_case",
-                "That dataset has no home case yet, so its alerts have nowhere to go: raise this "
-                "alert to the case instead.",
+                "That dataset has no case of its own yet, so its alerts have nowhere to go: raise "
+                "this alert to the case instead.",
             )
     node_ids = sorted(set(body.node_ids))
     nodes = await graph.get_nodes(node_ids, raiser)

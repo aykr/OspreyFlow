@@ -238,6 +238,104 @@ class CodesSource(_Source):
 SYSTEM_IDENTITY_PREFIX = "system:"
 
 
+# --- access-token sign-in (0.7.6, D-115 and D-116; ADR-159) ---
+#
+# A third sign-in type, beside the fixed names (Keycloak) and Entra ID: an OAuth 2.0 provider that
+# issues an access token and no ID token. The token only **admits** a person to the service: its
+# signature (the provider's published keys, the algorithms pinned), issuer, expiry, client and one
+# required role are checked, and the person is keyed by one claim, the user ID. Everything the
+# person may do (roles, clearance, unit, handling codes, admin rights) is held in the deployment's
+# own people store and set in Admin › People, or the deployment's defaults, as for Entra ID; none
+# of it is ever read from the token.
+
+#: The people store's key for this type's people (the column Entra ID's tenant id fills): never a
+#: GUID, so never an Entra tenant's, and so one person store cannot hold both kinds under one key.
+ACCESS_TOKEN_NAMESPACE = "access-token"
+#: Every principal of this type is the user ID behind this prefix: never an Entra object id, a
+#: Keycloak subject (both bare) or the Conduit's own `system:` identities.
+ACCESS_TOKEN_ID_PREFIX = "at:"
+#: The asymmetric algorithms a provider may sign with. `none` and every shared-secret algorithm
+#: (HS*) are refused at start, whatever `OIDC_ALGORITHMS` says.
+ACCESS_TOKEN_ALGORITHMS = (
+    "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512",
+)  # fmt: skip
+#: The fixed claim names (Keycloak's): a token carrying one is refused under this type, as one
+#: carrying Entra's `tid` is, so a token of another sign-in type is never read as this one's.
+FIXED_ACCESS_CLAIMS = (CLAIM_CLEARANCE, CLAIM_ORG_UNIT, CLAIM_RECEIVABLE_HANDLING_CODES)
+#: A user ID: text, at most 200 characters, no control character, not blank at either end.
+_USER_ID = re.compile(r"^(?=\S)[^\x00-\x1f\x7f]{1,200}(?<=\S)$")
+_CLAIM_NAME = re.compile(r"^[A-Za-z0-9_.:/-]{1,100}$")
+
+
+def is_access_token_person_id(value: object) -> bool:
+    """A principal id of this type: the prefix and a user ID."""
+    return (
+        isinstance(value, str)
+        and value.startswith(ACCESS_TOKEN_ID_PREFIX)
+        and bool(_USER_ID.match(value[len(ACCESS_TOKEN_ID_PREFIX) :]))
+    )
+
+
+def access_token_person_id(user_id: str) -> str:
+    """The principal id of the person a user ID names; `ValueError` for one that is no user ID."""
+    if not _USER_ID.match(user_id):
+        raise ValueError("a user ID is text of 1 to 200 characters, with no control character")
+    return f"{ACCESS_TOKEN_ID_PREFIX}{user_id}"
+
+
+class AccessTokenSignIn(BaseModel):
+    """The access-token type's settings (`osprey.yaml` `sign_in.access_token`, rendered into
+    `OSPREY_CLAIM_MAPPING`). The issuer and the key set are the resolver's `OIDC_ISSUER` and
+    `OIDC_JWKS_URL`, and the audience `OIDC_AUDIENCE`, checked only when set."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    #: The claim naming the client the token was issued to, and this deployment's client.
+    client_claim: str
+    client_id: str
+    #: The claim holding the person's user ID, which keys them; and their name, for Admin › People.
+    user_id_claim: str
+    display_name_claim: str | None = None
+    #: The claim holding the provider's roles (a list, or one space-separated string), and the one
+    #: role that admits a person, matched exactly, or exactly behind `role_prefix`.
+    roles_claim: str
+    required_role: str
+    role_prefix: str = ""
+
+    @model_validator(mode="after")
+    def _named(self) -> AccessTokenSignIn:
+        for field in ("client_claim", "user_id_claim", "roles_claim"):
+            if not _CLAIM_NAME.match(getattr(self, field)):
+                raise ValueError(f"`{field}` must name a claim")
+        if self.display_name_claim is not None and not _CLAIM_NAME.match(self.display_name_claim):
+            raise ValueError("`display_name_claim` must name a claim")
+        claims = (self.client_claim, self.user_id_claim, self.roles_claim)
+        if len(set(claims)) != len(claims):
+            raise ValueError("the client, user ID and roles claims must be three different claims")
+        if not self.client_id.strip() or self.client_id != self.client_id.strip():
+            raise ValueError("`client_id` must be this deployment's client id")
+        for field in ("required_role", "role_prefix"):
+            value = getattr(self, field)
+            if any(c.isspace() for c in value) or (field == "required_role" and not value):
+                raise ValueError(f"`{field}` must be one name, with no spaces")
+        return self
+
+    def holds_role(self, value: object) -> bool:
+        """Whether a verified token's roles claim holds the required role. A list of names, or one
+        string of names separated by spaces; anything else holds none. Exactly the role, or exactly
+        the prefix and the role: never a role that merely contains it."""
+        if isinstance(value, str):
+            names: list[object] = list(value.split())
+        elif isinstance(value, list):
+            names = list(value)
+        else:
+            return False
+        wanted = {self.required_role}
+        if self.role_prefix:
+            wanted.add(f"{self.role_prefix}{self.required_role}")
+        return any(isinstance(n, str) and n in wanted for n in names)
+
+
 class ClaimMapping(BaseModel):
     """The deployment's claim settings.
 
@@ -270,16 +368,29 @@ class ClaimMapping(BaseModel):
     api_client_id: str | None = None
     #: The delegated scope the Glass asks for; an Entra token's `scp` must include it.
     scope: str = DEFAULT_SCOPE
-    #: Superset's own app registration (ADR-148 Amendment 9): a person's delegated token issued to
-    #: it, with this API's scope, is admitted to `SUPERSET_ROUTES` alone (`Principal.routes`).
-    superset_client_id: str | None = None
     #: The `pages` service's own app registration (ADR-152 decision 11, X1): it signs a person in as
     #: a confidential client and calls this API with their bearer, so a token issued to it is the
     #: person on every route their rights allow (`Principal.routes` None, as the Glass's).
     pages_client_id: str | None = None
+    #: The access-token type's settings (0.7.6, ADR-159): set, the deployment signs people in
+    #: with a provider that issues no ID token, and nothing else is admitted.
+    access_token: AccessTokenSignIn | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _access_token_values_from_the_administrator(cls, data: Any) -> Any:
+        """Under the access-token type, clearance, unit and codes are always the administrator's
+        (Admin › People, or the deployment's default), never the token's: unnamed, they are so."""
+        if isinstance(data, dict) and data.get("access_token") is not None:
+            data = dict(data)
+            for field in ("clearance", "org_unit", "handling_codes"):
+                data.setdefault(field, {"administrator": True})
+        return data
 
     @model_validator(mode="after")
     def _entra_needs_its_tenant(self) -> ClaimMapping:
+        if self.access_token is not None:
+            return self._access_token_alone()
         if not self.groups_claim:
             raise ValueError("`groups_claim` must name a claim")
         if self.tenant_id is not None and not _GUID.match(self.tenant_id):
@@ -292,28 +403,16 @@ class ClaimMapping(BaseModel):
             raise ValueError("`scope` must name one delegated scope")
         if self.api_client_id is not None and not _GUID.match(self.api_client_id):
             raise ValueError("`api_client_id` must be the API's application id (a GUID)")
-        if self.superset_client_id is not None and (
-            self.tenant_id is None
-            or not _GUID.match(self.superset_client_id)
-            or self.superset_client_id in (self.client_id, self.api_client_id)
-        ):
-            # ADR-148 Amendment 9: its own registration in the Entra tenant, never the Glass's
-            # (whose tokens would then be held to Superset's two routes) nor the API's.
-            raise ValueError(
-                "`superset_client_id` must be Superset's own application id (a GUID) in an Entra "
-                "ID "
-                "mapping, neither the Glass's nor the API's"
-            )
         if self.pages_client_id is not None and (
             self.tenant_id is None
             or not _GUID.match(self.pages_client_id)
-            or self.pages_client_id in (self.client_id, self.api_client_id, self.superset_client_id)
+            or self.pages_client_id in (self.client_id, self.api_client_id)
         ):
-            # ADR-152 decision 11: its own registration in the Entra tenant. Never the Glass's or
-            # the API's, as Superset's; nor Superset's, or one token would mean two route sets.
+            # ADR-152 decision 11: its own registration in the Entra tenant, never the Glass's nor
+            # the API's.
             raise ValueError(
                 "`pages_client_id` must be the `pages` service's own application id (a GUID) in an "
-                "Entra ID mapping, none of the Glass's, the API's or Superset's"
+                "Entra ID mapping, neither the Glass's nor the API's"
             )
         if self.tenant_id is None and (
             self.client_id is not None
@@ -338,9 +437,45 @@ class ClaimMapping(BaseModel):
             )
         return self
 
+    def _access_token_alone(self) -> ClaimMapping:
+        """The access-token type is the only one set: none of Entra ID's settings, and every value
+        from the administrator, so nothing a person may see comes from the token."""
+        entra = ("tenant_id", "client_id", "api_client_id", "pages_client_id")
+        if any(getattr(self, f) is not None for f in entra) or self.scope != DEFAULT_SCOPE:
+            raise ValueError(
+                "access-token sign-in is the only sign-in type of a deployment: set none of Entra "
+                "ID's settings (tenant_id, client_id, api_client_id, pages_client_id, scope)"
+            )
+        if self.groups_claim != "groups":
+            raise ValueError("access-token sign-in reads no groups: leave `groups_claim` out")
+        if not all(s.administrator for s in (self.clearance, self.org_unit, self.handling_codes)):
+            raise ValueError(
+                "under access-token sign-in, clearance, unit and handling codes are set by an "
+                "administrator in Admin › People, never read from the token"
+            )
+        return self
+
     @property
     def is_entra(self) -> bool:
         return self.tenant_id is not None
+
+    @property
+    def is_access_token(self) -> bool:
+        return self.access_token is not None
+
+    @property
+    def holds_people(self) -> bool:
+        """The people are held in the deployment's own store, with the roles Admin › People gives
+        them (Entra ID, and the access-token type), rather than in Keycloak's realm."""
+        return self.is_entra or self.is_access_token
+
+    @property
+    def people_namespace(self) -> str | None:
+        """The people store's key for this deployment's people: the Entra tenant, or the
+        access-token type's own namespace; None under the fixed names."""
+        if self.tenant_id is not None:
+            return self.tenant_id
+        return ACCESS_TOKEN_NAMESPACE if self.access_token is not None else None
 
     @classmethod
     def from_env(cls) -> ClaimMapping:
@@ -360,8 +495,13 @@ class ClaimMapping(BaseModel):
     def required_claims(self) -> list[str]:
         """The claims PyJWT must find before anything is mapped. `tid` and `oid` are checked once
         each, in `principal_from_claims` (an absent one fails there), and `sub`'s type is PyJWT's
-        own check."""
-        return ["sub", "exp"] if self.is_entra else ["sub"]
+        own check. `exp` on every type (the pen test's S-03): a token that never expires is
+        refused, on Keycloak as on Entra ID."""
+        if self.access_token is not None:
+            # ADR-159: the user ID, client and roles claims are judged by name, in
+            # `_verified_access_token`.
+            return ["exp", "iss"]
+        return ["sub", "exp"]
 
 
 DEFAULT_CLAIM_MAPPING = ClaimMapping()
@@ -421,6 +561,35 @@ def _single_value(
     if len(found) > 1:
         raise PrincipalResolutionError(f"token's groups grant more than one {what}; refused")
     return found.pop()
+
+
+def _unit_values(
+    claims: Mapping[str, Any], source: ValueSource, what: str, groups: list[str]
+) -> list[str] | None:
+    """R92 (D-130 answer 4; ADR-145 Amendment 26): the person's units, their first first, or None
+    for units the administrator sets (read from the stored person). A claim holds one unit (a
+    string) or several (a list of non-empty strings, kept in order, none twice); a group table
+    grants each unit any of the token's groups maps to, in name order, so two groups granting two
+    units give both (no longer refused). A token with none is `_ValueMissing`, as for one value."""
+    if source.administrator:
+        return None
+    if source.claim is not None:
+        value = claims.get(source.claim)
+        if value is None:
+            raise _ValueMissing(f"token is missing required claim: {what} ({source.claim!r})")
+        given = [value] if isinstance(value, str) else value
+        if not isinstance(given, list) or not all(isinstance(v, str) for v in given):
+            words = f"token's {what} claim ({source.claim!r}) is not a name or a list of names"
+            raise PrincipalResolutionError(words)
+        if not given or not all(given):
+            words = f"token's {what} claim ({source.claim!r}) is empty or holds an empty name"
+            raise _ValueMissing(words) if given in ([], [""]) else PrincipalResolutionError(words)
+        return list(dict.fromkeys(given))
+    assert source.groups is not None
+    found = sorted({source.groups[g] for g in groups if g in source.groups})
+    if not found:
+        raise _ValueMissing(f"token is missing required claim: no group grants the {what}")
+    return found
 
 
 def _string_list(claims: Mapping[str, Any], claim: str, what: str) -> list[str]:
@@ -487,6 +656,9 @@ class StoredPerson:
     clearance: str | None = None
     org_unit: str | None = None
     receivable_handling_codes: tuple[str, ...] | None = None
+    #: R92 (ADR-145 Amendment 26): every unit the administrator set, `org_unit` first; empty where
+    #: one alone is held.
+    org_units: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -502,6 +674,8 @@ class SeenPerson:
     clearance: str | None
     org_unit: str | None
     receivable_handling_codes: tuple[str, ...] | None
+    #: R92: every unit the token gave, `org_unit` first; empty where `org_unit` is None.
+    org_units: tuple[str, ...] = ()
     #: A guest (B2B) account, homed in another tenant (ADR-148 Amendment 17), recorded so a guest is
     #: refused again, without a token, once the deployment no longer admits guests.
     guest: bool = False
@@ -521,8 +695,8 @@ class StoredDashboard:
     clearance: str
     org_unit: str
     receivable_handling_codes: tuple[str, ...]
-    #: Its name, the slug Keycloak's `osprey-dashboard-<slug>` carries; Superset's embedding
-    #: matches a board on it. The resolver never reads it.
+    #: Its name, the slug Keycloak's `osprey-dashboard-<slug>` carries. The resolver never reads
+    #: it.
     name: str = ""
 
 
@@ -559,6 +733,8 @@ class StoredOwner:
     unset: tuple[str, ...] = ()
     #: A guest (B2B) account, as their last sign-in's token said (ADR-148 Amendment 17).
     guest: bool = False
+    #: R92: every unit their last sign-in (or the administrator) gave, `org_unit` first.
+    org_units: tuple[str, ...] = ()
 
 
 #: The Admin section where people's roles, access and guests are set, as the Glass's side list
@@ -823,7 +999,10 @@ class _Verified:
     org_unit: str | None
     codes: list[str] | None
     token_roles: list[str]
-    #: None for the Glass's token (every route its rights allow); Superset's, `SUPERSET_ROUTES`.
+    #: R92: every unit, `org_unit` first; empty where `org_unit` alone is known.
+    org_units: tuple[str, ...] = ()
+    #: None for a person's token (every route their rights allow); a dashboard identity's,
+    #: `DASHBOARD_ROUTES`.
     routes: list[str] | None = None
     #: A guest (B2B) account's token (ADR-148 Amendment 17): admitted only by `resolve_principal`,
     #: which asks the deployment's setting before anything is recorded of them.
@@ -870,6 +1049,11 @@ def _with_what_the_administrator_set(
                 f"{'them' if field == 'codes' else 'it'} in {PEOPLE_SECTION}"
             )
         taken[field] = list(held) if field == "codes" else held
+    if "org_unit" in taken:
+        # R92: the administrator's stored units, whole (the first is `org_unit`); a default, alone.
+        units = tuple(getattr(stored, "org_units", ()) or ())
+        first = taken["org_unit"]
+        taken["org_units"] = units if units and units[0] == first else (first,)
     return dataclasses.replace(verified, **taken) if taken else verified
 
 
@@ -895,15 +1079,21 @@ def principal_from_claims(
     identity's (ADR-148 Amendment 10, `stored` its registration) is its registration's clearance,
     unit and codes, the role `reports_viewer` alone, admitted to `DASHBOARD_ROUTES` alone. A run's
     owner on Entra (Amendment 16, `stored` the owner as held, `claims` naming only their `oid`)
-    is their stored roles and the access their last sign-in gave, judged fresh by the resolver."""
+    is their stored roles and the access their last sign-in gave, judged fresh by the resolver. A
+    dashboard identity on Keycloak (its client's own client-credentials token,
+    `_keycloak_dashboard`) is its service account's clearance, unit and codes, `reports_viewer`
+    alone, admitted to `DASHBOARD_ROUTES` alone, as on Entra."""
     routes: list[str] | None = None
     if isinstance(stored, StoredOwner):
         oid = claims.get("oid")
-        if not mapping.is_entra or not isinstance(oid, str) or not oid:
-            raise PrincipalLookupUnavailable("a stored owner is read only for an Entra mapping")
+        if not mapping.holds_people or not isinstance(oid, str) or not oid:
+            raise PrincipalLookupUnavailable(
+                "a stored owner is read only where the deployment holds its people"
+            )
         if stored.disabled or stored.clearance is None or stored.org_unit is None:
             raise PrincipalLookupUnavailable("a stored owner is built only once judged current")
         principal_id, clearance, org_unit = oid, stored.clearance, stored.org_unit
+        org_units = list(getattr(stored, "org_units", ()) or ()) or [org_unit]
         codes = list(stored.receivable_handling_codes)
         roles = _stored_roles(StoredPerson(roles=stored.roles, disabled=False))
     elif isinstance(stored, StoredDashboard):
@@ -911,6 +1101,7 @@ def principal_from_claims(
         if principal_id != stored.application_id:
             raise PrincipalLookupUnavailable("the store answered another dashboard identity")
         clearance, org_unit = stored.clearance, stored.org_unit
+        org_units = [org_unit]
         codes, roles = list(stored.receivable_handling_codes), ["reports_viewer"]
         routes = sorted(DASHBOARD_ROUTES)
     else:
@@ -919,7 +1110,7 @@ def principal_from_claims(
             # ADR-148 Amendment 17: a guest's claims build a principal only once the caller has
             # asked the deployment's setting (`resolve_principal`); any other caller is refused.
             raise GuestNotAdmitted(GUESTS_NOT_ADMITTED_WORDS)
-        if mapping.is_entra:
+        if mapping.holds_people:
             if stored is None:
                 raise PrincipalLookupUnavailable(
                     "an Entra principal's roles are read from the deployment's store, and none "
@@ -934,9 +1125,16 @@ def principal_from_claims(
         else:
             if stored is not None:
                 raise PrincipalLookupUnavailable(
-                    "a stored person is read only for an Entra mapping"
+                    "a stored person is read only where the deployment holds its people"
                 )
             roles = verified.token_roles
+            if _keycloak_dashboard(claims) is not None:
+                # ADR-148 Amendment 10 and ADR-052 Amendment 14 on Keycloak, as on Entra: a
+                # dashboard client's own token is `reports_viewer` alone, whatever its `roles`
+                # say, admitted to `DASHBOARD_ROUTES` alone. Its clearance, unit and codes are its
+                # service account's, set at Admin › Dashboards.
+                roles = ["reports_viewer"]
+                verified = dataclasses.replace(verified, routes=sorted(DASHBOARD_ROUTES))
         # Every administrator-sourced value was taken from the stored person above (an Entra mapping
         # alone may name one, `ClaimMapping`'s validator), or refused there.
         held_clearance, held_unit = verified.clearance, verified.org_unit
@@ -944,6 +1142,7 @@ def principal_from_claims(
         assert held_clearance is not None and held_unit is not None and held_codes is not None
         principal_id, clearance, org_unit = verified.id, held_clearance, held_unit
         codes, routes = held_codes, verified.routes
+        org_units = list(verified.org_units) or [held_unit]
     return Principal(
         # Entra: the object id, one per person in the (pinned) tenant, which Graph also gives, so
         # Admin › People can assign roles before a first sign-in; Entra's `sub` is pairwise per
@@ -952,6 +1151,7 @@ def principal_from_claims(
         id=principal_id,
         clearance=clearance,
         org_unit=org_unit,
+        org_units=org_units,
         receivable_handling_codes=codes,
         roles=roles,
         routes=routes,
@@ -970,10 +1170,49 @@ DASHBOARD_ROUTES = frozenset(
 
 def is_application_identity(principal: Principal) -> bool:
     """True for a dashboard identity (Amendment 10): an application, built from a stored
-    registration and admitted to `DASHBOARD_ROUTES` alone, with no person behind its token. False
-    for every person, including one whose delegated token is limited to named routes (Superset's,
-    `SUPERSET_ROUTES`, Amendment 9): that token carries the person's own identity."""
+    registration (Entra) or its client's own token (Keycloak, `_keycloak_dashboard`) and admitted to
+    `DASHBOARD_ROUTES` alone, with no person behind its token. False
+    for every person."""
     return principal.routes is not None and frozenset(principal.routes) == DASHBOARD_ROUTES
+
+
+#: ADR-111 decision 7: a dashboard identity on Keycloak is the confidential client
+#: `osprey-dashboard-<slug>` (`services/api/identity_admin.py`'s `DASHBOARD_PREFIX`), and its token
+#: is its service account's, whose username Keycloak makes `service-account-<client id>`.
+KEYCLOAK_DASHBOARD_PREFIX = "osprey-dashboard-"
+KEYCLOAK_SERVICE_ACCOUNT_PREFIX = "service-account-"
+
+
+def _keycloak_dashboard(claims: Mapping[str, Any]) -> str | None:
+    """The dashboard client a verified Keycloak token is its own client-credentials token of, or
+    None for every other token (ADR-052 Amendment 14; the 0.7.6 hand-off 002). Read only from what
+    the realm signed: `azp` the client, `preferred_username` that client's service account (unique
+    in the realm, and no person's), and `client_id`, where Keycloak puts it, the same client. A
+    token naming a dashboard in any of them but not all is refused: never a person with every route
+    their rights allow (a person signed in through the client, the account's token issued to
+    another client), and never a dashboard either."""
+    client, username = claims.get("azp"), claims.get("preferred_username")
+    named = [claims[c] for c in ("client_id", "clientId") if c in claims]
+    names_a_dashboard = (
+        (isinstance(client, str) and client.startswith(KEYCLOAK_DASHBOARD_PREFIX))
+        or (
+            isinstance(username, str)
+            and username.startswith(KEYCLOAK_SERVICE_ACCOUNT_PREFIX + KEYCLOAK_DASHBOARD_PREFIX)
+        )
+        or any(isinstance(c, str) and c.startswith(KEYCLOAK_DASHBOARD_PREFIX) for c in named)
+    )
+    if not names_a_dashboard:
+        return None
+    if not isinstance(client, str) or not client.startswith(KEYCLOAK_DASHBOARD_PREFIX):
+        raise PrincipalResolutionError(
+            "token is a dashboard identity's service account's, issued to another client: refused"
+        )
+    if username != KEYCLOAK_SERVICE_ACCOUNT_PREFIX + client or any(c != client for c in named):
+        raise PrincipalResolutionError(
+            f"token names the dashboard client {client} but is not its service account's own: "
+            "refused"
+        )
+    return client
 
 
 #: ADR-148 Amendment 20 (v0.6.0 #18): the app role this API defines for an orchestrator, which
@@ -981,11 +1220,6 @@ def is_application_identity(principal: Principal) -> bool:
 #: registration as an application permission with admin consent; Entra then puts it in the
 #: token's `roles`, and leaves `roles` out when no app role is granted.
 RUN_APP_ROLE = "OspreyFlow.Run"
-
-
-#: ADR-148 Amendment 9: what a person's delegated token issued to Superset's own registration is
-#: admitted to: who they are and what they may do, from which Superset gives them its role.
-SUPERSET_ROUTES = frozenset({"GET /v1/me", "GET /v1/me/rights"})
 
 
 def _verified_dashboard(claims: Mapping[str, Any], mapping: ClaimMapping) -> str:
@@ -1023,6 +1257,34 @@ def _is_app_only(claims: Mapping[str, Any]) -> bool:
     return claims.get("idtyp") == "app" or not isinstance(scope, str) or not scope
 
 
+def _verified_access_token(claims: Mapping[str, Any], settings: AccessTokenSignIn) -> None:
+    """Every check of the access-token type beyond the signature, issuer and expiry (which PyJWT
+    has made): a token of another sign-in type, the client, the user ID and the required role. The
+    roles claim only admits: nothing of it, nor of any other claim, is what the person may do."""
+    if "tid" in claims:
+        raise AccessTokenRefused("token carries tid: an Entra ID token is no access-token sign-in")
+    if any(name in claims for name in FIXED_ACCESS_CLAIMS):
+        raise AccessTokenRefused(
+            "token carries the fixed claim names (clearance, unit or handling codes): it is no "
+            "access-token sign-in, and nothing a person may see is read from a token here"
+        )
+    client = claims.get(settings.client_claim)
+    if not isinstance(client, str) or client != settings.client_id:
+        raise AccessTokenRefused(
+            f"token's {settings.client_claim!r} claim does not name this deployment's client"
+        )
+    user_id = claims.get(settings.user_id_claim)
+    if not isinstance(user_id, str) or not _USER_ID.match(user_id):
+        raise AccessTokenRefused(
+            f"token's {settings.user_id_claim!r} claim is not a user ID (text of 1 to 200 "
+            "characters)"
+        )
+    if not settings.holds_role(claims.get(settings.roles_claim)):
+        raise AccessTokenRefused(
+            f"token's {settings.roles_claim!r} claim does not hold the role this service requires"
+        )
+
+
 def _verified_parts(
     claims: Mapping[str, Any],
     mapping: ClaimMapping,
@@ -1036,7 +1298,9 @@ def _verified_parts(
     left none and its refusal kept (`missing`), so the resolver reads the default only then."""
     routes: list[str] | None = None
     guest = False
-    if mapping.is_entra:
+    if mapping.access_token is not None:
+        _verified_access_token(claims, mapping.access_token)
+    elif mapping.is_entra:
         if claims.get("tid") != mapping.tenant_id:
             raise PrincipalResolutionError("token's tid is missing or names another tenant")
         if not isinstance(claims.get("oid"), str) or not _GUID.match(claims["oid"]):
@@ -1051,16 +1315,13 @@ def _verified_parts(
                 f"token's scp does not grant this API's scope ({mapping.scope!r})"
             )
         # v2.0 names the client in `azp`, v1.0 in `appid`: whichever is present must be the Glass,
-        # or Superset's own registration (ADR-148 Amendment 9), whose person is admitted to
-        # reading who they are alone (`SUPERSET_ROUTES`), so Superset can give them their role,
         # or the `pages` service's (ADR-152 decision 11), whose person is admitted as the Glass's.
+        # Superset's registration (ADR-148 Amendment 9) is no longer admitted (ADR-156).
         clients = {claims[c] for c in ("azp", "appid") if c in claims}
         if clients == {mapping.client_id}:
             pass
         elif mapping.pages_client_id is not None and clients == {mapping.pages_client_id}:
             pass  # every route their rights allow: `routes` stays None, as for the Glass's
-        elif mapping.superset_client_id is not None and clients == {mapping.superset_client_id}:
-            routes = sorted(SUPERSET_ROUTES)
         else:
             raise PrincipalResolutionError("token was not issued to the Glass's client")
         # A guest (B2B) account is homed in another tenant: `acct` 1, or an `idp` other than the
@@ -1095,8 +1356,26 @@ def _verified_parts(
             return None
 
     clearance = value("clearance", mapping.clearance, "clearance")
-    org_unit = value("org_unit", mapping.org_unit, "organisational unit")
-    principal_id = str(claims["oid"]) if mapping.is_entra else str(claims["sub"])
+    # R92 (D-130 answer 4): every unit the token gives, the first first; the default gives one.
+    units: list[str] | None
+    try:
+        units = _unit_values(claims, mapping.org_unit, "organisational unit", groups)
+    except _ValueMissing as refused:
+        given_unit = _default_of(default, "org_unit")
+        if given_unit is not None:
+            from_default.add("org_unit")
+            units = [given_unit]
+        elif not defer_missing:
+            raise
+        else:
+            missing.append(refused)
+            units = None
+    org_unit = units[0] if units else None
+    if mapping.access_token is not None:
+        # ADR-159: the person is keyed by the provider's user ID, in this type's own namespace.
+        principal_id = access_token_person_id(claims[mapping.access_token.user_id_claim])
+    else:
+        principal_id = str(claims["oid"]) if mapping.is_entra else str(claims["sub"])
     # `system:` names the Conduit's own identities (the working set's rebuild, the resolution
     # trigger): made in its own code, never by a token (Q4; the conductor's C-0956b).
     if principal_id.startswith(SYSTEM_IDENTITY_PREFIX):
@@ -1107,10 +1386,12 @@ def _verified_parts(
         id=principal_id,
         clearance=clearance,
         org_unit=org_unit,
+        org_units=tuple(units or ()),
         codes=_handling_codes(claims, mapping.handling_codes, groups),
         # Keycloak's `roles` come from Admin › People through its attribute; an Entra token's are
         # app roles an Entra administrator assigns, never read (Amendment 6 point 4).
-        token_roles=[] if mapping.is_entra else _string_list(claims, CLAIM_ROLES, "roles"),
+        # The access-token type's roles are Admin › People's too: its provider's only admit.
+        token_roles=([] if mapping.holds_people else _string_list(claims, CLAIM_ROLES, "roles")),
         routes=routes,
         guest=bool(mapping.is_entra and guest),
         from_default=frozenset(from_default),
@@ -1131,6 +1412,11 @@ class PrincipalResolutionError(Exception):
     #: A stable tag for a refusal whose words the person can act on, sent beside them in the 401
     #: (`error`), so the Glass shows those words and no others; None for the rest.
     error: str | None = None
+
+
+class AccessTokenRefused(PrincipalResolutionError):
+    """An access token refused by the access-token type's own checks (ADR-159). Its words name the
+    check, for the audit and the log; the person is told only that sign-in was refused."""
 
 
 class _ValueMissing(PrincipalResolutionError):
@@ -1374,6 +1660,22 @@ class PrincipalResolver:
                 # Its roles live in the deployment's store (Amendment 8); a resolver that could not
                 # read them would build principals with none, or with the token's app roles.
                 raise ValueError("an Entra ID claim mapping needs the deployment's people store")
+        elif mapping.access_token is not None:
+            # ADR-159: the issuer is always checked (a key set may sign for more than one issuer),
+            # the algorithms are asymmetric alone, and the people are the store's.
+            if not config.oidc_issuer:
+                raise ValueError(
+                    "access-token sign-in needs the token issuer checked (OIDC_ISSUER)"
+                )
+            refused = [a for a in config.oidc_algorithms if a not in ACCESS_TOKEN_ALGORITHMS]
+            if refused or not config.oidc_algorithms:
+                raise ValueError(
+                    "access-token sign-in accepts only asymmetric signing algorithms "
+                    f"({', '.join(ACCESS_TOKEN_ALGORITHMS)}) in OIDC_ALGORITHMS; refused: "
+                    f"{', '.join(refused) or 'none named'}"
+                )
+            if role_source is None:
+                raise ValueError("access-token sign-in needs the deployment's people store")
         elif role_source is not None:
             raise ValueError("a people store is read only for an Entra ID claim mapping")
         elif dashboard_source is not None:
@@ -1381,7 +1683,8 @@ class PrincipalResolver:
         if role_lookup_timeout_seconds <= 0:
             raise ValueError("the role lookup's timeout must be positive")
         self._role_source = role_source
-        self._dashboard_source = dashboard_source
+        # Dashboard identities are Entra ID's alone (Amendment 10): none under access-token sign-in.
+        self._dashboard_source = dashboard_source if mapping.is_entra else None
         self._default_source = default_access
         self._mapping_source = mapping_source
         self._role_lookup_timeout = role_lookup_timeout_seconds
@@ -1390,7 +1693,8 @@ class PrincipalResolver:
         self._config = config
         self._claim_mapping = mapping
         self._keys = SigningKeys(config.oidc_jwks_url, config.oidc_jwks_ttl_seconds)
-        # An Entra mapping's tokens are RS256 alone, whatever OIDC_ALGORITHMS says.
+        # An Entra mapping's tokens are RS256 alone, whatever OIDC_ALGORITHMS says; the
+        # access-token type's, the asymmetric ones it names (checked above).
         self._algorithms = (
             list(ENTRA_ALGORITHMS) if mapping.is_entra else list(config.oidc_algorithms)
         )
@@ -1555,7 +1859,9 @@ class PrincipalResolver:
         requirement, and ADR-043's own freshness argument, both mean every call is a real,
         independent exchange against the IdP's own current state, not a lookup against anything
         this process remembers from a previous call."""
-        if self._claim_mapping.is_entra:
+        if self._claim_mapping.holds_people:
+            # No token exchange under the access-token type either (ADR-159): a run acts as its
+            # owner as the store holds them, as on Entra ID (Amendment 16).
             return await self._stored_owner(owner_id)
         if not self._config.oidc_token_exchange_url:
             raise PrincipalExchangeUnavailable(
@@ -1673,8 +1979,8 @@ class PrincipalResolver:
             raise PrincipalLookupUnavailable(
                 "the mapping's source answered something not a mapping"
             )
-        kept = ("tenant_id", "client_id", "api_client_id", "scope", "superset_client_id",
-                "pages_client_id", "groups_claim")  # fmt: skip
+        kept = ("tenant_id", "client_id", "api_client_id", "scope", "pages_client_id",
+                "groups_claim")  # fmt: skip
         if any(getattr(current, k) != getattr(install, k) for k in kept):
             raise PrincipalLookupUnavailable("the mapping's source changed more than the sources")
         return current
@@ -1706,10 +2012,11 @@ class PrincipalResolver:
             mapping = await self._live_mapping()
         except PrincipalLookupUnavailable as exc:
             raise OwnerRecordUnavailable(str(exc)) from exc
-        assert self._role_source is not None and mapping.tenant_id is not None
+        namespace = mapping.people_namespace
+        assert self._role_source is not None and namespace is not None
         try:
             stored = await asyncio.wait_for(
-                self._role_source.owner(mapping.tenant_id, owner_id),
+                self._role_source.owner(namespace, owner_id),
                 timeout=self._role_lookup_timeout,
             )
         except Exception as exc:  # noqa: BLE001 - every failure of the read is the store unread
@@ -1774,9 +2081,10 @@ class PrincipalResolver:
     def resolve(self, token: str) -> Principal:
         """A Keycloak session's principal, from its token alone. An Entra principal's roles are
         read from the store, which this synchronous path cannot do: `resolve_principal`."""
-        if self._claim_mapping.is_entra:
+        if self._claim_mapping.holds_people:
             raise PrincipalLookupUnavailable(
-                "an Entra principal is resolved with its stored roles (resolve_principal)"
+                "a principal held in the people store is resolved with its stored roles "
+                "(resolve_principal)"
             )
         return principal_from_claims(self._verified_claims(token), self._claim_mapping)
 
@@ -1791,28 +2099,44 @@ class PrincipalResolver:
         # In a thread, bounded: a slow or unreachable identity provider never holds the event loop,
         # and is a 503 in words, never "token rejected" (ADR-148 Amendment 8).
         claims = await in_keys_thread(self._verified_claims, token)
-        if not self._claim_mapping.is_entra:
+        if not self._claim_mapping.holds_people:
             return await self._keycloak_principal(claims)
         if self._dashboard_source is not None and _is_app_only(claims):
             return await self._dashboard_principal(claims)
         mapping = await self._live_mapping()
         verified, default = await self._verified_with_default(claims, mapping)
-        assert self._role_source is not None and mapping.tenant_id is not None
+        namespace = mapping.people_namespace
+        assert self._role_source is not None and namespace is not None
+        settings = mapping.access_token
+        # Each may be none, as `SeenPerson` holds them: a token that does not say one.
+        name: str | None
+        username: str | None
+        email: str | None
+        if settings is not None:
+            # ADR-159: the provider's user ID, and its name for Admin › People where it gives one.
+            user_id = str(claims[settings.user_id_claim])
+            named = _text_claim(claims, settings.display_name_claim or settings.user_id_claim)
+            name, username, email = named or user_id[:200], user_id[:200], None
+        else:
+            name = _text_claim(claims, "name")
+            username = _text_claim(claims, "preferred_username")
+            email = _text_claim(claims, "email")
         seen = SeenPerson(
-            name=_text_claim(claims, "name"),
-            username=_text_claim(claims, "preferred_username"),
-            email=_text_claim(claims, "email"),
+            name=name,
+            username=username,
+            email=email,
             # A value the default gave is never recorded as what the token said (Amendment 24).
             clearance=None if "clearance" in verified.from_default else verified.clearance,
             org_unit=None if "org_unit" in verified.from_default else verified.org_unit,
             receivable_handling_codes=None if verified.codes is None else tuple(verified.codes),
             guest=verified.guest,
+            org_units=() if "org_unit" in verified.from_default else verified.org_units,
         )
         if verified.guest and not await self._guests_admitted():
             raise GuestNotAdmitted(GUESTS_NOT_ADMITTED_WORDS)
         try:
             stored = await asyncio.wait_for(
-                self._role_source.person(mapping.tenant_id, verified.id, seen),
+                self._role_source.person(namespace, verified.id, seen),
                 timeout=self._role_lookup_timeout,
             )
         except Exception as exc:  # noqa: BLE001 - every failure of the read is the one 503

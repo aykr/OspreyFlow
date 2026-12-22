@@ -361,6 +361,32 @@ def withdraw_roles(*, issuer: str, realm: str, token: str, username: str, roles:
     return f"withdrew {', '.join(r for r in held if r in roles)}"
 
 
+def add_roles(*, issuer: str, realm: str, token: str, username: str, roles: list[str]) -> list[str]:
+    """Adds the named roles to an account's `roles` attribute and changes nothing else; returns the
+    ones it added. A role already held is not added again (so a second call adds nothing), and an
+    absent account is refused, since a grant to nobody would be said and not made. 0.7.6 item 8.38
+    (D-135): the one use, a demo pack's single grant to the first administrator."""
+    status, found = _call(
+        f"{issuer}/admin/realms/{realm}/users?username={username}&exact=true", token=token
+    )
+    if status != 200 or not found:
+        raise RealmConfigurationFailed(f"there is no account {username!r} to give roles to")
+    stored = found[0].get("attributes") or {}
+    held = list(stored.get("roles") or [])
+    added = [r for r in roles if r not in held]
+    if not added:
+        return []
+    status, body = _call(
+        f"{issuer}/admin/realms/{realm}/users/{found[0]['id']}",
+        token=token,
+        data={**found[0], "attributes": {**stored, "roles": [*held, *added]}},
+        method="PUT",
+    )
+    if status not in (200, 204):
+        raise RealmConfigurationFailed(f"could not give roles to {username!r}: {status} {body}")
+    return added
+
+
 def user_id(*, issuer: str, realm: str, token: str, username: str) -> str:
     """The subject Keycloak gives an account: the Conduit's principal id for it, which is what a
     case

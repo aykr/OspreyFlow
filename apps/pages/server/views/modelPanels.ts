@@ -14,6 +14,8 @@ import type { DiagramInput } from "./modelDiagram.js";
 export const PANEL_WORDS = {
   startHeading: "Starting point",
   core: "The core model, always on",
+  builtOn: "Built on:",
+  coreShort: "Core, always on",
   packsLegend: "Packs",
   packsHint: "Packs add types. They never remove or rename a core type.",
   pinned: (version: number) => `Pinned at version ${version}`,
@@ -23,7 +25,7 @@ export const PANEL_WORDS = {
   saveStart: "Save the starting point",
   notCarriedProblem: (label: string) => `This deployment does not carry the ${label} pack, so it cannot be added to the starting point.`,
   ontologyUnread: "The deployment's packs could not be read, so the starting point was not saved. Nothing was changed. Try again in a few minutes.",
-  typesHeading: "Entity and link types",
+  typesHeading: "Entity types",
   typesUnread: "The types could not be read. Try again in a few minutes.",
   linksHeading: "Link types",
   noLinks: "No link types.",
@@ -88,10 +90,11 @@ export interface PanelModel {
 
 export interface Panels {
   packs: { name: string; label: string; on: boolean; hint: string; line: string | null }[];
-  classes: { label: string; types: string[] }[] | null;
+  /** Each class's types in words (`types`), and the same as rows naming each and whether the draft adds it (`fresh`: Remove is for those, hand-off 079). */
+  classes: { label: string; types: string[]; rows: { name: string; text: string; fresh: boolean; removable: boolean }[] }[] | null;
   links: string[] | null;
   /** Each link type with the entity types it runs from and to (the core's from the ontology, the model's own from its extension). */
-  linkRows: { name: string; from: string; to: string; fresh: boolean }[] | null;
+  linkRows: { name: string; from: string; to: string; fresh: boolean; removable: boolean }[] | null;
   lists: string[];
   /** The picture's types and links, from the same reads: `null` when the ontology was not read. */
   diagram: DiagramInput | null;
@@ -123,7 +126,10 @@ export function panelsOf(model: PanelModel, live: PanelModel | null, isDraft: bo
           const names = new Set<string>();
           for (const t of ontology.entities) if (t.pole === c.value && inModel(t.name)) names.add(t.name);
           const ownNames = own.filter((e) => e.kind === "entity_type" && e.pole_class === c.value).map((e) => e.name);
-          return { label: c.label, types: [...new Set([...names, ...ownNames])].sort(byName).map((n) => (ownNames.includes(n) ? fresh(n) : n)) };
+          const sorted = [...new Set([...names, ...ownNames])].sort(byName);
+          // 080: every type of the draft's own in force may be removed (a live one by retiring it); a core or pack type never.
+          const rows = sorted.map((n) => ({ name: n, text: ownNames.includes(n) ? fresh(n) : n, fresh: isDraft && ownNames.includes(n) && !held.has(n), removable: isDraft && ownNames.includes(n) }));
+          return { label: c.label, types: rows.map((r) => r.text), rows };
         });
   const links =
     ontology === null
@@ -138,10 +144,10 @@ export function panelsOf(model: PanelModel, live: PanelModel | null, isDraft: bo
     ontology === null
       ? null
       : (() => {
-          const rows = new Map<string, { name: string; from: string; to: string; fresh: boolean }>();
-          for (const l of ontology.links.filter((x) => inModel(x.name))) rows.set(l.name, { name: l.name, from: l.from.join(", "), to: l.to.join(", "), fresh: false });
+          const rows = new Map<string, { name: string; from: string; to: string; fresh: boolean; removable: boolean }>();
+          for (const l of ontology.links.filter((x) => inModel(x.name))) rows.set(l.name, { name: l.name, from: l.from.join(", "), to: l.to.join(", "), fresh: false, removable: false });
           for (const e of own.filter((x) => x.kind === "link_type")) {
-            rows.set(e.name, { name: e.name, from: e.from_type ?? "", to: e.to_type ?? "", fresh: isDraft && !held.has(e.name) });
+            rows.set(e.name, { name: e.name, from: e.from_type ?? "", to: e.to_type ?? "", fresh: isDraft && !held.has(e.name), removable: isDraft });
           }
           return [...rows.values()].sort((p, q) => byName(p.name, q.name));
         })();

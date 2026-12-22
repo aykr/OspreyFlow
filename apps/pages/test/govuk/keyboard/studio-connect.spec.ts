@@ -16,7 +16,7 @@ test.beforeEach(async ({ context }) => {
   await viaProxy(context);
 });
 test.describe("Connect on the GOV.UK tree by keyboard", () => {
-  test("CN13: a draft's label, connector, file, marking and legal basis, then Create draft, by keyboard", async ({ page }) =>
+  test("CN13: a draft's label, connector, file, marking and legal basis, then Connect and profile it, by keyboard", async ({ page }) =>
     withStudio(assets, (base, conduit) => createsADraftByKeyboard(page, base, conduit), connectPerson()));
   test("CN13: a unit added, then the draft saved, by keyboard", async ({ page }) =>
     withStudio(assets, (base, conduit) => addsAUnitAndSavesByKeyboard(page, base, conduit), connectPerson()));

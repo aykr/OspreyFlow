@@ -21,6 +21,9 @@
 // and a status line say so. The container says the points shown (`data-pins`) and, once idle, its centre (`data-centre`). Step 4
 // (`site-check`): the site page's own drawing above, at the four corners the fit worked out from the three points.
 //
+// THE FRAME (0.7.6 item 5.25): each of the three maps wears the shared canvas frame and camera (`map-camera.ts`): −, the percentage, +, fit
+// and full screen, Ctrl and the wheel, Alt and an arrow, F and 0; the turn and tilt buttons stay as they were.
+//
 // No inline style attribute and no markup written as a string (decision 3): the one CSSOM write is `setMapHeight`, the named helper.
 import type { StyleSpecification } from "maplibre-gl";
 import { computeGridCells } from "@ospreyflow/glass-shared";
@@ -28,8 +31,10 @@ import type { ControlQuad } from "@ospreyflow/glass-shared";
 
 import { BASEMAP_SOURCE, archiveCentre, basemapLayers } from "./caseMapLogic.js";
 import { ERROR_VALUE, READY_ATTRIBUTE, mountMap } from "./index.js";
+import { mountMapCamera } from "./map-camera.js";
 import { TURN_STEP, withTurn, wrap360 } from "./siteTurn.js";
 import type { Map as MapLibreMap } from "maplibre-gl";
+import { motion } from "../reducedMotion.js";
 
 interface PageData {
   page: "site-plan" | "site-check";
@@ -161,6 +166,12 @@ function wireTurns(region: HTMLElement, container: HTMLElement, map: MapLibreMap
   }
 }
 
+/** The shared frame and camera on the region's map (0.7.6 item 5.25, `map-camera.ts`): its row, full screen, Alt and an arrow, F and 0. */
+function frameMap(region: HTMLElement, map: MapLibreMap, fit: () => void): void {
+  const group = region.querySelector<HTMLElement>("[data-canvas-zoom]");
+  if (group) mountMapCamera({ group, region, map, fit });
+}
+
 // ------------------------------------------------------------------------------------------------ step 3: a click places a point
 
 /** A point's field for its place on the map, `p<n>where`, in step 3's form. */
@@ -251,8 +262,8 @@ async function startPin(data: PinData): Promise<void> {
       const centre = map.getCenter();
       container.setAttribute("data-centre", `${centre.lng.toFixed(DECIMALS)},${centre.lat.toFixed(DECIMALS)}`);
     };
-    map.once("load", () => {
-      // The points placed so far, else the archive's own centre: where the site is likely to be.
+    // The points placed so far, else the archive's own centre: where the site is likely to be. Fit goes back there.
+    const frame = (): void => {
       if (data.placed.length > 0) {
         const lons = data.placed.map((p) => p.lon);
         const lats = data.placed.map((p) => p.lat);
@@ -261,8 +272,12 @@ async function startPin(data: PinData): Promise<void> {
         const archive = header ? archiveCentre(header) : undefined;
         if (archive) map.jumpTo({ center: [archive.lng, archive.lat], zoom: Math.max(archive.zoom, PIN_ZOOM) });
       }
+    };
+    map.once("load", () => {
+      frame();
       show();
     });
+    frameMap(region, map, frame);
     map.on("idle", recordCentre);
     map.on("moveend", recordCentre);
     map.on("click", (event) => {
@@ -312,10 +327,13 @@ async function start(): Promise<void> {
     const map = handle.map;
     map.getCanvas().setAttribute("aria-label", data.words.mapLabel);
     wireTurns(region, container, map, data);
+    const lons = data.points.map((p) => p.lon);
+    const lats = data.points.map((p) => p.lat);
+    const corners: [[number, number], [number, number]] = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
+    // Fit (the row's, F and 0) brings the plan's four points back, at the turn and tilt the map has now.
+    frameMap(region, map, () => void map.fitBounds(corners, { padding: 32, ...motion("mapFit") }));
     map.once("load", () => {
-      const lons = data.points.map((p) => p.lon);
-      const lats = data.points.map((p) => p.lat);
-      map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 32, duration: 0 });
+      map.fitBounds(corners, { padding: 32, duration: 0 });
       // The turn the address asked for (0 to 359, and a pitch), set once the box is fitted.
       if (data.turn.bearing !== 0 || data.turn.pitch !== 0) map.jumpTo({ bearing: data.turn.bearing, pitch: data.turn.pitch });
       map.once("idle", () => {

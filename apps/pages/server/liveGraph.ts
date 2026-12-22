@@ -39,22 +39,25 @@ import type { Request, Response } from "express";
 
 import { SessionEnded } from "./accessToken.js";
 import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
+import { atLeast, levelOfPerson, mayDo } from "./mayDo.js";
 import { changesSince, lastVisitCookie, visitedAt } from "./graphSinceVisit.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
 import { historyHref } from "./views/caseHistoryWords.js";
 import { graphChoice } from "./searchConnect.js";
-import { analysePanel, analyseTabOf, membersRead, routeCheck } from "./analyse.js";
+import { analysePanel, analyseTabOf, membersRead, patternSentence, routeCheck, searchHref } from "./analyse.js";
 import { timingSafeEqual } from "node:crypto";
 import { ANALYSE_WORDS } from "./views/analyseWords.js";
+import { patternOf, wireOf } from "./views/patternsWords.js";
 import { capSentence } from "@ospreyflow/glass-shared";
 import { askTries, graphNames } from "./askTry.js";
 import { GRAPH_MAP_WORDS, graphMapHref, playOnGraphMapHref } from "./views/batch7GraphMapWords.js";
 import { caseHref } from "./views/casesWords.js";
 import { provenanceHref } from "./views/itemProvenanceWords.js";
 import { LIVE_MODULE_WORDS, LIVE_WORDS, caseNameOf } from "./views/liveGraphWords.js";
-import { ASK_BESIDE_WORDS, ASK_FORM_WORDS, ASK_WORDS, askView, offers } from "./views/askWords.js";
+import { ASK_BESIDE_WORDS, ASK_FORM_WORDS, ASK_WORDS, aboutOf, answersOf, askView, entryOf, offers } from "./views/askWords.js";
+import { PANEL_WORDS, besideOf, modelGroups, readGroups } from "./views/askPanel.js";
 import { MATCH_WORDS, editsIn, outcomeOf, stopAt, stopNamed, strictnessView, thresholdOf } from "./views/matchStrictnessWords.js";
 import type { Strictness } from "./views/matchStrictnessWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
@@ -101,6 +104,14 @@ const plain = (value: unknown): value is string => typeof value === "string" && 
 const refused = (reply: Reply): boolean => reply.status === 403 || reply.status === 404;
 const notFound = (res: Response): void => void res.status(404).render("error", { ...NOT_FOUND });
 const graphHref = (caseId: string): string => `/cases/graph?case=${encodeURIComponent(caseId)}`;
+
+/** 028 (v9's `graph.html`; D-225): the side column as the Analyse panel asks it: headed "Analyse panel" (its controls keep their names, "the
+ * side column"), and with no tab the reader's rights allow, no Analyse slot at all (hidden, never disabled). */
+function analyseFrame(view: { hidden?: true }): { side: { name: string; title?: string; panels: readonly { id: string; title: string }[]; open?: readonly string[] }; flow: true } {
+  if (view.hidden) return { ...LIVE_FRAME, side: { ...LIVE_FRAME.side, panels: LIVE_FRAME.side.panels.filter((p) => p.id !== "connections") } };
+  // 073 (v9's live graph): Analyse is open in a new browser for a reader it is drawn for (its rights: D-225, hidden otherwise).
+  return { ...LIVE_FRAME, side: { ...LIVE_FRAME.side, title: ANALYSE_WORDS.panelHeading, open: ["connections"] } };
+}
 
 /** Batch 2 (0.7.5): the graph's own pages as links, each with the case, in the order a person reaches for them. The R54 fixes'
  * review (N1) and the sweep (B8S1): every tool whose page reads, or whose one action sends, a route that needs the right to investigate
@@ -236,40 +247,57 @@ const timelineProblemTitle = "There is a problem with the timeline";
 
 /**
  * Batch 8 (R50 B, F): Ask beside the graph. The case's own conversation (`GET .../questions`, as the Ask page reads it, through its strict
- * reader `askView`), its latest answer drawn with its label, and what the person may do (`offers`, the Ask page's own: the question's
+ * reader), its latest answer drawn with its label, and what the person may do (`offers`, the Ask page's own: the question's
  * form for `ask_model` at Editor or Author, else the right or level it needs; *Show on the graph* as the Ask page offers it). The posts are
  * the Ask page's own forms, sent to its address; the question's carries `back=graph`, so the answer comes back here. `"ended"` on a 401.
+ *
+ * 0.7.6 item 3b.1: one Ask component in two places. The latest answer is built by the Ask page's own builder (`besideOf`, which calls
+ * `turnOf`, `views/askPanel.ts`) and drawn by the `askPanel` parts; the composer is the `askComposer`, its Model chip filled from the same
+ * one read of the case's engines that says whether a model may answer. A source number lights its items on the reader's graph (`light`,
+ * from the graph's members this page has already read: only items that graph holds); a cited item not on it is offered to be brought in
+ * by the Ask page's own marker post. Nothing more is read.
  */
-async function askBeside(conduit: Conduit, caseId: string, rights: Reply | undefined, members: Reply | undefined): Promise<"ended" | Record<string, unknown>> {
+async function askBeside(conduit: Conduit, caseId: string, rights: Reply | undefined, members: Reply | undefined, about?: readonly string[]): Promise<"ended" | Record<string, unknown>> {
   const formAction = `/cases/ask?case=${encodeURIComponent(caseId)}`;
-  const base = { formAction, conversationHref: formAction, words: { ...ASK_WORDS, form: ASK_FORM_WORDS, beside: ASK_BESIDE_WORDS } };
+  // 0.7.6 item 5.10: the items chosen on the graph, carried in the form; the way to ask about the whole graph instead drops them.
+  const aboutView = about === undefined ? null : { ids: about, idFields: about.map((id) => ({ name: "selected_node_ids", value: id })), says: ASK_BESIDE_WORDS.about(about.length), allHref: `${graphHref(caseId)}&ask=open#graph-ask` };
+  const base = { formAction, conversationHref: formAction, fullHref: formAction, about: aboutView, words: { ...ASK_WORDS, form: ASK_FORM_WORDS, beside: ASK_BESIDE_WORDS, panel: PANEL_WORDS } };
   const read = await ask(conduit, { path: v1("investigations", caseId, "questions") });
   if (read?.status === 401) return "ended";
-  const conversation = read?.status === 200 ? askView(read.json) : undefined;
+  const answers = read?.status === 200 ? answersOf(read.json) : undefined;
   const cases = await ask(conduit, { path: v1("investigations") });
   if (cases?.status === 401) return "ended";
   const may = rights?.status === 200 && cases?.status === 200 ? offers(rights.json, cases.json, caseId) : undefined;
   // PV-ASK (the owner, 6 December): where the form is not offered, why, in words; never nothing. Whether a model may answer is the
   // case's engines (ADR-136 decision 3), read only where the person may ask.
-  const model = may?.ask === true ? await modelFor(conduit, caseId) : undefined;
-  if (model === "ended") return "ended";
-  const said = { may, mayUnread: may === undefined, model };
-  if (conversation === undefined) return { ...base, unread: true, ...said };
-  const latest = conversation.kind === "conversation" ? conversation.entries[conversation.entries.length - 1] : undefined;
+  const engines = may?.ask === true ? await modelFor(conduit, caseId) : undefined;
+  if (engines === "ended") return "ended";
+  const model = engines?.state;
+  const chips = { model: modelGroups(engines?.json, undefined), reads: readGroups("graph") };
+  const said = { may, mayUnread: may === undefined, model, chips };
+  if (answers === undefined) return { ...base, unread: true, ...said };
+  const names = graphNames(members);
+  const beside = besideOf(caseId, answers, names === undefined ? undefined : new Set(names.keys()), may?.show === true);
   // FC3 (C-2108): Try: How is A connected to B?, from the latest answer's own cited items on the reader's graph.
-  const raw = conversation.kind === "conversation" && Array.isArray(read?.json) ? (read.json as unknown[])[(read.json as unknown[]).length - 1] : undefined;
-  const tries = latest === undefined ? [] : askTries(caseId, raw, graphNames(members));
-  return { ...base, latest, tries, ...said };
+  const raw = beside !== undefined && Array.isArray(read?.json) ? (read.json as unknown[])[(read.json as unknown[]).length - 1] : undefined;
+  const tries = beside === undefined ? [] : askTries(caseId, raw, names);
+  // *Show on the graph* (slice GA1e): the answer's own id, where its markers stand for any item (the Ask page's `entryOf`).
+  const last = answers[answers.length - 1];
+  const items = last !== undefined ? entryOf(last).items : undefined;
+  return { ...base, ...(beside ? { beside, fullHref: beside.fullHref, light: beside.light, items } : {}), tries, ...said };
 }
 
-/** Whether an engine may answer Ask for this case: one offered for `extraction` and available to the case's data. */
-async function modelFor(conduit: Conduit, caseId: string): Promise<"ended" | "ready" | "none" | "unread"> {
+/** Whether an engine may answer Ask for this case: one offered for `extraction` and available to the case's data; `notReady` where the
+ * Conduit says no model is ready yet (D-157: the deployment's own Ask model still downloading or not answering, and nothing else). With
+ * the engines as read (0.7.6 item 3b.1: the composer's Model chip is filled from this one read, as the Ask page's is). */
+async function modelFor(conduit: Conduit, caseId: string): Promise<"ended" | { state: "ready" | "none" | "unread" | "notReady"; json?: unknown }> {
   const read = await ask(conduit, { path: v1("investigations", caseId, "models", "engines") });
   if (read?.status === 401) return "ended";
-  if (read?.status !== 200 || typeof read.json !== "object" || read.json === null || !Array.isArray((read.json as { engines?: unknown }).engines)) return "unread";
+  if (read?.status !== 200 || typeof read.json !== "object" || read.json === null || !Array.isArray((read.json as { engines?: unknown }).engines)) return { state: "unread" };
+  if ((read.json as { no_model_ready?: unknown }).no_model_ready === true) return { state: "notReady" };
   const engines = (read.json as { engines: unknown[] }).engines;
   const answers = engines.some((e) => typeof e === "object" && e !== null && (e as { available?: unknown }).available === true && Array.isArray((e as { roles?: unknown }).roles) && ((e as { roles: unknown[] }).roles).includes("extraction"));
-  return answers ? "ready" : "none";
+  return { state: answers ? "ready" : "none", json: read.json };
 }
 
 interface Drawn {
@@ -287,17 +315,20 @@ interface Drawn {
   timeline?: TimelineAsk;
   /** Batch 8 (R50 B): Ask open beside the graph (`&ask=open`). */
   askOpen?: boolean;
-  /** Batch 8 (R50 E): the sections under the graph hidden (`&below=hidden`), and the page's address without `below`, for both ways. */
+  /** 0.7.6 item 5.10: the items chosen on the graph, asked about beside it (`&about=`, with `&ask=open` only). */
+  about?: readonly string[];
+  /** UX09a (v9): the sections under the graph hidden unless the address says `&below=shown`, and the page's address, for both ways. */
   below?: { hidden: boolean; query: URLSearchParams };
 }
 
-/** Batch 8 (R50 E): the two addresses of the sections under the graph: hidden, and shown; each keeps the rest of the page's address. */
+/** The two addresses of the sections under the graph, each keeping the rest of the page's address: hidden (UX09a, v9: the page as it
+ * opens, no `below`) and shown (`&below=shown`). */
 export function belowHrefs(caseId: string, query?: URLSearchParams): { hide: string; show: string } {
   const kept = new URLSearchParams(query ?? `case=${encodeURIComponent(caseId)}`);
   kept.delete("below");
-  const shown = `/cases/graph?${kept.toString()}`;
-  kept.append("below", "hidden");
-  return { hide: `/cases/graph?${kept.toString()}#graph-below`, show: `${shown}#graph-below` };
+  const hidden = `/cases/graph?${kept.toString()}`;
+  kept.append("below", "shown");
+  return { hide: `${hidden}#graph-below`, show: `/cases/graph?${kept.toString()}#graph-below` };
 }
 
 /** The page, read and drawn: the case, the person's rights, the inspector's reads, its match strictness; the banner said once. */
@@ -387,7 +418,8 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, caseId: s
   if (strictness === "ended") return ended(res);
   // Batch 8 (R50 D): the timeline, under the canvas: the whole case's strip and grid, the choices the address makes, said in words.
   const timelineAsk = drawn.timeline ?? NO_TIMELINE;
-  const timeline = await readGraphTimeline(conduit, caseId, timelineAsk, drawn.below?.hidden === true);
+  // UX09a: the timeline's links keep the sections under the graph shown where they are (they are hidden as the page opens).
+  const timeline = await readGraphTimeline(conduit, caseId, timelineAsk, drawn.below?.hidden === false);
   if (timeline === "ended") return ended(res);
   const timelineProblem = timeline["problem"] as { text: string; href: string } | undefined;
   const said = req.session.strictnessSaid;
@@ -499,20 +531,33 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, caseId: s
     analysed.view.added = addSaid.says;
     delete req.session.analyseAdded;
   }
+  // 065 item 2: what Save result or Cite in a dossier did, said once, on the Analyse address it was asked from.
+  const savedSaid = req.session.analyseSaved;
+  if (req.method === "GET" && savedSaid !== undefined && savedSaid.caseId === caseId && savedSaid.address === req.originalUrl) {
+    analysed.view.saved = savedSaid.says;
+    delete req.session.analyseSaved;
+  }
   // Batch 8 (R50 B): Ask beside the graph, read only when it is open: the case's conversation, and what the person may do with it.
-  const askPanel = drawn.askOpen === true ? await askBeside(conduit, caseId, rights, members) : undefined;
+  const askPanel = drawn.askOpen === true ? await askBeside(conduit, caseId, rights, members, drawn.about) : undefined;
   if (askPanel === "ended") return ended(res);
   // The R54 review's M1 and its fixes' review's N1: the graph's gate is the case's level alone, but About this case (the case bar's link,
   // and "Back to this case" below) and four of the tools read routes that need `investigate`: offered only to a holder of it; the bar
   // and the tools say why not to anyone else.
   const investigates = Array.isArray(held) ? held.includes("investigate") : undefined;
+  // Hand-off 060 (D-225): Add items from a list is the page's own offer (`addByList.ts`: investigate at the Editor level), from this request's own
+  // read of the case list where one was made; unread, or a Viewer, or without the right: no link, here or in the case menu (the frame).
+  const level = await levelOfPerson(conduit, caseId);
+  if (level === "ended") return ended(res);
+  const addsByList = mayDo(Array.isArray(held) ? new Set(held as string[]) : null, "investigate") && atLeast(level, "editor");
   const tools = graphTools(caseId, { mayTrace: Array.isArray(held) && held.includes("trace_ownership"), investigates, analysing: typeof (req.query as Record<string, unknown>)["analyse"] === "string" });
   const toolsSay = investigates === true ? undefined : investigates === false ? LIVE_WORDS.toolsNeedRight : LIVE_WORDS.toolsUnread;
   // N2: the module is told whether the reader holds the right, which the expansion's routes need (absent when it could not be read).
   // FE5 (R97): what was chosen on the case's search for How are these connected?, 2 to 25 ids, for the module to select those it holds.
   const choose = graphChoice(req.query as Record<string, unknown>);
-  const pageData = JSON.stringify({ page: "live-graph", case: caseId, words: LIVE_MODULE_WORDS, ...(choose ? { choose } : {}), ...(analysed.lit ? { analyseLit: analysed.lit } : {}), ...(lit ? { window: lit } : {}), ...(timeline["pageData"] as object), ...(investigates === undefined ? {} : { investigates }), ...(Array.isArray(held) ? { submits: held.includes("submit_data") && held.includes("investigate") } : {}) }).replace(/</g, "\\u003c");
-  const below = { hidden: drawn.below?.hidden === true, ...belowHrefs(caseId, drawn.below?.query) };
+  const pageData = JSON.stringify({ page: "live-graph", case: caseId, words: LIVE_MODULE_WORDS, ...(choose ? { choose } : {}), ...(analysed.lit ? { analyseLit: analysed.lit } : {}), ...(analysed.view.mostIds?.length ? { analyseMost: analysed.view.mostIds } : {}), ...(askPanel !== undefined && askPanel["light"] !== undefined ? { askLight: askPanel["light"] } : {}), ...(lit ? { window: lit } : {}), ...(timeline["pageData"] as object), ...(investigates === undefined ? {} : { investigates }), ...(Array.isArray(held) ? { submits: held.includes("submit_data") && held.includes("investigate") } : {}) }).replace(/</g, "\\u003c");
+  // UX09a: hidden unless asked for; the show button names the two sections and the strictness as it stands, where it is read.
+  const strictnessNow = section.kind === "read" ? (section as { setting?: string }).setting ?? null : null;
+  const below = { hidden: drawn.below?.hidden !== false, showWords: LIVE_WORDS.showMore(strictnessNow), ...belowHrefs(caseId, drawn.below?.query) };
   // Batch 7 (R68): the Graph | Map switch; (R32, R62) an item open in the inspector offers to play it on the graph's map. The page does
   // not read the item's type here: the map says when it is not one of the graph's vehicles or people.
   const playOnMap = inspect !== null && "node" in inspect ? { text: GRAPH_MAP_WORDS.playOnMap, href: playOnGraphMapHref(caseId, inspect.node) } : undefined;
@@ -538,7 +583,7 @@ async function drawPage(req: Request, res: Response, conduit: Conduit, caseId: s
     const kept = lastVisitCookie(caseId);
     res.cookie(kept.name, new Date().toISOString(), { maxAge: kept.maxAgeSeconds * 1000, httpOnly: true, sameSite: "lax", path: "/cases" });
   }
-  res.status(status).render("live-graph", context(title, view, { caseBar: { askHref: `${graphHref(caseId)}&ask=open`, investigates }, pageData, draws: true, overCap: OVER_CAP_WORDS, inspector, inspectorLead, inspectorWords: INSPECTOR_WORDS, marksAfterLoad: true, caseHeading: true, analyse: analysed.view, startHere, sinceVisit, cornerStart: investigates === true, exploreWords: EXPLORE_WORDS, whereToStart: `/cases/explore?case=${encodeURIComponent(caseId)}#starters`, startLinks: { history: `/cases/history?case=${encodeURIComponent(caseId)}`, list: `/cases/graph/add?case=${encodeURIComponent(caseId)}` }, ...panels }));
+  res.status(status).render("live-graph", context(title, view, { caseBar: { askHref: `${graphHref(caseId)}&ask=open`, investigates }, pageData, draws: true, overCap: OVER_CAP_WORDS, inspector, inspectorLead, inspectorWords: INSPECTOR_WORDS, marksAfterLoad: true, caseHeading: true, analyse: analysed.view.hidden ? undefined : analysed.view, startHere, sinceVisit, cornerStart: investigates === true, exploreWords: EXPLORE_WORDS, whereToStart: `/cases/explore?case=${encodeURIComponent(caseId)}#starters`, startLinks: { history: `/cases/history?case=${encodeURIComponent(caseId)}`, list: addsByList ? `/cases/graph/add?case=${encodeURIComponent(caseId)}` : null }, ...panels, panelLayout: analyseFrame(analysed.view) }));
 }
 
 async function liveGraphGet(req: Request, res: Response): Promise<void> {
@@ -558,16 +603,20 @@ async function liveGraphGet(req: Request, res: Response): Promise<void> {
   const asked = timelineAsk.window;
   const inspect = inspectOf(query);
   if (inspect === "refused") return notFound(res);
-  // Batch 8 (R50 E): the sections under the graph hidden, `&below=hidden`, once; anything else asked of them is the one 404.
+  // UX09a (v9): the sections under the graph hidden unless `&below=shown`, once; an address from before, `&below=hidden`, is still taken
+  // (hidden). Anything else asked of them is the one 404.
   const belowAsked = query["below"];
-  if (belowAsked !== undefined && belowAsked !== "hidden") return notFound(res);
+  if (belowAsked !== undefined && belowAsked !== "hidden" && belowAsked !== "shown") return notFound(res);
   // Batch 8 (R50 B): Ask beside the graph, `&ask=open`, once; anything else asked of it is the one 404.
   const askAsked = query["ask"];
   if (askAsked !== undefined && askAsked !== "open") return notFound(res);
-  const below = { hidden: belowAsked === "hidden", query: new URLSearchParams(req.url.slice(req.url.indexOf("?") + 1)) };
+  // 0.7.6 item 5.10: the chosen items, with Ask open only, each a plain id, at most ABOUT_MOST; anything else is the one 404.
+  const about = aboutOf(query["about"]);
+  if (about === "refused" || (about !== undefined && askAsked !== "open")) return notFound(res);
+  const below = { hidden: belowAsked !== "shown", query: new URLSearchParams(req.url.slice(req.url.indexOf("?") + 1)) };
   const conduit = await conduitAs(req);
   if (conduit === undefined) return unreadable(res, caseId, 503);
-  return drawPage(req, res, conduit, caseId, { ...(asked === null ? {} : { window: { from: asked.from, to: asked.to } }), inspect, below, timeline: timelineAsk, askOpen: askAsked === "open" });
+  return drawPage(req, res, conduit, caseId, { ...(asked === null ? {} : { window: { from: asked.from, to: asked.to } }), inspect, below, timeline: timelineAsk, askOpen: askAsked === "open", ...(about === undefined ? {} : { about }) });
 }
 
 function field(body: unknown, name: string): string | undefined {
@@ -635,6 +684,11 @@ function formOf(body: unknown): { stop: ReturnType<typeof stopNamed> | null } | 
   return stop === undefined ? undefined : { stop };
 }
 
+/** UX09a: a refusal of the strictness form is said at its field, so the page is drawn with the sections under the graph shown. */
+/** UX09a: a strictness change comes back to its section, shown; the banner above says what it did. */
+const strictnessBack = (caseId: string): string => `${graphHref(caseId)}&below=shown#match-strictness`;
+const shownBelow = (caseId: string): { hidden: boolean; query: URLSearchParams } => ({ hidden: false, query: new URLSearchParams({ case: caseId, below: "shown" }) });
+
 async function strictnessPost(req: Request, res: Response): Promise<void> {
   const caseId = req.query["case"];
   if (!plain(caseId) || Object.keys(req.query).length !== 1) return notFound(res);
@@ -642,15 +696,15 @@ async function strictnessPost(req: Request, res: Response): Promise<void> {
   if (form === undefined) return notFound(res);
   const conduit = await conduitAs(req);
   if (conduit === undefined) return unreadable(res, caseId, 503);
-  if (form.stop === null || form.stop === undefined) return drawPage(req, res, conduit, caseId, { status: 422, error: MATCH_WORDS.choose });
+  if (form.stop === null || form.stop === undefined) return drawPage(req, res, conduit, caseId, { below: shownBelow(caseId), status: 422, error: MATCH_WORDS.choose });
   const stop = form.stop;
   // The setting first: the stop already set sends nothing (the brief's question 2 (a)).
   const now = await strictnessOf(conduit, caseId);
   if (now === "ended") return ended(res);
-  if (now.kind !== "read") return drawPage(req, res, conduit, caseId, { status: now.kind === "noRight" ? 403 : 502, error: now.kind === "noRight" ? MATCH_WORDS.noRight : MATCH_WORDS.failed, strictness: now });
+  if (now.kind !== "read") return drawPage(req, res, conduit, caseId, { below: shownBelow(caseId), status: now.kind === "noRight" ? 403 : 502, error: now.kind === "noRight" ? MATCH_WORDS.noRight : MATCH_WORDS.failed, strictness: now });
   if (stopAt(now.value)?.stop === stop.stop) {
     req.session.strictnessSaid = { caseId, says: MATCH_WORDS.already(stop.label) };
-    return void res.redirect(303, graphHref(caseId));
+    return void res.redirect(303, strictnessBack(caseId));
   }
   const reply = await ask(conduit, { method: "PUT", path: v1("investigations", caseId, "resolution", "threshold"), json: { threshold: stop.threshold } });
   if (reply?.status === 401) return ended(res);
@@ -658,11 +712,11 @@ async function strictnessPost(req: Request, res: Response): Promise<void> {
   const figures = reply?.status === 200 ? outcomeOf(reply.json) : undefined;
   if (figures !== undefined) {
     req.session.strictnessSaid = { caseId, says: MATCH_WORDS.changed({ label: stop.label, ...figures }) };
-    return void res.redirect(303, graphHref(caseId));
+    return void res.redirect(303, strictnessBack(caseId));
   }
   // A 403 for the right is a reader the setting is not shown to; for the level, a Viewer's change, said in words. Nothing was changed.
-  if (reply?.status === 403) return drawPage(req, res, conduit, caseId, { status: 403, error: rightRefused(reply) ? MATCH_WORDS.noRight : MATCH_WORDS.editorNeeded });
-  return drawPage(req, res, conduit, caseId, { status: 502, error: MATCH_WORDS.failed });
+  if (reply?.status === 403) return drawPage(req, res, conduit, caseId, { below: shownBelow(caseId), status: 403, error: rightRefused(reply) ? MATCH_WORDS.noRight : MATCH_WORDS.editorNeeded });
+  return drawPage(req, res, conduit, caseId, { below: shownBelow(caseId), status: 502, error: MATCH_WORDS.failed });
 }
 
 /** One POST, two forms: a post to a link's address is a note's (GG3d2), any other the strictness form's (GG4i3). */
@@ -672,6 +726,8 @@ declare module "express-session" {
     starterSaid?: { caseId: string; says: string };
     /** FC1 (R96): what Analyse's Add them to the case did, said once on the Analyse address it was asked from. */
     analyseAdded?: { caseId: string; address: string; says: string };
+    /** 065 item 2 (p19, p21): what Save result or Cite in a dossier did, said once on the Analyse address it was asked from. */
+    analyseSaved?: { caseId: string; address: string; says: string };
   }
 }
 
@@ -763,6 +819,89 @@ async function addPathPost(req: Request, res: Response): Promise<void> {
   return say(`${words.added((delta.nodes as unknown[]).length)}${notShown > 0 ? words.notShown(notShown) : ""}`);
 }
 
+/**
+ * 065 item 2 (p19, p21; v9's `graph.html`, under a found route): Save result and Cite in a dossier, plain posts from the Analyse panel of
+ * exactly the search the panel's address holds (`_csrf`, `save_result`, `source`, `target`, `steps`), and for Cite also `dossier` and
+ * `side`. Both ends must be on the case's graph as this reader reads it, as the panel offers them; any other post is the 404 page and
+ * nothing is asked. Save result asks `POST …/results` with the question alone (kind `connections`, the two ends): the Conduit works the
+ * answer out again as the person and refuses a body carrying what was found, so nothing the page drew is sent. Cite in a dossier then
+ * cites that result in the chosen dossier (`POST …/dossiers/{d}/results`), the trends' and report canvas's own two calls, and lands on
+ * the dossier, which says it once; a save that is not cited stays a saved result of the case, which Dossiers lists. Each refusal is said
+ * as what it is on the panel's address, never as a save. The routes' rights decide (record_assessment and investigate; rule 4).
+ */
+async function saveResultPost(req: Request, res: Response): Promise<void> {
+  const caseId = req.query["case"];
+  const body = req.body as Record<string, unknown>;
+  const keys = Object.keys(body).sort().join(",");
+  if (keys === "_csrf,pattern,save_result" || keys === "_csrf,dossier,pattern,save_result,side") return saveQueryPost(req, res);
+  const citing = keys === "_csrf,dossier,save_result,side,source,steps,target";
+  const { source, target, steps, dossier, side } = body;
+  const stepsOk = typeof steps === "string" && (ANALYSE_WORDS.stepChoices as readonly number[]).map(String).includes(steps);
+  const sideOk = !citing || side === "for" || side === "against";
+  if (!plain(caseId) || Object.keys(req.query).length !== 1 || !(citing || keys === "_csrf,save_result,source,steps,target") || body["save_result"] !== "1" || !plain(source) || !plain(target) || source === target || !stepsOk || !sideOk || (citing && !plain(dossier))) return notFound(res);
+  const address = searchHref(caseId, source, target, steps as string);
+  const conduit = await conduitAs(req);
+  if (conduit === undefined) return unreadable(res, caseId, 503);
+  const words = ANALYSE_WORDS;
+  const say = (says: string): void => {
+    req.session.analyseSaved = { caseId, address, says };
+    res.redirect(303, `${address}#analyse`);
+  };
+  const members = await ask(conduit, { path: v1("investigations", caseId, "working-set", "members") });
+  if (members?.status === 401) return ended(res);
+  if (members?.status !== 200) return say(words.saveFailed);
+  const onGraph = new Set((Array.isArray((members.json as { nodes?: unknown } | null)?.nodes) ? ((members.json as { nodes: unknown[] }).nodes) : []).map((n) => (n as { id?: unknown } | null)?.id));
+  if (!onGraph.has(source) || !onGraph.has(target)) return notFound(res);
+  const saved = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "results"), json: { kind: "connections", connections: { source, target } } });
+  if (saved?.status === 401) return ended(res);
+  if (saved?.status === 404) return notFound(res);
+  if (saved?.status === 403) return say(words.saveNeedsRight);
+  const resultId = saved?.status === 201 ? (saved.json as { id?: unknown } | null)?.id : undefined;
+  if (!plain(resultId)) return say(words.saveFailed);
+  if (!citing) return say(words.saved);
+  const cited = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "dossiers", dossier as string, "results"), json: { result_id: resultId, side, comment: "" } });
+  if (cited?.status === 401) return ended(res);
+  if (cited?.status !== 201) return say(words.citeFailed);
+  req.session.dossiersDone = { caseId, done: "resultCited" };
+  res.redirect(303, `/cases/dossiers?case=${encodeURIComponent(caseId)}&dossier=${encodeURIComponent(dossier as string)}`);
+}
+
+/**
+ * 065 item 2 (p20; v9's Query tab): Save result and Cite in a dossier under the query builder's matches, posted with exactly `_csrf`,
+ * `save_result` and `pattern` (the builder's state, read strictly: `patternOf`), and for Cite `dossier` and `side`. One `POST …/results`
+ * of kind `query`: the pattern as the builder sends it (`PatternQuery`) and its sentence as the title; the Conduit runs it again as the
+ * person, so no match is sent. Said once on Query's address, or for Cite the dossier's own page; refusals said as what they are.
+ */
+async function saveQueryPost(req: Request, res: Response): Promise<void> {
+  const caseId = req.query["case"];
+  const body = req.body as Record<string, unknown>;
+  const citing = "dossier" in body;
+  const { dossier, side } = body;
+  const run = plain(caseId) ? patternSentence(body["pattern"], caseId) : undefined;
+  const state = patternOf(body["pattern"]);
+  if (!plain(caseId) || Object.keys(req.query).length !== 1 || body["save_result"] !== "1" || run === undefined || state === undefined || (citing && (!plain(dossier) || (side !== "for" && side !== "against")))) return notFound(res);
+  const address = `${graphHref(caseId)}&analyse=query`;
+  const conduit = await conduitAs(req);
+  if (conduit === undefined) return unreadable(res, caseId, 503);
+  const words = ANALYSE_WORDS;
+  const say = (says: string): void => {
+    req.session.analyseSaved = { caseId, address, says };
+    res.redirect(303, `${address}#analyse`);
+  };
+  const saved = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "results"), json: { kind: "query", title: run.title.slice(0, 200), query: wireOf(state) } });
+  if (saved?.status === 401) return ended(res);
+  if (saved?.status === 404) return notFound(res);
+  if (saved?.status === 403) return say(words.saveNeedsRight);
+  const resultId = saved?.status === 201 ? (saved.json as { id?: unknown } | null)?.id : undefined;
+  if (!plain(resultId)) return say(words.saveFailed);
+  if (!citing) return say(words.saved);
+  const cited = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "dossiers", dossier as string, "results"), json: { result_id: resultId, side, comment: "" } });
+  if (cited?.status === 401) return ended(res);
+  if (cited?.status !== 201) return say(words.citeFailed);
+  req.session.dossiersDone = { caseId, done: "resultCited" };
+  res.redirect(303, `/cases/dossiers?case=${encodeURIComponent(caseId)}&dossier=${encodeURIComponent(dossier as string)}`);
+}
+
 /** The reader a check is bound to: the session's own subject (the identity provider's), never a field of the request. */
 function readerOf(req: Request): string {
   const subject = (req.session as { auth?: { subject?: unknown } }).auth?.subject;
@@ -824,6 +963,7 @@ async function liveGraphPost(req: Request, res: Response): Promise<void> {
   if (req.query["link"] !== undefined) return notesPost(req, res);
   if (typeof req.body === "object" && req.body !== null && "node" in (req.body as Record<string, unknown>)) return nodePost(req, res);
   if (typeof req.body === "object" && req.body !== null && "add_path" in (req.body as Record<string, unknown>)) return addPathPost(req, res);
+  if (typeof req.body === "object" && req.body !== null && "save_result" in (req.body as Record<string, unknown>)) return saveResultPost(req, res);
   if (typeof req.body === "object" && req.body !== null && "starter" in (req.body as Record<string, unknown>)) return starterPost(req, res);
   return strictnessPost(req, res);
 }

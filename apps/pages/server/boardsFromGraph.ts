@@ -248,7 +248,7 @@ function evidenceForm(ctx: DrawContext, view: BoardView, node: string, label: st
   const draw = view.draw;
   if (draw === undefined) return undefined;
   // The marking and the grade as every drawn element takes them (ADR-143 decision 11), then what it shows.
-  const asserted = assertedFields("evidence", draw, kept, draw.markings, problems, "", "").filter((f) => f.kind === "radios" || f.kind === "grades");
+  const asserted = assertedFields("evidence", draw, kept, draw.choices ?? [], problems, "", "").filter((f) => f.kind === "marking" || f.kind === "grades");
   const said = (name: string): string | undefined => problems.find((p) => p.field === name)?.text;
   const shows: Field = { kind: "textarea", id: "evidence-shows", name: "shows", label: FROM_GRAPH_WORDS.showsLabel, hint: FROM_GRAPH_WORDS.showsHint, value: kept["shows"] ?? "", error: said("shows") };
   return {
@@ -269,6 +269,7 @@ export async function evidenceGet(ctx: DrawContext, view: BoardView, node: strin
   const label = await itemLabel(ctx, ctx.caseId, node);
   if (label === undefined) return;
   ctx.req.session.evidenceFor = { board: `${ctx.caseId}\n${ctx.boardId}`, node, label };
+  if (!(await ctx.choose(view))) return;
   const form = evidenceForm(ctx, view, node, label, {}, []);
   if (form === undefined) return ctx.notFound();
   ctx.render(form.title, form);
@@ -279,6 +280,7 @@ async function redrawEvidence(ctx: DrawContext, node: string, kept: Kept, proble
   if (view === undefined) return;
   const label = await itemLabel(ctx, ctx.caseId, node);
   if (label === undefined) return;
+  if (!(await ctx.choose(view))) return;
   const form = evidenceForm(ctx, view, node, label, kept, problems);
   if (form === undefined) return ctx.notFound();
   ctx.render(`${BOARDS_WORDS.errorPrefix} ${form.title}`, form, status);

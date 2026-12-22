@@ -33,7 +33,9 @@ import type { Conduit, Reply } from "./conduit.js";
 import type { PageModule } from "./pages.js";
 import { context, loadFrame, one } from "./studio.js";
 import type { Frame } from "./studio.js";
-import { offeredMarkings } from "./views/sourceGovernanceWords.js";
+import { keptChoices } from "./views/sourceGovernanceWords.js";
+import { MARKING_CHOICE_WORDS, MARKINGS_PATH, markingChoicesOf, markingRefusal } from "./views/markingChoiceWords.js";
+import type { MarkingChoice } from "./views/markingChoiceWords.js";
 import {
   CONNECT_WORDS,
   EMPTY_FORM,
@@ -47,7 +49,7 @@ import {
   sourceDeclarationProblem,
 } from "./views/connectWords.js";
 import type { ConnectForm } from "./views/connectWords.js";
-import { refusalWords, whyNot } from "./views/studioWords.js";
+import { refusalWords, whyNot, type Why } from "./views/studioWords.js";
 import { formKind } from "./csrf.js";
 import { uploadPost } from "./connectUpload.js";
 import { showProfile } from "./connectProfile.js";
@@ -80,14 +82,15 @@ interface View {
   greyed: boolean;
   files: { value: string; label: string; checked: boolean; id: string }[] | null;
   filesNote: string | null;
-  markings: { value: string; label: string; checked: boolean; id: string }[];
+  /** UX21 M8: the shared drop-down's choices (`GET /v1/markings`', and the one kept). */
+  markings: MarkingChoice[];
   leftBlank: string | null;
   codes: { value: string; label: string; selected: boolean }[];
   units: string[];
   columns: { part: string; label: string; value: string; id: string }[];
   notReady: boolean;
-  whySave: string | null;
-  whyFile: string | null;
+  whySave: Why;
+  whyFile: Why;
   /** Where the upload's own form posts: this page, for this case and draft. */
   uploadAction: string;
   /** Profile, offered only when the draft is ready for it (slice IS5f2). */
@@ -183,10 +186,11 @@ async function show(
 ): Promise<void> {
   const conduit = frame.conduit as Conduit;
   const datasetId = frame.datasetId as string;
-  const [catalogueReply, schemeReply, meReply, filesReply, draftReply, transformsReply] = await Promise.all([
+  const [catalogueReply, schemeReply, markingsReply, filesReply, draftReply, transformsReply] = await Promise.all([
     ask(conduit, { path: "/v1/ingest/connectors" }),
     ask(conduit, { path: "/v1/handling-scheme" }),
-    ask(conduit, { path: "/v1/me" }),
+    // UX21 M8 (ADR-157 decision 7): the markings the person may choose, in place of the scheme cut at `/v1/me`'s clearance.
+    ask(conduit, { path: MARKINGS_PATH }),
     ask(conduit, { path: v1("datasets", datasetId, "ingest", "source-files") }),
     recipeId === null ? Promise.resolve(undefined) : ask(conduit, { path: v1("datasets", datasetId, "ingest", "recipes", recipeId) }),
     ask(conduit, { path: "/v1/ingest/transforms" }),
@@ -210,8 +214,11 @@ async function show(
   }
   const levels = scheme.classification as string[];
   const codes = typeof scheme.handling_codes === "object" && scheme.handling_codes !== null ? Object.entries(scheme.handling_codes as Record<string, { label?: unknown }>) : [];
-  const me = meReply?.status === 200 ? (meReply.json as { clearance?: unknown } | undefined) : undefined;
-  const clearance = typeof me?.clearance === "string" ? me.clearance : null;
+  const offered = markingsReply?.status === 200 ? markingChoicesOf(markingsReply.json) : undefined;
+  if (offered === undefined) {
+    render(req, res, frame, bare("unreadable", [MARKING_CHOICE_WORDS.unreadable]), 502);
+    return;
+  }
   // A file just uploaded is chosen as the source, once (round 2); a form as posted keeps its own choice.
   const chosen = req.session.connectChosen;
   if (chosen !== undefined) delete req.session.connectChosen;
@@ -268,7 +275,8 @@ async function show(
       greyed: catalogue.some((c) => !c.available),
       files,
       filesNote,
-      markings: offeredMarkings(levels, clearance, form.classification || null).map((m) => ({ value: m, label: m, checked: m === form.classification, id: `connect-classification-${m.replace(/[^A-Za-z0-9-]/g, "-")}` })),
+      // The shared drop-down (v8's "Highest marking it may hold"): its empty first choice is Connect's blank, recorded as the lowest.
+      markings: keptChoices(offered, form.classification || null),
       leftBlank: form.classification === "" ? CONNECT_WORDS.leftBlank(blankRecordedAs(levels)) : null,
       codes: codes.map(([code, h]) => ({ value: code, label: `${code} — ${typeof h?.label === "string" ? h.label : code}`, selected: code === form.handlingCode })),
       units,
@@ -435,6 +443,13 @@ async function connectPost(req: Request, res: Response): Promise<void> {
   }
   if (reply?.status === 409 && (said?.error === "composite_read_only" || said?.error === "drawn_not_loaded")) {
     render(req, res, frame, bare("stopped", [typeof said.detail === "string" ? said.detail : refusalWords(409, reply.json, CONNECT_WORDS.saveWhat)]), 409);
+    return;
+  }
+  // UX21 M8 (ADR-157 decision 7): the route's refusal of the marking chosen (off the list, retired, above the clearance), in the
+  // drop-down's own words.
+  const markingWords = reply === undefined ? undefined : markingRefusal(reply.status, reply.json);
+  if (markingWords !== undefined) {
+    await show(req, res, frame, recipeId, { form, sourceKind, units, keyRows, problem: [markingWords], status: reply?.status ?? 422 });
     return;
   }
   if (reply !== undefined && reply.status >= 400 && reply.status < 500) {

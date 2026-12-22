@@ -62,6 +62,14 @@ import { refusalWords } from "./views/studioWords.js";
 import { groupsOf } from "./views/searchGroups.js";
 import { CONNECT_FORM, CONNECT_WORDS, chooseId, connectKeep, connectOf } from "./searchConnect.js";
 
+/** A guide the help index found: what the page draws of it. */
+interface HelpGuide {
+  title: string;
+  audience: string;
+  summary: string;
+  link: string;
+}
+
 interface Settings {
   forward: ForwardSettings | undefined;
   log: (message: string) => void;
@@ -76,8 +84,11 @@ function draw(res: Response, status: number, view: SearchView, form: Form, extra
   // The governing prototype (6 December 2026): the words are searched from the frame's Search, so a refusal of what was asked (not of
   // the reader: those are other pages) keeps the case's bar, whose box holds the words and says why they were refused.
   const groups = view.kind === "results" ? groupsOf(view.rows) : [];
+  // S.7: the guides that match the words (the shell's help index, put on the app by `app.ts`): the same for everyone, no call of any kind.
+  const find = res.app.locals["findHelp"] as ((words: string) => HelpGuide[]) | undefined;
+  const helpGuides = view.kind === "results" && find ? find(form.q) : [];
   const across = form.q === "" ? "/cases" : `/cases?q=${encodeURIComponent(form.q)}`;
-  res.status(status).render("search", { title, page: "search", words: SEARCH_WORDS, view, form, groups, across, caseHref: caseGraphHref(form.caseId), whereHere: SEARCH_WORDS.whereHere, ...(refusedForm ? { keepCaseBar: true } : {}), ...extra });
+  res.status(status).render("search", { title, page: "search", words: SEARCH_WORDS, view, form, groups, helpGuides, across, caseHref: caseGraphHref(form.caseId), whereHere: SEARCH_WORDS.whereHere, ...(refusedForm ? { keepCaseBar: true } : {}), ...extra });
 }
 
 /** One value of the query, given at most once: absent is empty; given twice (or not as text) is `undefined`. */

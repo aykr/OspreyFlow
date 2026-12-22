@@ -7,6 +7,7 @@
 {% extends "studio/frame.njk" %}
 {% from "ui/listTable.njk" import listTableFrame %}
 {% from "studio/rights.njk" import gated %}
+{% from "ui/button.njk" import button %}
 {% block place %}
 {% if lv.kind == "none" %}
 <p class="govuk-body">{{ lw.noDataset }}</p>
@@ -22,12 +23,18 @@
 {% endif %}
 {% if lv.problem %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ lv.problem }}</p></div></div>
 {% endif %}
-<p class="govuk-body">{{ lw.intro }}</p>
-{% if lv.note %}<div class="govuk-inset-text" role="note">{{ lv.note }}</div>
+{% if lv.rows | length %}<p class="govuk-body">{{ lw.intro }}</p>
+{% endif %}{% if lv.note %}<div class="govuk-inset-text" role="note">{{ lv.note }}</div>
 {% endif %}
-{% if lv.manage %}<p class="govuk-body"><a class="govuk-link" href="{{ lv.importHref }}">{{ mw.importList }}</a></p>
-{% endif %}
-{% if lv.rows | length == 0 %}<p class="govuk-body">{{ lw.noLists }}</p>
+
+{#- Hand-off 055 item 2: no list is v9's empty state (loaddata.html): an inset with its words, and the green "Add a screening list" button
+    to the import, for a person the deployment's read answers (D-225: hidden otherwise). v9's inset sits flush under the heading, 24px
+    above what follows (the theme's nearest step, 25px); its button has no margin of its own inside it. -#}
+{% if lv.rows | length == 0 %}<div class="govuk-inset-text govuk-!-margin-top-0 govuk-!-margin-bottom-5">
+<p class="govuk-body"><strong>{{ lw.listsUnsetTitle }}</strong></p>
+<p class="govuk-body">{{ lw.listsUnsetSays }}</p>
+{% if lv.manage %}{{ button({ text: lw.addList, href: lv.importHref, class: "govuk-!-margin-bottom-0" }) }}
+{% endif %}</div>
 {% else %}{% call listTableFrame(lw.region) %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--m govuk-visually-hidden">{{ lw.caption }}</caption>
 <thead class="govuk-table__head"><tr class="govuk-table__row">{% for c in lw.columns %}<th scope="col" class="govuk-table__header">{{ c }}</th>{% endfor %}{% if lv.manage %}<th scope="col" class="govuk-table__header">{{ lw.manage }}</th>{% endif %}</tr></thead>
@@ -38,7 +45,8 @@
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="list" value="{{ r.id }}">
-{% if r.subscribed %}<button type="submit" class="govuk-button govuk-button--secondary govuk-!-margin-bottom-0" name="action" value="unsubscribe"{% if lv.why %} disabled aria-describedby="why-list-{{ loop.index }}"{% endif %}>{{ lw.stop }}<span class="govuk-visually-hidden">{{ lw.of(r.name) }}</span></button>
+{% if (lv.why and lv.why.noRight) %}{# D-229: no Subscribe or Stop for a person without their right #}
+{% elif r.subscribed %}<button type="submit" class="govuk-button govuk-button--secondary govuk-!-margin-bottom-0" name="action" value="unsubscribe"{% if lv.why %} disabled aria-describedby="why-list-{{ loop.index }}"{% endif %}>{{ lw.stop }}<span class="govuk-visually-hidden">{{ lw.of(r.name) }}</span></button>
 {% else %}<button type="submit" class="govuk-button govuk-button--secondary govuk-!-margin-bottom-0" name="action" value="subscribe"{% if lv.why %} disabled aria-describedby="why-list-{{ loop.index }}"{% endif %}>{{ lw.subscribe }}<span class="govuk-visually-hidden">{{ lw.to(r.name) }}</span></button>
 {% endif %}{% if lv.why %}<p id="why-list-{{ loop.index }}" class="govuk-hint" data-why-not>{{ lv.why }}</p>{% endif %}
 </form></td>{% if lv.manage %}<td class="govuk-table__cell studio-manage-cell"><form method="post" action="/studio/screening-lists" novalidate>
@@ -50,6 +58,10 @@
 <a class="govuk-link" href="{{ lv.scheduleHref }}{{ r.id | urlencode }}">{{ mw.schedule }}<span class="govuk-visually-hidden"> {{ r.name }}</span></a></td>{% endif %}</tr>
 {% endfor %}</tbody>
 </table>{% endcall %}
+{#- 076 (p48): v9's list pattern (lists.html, Reference lists): the table, then a grey Add button under it, for a person the
+    deployment's read answers (D-225: hidden otherwise), to the import, as the empty state's green one is. -#}
+{% if lv.manage %}{{ button({ text: lw.addList, href: lv.importHref, kind: "secondary" }) }}
+{% endif %}
 {% endif %}
 <p class="govuk-body"><a class="govuk-link" href="{{ lv.ownHref }}">{{ mw.own }}</a></p>
 {% endif %}

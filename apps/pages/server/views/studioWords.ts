@@ -31,6 +31,8 @@ export const STUDIO_WORDS = {
   /** The place's name on screen: the glossary's task name (REQ-050, REQ-051; `glossary/0.7.5-foundation.json`). */
   place: "Load data",
   noDataset: "Your unit has no dataset to load data into yet.",
+  /** Hand-off 061 (U-01): the way to make one, beside the dataset bar, for a holder of edit_pipelines. */
+  newDataset: "New dataset",
   datasetLabel: "Dataset",
   switchButton: "Switch dataset",
   /** The dataset line, once one is open (the owner's look of 12 December 2026): its name, and the switch folded under Change. */
@@ -289,16 +291,31 @@ export function rightName(right: string): string {
 }
 
 /**
+ * D-229 (hand-off 053; RR-1 question 3, the owner's (a)): a reason that is a missing right. It prints as its sentence, and tells a page
+ * to leave the action out (hidden, not drawn: D-225), where a reason from the data's state keeps its action drawn, disabled, with it.
+ */
+export class NoRight {
+  readonly noRight = true as const;
+  constructor(readonly text: string) {}
+  toString(): string {
+    return this.text;
+  }
+}
+
+/**
  * Why a person cannot take an action needing every one of `needs`, or `null` when they can (or when their rights are not
  * known: the action is then offered, and the Conduit answers for itself). The right's name only: the roles that hold a right
  * are not in any answer the Conduit gives a person (`GET /v1/me` has their own roles, `GET /v1/me/rights` their rights), and
  * the table that names them is now in the shared package (the role words, under `packages/glass-shared/src`), which this page does not use. This is words, not
  * access control: the Conduit refuses all the same (rule 3).
  */
-export function whyNot(held: ReadonlySet<string> | null, needs: readonly string[]): string | null {
+/** A reason an action is not open to the person: their missing right (`NoRight`), or the data's state, in words; `null`: it is open. */
+export type Why = string | NoRight | null;
+
+export function whyNot(held: ReadonlySet<string> | null, needs: readonly string[]): NoRight | null {
   if (held === null) return null;
   const missing = needs.find((right) => !held.has(right));
-  return missing === undefined ? null : `You need ${rightName(missing)}. Ask an administrator to give it to you.`;
+  return missing === undefined ? null : new NoRight(`You need ${rightName(missing)}. Ask an administrator to give it to you.`);
 }
 
 // ------------------------------------------------------------------------------------------------------- Releases
@@ -307,10 +324,31 @@ export const RELEASE_WORDS = {
   noDataset: "No dataset is open, so there is nothing to release.",
   intro:
     "A release carries this dataset's domain model, its published pipelines and its reference lists' definitions to another environment, as YAML. It never carries a credential, loaded data, case membership, an owner, or a licensed screening list's rows.",
+  // p99 (hand-off 055, ADR-161): v9's Publish and export, `loaddata.html`'s `publish` page: its intro, ONE field, what is never
+  // included, and one button. The field is a name and a version in one (the Conduit takes the two).
+  exportIntro: "Export writes a release as files, to move it to another environment.",
+  releaseLabel: "Release",
+  releaseHint: "Its name and its version, for example “throw-overs 1.2”.",
+  // 089 (D-318; v9): drawn as an inset, its lead in bold; the words are the same, said once.
+  neverIncludedLead: "Never included:",
+  neverIncludedRest:
+    "credentials, loaded data, case membership, owners, or a licensed screening list's rows. A pipeline marked above what you may see is left out, and the export says so in the same words whatever was left out, never how many.",
+  neverIncluded:
+    "Never included: credentials, loaded data, case membership, owners, or a licensed screening list's rows. A pipeline marked above what you may see is left out, and the export says so in the same words whatever was left out, never how many.",
+  exportButton: "Export it",
+  // 090 (D-320): Import, folded after Export on Publish and export (v9 has none; the owner asked for it cleaned up, not removed).
+  importFold: "Import a release from another environment",
+  releaseFormat: "Say the release as its name and its version, for example “throw-overs 1.2”.",
   noExport: "Exporting needs Edit domain model and Publish pipelines.",
   noImport: "Importing needs Edit domain model and Edit pipelines.",
   drafts: "Everything imported is a draft. Make the model live on its own page when it is ready.",
   checkFirst: "Check the folder first: the import is offered once the check finds nothing wrong.",
+  // Hand-off 058 part 1 (D-040, D-052; v9 loaddata.html's R.promote): Promote to live is the import on the live install, its check's
+  // preview said as v9 says it. No environments in 0.7.6: the release moves between installs as a file.
+  promoteTitle: "Promote to live",
+  promoteMoves: "A release moves between installs as a file: export it on this install, then, on the live install, Promote to live shows what would change and brings it in.",
+  wouldChange: "What would change on live:",
+  promoteButton: "Promote to live",
   replaceOwn: "Replace my draft of the domain model",
   replaceOwnHint:
     "You have a draft of this dataset's domain model open. Importing replaces it, and what is not yet live is lost.",

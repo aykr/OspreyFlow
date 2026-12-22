@@ -1,6 +1,6 @@
 // dfl 005 (trial 90, leaf03 against the prototype's s:mappings:3), as a browser draws it, with the pack's stylesheet and the fake Conduit
 // (rule 14: no dev stack).
-//   MP1  the Detail panel sits beside the map at 1440, its top in the first screen, and stacks under the map at 1024
+//   MP1  the Detail panel sits under the map, right of the run order, at 1440 and 1024 (draft v9.1, hand-off 080 item 6)
 //   MP2  the filter, opened, is one labelled row: its label over a text box with its button beside it, as GOV.UK's search does
 import { expect, test } from "@playwright/test";
 
@@ -20,43 +20,28 @@ test.beforeEach(async ({ context }) => {
 const PANEL = "aside.dataset-map-panel";
 const FIGURE = "figure.dataset-map-drawing";
 
-test("MP1 (1440): the Detail panel is beside the map, its top level with the map's and in the first screen", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await withStudio(
-    assets,
-    async (base) => {
-      await openMap(page, base);
-      const figure = await page.locator(FIGURE).boundingBox();
-      const panel = await page.locator(PANEL).boundingBox();
-      expect(figure, "the map is drawn").not.toBeNull();
-      expect(panel, "the panel is drawn").not.toBeNull();
-      if (figure === null || panel === null) return;
-      expect(panel.x, "the panel starts right of the map").toBeGreaterThanOrEqual(figure.x + figure.width - 1);
-      expect(Math.abs(panel.y - figure.y), "the panel's top is level with the map's").toBeLessThan(40);
-      expect(panel.x + panel.width, "the panel is not cut at the side").toBeLessThanOrEqual(1440);
-      const top = await page.evaluate((sel) => (document.querySelector(sel)?.getBoundingClientRect().top ?? 0) + window.scrollY, PANEL);
-      expect(top, "the panel starts in the first screen, not below the fold").toBeLessThan(900);
-    },
-    MAP_PERSON,
-  );
-});
-
-test("MP1 (1024): the Detail panel stacks under the map, at its left edge", async ({ page }) => {
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await withStudio(
-    assets,
-    async (base) => {
-      await openMap(page, base);
-      const figure = await page.locator(FIGURE).boundingBox();
-      const panel = await page.locator(PANEL).boundingBox();
-      if (figure === null || panel === null) throw new Error("the map and its panel are drawn");
-      expect(panel.y, "the panel is under the map").toBeGreaterThanOrEqual(figure.y + figure.height - 1);
-      expect(Math.abs(panel.x - figure.x), "at the map's left edge").toBeLessThan(4);
-      expect(panel.x + panel.width, "the panel is not cut at the side").toBeLessThanOrEqual(1024);
-    },
-    MAP_PERSON,
-  );
-});
+// Draft v9.1 (hand-off 080 item 6; the owner's D-263) moves the Detail panel under the map, on the right of the run order, at both widths
+// (v9.1's `.below`: 1fr and 300 px); dfl 005's "beside the map at 1440, under it at 1024" is v9's, which v9.1 replaces.
+for (const [width, height] of [[1440, 900], [1024, 768]] as const) {
+  test("MP1 (" + width + "): the Detail panel is under the map, right of the run order, its top level with the run order's", async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await withStudio(
+      assets,
+      async (base) => {
+        await openMap(page, base);
+        const figure = await page.locator(FIGURE).boundingBox();
+        const run = await page.locator("#dataset-map-run").boundingBox();
+        const panel = await page.locator(PANEL).boundingBox();
+        if (figure === null || run === null || panel === null) throw new Error("the map, the run order and the panel are drawn");
+        expect(panel.y, "the panel is under the map").toBeGreaterThanOrEqual(figure.y + figure.height - 1);
+        expect(panel.x, "the panel starts right of the run order").toBeGreaterThanOrEqual(run.x + run.width - 1);
+        expect(Math.abs(panel.y - run.y), "the panel's top is level with the run order's").toBeLessThan(40);
+        expect(panel.x + panel.width, "the panel is not cut at the side").toBeLessThanOrEqual(width);
+      },
+      MAP_PERSON,
+    );
+  });
+}
 
 for (const [width, height] of [[1440, 900], [1024, 768]] as const) {
   test("MP2 (" + width + "): the filter, opened, is one labelled row: the label over the box, the button beside the box", async ({ page }) => {

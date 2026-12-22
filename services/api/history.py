@@ -138,6 +138,18 @@ class HistoryStepSummary(BaseModel):
     restorable: bool = True
 
 
+class HistoryStepMembers(BaseModel):
+    """What a restore reads of a step (0.7.6 item 0.2 (c2), rule 3): its label and its members by
+    id, never a stored body. The stored bodies are unfiltered, so none leaves the database; the
+    restore reads each member from the Vault as the restorer (`WorkingSetService.restore_members`),
+    and the Vault's own query decides what they get."""
+
+    id: str
+    label: str
+    node_ids: list[str]
+    edge_ids: list[str]
+
+
 class HistoryStepNotFoundError(Exception):
     """`app.py`'s route already depends on `get_authorized_investigation`,
     so by the time this is raised the principal is already known to own the
@@ -304,18 +316,25 @@ class InvestigationHistoryStore:
             )
         return int(latest)
 
-    async def get_step(self, investigation_id: str, step_id: str) -> HistoryStep:
+    async def step_members(self, investigation_id: str, step_id: str) -> HistoryStepMembers:
+        """The step's label and its members' ids, in their stored order: the query selects the ids
+        out of the snapshot, so no body is read out of the database (0.2 (c2))."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                "SELECT id, investigation_id, seq, label, created_at, created_by, "
-                "nodes, edges "
+                "SELECT id, label, "
+                "ARRAY(SELECT n.value->>'id' FROM jsonb_array_elements(nodes) "
+                "WITH ORDINALITY AS n(value, ord) ORDER BY n.ord) AS node_ids, "
+                "ARRAY(SELECT e.value->>'id' FROM jsonb_array_elements(edges) "
+                "WITH ORDINALITY AS e(value, ord) ORDER BY e.ord) AS edge_ids "
                 "FROM investigation_history WHERE investigation_id = $1 AND id = $2",
                 investigation_id,
                 step_id,
             )
         if row is None:
             raise HistoryStepNotFoundError(step_id)
-        data = dict(row)
-        data["nodes"] = json.loads(data["nodes"])
-        data["edges"] = json.loads(data["edges"])
-        return HistoryStep(**data)
+        return HistoryStepMembers(
+            id=row["id"],
+            label=row["label"],
+            node_ids=list(row["node_ids"]),
+            edge_ids=list(row["edge_ids"]),
+        )

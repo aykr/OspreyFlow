@@ -205,22 +205,25 @@ const notFoundProblems = (refused: { status: number; text: string }, unknown: { 
 /** What the side navigation of a person with `rights` must offer, read from the React place's own list (`sections.json`). */
 /** The 6 December prototype's Admin index (`PROTOTYPE_FINAL_2026-12-06.html`, its `GROUPS`): the four groups, in order, and each
  * group's sections in order, by the names the prototype gives them. The two sections still coming (`server/admin/coming.ts`), which
- * the prototype does not draw, close Running the service. A section is offered to a holder of its own right alone. */
+ * the prototype does not draw, close Running the service. A section is offered to a holder of its own right alone. Ask safeguards
+ * (0.7.6 item 4.1), which the prototype does not draw either (D-177), sits in Running the service after Audit, before the coming two.
+ * Markings and grading is served at its address but offered nowhere in this release (D-219 question 1 (b), hand-off 062: one marking,
+ * grading set at install), so it has no card and no line in the side navigation. */
 const PROTOTYPE_GROUPS: [string, [string, string][]][] = [
   ["People and access", [["units", "Organisation and units"], ["people", "People"], ["sign-in-access", "Sign-in and access"], ["roles", "Roles and rights"], ["grading-scheme", "Grading scheme"]]],
   ["Data", [["datasets", "Datasets"], ["cases", "Cases"], ["connections", "Connections"], ["models", "Models"], ["maps", "Maps"], ["demo-packs", "Demo packs"]]],
   ["What people see", [["menu", "Menu"], ["dashboards", "Dashboards"], ["themes", "Themes"]]],
-  ["Running the service", [["system", "System"], ["operations", "Operations"], ["audit", "Audit"], ["approval-rights", "Approval rights"], ["uploads", "Uploads"]]],
+  ["Running the service", [["system", "System"], ["operations", "Operations"], ["audit", "Audit"], ["system-map", "System map"], ["api-reference", "API reference"], ["ask-safeguards", "Ask safeguards"], ["approval-rights", "Approval rights"], ["uploads", "Uploads"]]],
 ];
 const COMING_WORDS: Record<string, string> = {
   "approval-rights": "Who may approve each kind of decision, how many people can, and a warning where fewer than two can.",
   uploads: "The largest picture an analyst may add, and the formats accepted.",
 };
 const RIGHT_OF: Record<string, string> = {
-  units: MANAGE_PEOPLE, people: MANAGE_PEOPLE, "sign-in-access": MANAGE_PEOPLE, roles: MANAGE_PEOPLE, menu: MANAGE_PEOPLE, "grading-scheme": ADMINISTER_SYSTEM,
+  units: MANAGE_PEOPLE, people: MANAGE_PEOPLE, "sign-in-access": MANAGE_PEOPLE, roles: MANAGE_PEOPLE, menu: MANAGE_PEOPLE, "grading-scheme": ADMINISTER_SYSTEM, markings: ADMINISTER_SYSTEM,
   datasets: ADMINISTER_SYSTEM, cases: ADMINISTER_SYSTEM, connections: ADMINISTER_SYSTEM, models: "manage_models", maps: "manage_geospatial",
   "demo-packs": ADMINISTER_SYSTEM, dashboards: "manage_dashboards", themes: ADMINISTER_SYSTEM, system: ADMINISTER_SYSTEM,
-  operations: "operate_schedules", audit: "read_audit", "approval-rights": ADMINISTER_SYSTEM, uploads: ADMINISTER_SYSTEM,
+  operations: "operate_schedules", audit: "read_audit", "system-map": ADMINISTER_SYSTEM, "api-reference": ADMINISTER_SYSTEM, "ask-safeguards": "watch_ask", "approval-rights": ADMINISTER_SYSTEM, uploads: ADMINISTER_SYSTEM,
 };
 function expectedCards(rights: string[]): Cards {
   return PROTOTYPE_GROUPS.map(([heading, sections]) => ({
@@ -297,10 +300,12 @@ describe("the Admin index (the govuk tree)", () => {
     const cards = cardsOf(res.text);
     expect(cards).toEqual(expectedCards([ADMINISTER_SYSTEM]));
     const running = cards?.find((g) => g.heading === "Running the service");
-    // System is built, first in the group; the two coming sections follow as words, each its one line.
-    expect(running?.cards.map((c) => c.href)).toEqual(["/admin?section=system", undefined, undefined]);
+    // System is built, first in the group, then System map (0.7.6 item WM-1, D-186); the two coming sections follow as words.
+    expect(running?.cards.map((c) => c.href)).toEqual(["/admin?section=system", "/admin?section=system-map", "/admin?section=api-reference", undefined, undefined]);
     expect(running?.cards.map((c) => [c.label, c.coming])).toEqual([
       ["System", undefined],
+      ["System map", undefined],
+      ["API reference", undefined],
       ["Approval rights", "Coming Who may approve each kind of decision, how many people can, and a warning where fewer than two can."],
       ["Uploads", "Coming The largest picture an analyst may add, and the formats accepted."],
     ]);
@@ -311,7 +316,7 @@ describe("the Admin index (the govuk tree)", () => {
     // Planted: a coming entry drawn as a link is found by the same reading.
     const planted = res.text.replace('<h3 class="app-card__title">Approval rights', '<h3 class="app-card__title"><a href="/admin?section=approval-rights">Approval rights</a>');
     expect(planted).not.toBe(res.text);
-    expect(cardsOf(planted)?.find((g) => g.heading === "Running the service")?.cards[1]?.href).toBe("/admin?section=approval-rights");
+    expect(cardsOf(planted)?.find((g) => g.heading === "Running the service")?.cards[3]?.href).toBe("/admin?section=approval-rights");
   });
 
   // 0.7.5 batch 5 (slice A11; REQ-044): Admin offered to nobody says it needs an administration right, where it was the 404 page.
@@ -491,9 +496,9 @@ describe("People inside the side navigation", () => {
   it("AX14: the stops are the skip link, the bar, then the index's cards in order; a section's the way back, then the section's own", async () => {
     const w = await world({ rights: [MANAGE_PEOPLE] });
     const index = await getAs(w, INDEX);
-    expect(focusable(index.text).map((s) => s.href)).toEqual(["#main", "/", "/admin", "/cases", undefined, undefined, "/account", undefined, "/admin?section=units", PEOPLE, "/admin?section=sign-in-access", "/admin?section=roles", "/admin?section=menu", "/", ...FOOTER_HREFS]);
+    expect(focusable(index.text).map((s) => s.href)).toEqual(["#main", "/", "/admin", "/account", undefined, undefined, undefined, "/how-this-works#access", "/admin?section=units", PEOPLE, "/admin?section=sign-in-access", "/admin?section=roles", "/admin?section=menu", "/", ...FOOTER_HREFS]);
     const people = await getAs(w, PEOPLE);
-    expect(focusable(people.text).map((s) => s.text)).toEqual(["Skip to main content", "Home", "Admin", "Search", "", "Search", "Your account", "Sign out", "Admin", "Admin", "Invite people", "", "", "", "", "", "", "Show", "Alex Example", "What each role and right lets a person do", "Back to Home", ...FOOTER_TEXTS]);
+    expect(focusable(people.text).map((s) => s.text)).toEqual(["Skip to main content", "Home", "Admin", "Your account", "Sign out", "Admin", "", "Search", "Admin", "Invite people", "", "", "", "", "", "", "Show", "Alex Example", "What each role and right lets a person do", "Back to Home", ...FOOTER_TEXTS]);
   });
 });
 
@@ -545,6 +550,10 @@ function everySection(over: Record<string, { status: number; body?: unknown }> =
       { id: "c-2", name: "Quiet case", unit: "unit-north", dataset: null, authors: [], no_author: true },
     ] },
     { request: "GET /v1/admin/menu", status: 200, body: { rows: [], roles: [], order: ["glass", "rules", "ingest", "admin"] } },
+    // 0.7.6 item API-1: the reference (two synthetic routes), counted from the document.
+    { request: "GET /v1/admin/api-reference", status: 200, body: { openapi: "3.1.0", paths: { "/v1/a": { get: { summary: "A", tags: ["A"], "x-osprey-right": null, responses: {} } }, "/v1/b": { post: { summary: "B", tags: ["B"], "x-osprey-right": "manage_people", responses: {} } } } } },
+    // 0.7.6 item WM-1: the map shipped with a (synthetic) release.
+    { request: "GET /v1/admin/system-map", status: 200, body: { shipped: true, release: "v9.9.1", commit: "abc123def", generated: "2026-12-19T09:00:00Z", build_version: "v9.9.1", previous: null, routes: 2, pages: 1, links: 3, stories: [] } },
     { request: "GET /v1/me/rights", status: 200, body: { rights: ["administer_system", "manage_people", "manage_dashboards", "operate_schedules", "manage_ontology", "manage_geospatial", "read_audit", "read_export_ledger", "manage_models"] } },
   ];
   const answers = [...given, ...names.flatMap((n) => recording(`admin-${n}`).answers)];
@@ -582,6 +591,8 @@ describe("the index's cards, each with its one line", () => {
       System: "1 of 3 services healthy",
       Operations: "1 schedule",
       Audit: "120 entries you may read",
+      "System map": "Map of release 9.9.1",
+      "API reference": "2 routes in this release",
       "Approval rights": "Coming Who may approve each kind of decision, how many people can, and a warning where fewer than two can.",
       Uploads: "Coming The largest picture an analyst may add, and the formats accepted.",
     });
@@ -610,6 +621,7 @@ describe("the index's cards, each with its one line", () => {
       ["GET /v1/admin/maps/site-plans", "Maps"], ["GET /v1/admin/demo-packs", "Demo packs"], ["GET /v1/admin/menu", "Menu"],
       ["GET /v1/admin/dashboards", "Dashboards"], ["GET /v1/appearance", "Themes"], ["GET /v1/admin/system", "System"],
       ["GET /v1/admin/schedules", "Operations"], ["GET /v1/admin/audit?offset=0&limit=50", "Audit"],
+      ["GET /v1/admin/system-map", "System map"], ["GET /v1/admin/api-reference", "API reference"],
     ];
     for (const [request, card] of OWN) {
       // The refused read keeps its answer's own body: only the status says it was refused, so the line must go by the status alone.

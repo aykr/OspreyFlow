@@ -46,7 +46,8 @@ async def ensure_case(
     """The case called `name` in the seeder's unit, made if it does not exist, with `grants` set.
 
     The seeder is the case's creator and so its first Author, which is nobody a person signs in as:
-    the levels the demo accounts hold come from `grants`.
+    the levels the demo accounts hold come from `grants`. A grant already held is not made again
+    (070), so a reseed adds nothing to the case's access history.
 
     **`domains`** (ADR-126 decision 2) are the packs the seed says the case is. They are set only
     while nobody has chosen, in one atomic `UPDATE ... WHERE domains IS NULL` that the case's
@@ -54,8 +55,14 @@ async def ensure_case(
     reseed. An empty list is a setting like any other. Left out (None), the setting is untouched."""
     existing = [case for case, _level in await store.list_for(seeder) if case.name == name]
     case = existing[0] if existing else await store.create(seeder, name=name)
+    # 070 (the review copy's p15): a level the account already holds is no change, so it is not
+    # granted again. Each grant writes an access-history row, and the pack seeds the case on every
+    # `demo add` and replay ("Changed who can open the case" 39 times). A level that differs is
+    # granted, and recorded, as before.
+    held = await store.list_grants(case.id)
     for account, level in grants.items():
-        await store.set_grant(case.id, account, level, by=seeder)
+        if held.get(account) != level:
+            await store.set_grant(case.id, account, level, by=seeder)
     if domains is not None and await store.set_domains_if_unset(case.id, domains, by=seeder):
         case = await store.get(case.id)
     return case

@@ -1,0 +1,25 @@
+{#- Hand-off 052 (D-223): the change of what a case reads, a step of Case settings of its own (`&settings=1&edit=dataset`), offered by
+    "Change" on the settings page's "Reads dataset" row to the case's Author holding `work_cases`, as the section was (slice GR1f3). The same
+    radios, sentence and button, one plain form posted to `/cases` with the anti-forgery token, complete without a script, and Cancel back to
+    the settings page. A refusal is said here, in the error summary linked to the first radio when it is about the choice, the choice kept.
+    The words are `server/views/caseSettingsWords.ts`'s. -#}
+{% from "ui/button.njk" import button %}
+{% from "ui/emptyState.njk" import emptyState %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/radios.njk" import radios %}
+<p>{{ settingsWords.caseIs(view.name) }}</p>
+<h1>{{ settingsWords.changeHeading }}</h1>
+{% if problem %}{{ errorSummary({ title: settingsWords.problem, errors: [{ text: problem.text, href: "#dataset" if (problem.choice and change and change.radios.length) else none }] }) }}
+{% endif %}{% if change and change.radios.length %}
+<form method="post" action="/cases" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="datasets">
+<input type="hidden" name="case" value="{{ caseId }}">
+{% set items = [] %}{% for radio in change.radios %}{% set items = (items.push({ value: radio.value, text: radio.label, checked: radio.checked }), items) %}{% endfor %}
+{{ radios({ name: "dataset", id: "dataset", legend: settingsWords.chooseLegend, hint: settingsWords.changeSays, items: items, error: problem.text if (problem and problem.choice) else none }) }}
+{{ button({ text: settingsWords.changeButton }) }}
+</form>
+{% else %}
+{{ emptyState({ text: settingsWords.noneToChoose }) }}
+{% endif %}
+<p><a href="{{ settingsHref }}">{{ settingsWords.cancel }}</a></p>

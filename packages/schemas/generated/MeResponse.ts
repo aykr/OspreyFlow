@@ -3,6 +3,7 @@
 export type Id = string;
 export type Clearance = string;
 export type OrgUnit = string;
+export type OrgUnits = string[];
 export type Roles = string[];
 export type ReceivableHandlingCodes = string[];
 export type WelcomeSeen = boolean | null;
@@ -17,6 +18,7 @@ export interface MeResponse {
   id: Id;
   clearance: Clearance;
   org_unit: OrgUnit;
+  org_units?: OrgUnits;
   roles: Roles;
   receivable_handling_codes: ReceivableHandlingCodes;
   welcome_seen?: WelcomeSeen;

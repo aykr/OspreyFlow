@@ -5,6 +5,8 @@
 //                           switches, so choosing one never navigates on its own: batch 1, slice 14)
 //   the folder input        choosing the folder reads it
 //   the replace-my-draft box ticking it checks again at once
+//   a link into a fold     a link to a part inside a closed details (the dataset map's "N not mapped", hand-off 072) opens it, for a
+//                          browser that does not do so itself (Chromium does, scripts or none: HTML's ancestor details revealing)
 //
 // The workspace is gone (0.7.5, D3): the reminder of proposed link types is a plain link to the Studio's own proposals page, and
 // nothing here hands off to another screen (batch 1, slice 18).
@@ -30,3 +32,21 @@ function submitOnChange(selector: string): void {
 submitOnChange("#studio-switch select[name='dataset']");
 submitOnChange("input[type='file'][name='folder']");
 submitOnChange("#studio-replace input[name='replace']");
+
+/** The part the address names, inside a closed details: each details it is in is opened, and the part brought into view. */
+function openAtHash(): void {
+  const id = decodeURIComponent(window.location.hash.slice(1));
+  const target = id === "" ? null : document.getElementById(id);
+  let fold = target?.parentElement?.closest("details") ?? null;
+  if (target === null || fold === null) return;
+  let opened = false;
+  for (; fold !== null; fold = fold.parentElement?.closest("details") ?? null) {
+    if (!fold.open) {
+      fold.open = true;
+      opened = true;
+    }
+  }
+  if (opened) target.scrollIntoView({ block: "start" });
+}
+openAtHash();
+window.addEventListener("hashchange", openAtHash);

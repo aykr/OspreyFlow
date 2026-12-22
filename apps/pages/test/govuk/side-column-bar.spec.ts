@@ -1,3 +1,4 @@
+// 0.7.6 (hand-off 088): the title is "Analyse panel", as v9 heads the column (028, D-225), where it was "Side column".
 // 0.7.5 N2 (the owner's "compare: 1", R241; REPORT 4a): the graph's side column has one bar of one row, about 36px: the title "Side column",
 // the width as one segmented control (Narrow, Full width), then Hide. The same markup is the case map's (`map-side-column.spec.ts`).
 // Measured as a deployment draws it (the pack's stylesheet joined in), at 1440 and 1024.
@@ -47,9 +48,9 @@ test("SC1: at 1440 the side column's bar is one row of about 36px: the title, Na
     const m = await measure(page);
     expect(m, "a bar").not.toBeNull();
     expect(m?.role).toBe("group");
-    expect(m?.group).toBe("Side column");
+    expect(m?.group).toBe("Analyse panel");
     expect(m?.segments, "the width controls are one group").toBe("Width");
-    expect(m?.words).toEqual(["Side column", "Narrow", "Full width", "Hide"]);
+    expect(m?.words).toEqual(["Analyse panel", "Narrow", "Full width", "Hide"]);
     expect(m?.height ?? 999, "one row").toBeLessThanOrEqual(40);
     expect(m?.oneRow, "nothing wraps").toBe(true);
     expect(m?.arrangeInBar, "Arrange is on a panel's heading, not in the bar").toBe(false);
@@ -69,7 +70,7 @@ test("SC2: narrowed to its 300px floor the bar is still one row inside the colum
     expect(m?.oneRow).toBe(true);
     expect(m?.inside).toBe(true);
     // The title is the group's name when it is not drawn: the group keeps its name.
-    expect(m?.group).toBe("Side column");
+    expect(m?.group).toBe("Analyse panel");
     await page.setViewportSize({ width: 1024, height: 800 });
     await page.getByRole("button", { name: "Hide the side column" }).click();
     await page.getByRole("button", { name: "Show the side column" }).click();

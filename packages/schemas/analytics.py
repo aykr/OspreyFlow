@@ -18,7 +18,7 @@ between the two fails the build (`tools/schemas_check.py`).
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -445,6 +445,28 @@ class EventListRequest(BaseModel):
     limit: int = Field(default=50, ge=1, le=200)
 
 
+class EventItemsRequest(BaseModel):
+    """UX10 point 4 (the owner's D-210 point 4): the items at either end of the events a filter
+    describes, the Timeline's "Only events with", most first, a page with the total (rule 2)."""
+
+    filter: EventFilter
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+class EventItemCount(BaseModel):
+    """One item and how many of the filter's events it is at an end of (an event from an item to
+    itself counts once), of the events the reader may see alone."""
+
+    node_id: NodeId
+    count: int = Field(ge=1)
+
+
+class EventItemsResult(BaseModel):
+    total: int = Field(ge=0)
+    items: list[EventItemCount] = Field(default_factory=list)
+
+
 class WithheldRequest(BaseModel):
     """FS6 (R99: "withheld figures are said, never shown as zero"; the draft ADR-152 Amendment 7,
     decision 5): whether any event the filter names is one the reader may not see. The answer is a
@@ -707,6 +729,9 @@ ALL_MODELS: tuple[type[BaseModel], ...] = (
     FirstSeenResult,
     EventListRequest,
     EventListResult,
+    EventItemsRequest,
+    EventItemCount,
+    EventItemsResult,
     BoundaryCorner,
     NearIncidentsRequest,
     NearMatch,
@@ -1002,3 +1027,93 @@ class ActivityResult(BaseModel):
 
 
 ALL_MODELS = (*ALL_MODELS, ActivityRequest, NodeActivity, ActivityResult)
+
+
+# --- The case map's date strip and its Play (0.7.6 item 6.2r; ADR-087 Amendment 1) --------------
+
+#: The most steps one time-steps read answers: a year of days, or seven years of weeks, as the strip
+#: draws (`apps/pages/server/views/caseMapStripWords.ts`, `MOST_STRIP_DAYS` and `MOST_STRIP_WEEKS`).
+#: A span in more is refused whole, in words, never cut (rule 2).
+TIME_STEPS_MAX = 366
+
+
+class TimeStepsRequest(BaseModel):
+    """Which of `filter.node_ids` are the target of an event in each step of `filter.window`, and
+    how many (ADR-087 Amendment 1): the case map's Play in one read, not one per step.
+
+    The span is `filter.window`, both ends required. It is cut into steps of `step_seconds` from
+    its start: step k is `[valid_from + k * step, valid_from + (k + 1) * step)`, the last ending at
+    `valid_to`, which it includes (the window's ends are included, as `EventFilter`'s always are),
+    so a step is never longer than `step_seconds` and the steps cover the window exactly. A span of
+    more than `TIME_STEPS_MAX` steps is refused whole (`ports.analytics.TimeStepsLimitExceeded`).
+
+    An event is counted in its step for its target, when its target is one of `filter.node_ids`
+    (a place is where an event is: spec 08's A2, as the map's hotspot cells and dates read it). The
+    access step is in the adapter's query (rule 3): an event the principal may not see, or with an
+    end they may not see, counts in no step."""
+
+    filter: EventFilter
+    step_seconds: int = Field(gt=0)
+
+    @field_validator("filter")
+    @classmethod
+    def _names_its_ids_and_a_whole_span(cls, value: EventFilter) -> EventFilter:
+        if not value.node_ids:
+            raise ValueError("time steps are counted for named nodes; name at least one")
+        window = value.window
+        if window is None or window.valid_to is None:
+            raise ValueError("time steps are counted over a window with both ends")
+        if window.valid_to < window.valid_from:
+            raise ValueError("a window's end is not before its start")
+        return value
+
+    def step_count(self) -> int:
+        """How many steps the span is cut into: at least one, the last perhaps shorter."""
+        window = self.filter.window
+        assert window is not None and window.valid_to is not None  # the validator's
+        micros = (window.valid_to - window.valid_from) // timedelta(microseconds=1)
+        step = self.step_seconds * 1_000_000
+        return max(1, -(-micros // step))
+
+
+class TimeStep(BaseModel):
+    """One step: its start, its end, and each asked-for id that is the target of an event in it the
+    reader may see, with how many. An id with none is absent, never 0."""
+
+    start: datetime
+    end: datetime
+    counts: dict[NodeId, int] = Field(default_factory=dict)
+
+
+class TimeStepsResult(BaseModel):
+    """Every step of the span, in order, one with no event included (its `counts` empty), so a
+    step is never missing unsaid (rule 2)."""
+
+    step_seconds: int
+    steps: list[TimeStep]
+
+
+TimeStepsOption = Literal["choose_a_longer_step", "choose_a_shorter_span"]
+_TIME_STEPS_OPTIONS: list[TimeStepsOption] = ["choose_a_longer_step", "choose_a_shorter_span"]
+
+
+class TimeStepsLimitExceededBody(BaseModel):
+    """The 409 a span past `TIME_STEPS_MAX` steps answers (rule 2): the bound, how many steps the
+    span would be (from the request alone, so it tells nothing of the store), what to do instead
+    and the same in words. Never a part answer."""
+
+    error: Literal["limit_exceeded"] = "limit_exceeded"
+    cap_kind: Literal["steps"] = "steps"
+    cap: int
+    would_be: int
+    options: list[TimeStepsOption] = Field(default_factory=lambda: list(_TIME_STEPS_OPTIONS))
+    detail: str
+
+
+ALL_MODELS = (
+    *ALL_MODELS,
+    TimeStepsRequest,
+    TimeStep,
+    TimeStepsResult,
+    TimeStepsLimitExceededBody,
+)

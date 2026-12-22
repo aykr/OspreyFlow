@@ -6,6 +6,39 @@
       "path": "/v1/investigations",
       "query": {},
       "status": 200
+    },
+    {
+      "body": {
+        "authored": 0,
+        "items": [],
+        "listed": 0,
+        "page": 1,
+        "page_size": 100,
+        "total": 0
+      },
+      "method": "GET",
+      "path": "/v1/investigations",
+      "query": {
+        "page": "1"
+      },
+      "status": 200
+    },
+    {
+      "body": {
+        "authored": 0,
+        "items": [],
+        "listed": 0,
+        "page": 1,
+        "page_size": 100,
+        "total": 0
+      },
+      "method": "GET",
+      "path": "/v1/investigations",
+      "query": {
+        "level": "author",
+        "page": "1"
+      },
+      "status": 200
     }
   ],
   "clearance": "OFFICIAL",

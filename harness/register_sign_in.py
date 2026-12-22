@@ -19,6 +19,8 @@ printed.
 from __future__ import annotations
 
 import argparse
+import json
+import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -33,8 +35,8 @@ from harness.realm import (
     LOGIN_THEME_NAME,
     PAGES_CLIENT_ID,
     PAGES_CLIENT_SECRET_KEY,
+    REALM_DISPLAY_NAME,
     RETIRED_CLIENT_IDS,
-    SUPERSET_CLIENT_ID,
     WITHDRAWN_DEMO_ROLES,
     generate_client_secret,
     glass_client,
@@ -47,14 +49,12 @@ from harness.realm import (
     render_realm,
     session_lifetime_rules,
     sign_in_rules,
-    superset_client,
 )
 from harness.render import DEFAULT_CONFIG_PATH, DEFAULT_OUT_ROOT, load_config, write_private
 from harness.site import (
     answer_localhost_with_loopback,
     answer_the_deployment_here,
     deployment_origins,
-    sites,
     trust_the_local_ca_in,
 )
 from schemas.deployment import OspreyConfig, Profile, generated_folder
@@ -111,7 +111,14 @@ def _write_env_value(env_path: Path, key: str, value: str) -> None:
     write_private(env_path, "\n".join(lines) + "\n")
 
 
-def register(*, issuer: str, realm: str, env_path: Path, config: OspreyConfig) -> list[str]:
+def register(
+    *,
+    issuer: str,
+    realm: str,
+    env_path: Path,
+    config: OspreyConfig,
+    themes_name: str | None = None,
+) -> list[str]:
     """Returns one plain-language line per thing done. Raises `RealmConfigurationFailed` naming
     what Keycloak refused, or that it could not be reached — those are different next steps."""
     values = _read_env(env_path)
@@ -139,7 +146,14 @@ def register(*, issuer: str, realm: str, env_path: Path, config: OspreyConfig) -
 
     rendered = render_realm(config, realm_name=realm, demo_analyst=True)
     (admin,) = [u for u in rendered["users"] if u["username"] == DEMO_ADMIN_SUBJECT]
-    lines = ensure_identity(issuer=issuer, realm=realm, token=token, config=config, values=values)
+    lines = ensure_identity(
+        issuer=issuer,
+        realm=realm,
+        token=token,
+        config=config,
+        values=values,
+        themes_name=themes_name,
+    )
     lines.append(
         f"account {DEMO_ADMIN_SUBJECT}: "
         + keycloak_admin.ensure_user(issuer=issuer, realm=realm, token=token, user=admin)
@@ -204,13 +218,23 @@ def register(*, issuer: str, realm: str, env_path: Path, config: OspreyConfig) -
 
 
 def ensure_identity(
-    *, issuer: str, realm: str, token: str, config: OspreyConfig, values: Mapping[str, str]
+    *,
+    issuer: str,
+    realm: str,
+    token: str,
+    config: OspreyConfig,
+    values: Mapping[str, str],
+    themes_name: str | None = None,
 ) -> list[str]:
     """What every deployment's identity provider needs beyond its realm import, demo accounts aside
     (ADR-114 Amendment 16): Lite's registration, Small's server and a cluster's install all run it,
-    so none can miss a part — Small once missed Superset's sign-in, registered only beside the demo
+    so none can miss a part — Small once missed a client's sign-in, registered only beside the demo
     accounts. `values` are the deployment's settings and secrets (its env file, or a cluster's
-    Secret). Safe to run again."""
+    Secret). Safe to run again.
+
+    `themes_name` is the service's name as *Admin › Themes* holds it, when it holds one (0.7.6 item
+    8.36): the realm is named by it, as the page names it, and not by `osprey.yaml`'s, which a
+    repair would otherwise write over a name changed in the page."""
     lines: list[str] = []
     keycloak_admin.ensure_unmanaged_attributes(issuer=issuer, realm=realm, token=token)
     lines.append(
@@ -258,24 +282,11 @@ def ensure_identity(
             issuer=issuer, realm=realm, token=token, client=glass_client(config)
         )
     )
-    superset_secret = values.get("SUPERSET_OIDC_CLIENT_SECRET")
-    if config.reporting.superset and superset_secret:
-        # ADR-111 Amendment 2: Superset's sign-in, only when the deployment runs Superset — its
-        # setting, not a secret `deployment.env` may still hold from before it was turned off (the
-        # address is written only while it is on). Its address as `reporting_env` writes it.
-        origin = values.get("SUPERSET_PUBLIC_ORIGIN") or sites(config).dashboards
-        lines.append(
-            f"sign-in client {SUPERSET_CLIENT_ID}: "
-            + keycloak_admin.ensure_client(
-                issuer=issuer, realm=realm, token=token,
-                client={**superset_client(origin), "secret": superset_secret},
-            )
-        )  # fmt: skip
     pages_secret = values.get(PAGES_CLIENT_SECRET_KEY)
     if pages_secret:
         # ADR-152 decision 4, ADR-050 Amendment 4: the page service's own confidential client, its
         # secret set from the env file `apply` minted it into. A deployment whose file holds none
-        # (not yet applied since this existed) is left as it is, as Superset's is.
+        # (not yet applied since this existed) is left as it is.
         lines.append(
             f"sign-in client {PAGES_CLIENT_ID}: "
             + keycloak_admin.ensure_client(
@@ -344,14 +355,19 @@ def ensure_identity(
             theme=LOGIN_THEME_NAME,
             # FC17 part 3 (R102): the realm is named by the setting, so the emails and the
             # sign-in page's title say the service's name.
-            display_name=realm_display_name(config),
+            display_name=realm_display_name(config, themes_name),
         )
     )
     return lines
 
 
 def _identity_only(
-    *, issuer: str, realm: str, values: Mapping[str, str], config: OspreyConfig
+    *,
+    issuer: str,
+    realm: str,
+    values: Mapping[str, str],
+    config: OspreyConfig,
+    themes_name: str | None = None,
 ) -> list[str]:
     admin_password = values.get(ADMIN_PASSWORD_KEY)
     if not admin_password:
@@ -359,7 +375,69 @@ def _identity_only(
     token = keycloak_admin.admin_token(
         issuer=issuer, admin_user="admin", admin_password=admin_password
     )
-    return ensure_identity(issuer=issuer, realm=realm, token=token, config=config, values=values)
+    return ensure_identity(
+        issuer=issuer,
+        realm=realm,
+        token=token,
+        config=config,
+        values=values,
+        themes_name=themes_name,
+    )
+
+
+#: The words said when a repair could not read what *Admin › Themes* holds (the Conduit stopped or
+#: not answering): the realm is then named by `osprey.yaml`'s name, as before 0.7.6.
+THEMES_UNREAD = (
+    "Could not read the service name Admin › Themes holds (the Conduit did not answer): the "
+    "sign-in page is named by osprey.yaml's service name. Start the Conduit and run this again "
+    "to name it as Admin › Themes does."
+)
+THEMES_READ_SECONDS = 60
+
+
+def themes_service_name(env_path: Path) -> tuple[str | None, str | None]:
+    """`(the service name Admin › Themes holds, what to say if it could not be read)` (0.7.6 item
+    8.36). The name lives in the Conduit's own volume, so it is asked of the Conduit's own code in
+    its container, as `ospreyflow status` and `ospreyflow appearance show` ask
+    (`python -m services.api.appearance_admin show --json`): one reader, never the file itself.
+    Nothing but the Themes keys is printed there (no secret).
+
+    `(None, None)`: Admin › Themes holds nothing (`osprey.yaml`'s appearance is in force), or this
+    folder has no compose file to ask through. A Themes file naming no service answers the product's
+    own name (ADR-152 Amendment 6), never `osprey.yaml`'s. `(None, words)`: the Conduit
+    could not be asked, so the caller says so and uses `osprey.yaml`'s."""
+    compose_file = env_path.parent / "compose.yaml"
+    if not compose_file.is_file():
+        return None, None
+    command = [
+        "docker", "compose", "--env-file", str(env_path), "-f", str(compose_file),
+        "exec", "-T", "api", "python", "-m", "services.api.appearance_admin", "show", "--json",
+    ]  # fmt: skip
+    try:
+        completed = subprocess.run(  # noqa: S603 - a fixed argv, never a shell string
+            command,
+            capture_output=True,
+            text=True,
+            timeout=THEMES_READ_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None, THEMES_UNREAD
+    if completed.returncode != 0:
+        return None, THEMES_UNREAD
+    try:
+        shown = json.loads(completed.stdout)
+        held = shown["in_force_from"] == "Admin › Themes"
+        name = shown["themes"]["service_name"]
+    except (ValueError, KeyError, TypeError):
+        return None, THEMES_UNREAD
+    if not held:
+        return None, None
+    if not isinstance(name, str) or not name.strip():
+        # ADR-152 Amendment 6: the Themes file replaces osprey.yaml's appearance keys whole, so one
+        # naming no service means the product's own name, never osprey.yaml's (005 B5-4).
+        return REALM_DISPLAY_NAME, None
+    return name.strip(), None
 
 
 def print_summary(lines: list[str], env_path: Path) -> None:
@@ -415,6 +493,9 @@ def main(argv: list[str] | None = None) -> int:
         # reached over a network; a repair or a rebuild (`start --build`) never adds one.
         print("This Small deployment has no demo accounts; none is made.")
         args.no_demo_accounts = True
+    themes_name, unread = themes_service_name(env_path)
+    if unread:
+        print(unread)
     answer_localhost_with_loopback()
     # ADR-114 Amendment 33 decision 2: a server's own names, here, with its certificate trusted.
     answer_the_deployment_here(load_config(args.config))
@@ -427,6 +508,7 @@ def main(argv: list[str] | None = None) -> int:
                 realm=args.realm,
                 values=_read_env(env_path),
                 config=load_config(args.config),
+                themes_name=themes_name,
             )
         except RealmConfigurationFailed as error:
             print(f"Could not configure sign-in: {error}")
@@ -441,6 +523,7 @@ def main(argv: list[str] | None = None) -> int:
             realm=args.realm,
             env_path=env_path,
             config=load_config(args.config),
+            themes_name=themes_name,
         )
     except RealmConfigurationFailed as error:
         print(f"Could not register sign-in: {error}")

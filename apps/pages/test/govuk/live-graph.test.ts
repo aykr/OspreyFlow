@@ -31,6 +31,7 @@ import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { NOT_FOUND_CASE, byRole, casesConduit } from "./casesConduit.js";
 import type { Case, CasesConduit, Reader, View } from "./casesConduit.js";
+import { RANKED } from "./graphEmptyWalk.js";
 import { closedAddress } from "./pageChecks.js";
 
 const PAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -68,10 +69,10 @@ interface World {
   cookie: string;
 }
 
-async function world(options: { tree?: "govuk"; conduitUrl?: string; views_answer?: { status: number; body: unknown }; rights?: string[]; rights_answer?: { status: number; body: unknown } } = {}): Promise<World> {
+async function world(options: { tree?: "govuk"; conduitUrl?: string; views_answer?: { status: number; body: unknown }; rights?: string[]; rights_answer?: { status: number; body: unknown }; most_connected?: Record<string, { node: unknown; degree: number }[]> } = {}): Promise<World> {
   const token = bearer();
   const reader: Reader = { token, unit: UNIT, rights: options.rights ?? ["investigate"], levels: { [CASE]: "viewer", "c-empty": "author" } };
-  const conduit = await casesConduit(byRole({ readers: [reader], cases: CASES, views: VIEWS, ...(options.views_answer ? { views_answer: options.views_answer } : {}), ...(options.rights_answer ? { rights_answer: options.rights_answer } : {}) }));
+  const conduit = await casesConduit(byRole({ readers: [reader], cases: CASES, views: VIEWS, ...(options.views_answer ? { views_answer: options.views_answer } : {}), ...(options.rights_answer ? { rights_answer: options.rights_answer } : {}), ...(options.most_connected ? { most_connected: options.most_connected } : {}) }));
   conduits.push(conduit);
   const app = createApp({
     store: new MemorySessionStore({ clock: testClock() }),
@@ -169,6 +170,48 @@ const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve,
 // ------------------------------------------------------------------------------------------------ the cases
 
 describe("the live graph page (scenario GW)", () => {
+  // 083 step 7b (D-298, v9's graph.html): Where to start's Add many from a list holds the box itself, posting to the add page's count step.
+  // Where to start's details are drawn for an empty case with a ranking (R201): the empty case is given the walk's own.
+  const RANKED_EMPTY = { most_connected: { "c-empty": RANKED } };
+  const helperOf = (html: string): string => /<details class="live-graph__add-many">([\s\S]*?)<\/details>/.exec(html)?.[1] ?? "";
+
+  it("GW187: Where to start's Add many from a list holds a box and Add to the graph, posting to the add page's own count step", async () => {
+    const w = await world(RANKED_EMPTY);
+    const res = await getAs(w, `${PATH}?case=c-empty`);
+    expect(res.status).toBe(200);
+    const helper = helperOf(res.text);
+    expect(textOf(/<summary>([\s\S]*?)<\/summary>/.exec(helper)?.[1] ?? "")).toBe("Add many from a list");
+    expect(helper).toContain('<form method="post" action="/cases/graph/add?case=c-empty" novalidate>');
+    expect(helper).toMatch(/<input type="hidden" name="_csrf" value="[^"]+">/);
+    expect(helper).toContain('<input type="hidden" name="step" value="count">');
+    expect(helper).toMatch(/<textarea class="govuk-textarea" id="live-graph-add-many" name="identifiers" rows="3"[^>]*><\/textarea>/);
+    expect(helper).toContain('<button type="submit" class="govuk-button">Add to the graph</button>');
+    // In place: no link away to the page for the box.
+    expect(helper).not.toContain("<a ");
+  });
+
+  it("GW188: the helper says what may be pasted in the add page's own words, and promises no names", async () => {
+    const w = await world(RANKED_EMPTY);
+    const helper = helperOf((await getAs(w, `${PATH}?case=c-empty`)).text);
+    const page = (await getAs(w, `/cases/graph/add?case=c-empty`)).text;
+    const said = unescape(textOf(/<label class="govuk-label" for="live-graph-add-many">([\s\S]*?)<\/label>/.exec(helper)?.[1] ?? ""));
+    expect(said).toBe("Paste prison numbers, National Insurance numbers, phone numbers or account references, one to a line or separated by commas.");
+    expect(mainText(page)).toContain(said);
+    expect(unescape(textOf(helper)).toLowerCase()).not.toMatch(/\bnames?\b|plates?/);
+  });
+
+  it("GW189: the box is not drawn (not disabled) for a Viewer of the case, nor without the right to investigate", async () => {
+    // The Viewer's case has the same ranking, so Where to start is drawn there and only the box is left out.
+    const viewer = await world({ most_connected: { [CASE]: RANKED } });
+    const asViewer = (await getAs(viewer, `${PATH}?case=${CASE}`)).text;
+    expect(asViewer).toContain("Where to start");
+    expect(asViewer).not.toContain('id="live-graph-add-many"');
+    const noRight = await world({ rights: ["read_cases"], ...RANKED_EMPTY });
+    const res = await getAs(noRight, `${PATH}?case=c-empty`);
+    expect(res.text).not.toContain('id="live-graph-add-many"');
+    expect(res.text).not.toContain("disabled");
+  });
+
   it("GW1: a snapshot of 40 items is applied to the store and drawn; the page loads the module alone, its data block the case and the words", async () => {
     const w = await world();
     const res = await getAs(w, `${PATH}?case=${CASE}`);
@@ -179,7 +222,7 @@ describe("the live graph page (scenario GW)", () => {
     // read and the strip asks no `GET /v1/me` (it did only while the fixture answered no members, which the real route never does).
     // FC1 (R96, C-0154 Q1): the case's saved views are not read; R103's gate is the rights read, made once, straight after the case.
     // R201: an empty case's members, so the page asks the reader's own top five once, from Where to start's route.
-    expect(calls(w.conduit)).toEqual([`GET /v1/investigations/${CASE}`, "GET /v1/me/rights", `GET /v1/investigations/${CASE}/resolution/threshold`, "POST /v1/analytics/histogram", `GET /v1/investigations/${CASE}/working-set/members`, `GET /v1/investigations/${CASE}/explore/most-connected?limit=5&offset=0`, ...FRAME_READS]);
+    expect(calls(w.conduit)).toEqual([`GET /v1/investigations/${CASE}`, "GET /v1/me/rights", `GET /v1/investigations/${CASE}/resolution/threshold`, "POST /v1/analytics/histogram", `GET /v1/investigations/${CASE}/working-set/members`, `GET /v1/investigations/${CASE}/explore/most-connected?limit=5&offset=0`, "GET /v1/investigations", ...FRAME_READS]);
     // Batch 8 (R50 D): the timeline under the canvas reads the case's histogram; this fixture answers none, so nothing more is read.
     const data = JSON.parse(dataBlockOf(res.text)) as Record<string, unknown>;
     // The R54 fixes' review (N2): and whether the reader holds the right to investigate, which the expansion's routes need.

@@ -255,15 +255,13 @@ describe("A deployed pipeline's schedule on the GOV.UK tree (Scenario PB)", () =
     expect(textOf(placeOf((await w.get(page("r-paused"))).text))).toContain("Paused — paused by dave-4.");
   });
 
-  it("PB19: the form is offered only with the rights, each action is posted whatever the page guesses, and refusals are one sentence", async () => {
-    // Without the right to schedule: the fields and every button disabled, with the reason, and the preview not offered.
+  it("PB19 (D-229, hand-off 053): the form is drawn only with the rights, left out without them; each action is posted whatever the page guesses, and refusals are one sentence", async () => {
+    // Without the right to schedule: the schedule's form and Pause are left out, no reason drawn; the schedule's heading stays.
     const noSchedule = await make({ rights: ALL_RIGHTS });
     const p = placeOf((await noSchedule.get(page("r-sched"))).text);
-    expect(p).toMatch(/<fieldset class="govuk-fieldset" disabled aria-describedby="why-schedule">/);
-    expect(p).toMatch(/<p id="why-schedule" class="govuk-hint" data-why-not>You need Schedule pipelines\. Ask an administrator to give it to you\.<\/p>/);
-    for (const label of ["Continue", "Preview", "Update schedule", "Pause schedule"]) {
-      expect(p).toMatch(new RegExp(`disabled aria-describedby="why-(schedule|pause)">${label}</button>`));
-    }
+    expect(p).not.toContain('name="drawn"');
+    expect(p).not.toContain("data-why-not");
+    for (const label of ["Continue", "Preview", "Update schedule", "Pause schedule"]) expect(p, label).not.toContain(`>${label}</button>`);
     for (const [action, fields] of [
       ["schedule-preview", { drawn: "daily", kind: "daily", time: "06:00", zone: "UTC" }],
       ["schedule", { drawn: "daily", kind: "daily", time: "06:00", zone: "UTC" }],
@@ -281,7 +279,9 @@ describe("A deployed pipeline's schedule on the GOV.UK tree (Scenario PB)", () =
     const noApprove = await make({ rights: RIGHTS.filter((r) => r !== "publish_pipelines") });
     const q = placeOf((await noApprove.get(page("r-sched"))).text);
     expect(q).toMatch(/value="schedule-preview">Preview<\/button>/);
-    expect(q).toMatch(/value="schedule" disabled aria-describedby="why-schedule-update">Update schedule<\/button>\s*<p id="why-schedule-update" class="govuk-hint" data-why-not>You need Publish pipelines\./);
+    expect(q).not.toContain(">Update schedule</button>");
+    expect(q).not.toContain(">Pause schedule</button>");
+    expect(q).not.toContain("data-why-not");
     const forgedUpdate = await send(noApprove, "r-sched", "schedule", { drawn: "none", kind: "none" });
     expect(patches(noApprove)).toHaveLength(1);
     expect(forgedUpdate.status).toBe(403);

@@ -1,0 +1,29 @@
+{#- v9's "Use the suggested mapping" as a before and after the person accepts (D-205; ADR-140 Amendment 23b; `server/suggestedPipeline.ts`).
+    Drawn when the button was pressed: the pipeline now and as the suggestion would make it, side by side, each step, item and link
+    marked in words (Added, Changed, Removed, Unchanged; the tag's colour is beside its word, never instead of it). Nothing is changed
+    by drawing it. Accept posts the working copy, with the page's token, and the suggestion shown, which the server works out again and
+    compares; Not now posts the working copy back unchanged (a link would lose a person's unsaved changes). Both work with scripts off. -#}
+{% from "studio/pipeline-editor-macros.njk" import carried with context %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/emptyState.njk" import emptyState %}
+{% set sg = ed.suggestion %}
+<section class="pipeline-suggestion" id="suggestion" tabindex="-1" aria-labelledby="suggestion-heading"{% if ed.focus == "suggestion" %} autofocus{% endif %}>
+<h2 class="govuk-heading-m" id="suggestion-heading">{{ sg.heading }}</h2>
+{% if sg.words %}<p class="govuk-body"{% if sg.alert %} role="alert"{% endif %}>{{ sg.words }}</p>
+{% endif %}{% if sg.parts %}<p class="govuk-body">{{ sg.lede }}</p>
+<p class="govuk-body">{{ sg.summary }}</p>
+{% for part in sg.parts %}{% if part.rows.length > 0 %}{% call listTableFrame() %}<table class="govuk-table pipeline-suggestion__table">
+<caption class="govuk-table__caption govuk-table__caption--s">{{ part.caption }}</caption>
+<thead class="govuk-table__head"><tr class="govuk-table__row">{% for h in sg.heads %}<th scope="col" class="govuk-table__header">{% if h %}{{ h }}{% else %}<span class="govuk-visually-hidden">{{ part.caption }}</span>{% endif %}</th>{% endfor %}</tr></thead>
+<tbody class="govuk-table__body">
+{% for r in part.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ r.name }}</th><td class="govuk-table__cell">{% for l in r.now %}{{ l }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td><td class="govuk-table__cell">{% for l in r.after %}{{ l }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td><td class="govuk-table__cell"><strong class="govuk-tag govuk-tag--{{ r.colour }}">{{ r.mark }}</strong>{% if r.what %} {{ r.what }}{% endif %}</td></tr>
+{% endfor %}</tbody>
+</table>{% endcall %}
+{% else %}{{ emptyState({ text: part.empty }) }}
+{% endif %}{% endfor %}<p class="govuk-body">{{ sg.notSuggested }}</p>
+{% endif %}{% if sg.accept %}<p class="govuk-hint">{{ sg.accept.hint }}</p>
+{% endif %}<div class="govuk-button-group">
+{% if sg.accept %}<form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}<input type="hidden" name="suggested" value="{{ sg.shown }}"><button type="submit" class="govuk-button" data-module="govuk-button" name="action" value="suggest-accept">{{ sg.accept.label }}</button></form>
+{% endif %}<form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="suggest-close">{{ sg.notNow }}</button></form>
+</div>
+</section>

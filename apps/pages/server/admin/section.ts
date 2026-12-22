@@ -32,6 +32,8 @@ export type SectionOutcome =
       /** The person's rights, when the section has just read them itself (`GET /v1/me/rights`): the frame then reads them no second time. */
       rights?: readonly string[];
     }
+  /** A file the person asked for: the body as the Conduit answered it, served as a download (Admin › API reference). Never a write. */
+  | { kind: "file"; status: number; type: string; filename: string; body: string }
   /** A `303` after a write (a later section's): never carrying a secret or a one-time answer (the drafts' convention 4). */
   | { kind: "see-other"; location: string };
 

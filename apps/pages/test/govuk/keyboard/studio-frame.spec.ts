@@ -148,10 +148,9 @@ test.describe("the GOV.UK Studio frame by keyboard", () => {
         await tabTo(page, page.getByRole("link", { name: "Call records 2026", exact: true }));
         await page.keyboard.press("Enter");
         await page.waitForURL(/&source=src-calls$/);
-        await tabTo(page, page.getByRole("link", { name: "Its settings", exact: true }));
-        await page.keyboard.press("Enter");
-        await page.waitForURL(/&source=src-calls&view=settings$/);
+        // Hand-off 088 (v9): the record is itself the source's settings, headed by its name; "Its settings" is gone from it.
         await expect(page.locator("#source-settings")).toContainText("A file you upload: calls_2026.csv");
+        await expect(page.getByRole("link", { name: "Its settings", exact: true })).toHaveCount(0);
         await tabTo(page, page.getByRole("link", { name: "See its profile", exact: true }));
         await page.keyboard.press("Enter");
         await page.waitForURL(/&source=src-calls&view=profile$/);
@@ -182,7 +181,8 @@ test.describe("the GOV.UK Studio frame by keyboard", () => {
         await page.waitForURL(/&source=src-calls&view=markings$/);
         await expect(page.locator("#source-edit-lede")).toContainText("You can only set what is within your own clearance and codes.");
         await expect(nav.locator('[aria-current="page"]')).toHaveText("Markings and handling codes");
-        await tabTo(page, page.getByRole("button", { name: "Save the governance" }));
+        // Hand-off 088 (v9): the leaf's one button is "Save".
+        await tabTo(page, page.getByRole("button", { name: "Save", exact: true }));
         await page.keyboard.press("Enter");
         await expect(page.locator("main")).toContainText("Saved as version");
       },
@@ -199,7 +199,7 @@ test.describe("the GOV.UK Studio frame by keyboard", () => {
       await page.keyboard.press("Enter");
       await page.waitForURL(`${base}/studio?dataset=${DATASET}&view=access`);
       await expect(page.getByRole("heading", { name: "Who can work on this dataset", level: 1 })).toBeVisible();
-      await expect(page.locator("#dataset-access")).toContainText("Every Data engineer in the unit");
+      await expect(page.locator("#dataset-access")).toContainText("Every Data Engineer in the unit");
       await expect(page.locator(".app-dataset-bar__access[aria-current='page']")).toHaveText("Who can work on it");
     });
   });

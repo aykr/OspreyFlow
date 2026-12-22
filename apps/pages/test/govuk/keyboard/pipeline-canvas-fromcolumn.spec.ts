@@ -41,7 +41,12 @@ async function open(page: Page, base: string): Promise<string[]> {
 
 /** Drag from one dot to another, zoomed out so that both are in the visible area (as PC91). */
 async function drag(page: Page, from: string, to: string, zoomOuts = 3): Promise<void> {
-  for (let i = 0; i < zoomOuts; i += 1) await page.locator("figure.pipeline-canvas").getByRole("button", { name: "Zoom out" }).click();
+  // The drawing opens at D-193's floor (50%) and Zoom out is then disabled (it says so): press it only while it can be, so a drawing already at the least stays.
+  for (let i = 0; i < zoomOuts; i += 1) {
+    const out = page.locator("figure.pipeline-canvas").getByRole("button", { name: "Zoom out" });
+    if ((await out.getAttribute("aria-disabled")) === "true") break;
+    await out.click();
+  }
   const a = page.locator(`figure.pipeline-canvas [aria-label='${from}']`);
   const b = page.locator(`figure.pipeline-canvas [aria-label='${to}']`);
   await a.scrollIntoViewIfNeeded();

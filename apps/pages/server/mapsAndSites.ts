@@ -17,6 +17,8 @@
  * `investigate`; the corners behind `edit_graph` and the Editor level. Steps 1 to 4 are offered only to a reader holding both; the
  * Conduit refuses anyone else all the same. The page keeps nothing between steps but the form's own fields.
  */
+import { MARKING_CHOICE_WORDS } from "./views/markingChoiceWords.js";
+import type { MarkingChoice } from "./views/markingChoiceWords.js";
 import type { Request, Response } from "express";
 
 import { v1 } from "./conduit.js";
@@ -156,12 +158,15 @@ export function drawNaming(
   caseId: string,
   step: 1 | 2,
   view: {
-    markings?: string[];
+    /** UX21 M8: `GET /v1/markings`' choices, for the shared drop-down. */
+    markings?: readonly MarkingChoice[];
     typed?: Typed;
     field?: Field;
     problem?: string;
     refused?: { happened: string; todo: string };
     markingsFailed?: boolean;
+    /** None the person may use (UX21 M8): said, and no form. */
+    markingsNone?: boolean;
     /** C-0137b: a held PDF's pages, step 2's list, for the site waiting for its page. */
     pages?: { siteId: string; items: { page: number; title: string | null }[]; chosen?: string };
   },
@@ -174,11 +179,13 @@ export function drawNaming(
     steps: stepsOf(step),
     toSites: sitesHref(caseId),
     markings: view.markings,
-    typed: view.typed ?? { label: "", marking: view.markings?.[0] ?? "" },
+    // Nothing chosen for the person (UX18 M5's drop-down): the empty first choice until they pick one.
+    typed: view.typed ?? { label: "", marking: "" },
     errors: view.problem === undefined ? [] : [{ text: view.problem, href: anchor }],
     fieldErrors: view.field === undefined ? {} : { [view.field]: view.problem },
     refused: view.refused,
     markingsFailed: view.markingsFailed,
+    markingsNone: view.markingsNone === true ? MARKING_CHOICE_WORDS.none : undefined,
     pages:
       view.pages === undefined
         ? undefined
@@ -195,10 +202,10 @@ function stepsOf(step: number): { text: string; state: "done" | "current" | "to-
   return ADD_WORDS.steps.map((text, i) => ({ text: `${i + 1}. ${text}`, state: i + 1 < step ? "done" : i + 1 === step ? "current" : "to-do" }));
 }
 
-/** Step 1's own check: a name, and one of the deployment's markings. */
-export function namingProblem(typed: Typed, markings: readonly string[]): { field: Field; problem: string } | undefined {
+/** Step 1's own check: a name, and one of the markings the person was offered (UX21 M8). */
+export function namingProblem(typed: Typed, markings: readonly MarkingChoice[]): { field: Field; problem: string } | undefined {
   if (typed.label === "") return { field: "label", problem: ADD_WORDS.noName };
-  if (!markings.includes(typed.marking)) return { field: "marking", problem: ADD_WORDS.noMarking };
+  if (!markings.some((m) => m.code === typed.marking)) return { field: "marking", problem: ADD_WORDS.noMarking };
   return undefined;
 }
 

@@ -844,6 +844,10 @@ def main(
     parser.add_argument("--dataset", help="the dataset id; default: the one the case reads")
     parser.add_argument("--case-name", default=CASE_NAME)
     parser.add_argument(
+        "--walkthrough", action="store_true",
+        help="0.7.6 item 8.40: leave the examples steps the walkthrough asks a person to do",
+    )  # fmt: skip
+    parser.add_argument(
         "--chapter",
         action="append",
         choices=("9", "12", "model", "examples"),
@@ -925,6 +929,7 @@ def main(
             examples = pid_examples.Examples(
                 chapters.session, settings.case_id, settings.dataset_id,
                 identities=plan_identities() if "examples" in wanted else None,
+                walkthrough=args.walkthrough,
             )  # fmt: skip
         try:
             if "model" in wanted and examples is not None:

@@ -10,6 +10,7 @@
 // No inline style attribute and no markup written as a string (decision 3): text is set with `textContent`; the height is the
 // stylesheet's.
 import { mountGraph } from "./index.js";
+import { mountSigmaCamera } from "./sigma-camera.js";
 
 interface Drawn {
   page: string;
@@ -59,7 +60,13 @@ if (data !== undefined && container !== null && said !== null) {
     handle.renderer.refresh();
   };
   container.addEventListener("focus", say);
+  // The shared frame and camera (0.7.6 item 5.25, `sigma-camera.ts`): the row (drawn hidden, shown here), −, +, fit and full screen; + − F
+  // and 0 on the drawing, Alt and an arrow to move the view (the arrows alone stay the walk); the wheel and a drag Sigma's own.
+  const region = container.closest<HTMLElement>(".preview-graph");
+  const group = region?.querySelector<HTMLElement>("[data-canvas-zoom]");
+  if (region && group) mountSigmaCamera({ group, region, canvas: container, renderer: handle.renderer });
   container.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") at = Math.min(elements.length - 1, at + 1);
     else if (event.key === "ArrowLeft" || event.key === "ArrowUp") at = Math.max(0, at - 1);
     else if (event.key === "Home") at = 0;

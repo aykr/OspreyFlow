@@ -21,6 +21,7 @@
  *    the 404 page (CS7); the missing right not named; rights that cannot be read offering it                    -> B8O7, B8O8
  *  - a Reports viewer's case page telling the case is there, or which right they lack, where an unseen case's 404 page says
  *    nothing (R151's case-page half)                                                                                    -> B8O15
+ *  - a Reports viewer's case settings telling the case is there or naming a right (R151 stands for settings: 043, D-179) -> B8O16
  *  - the same on the graph page, in its case bar or its "Back to this case"                                    -> B8O9, B8O10
  *  - the bar offering it on a page that does not show the reader holds the right (one answered on the case's
  *    level alone, which read no rights), or the settings page, which did, not saying which right is needed      -> B8O11
@@ -112,8 +113,8 @@ describe("opening a case goes to its graph (R54)", () => {
       { name: "Quay lights", href: graphHref("c-quay"), others: [["About this case for Quay lights", aboutHref("c-quay")]] },
       { name: "Ferry routes", href: graphHref("c-ferry"), others: [["About this case for Ferry routes", aboutHref("c-ferry")]] },
     ]);
-    // The list's opening words say where a name goes.
-    expect(list.text).toContain("Open a case to work on it: its name opens its graph.");
+    // The list's opening words, v9's (hand-off 051): whose datasets the cases are on.
+    expect(list.text).toContain("Every analyst in the unit can work them.");
     await checkPage(list);
   });
 
@@ -202,7 +203,7 @@ describe("opening a case goes to its graph (R54)", () => {
       { name: "Ferry routes", href: graphHref("c-ferry"), others: [] },
     ]);
     // No column of empty cells: the table is the case's facts alone.
-    expect(Array.from(doc(list.html).querySelectorAll("main thead th")).map(words)).toEqual(["Case", "Reads dataset", "Author", "Your level", "Domains", "Made"]);
+    expect(Array.from(doc(list.html).querySelectorAll("main thead th")).map(words)).toEqual(["Case", "Reads dataset", "Author"]);
     expect(aboutLinks(list.html)).toEqual([]);
     expect(list.text).toContain(NEEDS_RIGHT);
     await checkPage(list);
@@ -225,6 +226,22 @@ describe("opening a case goes to its graph (R54)", () => {
     expect([seen.status, unseen.status]).toEqual([404, 404]);
     expect(words(doc(seen.html).querySelector("main"))).toBe(words(doc(unseen.html).querySelector("main")));
     expect(words(doc(seen.html).querySelector("main"))).not.toMatch(/investigate|right|Quay lights/i);
+    await checkPage(seen);
+  });
+
+  it("B8O16: a Reports viewer opening a case's settings gets the 404 page, the same as an unseen case's, and is told no right (R151; D-179)", async () => {
+    // 043 (the owner's D-179): 8.32 is closed and R151 stands for the settings page too. Its first read is the case (`readEach`,
+    // "not-found"), which the Conduit refuses a reader holding read_reports and not investigate; nothing after it is asked.
+    const rights: Answer = { request: "GET /v1/me/rights", status: 200, body: { rights: ["read_reports"] } };
+    const seen = await openPage(`${aboutHref("c-quay")}&settings=1`, {
+      recording: joined({ answers: [rights, { request: "GET /v1/investigations/c-quay", status: 403, body: { detail: { error: "right_required", right: "investigate" } } }] }, "case-page"),
+    });
+    const unseen = await openPage(`${aboutHref("c-nowhere")}&settings=1`, {
+      recording: joined({ answers: [rights, { request: "GET /v1/investigations/c-nowhere", status: 404, body: { error: "investigation_not_found" } }] }, "case-page"),
+    });
+    expect([seen.status, unseen.status]).toEqual([404, 404]);
+    expect(words(doc(seen.html).querySelector("main"))).toBe(words(doc(unseen.html).querySelector("main")));
+    expect(words(doc(seen.html).querySelector("main"))).not.toMatch(/investigate|right|Quay lights|settings/i);
     await checkPage(seen);
   });
 

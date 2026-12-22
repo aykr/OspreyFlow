@@ -46,7 +46,9 @@ const BRANDS = ["ospreyflow", "govuk"] as const;
 const MAX_BANNER = 200;
 const REQUIRED = ["brand", "govuk_identity", "service_name", "organisation", "phase"] as const;
 const WIDER = ["header_links", "footer_links", "footer_statement", "sign_in_sentence", "accessibility_statement", "privacy_notice", "cookies"] as const;
-const OPTIONAL = ["banner_text", "logo", ...WIDER] as const;
+const OPTIONAL = ["banner_text", "marking_label", "logo", ...WIDER] as const;
+/** D-214: the strip's label, one line of 1 to 40 characters (`schemas.appearance.MarkingLabel`). */
+const MAX_MARKING_LABEL = 40;
 const SHA256 = /^[0-9a-f]{64}$/;
 const LINK_LIMIT = 8;
 const LINK_TEXT_LIMIT = 60;
@@ -132,7 +134,7 @@ export function readWider(body: Record<string, unknown>): Wider | undefined {
 
 /** What the Conduit said, once it has passed: the Themes keys as the frame takes them, and the logo's digest when one is set. */
 export interface AppearanceAnswer {
-  themes: Pick<FrameSettings, "serviceName" | "organisation" | "phase" | "bannerText">;
+  themes: Pick<FrameSettings, "serviceName" | "organisation" | "phase" | "bannerText" | "marking">;
   logo: { sha256: string } | null;
   /** The wider list (slice AD4e): the wider list read by the same rules as the Conduit's, its unset keys empty. */
   wider: Wider;
@@ -156,7 +158,7 @@ export function readAppearance(body: unknown): AppearanceAnswer | undefined {
   const keys = Object.keys(body);
   if (keys.some((key) => !(REQUIRED as readonly string[]).includes(key) && !(OPTIONAL as readonly string[]).includes(key))) return undefined;
   if (REQUIRED.some((key) => !(key in body))) return undefined;
-  const { brand, govuk_identity: identity, service_name: service, organisation, phase, banner_text: banner, logo } = body;
+  const { brand, govuk_identity: identity, service_name: service, organisation, phase, banner_text: banner, marking_label: label, logo } = body;
   if (!BRANDS.some((one) => one === brand) || typeof identity !== "boolean") return undefined;
   if (!aName(service) || !aName(organisation)) return undefined;
   const known = PHASES.find((one) => one === phase);
@@ -164,6 +166,10 @@ export function readAppearance(body: unknown): AppearanceAnswer | undefined {
   // `banner_text` is left out when unset (`AppearanceTold`); a `null` is read the same way.
   if (banner !== undefined && banner !== null) {
     if (typeof banner !== "string" || banner.trim() === "" || banner.length > MAX_BANNER || /[\r\n]/.test(banner)) return undefined;
+  }
+  // D-214: `marking_label` is left out when unset; set, it is the strip's label in place of the install's.
+  if (label !== undefined && label !== null) {
+    if (typeof label !== "string" || label.trim() === "" || label.length > MAX_MARKING_LABEL || /[\r\n]/.test(label)) return undefined;
   }
   let told: AppearanceAnswer["logo"] = null;
   if (logo !== undefined && logo !== null) {
@@ -179,6 +185,7 @@ export function readAppearance(body: unknown): AppearanceAnswer | undefined {
       ...(organisation === null ? {} : { organisation }),
       phase: known,
       ...(typeof banner === "string" ? { bannerText: banner } : {}),
+      ...(typeof label === "string" ? { marking: label.trim() } : {}),
     },
     logo: told,
     wider,

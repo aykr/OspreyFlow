@@ -64,6 +64,7 @@ from pydantic import ValidationError
 from demo_fixtures.datasets import SEED_DATASETS, domains_for
 from harness import (
     access_key,
+    access_token_sign_in,
     compose_env,
     ingest_uploads,
     local_ca,
@@ -72,6 +73,7 @@ from harness import (
     tls_check,
     upgrade_stamp,
 )
+from harness.gateway_key import is_retired
 from harness.keycloak_admin import (
     grant_service_account_roles,
     set_demo_admin_password,
@@ -94,6 +96,7 @@ from harness.render import (
     BUILD_CONTEXT_FROM_OUTPUT_DIR,
     DEFAULT_CONFIG_PATH,
     DEFAULT_OUT_ROOT,
+    GATEWAY_MASTER,
     REPO_ROOT,
     SECRETS_FILE,
     GovukIdentityNeedsABuild,
@@ -104,6 +107,7 @@ from harness.render import (
     write_config_copy,
     write_private,
     write_shared,
+    write_store_files,
 )
 from harness.render import write as write_artefacts
 from harness.reporting import reporting_secrets
@@ -188,9 +192,8 @@ def pages_secret_lines() -> str:
     every render and then replaced by the values the deployment already holds
     (`keep_existing_secrets`: a name ending `_SECRET` is kept), so each is minted once. The client
     secret is the one Keycloak holds for `osprey-pages` (`register_sign_in.ensure_identity` sets it
-    there); the session secret signs the service's cookies. `secrets.token_urlsafe(32)`, as the
-    Superset's is: 43 characters, past the service's floor of 32. Written into `deployment.env` and
-    nowhere else."""
+    there); the session secret signs the service's cookies. `secrets.token_urlsafe(32)`: 43
+    characters, past the service's floor of 32. Written into `deployment.env` and nowhere else."""
     return (
         f"{PAGES_CLIENT_SECRET_KEY}={generate_client_secret()}\n"
         f"{PAGES_SESSION_SECRET_KEY}={generate_client_secret()}\n"
@@ -391,21 +394,79 @@ class Progress:
     is made. Plain text a pipe reads as well as a terminal does: no cursor movement, no redrawn
     line, no colour. Disabled, every method says nothing: today's apply."""
 
-    def __init__(self, enabled: bool = False) -> None:
+    def __init__(self, enabled: bool = False, events_fd: int | None = None) -> None:
         self.enabled = enabled
         self._clock = _clock
         self._began: dict[str, float] = {}
+        #: `--progress-events FD`: the same stages as one JSON line each, for a screen that must
+        #: not scrape the text above. None: nothing is written.
+        self._events_fd = events_fd
+        if events_fd is not None:
+            try:
+                os.fstat(events_fd)
+            except OSError:
+                self._events_lost("it is not open")
 
-    def begin(self, stage: str) -> None:
-        if self.enabled:
+    def begin(self, stage: str, index: int | None = None, of: int | None = None) -> None:
+        if self.enabled or self._events_fd is not None:
             self._began[stage] = self._clock()
-            print(f"apply: {stage}", flush=True)
-
-    def end(self, stage: str, label: str | None = None) -> None:
-        """`label` is what the end line names, where it is not the name the stage began with."""
         if self.enabled:
-            seconds = self._clock() - self._began.pop(stage)
+            print(f"apply: {stage}", flush=True)
+        self._event(
+            {"event": "stage_began", "id": stage, "label": stage, "index": index, "of": of}
+        )
+
+    def end(
+        self,
+        stage: str,
+        label: str | None = None,
+        *,
+        outcome: str = "done",
+        said: str = "",
+    ) -> None:
+        """`label` is what the end line names, where it is not the name the stage began with."""
+        if not (self.enabled or self._events_fd is not None):
+            return
+        seconds = self._clock() - self._began.pop(stage)
+        if self.enabled and outcome == "done":
             print(f"apply: {label or stage} done in {seconds:.0f}s", flush=True)
+        self._event(
+            {
+                "event": "stage_ended",
+                "id": stage,
+                "label": label or stage,
+                "seconds": seconds,
+                "outcome": outcome,
+                "said": said,
+            }
+        )
+
+    def fail_open(self) -> None:
+        """A stage that began and never ended is the one that failed: say so on the descriptor
+        (the text on standard output is the failure's own, printed by `main`)."""
+        for stage in list(self._began):
+            self.end(stage, outcome="failed")
+
+    def _event(self, event: dict[str, object]) -> None:
+        if self._events_fd is None:
+            return
+        line = (json.dumps(event) + "\n").encode()
+        try:
+            written = 0
+            while written < len(line):
+                written += os.write(self._events_fd, line[written:])
+        except OSError as lost:
+            self._events_lost(lost.strerror or "it cannot be written")
+
+    def _events_lost(self, why: str) -> None:
+        """A descriptor that cannot be written never fails the deployment: said once, then the
+        text alone goes on."""
+        print(
+            f"apply: the progress descriptor ({why}) was given up; the stages go on in text only.",
+            file=sys.stderr,
+            flush=True,
+        )
+        self._events_fd = None
 
 
 #: Set by `main`; read by `_run` (when asked to show output) and by the stages that say themselves.
@@ -961,16 +1022,76 @@ _SECRET_KEY = re.compile(
 )
 
 
+#: Pen test PT 027, K-05: what `apply` says when it has replaced a retired gateway master key, in
+#: words and without either value.
+RETIRED_GATEWAY_MASTER_WORDS = (
+    "the model gateway's master key was one published in OspreyFlow's source (pen test finding "
+    "K-05), so a new one has been made; the keys the Conduit derives from it are made again "
+    "when it starts, and the keys the gateway holds for providers are kept"
+)
+
+
+def holds_a_retired_gateway_master(env_text: str) -> bool:
+    """Whether `env_text` (a `deployment.env`) holds a gateway master key once committed."""
+    value = _env_pairs(env_text).get(GATEWAY_MASTER, "")
+    return bool(value) and is_retired(value)
+
+
+#: ADR-156: Superset's secrets, minted by `harness.reporting` while it was a component (ADR-111
+#: Amendments 2 and 3). Superset left the product in 0.7.6, so a deployment's next render drops them
+#: from `deployment.env` instead of carrying them over; its sign-in client goes from the realm with
+#: them (`harness.realm.RETIRED_CLIENT_IDS`).
+RETIRED_SECRET_KEYS = frozenset({
+    "SUPERSET_SECRET_KEY",
+    "SUPERSET_OIDC_CLIENT_SECRET",
+    "SUPERSET_EMBEDDER_PASSWORD",
+    "SUPERSET_GUEST_TOKEN_SECRET",
+})
+
+
+API_PORT_KEY = "OSPREY_API_PORT"
+
+
+def keep_the_api_port(new: str, environ: Mapping[str, str], previous: str) -> str:
+    """0.7.6 hand-off 019 (PT 032): the Conduit's published port written into `deployment.env` as
+    this apply uses it. Compose takes `OSPREY_API_PORT` from the shell over `--env-file`, so a port
+    given in the shell at apply time used to be published once and lost: a later plain `docker
+    compose up` (or `demo add`, which recreates services) put the Conduit back on 8000. The port is
+    the shell's when it names one, else the one the deployment already kept, else the rendered
+    default; it is written either way, so the file and the running stack agree."""
+    kept = _env_pairs(previous).get(API_PORT_KEY)
+    port = (environ.get(API_PORT_KEY) or kept or "").strip()
+    if not port:
+        return new
+    if not port.isdigit() or not 0 < int(port) < 65536:
+        raise ApplyFailed("render", f"{API_PORT_KEY}={port} is not a port (1 to 65535).")
+    lines = [
+        f"{API_PORT_KEY}={port}" if line.partition("=")[0] == API_PORT_KEY else line
+        for line in new.splitlines()
+    ]
+    if not any(line.partition("=")[0] == API_PORT_KEY for line in lines):
+        lines.append(f"{API_PORT_KEY}={port}")
+    return "\n".join(lines) + "\n"
+
+
 def keep_existing_secrets(new: str, previous: str) -> str:
     """`new` with every secret `previous` already held put back. A deployment's stores and identity
     provider keep the secrets they started with, so a re-render that mints fresh ones (and then
     stops, at preflight or anywhere) leaves the file and the running stack disagreeing, and the
     deployment cannot sign in to its own stores (found 31 October 2026). A secret only `previous`
-    holds (`register_sign_in` adds some after the render) is carried over too."""
+    holds (`register_sign_in` adds some after the render) is carried over too, except a retired
+    one (`RETIRED_SECRET_KEYS`): a component the product no longer has keeps no secret here.
+
+    Nor is a gateway master key that was once committed (`harness.gateway_key`, pen test
+    K-05, proposed): it is public, so `new`'s freshly minted one stands. Only the master key: the
+    salt the stored provider keys are sealed with, and every password, are kept as they are."""
     held: dict[str, str] = {}
+    retired_master = holds_a_retired_gateway_master(previous)
     for line in previous.splitlines():
         key, sep, value = line.partition("=")
         if sep and value and not line.startswith("#") and _SECRET_KEY.search(key):
+            if key in RETIRED_SECRET_KEYS or (key == GATEWAY_MASTER and retired_master):
+                continue
             held[key] = value
     lines: list[str] = []
     seen: set[str] = set()
@@ -990,13 +1111,8 @@ def keep_existing_secrets(new: str, previous: str) -> str:
 def render_deployment(config: OspreyConfig, out_dir: Path, *, images_from: Path | None) -> Any:
     """Step 1: the deployment's files, and — for an install from a release — its images pinned to
     the verified lock before anything can start them."""
-    # ADR-156: dashboards left the product in 0.7.5 (it is not a BI tool); the image and the
-    # cloud-platform profile go in 0.7.6. Refused before anything is rendered or written, so
-    # no Superset is started that nothing in the product reaches.
-    if config.reporting.superset:
-        raise ApplyFailed(
-            "render", "Dashboards were removed in 0.7.5 (ADR-156). Leave reporting.superset off."
-        )
+    # ADR-156: Superset left the product in 0.7.6; an `osprey.yaml` that turns it on is refused
+    # when it is read (`schemas.deployment.ReportingConfig`), before anything here.
     # ADR-138: rendered outside a checkout, the images are built from the checkout by its own path.
     context = build_context_for(out_dir, config.components.source_path)
     try:
@@ -1037,20 +1153,24 @@ def own_published_ports(compose_file: Path) -> set[int]:
     keeps or mints every value it needs: it is the way out of the lockout (ADR-114 Amendment 39
     decision 1), so it never refuses here (the lane review of the carries, items 2 and 3)."""
     missing = compose_env.unset_required(compose_file.parent)
+    labelled = _ports_by_label(compose_env.project(compose_file.parent))
     if missing:
-        return _ports_by_label(compose_env.project(compose_file.parent))
+        return labelled
+    # Pen-test trial I-03 (0.7.6): a re-run was refused because the deployment's own containers held
+    # its ports, Compose's own answer not naming them. Docker's, by the project's label, is asked as
+    # well, and a port either names is the deployment's own.
     try:
         out = _run(_compose(compose_file) + ["ps", "--format", "json"], stage="preflight")
     except ApplyFailed:
-        return set()
+        return labelled
     stripped = out.strip()
     if not stripped:
-        return set()
+        return labelled
     if stripped.startswith("["):  # an older Compose prints one array
         rows = json.loads(stripped)
     else:
         rows = [json.loads(line) for line in stripped.splitlines() if line.strip()]
-    found: set[int] = set()
+    found: set[int] = set(labelled)
     for row in rows:
         if not isinstance(row, dict) or row.get("State") != "running":
             continue
@@ -1302,7 +1422,7 @@ def _build(compose_file: Path) -> None:
     services = _services_to_build(compose_file)
     for number, service in enumerate(services, start=1):
         name = f"build {number} of {len(services)}: {service}"
-        _PROGRESS.begin(name)
+        _PROGRESS.begin(name, number, len(services))
         _run([*command, service], stage="build", live=True)
         _PROGRESS.end(name, f"build {number} of {len(services)}")
 
@@ -1518,6 +1638,7 @@ def reapply_main(
             args.config, args.out_root, environ=environ, ask_secret=ask_secret, realm=args.realm
         )
     except ApplyFailed as failure:
+        _PROGRESS.fail_open()
         print(f"\napply: FAILED at stage '{failure.stage}'\n  {failure.detail}", file=sys.stderr)
         return 1
     if restarted:
@@ -1631,6 +1752,8 @@ def stage_deployment(
     # reason as the realm above: a generated *service config*, mounted by the compose file,
     # rather than one of `05_DEPLOYMENT.md` §2.1's four operator-facing artefacts.
     write_shared(stage / "litellm.yaml", render_litellm_config(config))
+    # 0.7.6 item 5.13: the empty jar ArcadeDB's compose stanza mounts over its MCP server's.
+    write_store_files(config, stage)
     # The sign-in page's look, beside the compose file that mounts it
     # (harness/keycloak_theme.py).
     write_login_theme(stage, **login_theme_options(config))
@@ -1703,7 +1826,15 @@ def stage_deployment(
             else ""
         )
     )
-    write_private(env_path, keep_existing_secrets(text, previous_env))
+    kept = keep_existing_secrets(text, previous_env)
+    # ADR-159: the access-token provider's client secret is the installer's, every time.
+    try:
+        kept = access_token_sign_in.with_installer_secret(kept, config, environ)
+    except ValueError as refused:
+        raise ApplyFailed("render", str(refused)) from None
+    write_private(env_path, keep_the_api_port(kept, environ, previous_env))
+    if holds_a_retired_gateway_master(previous_env):
+        print(f"apply: {RETIRED_GATEWAY_MASTER_WORDS}.", flush=True)
     # What the file now holds, not what this run minted: where a secret was kept, the stores and
     # the identity provider still have the kept one.
     held = _env_pairs(env_path.read_text(encoding="utf-8"))
@@ -1796,6 +1927,18 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--progress-events",
+        type=int,
+        default=None,
+        metavar="FD",
+        help=(
+            "Also write each stage as it begins and ends as one JSON line to this file "
+            "descriptor, for the install screen, which reads structure there and prose on "
+            "standard output. The text is unchanged; a descriptor that cannot be written is "
+            "said once and given up. Given with --progress."
+        ),
+    )
+    parser.add_argument(
         "--demo-analyst",
         action="store_true",
         help=(
@@ -1816,7 +1959,7 @@ def main(
     args = _parse_args(argv if argv is not None else sys.argv[1:])
     environ = os.environ if environ is None else environ
     global _PROGRESS  # noqa: PLW0603 -- the one run's, read by the stages below
-    _PROGRESS = Progress(args.progress)
+    _PROGRESS = Progress(args.progress, args.progress_events)
     # ADR-095 Amendment 4: a model this release no longer ships, named in osprey.yaml (an earlier
     # install wrote every model out), is said once, on a first apply and a reapply alike.
     # A file that does not load says nothing here: its refusal is the apply's own, below.
@@ -1901,7 +2044,16 @@ def main(
         # is touched (ADR-132, ruling 6).
         _PROGRESS.begin("preflight")
         try:
-            preflight(PreflightContext(config=config, out_dir=stage))
+            # 019 (PT 032): a re-run install meets its own running containers on its ports; those
+            # are not bind-tested, as `--reapply`'s are not. Another program's still refuses.
+            preflight(
+                PreflightContext(
+                    config=config, out_dir=stage,
+                    own_ports=frozenset(own_published_ports(out_dir / "compose.yaml"))
+                    if (out_dir / "compose.yaml").is_file()
+                    else frozenset(),
+                )
+            )  # fmt: skip
             # ADR-114 Amendment 35 point 7: held, so a refused move of the stores puts them back.
             held = store_volumes.FilesHeld(out_dir)
             move_into_place(stage, out_dir)
@@ -2061,6 +2213,7 @@ def main(
             result.record("verify", f"{len(verified)}/3 assertions green")
 
     except ApplyFailed as failure:
+        _PROGRESS.fail_open()
         print(f"\napply: FAILED at stage '{failure.stage}'\n  {failure.detail}", file=sys.stderr)
         for stage, outcome, seconds in result.stages:
             print(f"  (completed) {stage} [{seconds:.0f}s]: {outcome}", file=sys.stderr)

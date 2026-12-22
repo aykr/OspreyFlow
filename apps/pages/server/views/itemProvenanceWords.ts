@@ -9,6 +9,7 @@
  *     "state", "stays_inferred", "extracted_by", "extraction_confidence",   rule 5: a model's item stays a suggestion
  *     "first_seen", "last_confirmed", "drawn", "sources_withheld",
  *     "sources_per_item": true,                                            sources are stored per item, not per fact
+ *     "marking_stated": string | null,                                      D-213: what the source row stated, never its marking
  *     "facts": [ { "name", "value" } ],
  *     "loaded": { "pipeline", "run_started_at", "run_finished_at" } | null, null alike for no run on record and another unit's pipeline
  *     "cluster": { "members": [ItemRef] } | null,
@@ -43,6 +44,8 @@ export const ITEM_PROVENANCE_WORDS = {
   loadedBy: "Loaded by",
   run: "Run",
   firstSeen: "First seen",
+  /** D-213 (hand-off 049): what the item's source row stated in its marking columns, recorded as given; never the item's marking. */
+  markingStated: "Marking stated by the source",
   confirmed: "Confirmed by a person",
   matched: "Matched",
   sameAs: (names: readonly string[]): string => `Same as ${names.join(", ")}`,
@@ -159,6 +162,8 @@ export function itemProvenanceView(body: unknown): ItemProvenanceView | undefine
     if (started !== null) reached.push({ term: W.run, value: runWords(started, finished ?? undefined) });
   }
   reached.push({ term: W.firstSeen, value: dayOf(firstSeen) });
+  // D-213: what the source row stated, as the route sends it (withheld with the sources); never the item's own marking.
+  if (isText(body["marking_stated"])) reached.push({ term: W.markingStated, value: body["marking_stated"] });
   if (confirmed !== null && !stays_inferred) reached.push({ term: W.confirmed, value: dayOf(confirmed) });
   if (cluster !== null) {
     if (!isObject(cluster) || !Array.isArray(cluster["members"])) return undefined;

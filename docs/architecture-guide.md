@@ -91,10 +91,12 @@ its own.
 <!-- document-control:begin -->
 ## Document control
 
-**Version 1.25** · 2026-12-16 · For OspreyFlow v0.7.5 · Issued
+**Version 1.27** · 2026-12-22 · For OspreyFlow v0.7.6 · Issued
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 1.27 | 2026-12-22 | The 0.7.6 release cut: the guide is for OspreyFlow v0.7.6 (it named v0.7.5). |
+| 1.26 | 2026-12-20 | A dataset's own case, where it said its home case (D-154): the words only. |
 | 1.25 | 2026-12-16 | The 0.7.5 release cut: the guide is for OspreyFlow v0.7.5 (it named v0.7.0). |
 | 1.24 | 2026-12-15 | The 0.7.5 documentation refresh (hand-off 082): Load data's seven sections in the table of places; the service is for a desktop analyst; the Glass's diagrams are redrawn (see the images). |
 | 1.23 | 2026-12-14 | Draft (hand-off 034): §4.1 says the Glass is server-rendered pages only (the React workspace went in 0.7.5), and the Level 1 diagram's Glass tier is redrawn to match. |
@@ -261,9 +263,9 @@ from several sources, read-only for now) and *Drawn* (made by drawing, below).
 search, path, expansion, count and watch stays inside it. Each person holds a level on a case:
 Viewer, Editor or Author.
 
-**A home case per dataset.** Every dataset has one home case, made when it is first made live and
+**A case for each dataset.** Every dataset has one case of its own, made when it is first made live and
 named for it. It holds the dataset's own reports and its dataset-wide alerts. A dataset's **Authors**
-are its home case's Authors: they answer for the dataset.
+are the Authors of the dataset's case: they answer for the dataset.
 
 **A case's analyst layer.** What analysts write in a case (marking a record by hand, a link drawn by
 hand, a drawing board's items) goes into that case's own **analyst layer**, read together with the
@@ -274,7 +276,7 @@ dataset as before.
 **Drawing boards.** A board belongs to a case. On it an analyst declares a person, an account or a
 place and draws the links between them; each drawn item carries a marking, a grading in the
 deployment's scheme and a source. A drawing started with no case makes a **drawn dataset** of its
-own, with its home case and a board. **Promotion** sends drawn items into the case's dataset as one
+own, with its own case and a board. **Promotion** sends drawn items into the case's dataset as one
 load, checked against its highest marking and model, committed at once or reviewed by one of its
 Authors first, as the dataset's policy says; a removed case's layer is merged the same way or deleted.
 A drawn dataset is **merged into another** the same way, as one load into the target, after its types are

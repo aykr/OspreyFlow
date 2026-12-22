@@ -215,29 +215,44 @@ def store_memory(resources: ResourcesConfig) -> StoreMemory:
 #: (dossiers, saved results, report canvas); not raised, since the cloud platform's 1000 holds a
 #: ceiling of at most 247 (Amendment 46): the three new stores were given 4, 3 and 4, so 236 and 4,
 #: exactly this ceiling, with no room (Amendment 43's note of that day).
-CONDUIT_POOL_CEILING = 240
+#: **18 December 2026 (0.7.6, 005 B5-1):** 248 and 4 once release_ledger, canvas_layouts and
+#: load_rules came with pools of 4 each; not raised (the adviser's answer 1): the three borrow the
+#: audit pool, as AccessSourcesStore does (hand-off 090), so 236 and 4 again.
+#: **20 December 2026 (CI run 50610678024, 049 item 4):** the measured sum was 237, and 241 with
+#: Entra ID's 4, past 240 (CI's `postgres-connections-test`: 0.7.6's later stores brought more
+#: connections than the three borrowed pools saved). Raised to 245, the room 4 over the measured
+#: 241. **The computed numbers do not move** (Amendment 43's 700 is pinned, and the floor's 440
+#: and the cloud platform's 818 and 826 follow from it): the 5 come out of `RUNNING_LOADS_ALLOWED`
+#: (20 to 15), so `CONDUIT_POOL_CEILING + RUNNING_LOADS_ALLOWED` is 260 as before and
+#: `POSTGRES_MAX_CONNECTIONS` is still 2 * 260 + 100 (Keycloak) + 10 (gateway) + 50 (reporting
+#: clients) + 20 (reserve) = 700: two Conduits at their ceiling with their loads, and the reserve.
+#: The allowance is not a bound (nothing limits the loads running at once), so the choice is the
+#: adviser's to reverse.
+CONDUIT_POOL_CEILING = 245
 #: Conduits allowed at their ceiling at once: the one a deployment runs, and a second (a replica,
 #: or a worker opening the same stores; a restart's old and new processes overlapping).
 CONDUITS_ALLOWED = 2
 #: Each running load holds one connection outside every pool for its row-key lock
 #: (`recipe_runs.RecipeRunLedger.hold_row_keys`), and nothing bounds how many loads run at once:
 #: an allowance, not a bound (carried).
-RUNNING_LOADS_ALLOWED = 20
+RUNNING_LOADS_ALLOWED = 15
 #: Keycloak's pool, rendered (`KC_DB_POOL_MAX_SIZE`; Keycloak 26's own default, made the product's).
 KEYCLOAK_POOL_MAX = 100
 #: The gateway's pool, rendered (LiteLLM's `database_connection_pool_limit`, one worker).
 GATEWAY_POOL_MAX = 10
-#: Superset's two gunicorn workers (`deploy/superset/osprey_entrypoint.py`) at SQLAlchemy's 5 and 10
-#: overflow, its queries to the mart (up to 8 at once) and the report sync's mart pool (4): 42, an
-#: allowance from those clients' own defaults.
-SUPERSET_AND_REPORT_SYNC_MAX = 50
+#: The reporting clients: the report sync's mart pool (4, `services/report_sync/mart.py`). Sized at
+#: 50 when it also held Superset's two gunicorn workers and its mart queries (42 with the sync's);
+#: Superset left the product in 0.7.6 (ADR-156), and the 46 it held are kept as headroom, because
+#: Amendment 43's computed number (700) is pinned: lowering it changes every deployment, which is
+#: the adviser's to rule on, not a removal's.
+REPORTING_CLIENTS_MAX = 50
 #: For the owner's `psql`, a backup, and PostgreSQL's own three superuser slots.
 OPERATOR_RESERVE = 20
 POSTGRES_MAX_CONNECTIONS = (
     CONDUITS_ALLOWED * (CONDUIT_POOL_CEILING + RUNNING_LOADS_ALLOWED)
     + KEYCLOAK_POOL_MAX
     + GATEWAY_POOL_MAX
-    + SUPERSET_AND_REPORT_SYNC_MAX
+    + REPORTING_CLIENTS_MAX
     + OPERATOR_RESERVE
 )
 #: ADR-114 Amendment 49: the least `resources.postgres_max_connections` may be set to, 440: the same
@@ -249,7 +264,7 @@ POSTGRES_MAX_CONNECTIONS_FLOOR = (
     1 * (CONDUIT_POOL_CEILING + RUNNING_LOADS_ALLOWED)
     + KEYCLOAK_POOL_MAX
     + GATEWAY_POOL_MAX
-    + SUPERSET_AND_REPORT_SYNC_MAX
+    + REPORTING_CLIENTS_MAX
     + OPERATOR_RESERVE
 )
 

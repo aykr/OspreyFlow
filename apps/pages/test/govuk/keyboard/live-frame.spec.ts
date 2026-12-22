@@ -23,6 +23,9 @@ test.beforeEach(async ({ context }) => {
 const side = (page: Page): Locator => page.locator('[data-panel-frame="side"]');
 const slot = (page: Page, id: string): Locator => page.locator(`[data-panel-slot="${id}"]`);
 const button = (page: Page, name: string): Locator => page.getByRole("button", { name, exact: true });
+// A panel's name in the side column. 083 step 5 (GW184, GW185; v9) put an *Analyse* button on the toolbar too, so "Analyse" alone names two
+// buttons; the panel's own is the one in the column (hand-off 114, D-343).
+const panelName = (page: Page, name: string): Locator => side(page).getByRole("button", { name, exact: true });
 const sash = (page: Page, name: string): Locator => page.getByRole("separator", { name, exact: true });
 /** The column's one Arrange control: a native `details`, whose summary shows its name. */
 const arrangeColumn = (page: Page): Locator => page.locator("summary[aria-label='Arrange the column']");
@@ -120,7 +123,7 @@ test("LW3: the column's one Arrange control: Enter opens it and each panel's Mov
   await expect.poll(() => slotOrder(page)).toEqual(["inspector", "connections"]);
   // Alt with the arrows on a name: the panel below the last drawn one is not drawn, so a press past the end changes nothing seen,
   // and the next press the other way still moves it at once.
-  const name = button(page, "Analyse");
+  const name = panelName(page, "Analyse");
   await name.focus();
   await page.keyboard.press("Alt+ArrowDown");
   expect(await slotOrder(page)).toEqual(["inspector", "connections"]);
@@ -134,7 +137,7 @@ test("LW3: the column's one Arrange control: Enter opens it and each panel's Mov
 }));
 
 test("LW4: fold a panel by Enter on its name, and open it again", run(async (page) => {
-  const name = button(page, "Analyse");
+  const name = panelName(page, "Analyse");
   await tabTo(page, name);
   const before = await name.getAttribute("aria-expanded");
   await page.keyboard.press("Enter");
@@ -147,7 +150,7 @@ test("LW4: fold a panel by Enter on its name, and open it again", run(async (pag
 
 /** Opens a panel by Enter on its name, if it is folded. */
 async function opened(page: Page, title: string): Promise<void> {
-  const name = button(page, title);
+  const name = panelName(page, title);
   if ((await name.getAttribute("aria-expanded")) === "false") {
     await tabTo(page, name);
     await page.keyboard.press("Enter");
@@ -178,7 +181,7 @@ test("LW5: resize the side column, and a stacked panel, by their separators and 
 test("LW6: frame-scroll: the last panel reached by Tab is in view; the canvas keeps its size and column; a panel's body scrolls in its slot", run(async (page) => {
   const canvasBefore = await page.locator("#graph").boundingBox();
   // FC2: the last panel is Analyse, in the slot Find connections had.
-  const last = button(page, "Analyse");
+  const last = panelName(page, "Analyse");
   await tabTo(page, last);
   await expect(last).toBeInViewport();
   const canvasAfter = await page.locator("#graph").boundingBox();

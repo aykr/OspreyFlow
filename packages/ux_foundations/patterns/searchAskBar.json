@@ -1,0 +1,27 @@
+{
+  "params": {
+    "search": {
+      "action": "/cases/search",
+      "landmark": "Search this case",
+      "caseBar": true,
+      "hidden": [{ "name": "case", "value": "c-quay" }],
+      "field": {
+        "id": "case-bar-q",
+        "name": "q",
+        "label": "Search this case",
+        "hint": "People, numbers, places, documents",
+        "button": "Search",
+        "place": "row"
+      }
+    },
+    "ask": { "words": "Ask AI about this case", "href": "/cases/ask?case=c-quay", "guide": { "words": "Ask safeguards guide", "href": "/help/ask-safeguards?case=c-quay" } },
+    "hide": { "words": "Hide", "label": "Hide this bar until you scroll back up" }
+  },
+  "shows": [
+    "Search this case",
+    "People, numbers, places, documents",
+    "Search",
+    "Ask AI about this case",
+    "Ask safeguards guide"
+  ]
+}

@@ -24,19 +24,19 @@ test.describe("the boards page with scripts switched off", () => {
   test("BO1: both pages are complete and their stops come in the same order", async ({ page }) => {
     await withBoards(assets, async (base) => {
       await openBoards(page, base);
-      await expect(page.getByRole("table", { name: "Whiteboards in this case" }).getByRole("row")).toHaveCount(3);
+      await expect(page.getByRole("table", { name: "Sketches in this case" }).getByRole("row")).toHaveCount(3);
       expect(await tabOrder(page)).toEqual(LIST_TAB_ORDER);
       await openBoards(page, base, QUAY_PATH);
       await expect(page.getByRole("heading", { level: 2, name: "Quay sketch", exact: true })).toBeVisible();
       // The board's picture is written by the server (GG4e1; scenario BD54): there with no script, and no stop of its own.
-      await expect(page.getByRole("img", { name: "A picture of the board; the same items and links are in the tables below" })).toBeVisible();
+      await expect(page.getByRole("img", { name: "A picture of the sketch; the same items and links are in the tables below" })).toBeVisible();
       await expect(page.locator(".board-picture__item")).toHaveCount(2);
       expect(await tabOrder(page)).toEqual(BOARD_TAB_ORDER);
       // Folded under the picture, and opened by the summary's own Enter with no script as with one.
       await openTables(page);
-      await expect(page.getByRole("table", { name: "Drawn items on this board" })).toBeVisible();
-      await expect(page.getByRole("table", { name: "Loaded items on this board" })).toBeVisible();
-      await expect(page.getByRole("table", { name: "Links on this board" })).toBeVisible();
+      await expect(page.getByRole("table", { name: "Drawn items on this sketch" })).toBeVisible();
+      await expect(page.getByRole("table", { name: "Loaded items on this sketch" })).toBeVisible();
+      await expect(page.getByRole("table", { name: "Links on this sketch" })).toBeVisible();
     });
   });
 
@@ -45,17 +45,17 @@ test.describe("the boards page with scripts switched off", () => {
       await openBoards(page, base);
       await focusThenEnter(page, page.getByRole("link", { name: "Empty start" }));
       await expect(page.getByRole("heading", { level: 2, name: "Empty start", exact: true })).toBeVisible();
-      await expect(page.getByText("No items are shown on this board.")).toBeVisible();
-      await focusThenEnter(page, page.getByRole("link", { name: "Back to this case's boards" }));
-      await expect(page.getByRole("heading", { level: 2, name: "Whiteboards in this case", exact: true })).toBeVisible();
+      await expect(page.getByText("No items are shown on this sketch.")).toBeVisible();
+      await focusThenEnter(page, page.getByRole("link", { name: "Back to this case's sketches" }));
+      await expect(page.getByRole("heading", { level: 2, name: "Sketches in this case", exact: true })).toBeVisible();
       await focusThenEnter(page, page.getByRole("link", { name: "Back to this case" }));
       // The case's page is About this case, its name the caption above the heading (R54).
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("About this case");
       await expect(page.locator("[data-case-caption]")).toHaveText("Harbour watch");
-      await focusThenEnter(page, page.getByRole("link", { name: "Whiteboards in this case" }));
-      await expect(page.getByRole("heading", { level: 2, name: "Whiteboards in this case", exact: true })).toBeVisible();
+      await focusThenEnter(page, page.getByRole("link", { name: "Sketches in this case" }));
+      await expect(page.getByRole("heading", { level: 2, name: "Sketches in this case", exact: true })).toBeVisible();
       await focusThenEnter(page, page.getByRole("link", { name: "Back to Home" }));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
     });
   });
 
@@ -63,17 +63,17 @@ test.describe("the boards page with scripts switched off", () => {
     await withBoards(assets, async (base) => {
       await openBoards(page, base);
       expect(await tabOrder(page)).toEqual(DRAW_LIST_TAB_ORDER);
-      await focusHeld(page, page.getByRole("textbox", { name: "Board name" }));
+      await focusHeld(page, page.getByRole("textbox", { name: "Sketch name" }));
       await page.keyboard.type("Supply routes");
       await page.keyboard.press("Enter");
       await expect(page.getByRole("heading", { level: 2, name: "Supply routes", exact: true })).toBeVisible();
       await openBoards(page, base, EMPTY_PATH);
       await focusThenEnter(page, page.getByRole("button", { name: "Share with the case" }));
       await expect(page.getByRole("definition").first()).toHaveText("Visible to everyone in the case");
-      await focusThenEnter(page, page.getByRole("link", { name: "Delete this board" }));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Delete this board?");
-      await focusThenEnter(page, page.getByRole("button", { name: "Delete board" }));
-      await expect(page.getByRole("alert")).toContainText("The board was deleted.");
+      await focusThenEnter(page, page.getByRole("link", { name: "Delete this sketch" }));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Delete this sketch?");
+      await focusThenEnter(page, page.getByRole("button", { name: "Delete sketch" }));
+      await expect(page.getByRole("alert")).toContainText("The sketch was deleted.");
       await expect(page.getByRole("link", { name: "Supply routes" })).toBeVisible();
       await expect(page.getByRole("link", { name: "Empty start" })).toHaveCount(0);
     }, DRAWS);
@@ -85,11 +85,11 @@ test.describe("the boards page with scripts switched off", () => {
       async (base) => {
         await openBoards(page, base);
         await expect(page.getByText("Night berths")).toHaveCount(0);
-        await page.getByRole("textbox", { name: "Board name" }).fill("From the berths");
-        await page.getByRole("button", { name: "Make the board" }).click();
+        await page.getByRole("textbox", { name: "Sketch name" }).fill("From the berths");
+        await page.getByRole("button", { name: "Make the sketch" }).click();
         await expect(page.getByRole("heading", { level: 2, name: "From the berths", exact: true })).toBeVisible();
         await openTables(page);
-        await expect(page.getByRole("table", { name: "Loaded items on this board" })).toHaveCount(0);
+        await expect(page.getByRole("table", { name: "Loaded items on this sketch" })).toHaveCount(0);
       },
       DRAWS,
       VIEW_WORLD(),
@@ -102,8 +102,10 @@ test.describe("the boards page with scripts switched off", () => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("New Organisation");
       await page.getByRole("textbox", { name: "The organisation's name" }).focus();
       await page.keyboard.type("Harbour Lines Ltd");
-      await page.getByRole("radio", { name: "OFFICIAL" }).focus();
-      await page.keyboard.press("Space");
+      // 071: the marking is the drop-down (UX21 M8): its empty first choice, then the arrow key to the lowest, OFFICIAL.
+      await page.getByRole("combobox", { name: "Handling marking" }).first().focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toHaveValue("OFFICIAL");
       for (const [part, grade] of [["Source", "B"], ["Intelligence", "2"], ["Handling", "1"]] as const) {
         // A grade's parts are radios since 0.7.5 (batch 3, REQ-006).
         await page.getByRole("group", { name: part, exact: true }).getByRole("radio", { name: grade, exact: true }).focus();
@@ -111,8 +113,8 @@ test.describe("the boards page with scripts switched off", () => {
       }
       await page.getByRole("textbox", { name: "Source note" }).focus();
       await page.keyboard.type("Companies register");
-      await focusThenEnter(page, page.getByRole("button", { name: "Add to board" }));
-      await expect(page.getByRole("alert")).toContainText("Harbour Lines Ltd added to the board, with a watch for it.");
+      await focusThenEnter(page, page.getByRole("button", { name: "Add to sketch" }));
+      await expect(page.getByRole("alert")).toContainText("Harbour Lines Ltd added to the sketch, with a watch for it.");
       await focusThenEnter(page, page.getByRole("link", { name: "Withdraw Harbour Lines Ltd" }));
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Withdraw Harbour Lines Ltd?");
       await focusThenEnter(page, page.getByRole("button", { name: "Withdraw it" }));
@@ -135,8 +137,10 @@ test.describe("the boards page with scripts switched off", () => {
     await withBoards(assets, async (base) => {
       await openBoards(page, base, `${QUAY_PATH}&picture=i-k-tall`);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("A picture of Tall man");
-      await page.getByRole("radio", { name: "OFFICIAL" }).first().focus();
-      await page.keyboard.press("Space");
+      // 071: the marking is the drop-down (UX21 M8): its empty first choice, then the arrow key to the lowest, OFFICIAL.
+      await page.getByRole("combobox", { name: "Handling marking" }).first().focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toHaveValue("OFFICIAL");
       await page.getByRole("textbox", { name: "Source note" }).focus();
       await page.keyboard.type("Taken at the quay");
       await page.locator("#picture-file").setInputFiles({ name: "harbour.png", mimeType: "image/png", buffer: Buffer.from("89504e470d0a1a0a", "hex") });
@@ -148,7 +152,7 @@ test.describe("the boards page with scripts switched off", () => {
   test("BO7: two items are submitted as the same by their form with no script (FC8 part 2)", async ({ page }) => {
     await withBoards(assets, async (base) => {
       await openBoards(page, base, QUAY_PATH);
-      await focusThenEnter(page, page.getByRole("link", { name: "Same as…" }));
+      await focusThenEnter(page, page.getByRole("button", { name: "Same as…", exact: true }));
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Two items that are the same");
       await page.getByRole("group", { name: "First item", exact: true }).getByRole("radio", { name: "Tall man" }).check();
       await page.getByRole("group", { name: "Second item", exact: true }).getByRole("radio", { name: "Evening Tide" }).check();
@@ -165,7 +169,8 @@ test.describe("the boards page with scripts switched off", () => {
       await page.getByRole("group", { name: "From", exact: true }).getByRole("radio", { name: "Tall man" }).check();
       await page.getByRole("group", { name: "To", exact: true }).getByRole("radio", { name: "Evening Tide" }).check();
       await page.getByRole("textbox", { name: /What the link says|Label/ }).first().fill("Met at night");
-      await page.getByRole("group", { name: /marking/i }).getByRole("radio").first().check();
+      // UX21 M8: the shared marking drop-down, nothing chosen for the person.
+      await page.locator('select[name="marking"]').first().selectOption({ index: 1 });
       await page.getByRole("textbox", { name: /Source note/ }).fill("Harbour log");
       for (const [part, grade] of [["Source", "C"], ["Intelligence", "3"], ["Handling", "1"]] as const) {
         await page.getByRole("group", { name: part, exact: true }).getByRole("radio", { name: grade, exact: true }).check();
@@ -184,12 +189,23 @@ test.describe("the boards page with scripts switched off", () => {
     }, DRAWS);
   });
 
+  test("BO11: an item already in the case is found by the search's GET and placed by its POST form, each by Enter, with no script (D-322)", async ({ page }) => {
+    await withBoards(assets, async (base) => {
+      await openBoards(page, base, QUAY_PATH);
+      await page.getByRole("textbox", { name: "Find an item already in this case" }).fill("Mann");
+      await focusThenEnter(page, page.getByRole("button", { name: "Search", exact: true }).last());
+      await expect(page).toHaveURL(/[?&]find=Mann(&|$)/);
+      await focusThenEnter(page, page.getByRole("button", { name: "Place on the sketch Mann, Tom" }));
+      await expect(page.getByRole("alert")).toContainText("Mann added to the board.");
+    }, DRAWS);
+  });
+
   test("BO10: evidence is attached by its form with no script (FC9)", async ({ page }) => {
     await withBoards(assets, async (base) => {
       await openBoards(page, base, "/cases/boards?case=k-harbour&board=k-quay&evidence=k-mann");
       await page.getByLabel("File").setInputFiles({ name: "Cell door.png", mimeType: "image/png", buffer: Buffer.from("photo") });
       await page.getByRole("textbox", { name: "What it shows" }).fill("The cell door forced");
-      await page.getByRole("group", { name: "Handling marking", exact: true }).getByRole("radio", { name: "OFFICIAL", exact: true }).check();
+      await page.getByLabel("Handling marking", { exact: true }).selectOption("OFFICIAL");
       for (const [part, grade] of [["Source", "C"], ["Intelligence", "3"], ["Handling", "1"]] as const) {
         await page.getByRole("group", { name: part, exact: true }).getByRole("radio", { name: grade, exact: true }).check();
       }
@@ -209,7 +225,7 @@ test.describe("the boards page with scripts switched off", () => {
         await openBoards(page, base, QUAY_PATH);
         await expect(page.locator("#board-hint")).toBeHidden();
         await expect(page.locator("#board-drop")).toBeHidden();
-        const dropFields = page.locator("#board-drop input:not([type='hidden']), #board-drop textarea, #board-drop button");
+        const dropFields = page.locator("#board-drop input:not([type='hidden']), #board-drop select, #board-drop textarea, #board-drop button");
         expect(await dropFields.count()).toBeGreaterThan(3);
         expect(await dropFields.evaluateAll((els) => els.every((el) => (el as HTMLElement).offsetParent === null))).toBe(true);
         await page.getByRole("radio", { name: "Hierarchy" }).focus();
@@ -217,14 +233,14 @@ test.describe("the boards page with scripts switched off", () => {
         await page.getByRole("radio", { name: "Tall man" }).focus();
         await page.keyboard.press("Space");
         await focusThenEnter(page, page.getByRole("button", { name: "Arrange", exact: true }));
-        await expect(page.getByRole("alert")).toContainText("The board is arranged: Hierarchy.");
+        await expect(page.getByRole("alert")).toContainText("The sketch is arranged: Hierarchy.");
         expect(layoutCalls).toHaveLength(1);
         const sent = (JSON.parse(layoutCalls[0] as string) as { positions: Record<string, { y: number }> }).positions;
         expect(sent["k-tall"]?.y).toBeLessThan(sent["k-vessel"]?.y as number);
         // The owner's ruling (a) of 6 December: Undo is a plain form too. It puts back the places the board had, once.
-        await expect(page.locator("#board-undo")).toContainText("Undo puts the board back as it was before Hierarchy.");
+        await expect(page.locator("#board-undo")).toContainText("Undo puts the sketch back as it was before Hierarchy.");
         await focusThenEnter(page, page.getByRole("button", { name: "Undo", exact: true }));
-        await expect(page.getByRole("alert")).toContainText("Undone: the board is back as it was before Hierarchy.");
+        await expect(page.getByRole("alert")).toContainText("Undone: the sketch is back as it was before Hierarchy.");
         expect(layoutCalls).toHaveLength(2);
         await expect(page.getByRole("button", { name: "Undo", exact: true })).toHaveCount(0);
         await openBoards(page, base, `${QUAY_PATH}&add=item&x=0.4&y=0.7`);

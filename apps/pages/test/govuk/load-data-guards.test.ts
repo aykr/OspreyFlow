@@ -25,6 +25,7 @@ const PROTOTYPE: Record<string, string[]> = {
 
 /** Differences the owner has accepted, each with its reason. A leaf listed here may be missing or extra; anything else may not. */
 const ALLOWED: Record<string, { missing: string[]; extra: string[] }> = {
+  "Domain model": { missing: [], extra: ["Probable-match rules"] }, // 0.7.6 item P.B p: D-194, built though no prototype draws it
   "Data sources": { missing: ["A source and its settings", "Profile of a source"], extra: [] }, // reached from a source's row (owner, 13 Dec)
   "Runs and schedules": {
     missing: ["One run, and undoing it", "Run now and schedules", "Promote to live", "Publish and export"], // a run's page; renamed and folded in 0.7.5

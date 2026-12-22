@@ -6,6 +6,7 @@ import type { Page } from "@playwright/test";
 
 import { CASE_ID, DATASET, PIPELINE_ID } from "../support/pipelineEditorConduit.js";
 import { focusThenEnter } from "./focusThenEnter.js";
+import { chooseByTyping } from "./chooseByTyping.js";
 
 export async function editingWalk(page: Page, base: string): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
@@ -18,13 +19,10 @@ export async function editingWalk(page: Page, base: string): Promise<void> {
   // Add to the pipeline: a Filter (after the two sources, then Lookup), reading Orders (the first box after "None").
   const what = page.getByRole("combobox", { name: "What to add" });
   await what.focus();
-  for (let i = 0; i < 3; i += 1) await page.keyboard.press("ArrowDown");
-  await expect(what).toHaveValue("step:filter");
+  await chooseByTyping(page, what, "step:filter");
   await page.keyboard.press("Tab");
   const reads = page.getByRole("combobox", { name: "Reads" });
-  await expect(reads).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(reads).toHaveValue("orders");
+  await chooseByTyping(page, reads, "orders");
   // The second box (for a Join or a Union, slice IS4c2) is left as none for a one-input step.
   await page.keyboard.press("Tab");
   await expect(page.getByRole("combobox", { name: "Right (for a Join or a Union)" })).toBeFocused();
@@ -65,15 +63,11 @@ export async function joiningWalk(page: Page, base: string): Promise<void> {
   // Add a Join (after the two sources and the four one-input steps) of Orders and Suppliers.
   const what = page.getByRole("combobox", { name: "What to add" });
   await what.focus();
-  for (let i = 0; i < 6; i += 1) await page.keyboard.press("ArrowDown");
-  await expect(what).toHaveValue("step:join");
+  await chooseByTyping(page, what, "step:join");
   await page.keyboard.press("Tab");
-  await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("combobox", { name: "Reads", exact: true })).toHaveValue("orders");
+  await chooseByTyping(page, page.getByRole("combobox", { name: "Reads", exact: true }), "orders");
   await page.keyboard.press("Tab");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("combobox", { name: "Right (for a Join or a Union)" })).toHaveValue("suppliers");
+  await chooseByTyping(page, page.getByRole("combobox", { name: "Right (for a Join or a Union)" }), "suppliers");
   await focusThenEnter(page, page.getByRole("button", { name: "Add", exact: true }));
   await expect(page.getByText("Not saved yet: 1 change")).toBeVisible();
 
@@ -91,11 +85,9 @@ export async function joiningWalk(page: Page, base: string): Promise<void> {
 
   // Join two boxes: Suppliers into the Filter, which says what it read before.
   await page.getByRole("combobox", { name: "From", exact: true }).focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("combobox", { name: "From", exact: true })).toHaveValue("suppliers");
+  await chooseByTyping(page, page.getByRole("combobox", { name: "From", exact: true }), "suppliers");
   await page.keyboard.press("Tab");
-  await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("combobox", { name: "To", exact: true })).toHaveValue("filter_open");
+  await chooseByTyping(page, page.getByRole("combobox", { name: "To", exact: true }), "filter_open");
   await focusThenEnter(page, page.getByRole("button", { name: "Add the line" }));
   await expect(page.getByText("Open orders read Orders with suppliers; it now reads Suppliers.")).toBeVisible();
 
@@ -115,8 +107,7 @@ export async function targetsWalk(page: Page, base: string): Promise<void> {
   // An Organisation item: past the two sources, the six transformations, and the Object (Parcel, Document), Location and Event types.
   const what = page.getByRole("combobox", { name: "What to add" });
   await what.focus();
-  for (let i = 0; i < 12; i += 1) await page.keyboard.press("ArrowDown");
-  await expect(what).toHaveValue("item:Organisation");
+  await chooseByTyping(page, what, "item:Organisation");
   await focusThenEnter(page, page.getByRole("button", { name: "Add", exact: true }));
   await expect(page.getByText("Not saved yet: 1 change")).toBeVisible();
 
@@ -133,8 +124,7 @@ export async function targetsWalk(page: Page, base: string): Promise<void> {
 
   // A link from the new item to the depot: the link type chosen from the one the domain model allows.
   await what.focus();
-  for (let i = 0; i < 13; i += 1) await page.keyboard.press("ArrowDown");
-  await expect(what).toHaveValue("link");
+  await chooseByTyping(page, what, "link");
   await page.getByRole("group", { name: "From item" }).locator("input[value='organisation']").focus();
   await page.keyboard.press("Space");
   await expect(page.getByRole("group", { name: "From item" }).locator("input:checked")).toHaveValue("organisation");

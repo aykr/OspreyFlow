@@ -62,7 +62,8 @@
 /* `hidden` restated, as for the region: the buttons go with the map where none is drawn (PV-MAP review S2). */
 .case-map__controls[hidden] { display: none; }
 /* The shared zoom and full-screen control (ADR-155 decision 6) over the map's top-left corner, clear of the camera's buttons at the right. */
-.case-map__canvas-zoom { position: absolute; top: calc(var(--case-map-head) + var(--sp-8)); left: var(--sp-8); z-index: 3; flex-direction: row; }
+/* 073 p29 (v9's map: the key at the top left, the camera's controls at the right): the zoom row at the top right, the camera's buttons under it. */
+.case-map__canvas-zoom { position: absolute; top: calc(var(--case-map-head) + var(--sp-8)); right: var(--sp-8); z-index: 3; flex-direction: row; }
 .case-map__controls .case-map__zoom { display: flex; flex-direction: column; align-items: stretch; }
 .case-map__controls button { margin: 0; font-size: var(--fs-14); line-height: 1.2; padding: var(--sp-4) var(--sp-8); }
 .case-map__status, .case-map__keys, .case-map__place { margin: var(--sp-8) 0 0; font-size: var(--fs-14); color: var(--text-secondary); }
@@ -137,26 +138,40 @@
 .case-map-strip__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-8) var(--sp-16); margin-top: var(--sp-8); }
 
 /* 0.7.5 group 3: the side column's seven tabs (the binding prototype's "Case map"), the dock's own tab look: links, the current one drawn plain. */
-.case-map-tabs { margin: 0 0 var(--sp-12); }
+/* 116 (D-345; R205, F04b's MN1): 16px under the tab row, so the first pane's heading has room above it (12px since 0.7.5 group 3, 651b6ee77). */
+.case-map-tabs { margin: 0 0 var(--sp-16); }
 .case-map-tabs > ul { margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-4); padding: 0; list-style: none; border-bottom: 1px solid var(--border-subtle); }
 .case-map-tabs li { margin: 0; }
 .case-map-tabs :is(a, strong) { display: block; margin: 0; padding: 6px 10px; font: inherit; background: var(--surface-band); border: 1px solid transparent; border-bottom: 0; color: var(--brass); text-decoration: underline; }
 .case-map-tabs strong { background: var(--surface-raised); color: var(--text-primary); font-weight: 700; text-decoration: none; border-color: var(--border-subtle); margin-bottom: -1px; }
 .case-map-pane[hidden] { display: none; }
 .case-map-pane > h2:first-child { margin-top: 0; }
-.case-map-steps { margin: 0 0 var(--sp-12); padding-left: var(--sp-24); }
-.case-map-steps__says { display: block; color: var(--text-secondary); }
+/* 073 p29 (v9's Throw-overs `.bar`): the four steps, buttons in a wrapping row. */
+.case-map-steps { display: flex; flex-wrap: wrap; gap: var(--sp-8); margin: 0 0 var(--sp-12); padding: 0; list-style: none; }
+.case-map-steps > li { margin: 0; }
 
 /* izi 007, p29 (the prototype's map has no loose link above it): the skip link to the table of places is seen when the keyboard reaches it. */
 .case-map__skip:not(:focus-within) { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* izi 017: the key to the types of place, under the zoom control at the map's top left (the prototype's map screen), and the summary line above the map. */
+/* izi 017; 073 p29: the key to the types of place at the map's top left (v9's map screen), and the summary line above the map. */
 /* izi 027: one 24 px line (a 4 px gap under it makes the band the overlays start below), so the zoom row never crosses it. */
 .case-map__summary { margin: 0 0 var(--sp-4); height: 24px; font-size: 16px; line-height: 24px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 7rem); }
-.case-map__legend { position: absolute; left: var(--sp-8); top: calc(var(--case-map-head) + 3.25rem); z-index: 3; max-width: 16rem; padding: var(--sp-8) var(--sp-12); font-size: 16px; line-height: 20px; background: var(--surface-panel); border: 1px solid var(--border-subtle); }
+/* 090 (the owner's tracker review, fix 4; v9's map: `.head` over `.main`, the timeline at the map's foot): the line is the layout's first part, a
+   band over the map and the side column with a 2px ink rule under it, seen only while the map is drawn; the map and its overlays start
+   straight under it, and the timeline straight under the map. */
+.case-map-layout > .case-map__summary { display: none; }
+.case-map-layout:has(> .case-map:not([hidden]) > .case-map__map:not([hidden])) { margin-block-end: 0; }
+.case-map-layout:has(> .case-map:not([hidden]) > .case-map__map:not([hidden])) > .case-map__summary {
+  display: block; grid-column: 1 / -1; box-sizing: border-box; height: auto; max-width: none; margin: 0; padding: var(--sp-8) var(--sp-12);
+  border-bottom: 2px solid var(--text-primary); background: var(--surface-sunken);
+}
+.case-map-layout > .case-map { --case-map-head: 0px; }
+.case-map__legend { position: absolute; left: var(--sp-8); top: calc(var(--case-map-head) + var(--sp-8)); z-index: 3; max-width: 16rem; padding: var(--sp-8) var(--sp-12); font-size: 16px; line-height: 20px; background: var(--surface-panel); border: 1px solid var(--border-subtle); }
 .case-map__legend ul { list-style: none; margin: 0; padding: 0; }
 .case-map__legend li { display: flex; align-items: center; gap: var(--sp-8); margin: var(--sp-2) 0; }
 .case-map__legend-count { margin-left: auto; color: var(--text-secondary); }
+/* 7.5 (v9): "Larger = more events", under the key, in the key's secondary text. */
+.case-map__legend-sized { margin: var(--sp-4) 0 0; color: var(--text-secondary); }
 .case-map__key { flex: none; display: inline-block; width: var(--sp-12); height: var(--sp-12); background: var(--text-secondary); }
 .case-map__key[data-shape="circle"] { border-radius: 50%; }
 .case-map__key[data-shape="diamond"] { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
@@ -174,3 +189,15 @@
 .case-map__key[data-channel="moss"] { background: var(--ch-moss); }
 
 .case-map__legend[hidden] { display: none; }
+
+/* 081 (v9's map `.scale`): MapLibre's scale control, which brings no stylesheet of its own here: the corner it is added to, and the bar as v9
+   draws it (white ground, 1px edge in the ink, 12px text, its width the distance's own length). Bottom left, clear of the key (top left), the
+   zoom controls (top right) and the page's strips. */
+.case-map__map .maplibregl-ctrl-bottom-left { position: absolute; left: var(--sp-8); bottom: var(--sp-8); z-index: 3; pointer-events: none; }
+.case-map__map .maplibregl-ctrl-scale { box-sizing: border-box; min-width: 3rem; padding: var(--sp-2) var(--sp-6); font-size: 12px; line-height: 1.25; color: var(--text-primary); background: var(--surface-sunken); border: 1px solid var(--text-primary); }
+/* Hand-off 115 (D-344; the owner's R225/R231: the player covers no control of the map, a scale included): from 40rem, where the player lies
+   over the map's bottom, the scale keeps v9's corner and is lifted clear of the player while it is shown, by the player's own height
+   (`--case-map-player-height`, the trail module's) and a gap. Narrower, the player is under the map and the scale stays where it is. */
+@media (min-width: 40rem) {
+  .case-map:has(> .case-map__player:not([hidden])) .case-map__map .maplibregl-ctrl-bottom-left { bottom: calc(var(--case-map-player-height, 0px) + var(--sp-16)); }
+}

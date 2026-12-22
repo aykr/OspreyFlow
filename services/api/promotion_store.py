@@ -856,7 +856,7 @@ class WaitingFromStore:
                 items_marking=None,
             )  # fmt: skip
             authors = await self.authors_of(dataset_id)
-            if self.may_review(reader.id, reader.roles, reader.clearance, reader.org_unit, probe,
+            if self.may_review(reader.id, reader.roles, reader.clearance, reader.units, probe,
                                authors, custom, self.scheme):  # fmt: skip
                 out.append(dataset_id)
         return out

@@ -619,6 +619,12 @@ function answerTargets(inner: FakeConduit, req: IncomingMessage, body: string, r
   if (typeof sent?.row_template !== "object" || sent.row_template === null || !Array.isArray(sent.row_template.entities)) {
     return void send(res, 422, { detail: [{ type: "missing", loc: ["body", "row_template"], msg: "Field required" }] }), true;
   }
+  // `RowTemplateUpdateInput.applied_via` (ADR-140 Amendments 23a and 23b): the actions the Conduit knows, or none; any other is refused
+  // by the body's own validation, before anything is checked or saved.
+  const via = (sent as { applied_via?: unknown }).applied_via;
+  if (via !== undefined && via !== null && via !== "build_next_pipeline" && via !== "use_suggested_mapping") {
+    return void send(res, 422, { detail: [{ type: "literal_error", loc: ["body", "applied_via"], msg: "Input should be 'build_next_pipeline' or 'use_suggested_mapping'" }] }), true;
+  }
   // The recipe's own dataset's ontology (B1): its own types are checked as the core's are.
   const problems = templateProblems(sent.row_template, ontologyOf(person, String(recipe["dataset_id"] ?? DATASET)));
   if (problems.length > 0) return void send(res, 422, { error: "recipe_rule", problems }), true;

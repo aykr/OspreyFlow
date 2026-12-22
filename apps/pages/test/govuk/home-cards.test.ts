@@ -19,8 +19,6 @@
  *  - a picture or a shortcut key on a card                                              -> HC6
  */
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import type { Express } from "express";
 import { JSDOM } from "jsdom";
@@ -36,63 +34,18 @@ import { bearer, providerFor } from "../support/studioWorld.js";
 import { KEYBOARD_CASES } from "./casesServer.js";
 import { byRole, casesConduit } from "./casesConduit.js";
 
-interface Stoppable {
-  url: string;
-  stop(): Promise<void>;
-}
-const fixtures: Stoppable[] = [];
-afterEach(async () => {
-  while (fixtures.length > 0) await fixtures.pop()?.stop();
-});
+import { ME, homeConduit } from "./homeConduit.js";
+import type { Figures, Stoppable } from "./homeConduit.js";
 
-const ME = "sub-home-cards";
-const CASES = [
-  // Each case loads into a dataset of its own: held rows are the dataset's, read through it (WP-DS item 3).
-  { id: "c-quay-0001", name: "Quay watch", level: "editor", created_at: "2026-11-20T09:00:00Z", created_by: "acct-1", dataset_ids: ["d-quay"] },
-  { id: "c-ferry-0002", name: "Ferry routes", level: "viewer", created_at: "2026-11-25T09:00:00Z", created_by: "acct-2", dataset_ids: ["d-ferry"] },
-];
 const alert = (id: string, status: string, assignee: string | null) => ({
   alert: { id, status, assignee, typology: "structuring", created_at: "2026-11-30T09:00:00Z" },
   summary: `Alert ${id}`,
 });
 
-interface Figures {
-  queue?: unknown[];
-  held?: unknown[];
-  system?: { name: string; ok: boolean; notice?: string }[];
-}
-
-/** The routes `loadHome` reads, answered as the real ones are, with the figures given; anything else is a 404. */
-async function homeConduit(token: string, rights: string[], figures: Figures): Promise<Stoppable> {
-  const server = createServer((req, res) => {
-    const path = new URL(req.url ?? "/", "http://fixture").pathname;
-    const send = (status: number, body: unknown): void => {
-      res.writeHead(status, { "content-type": "application/json" });
-      res.end(JSON.stringify(body));
-    };
-    if (req.headers.authorization !== `Bearer ${token}`) return send(401, { detail: "Not authenticated" });
-    const tail = path.replace(/^\/v1\/investigations\/[^/]+/, "");
-    const quay = path.startsWith("/v1/investigations/c-quay-0001/");
-    if (path === "/v1/me") return send(200, { id: ME, clearance: "OFFICIAL", org_unit: "unit-1", roles: [], receivable_handling_codes: [] });
-    if (path === "/v1/me/rights") return send(200, { rights: [...rights].sort() });
-    if (path === "/v1/me/needs-you") return send(200, { promotions_overdue: [], schedule_notices: [], schedule_notices_total: 0, proposals: [] });
-    if (path === "/v1/handling-scheme") return send(200, { name: "synthetic", classification: ["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"] });
-    if (path === "/v1/investigations") return send(200, CASES);
-    if (tail === "/alert-queue") return send(200, quay ? (figures.queue ?? []) : []);
-    // Held rows are the dataset's, read through the dataset's own route (WP-DS item 3); the quay's dataset holds the figures'.
-    if (/^\/v1\/datasets\/[^/]+\/held-rows$/.test(path)) return send(200, path === "/v1/datasets/d-quay/held-rows" ? (figures.held ?? []) : []);
-    if (/^\/v1\/datasets\/[^/]+\/ingest\/recipes$/.test(path)) return send(200, [{ status: "flagged" }]);
-    // The dataset map's reads Load data's count asks (R18), now that a case names its dataset: nothing drawn, no type in the model.
-    if (/^\/v1\/datasets\/[^/]+\/ingest\/recipe-registry$/.test(path)) return send(200, []);
-    if (/^\/v1\/datasets\/[^/]+\/ontology$/.test(path)) return send(200, { entity_types: [], edge_types: [] });
-    if (tail === "/explore/counts") return send(200, { nodes: { Person: 3 } });
-    if (path === "/v1/admin/system") return send(200, { components: figures.system ?? [] });
-    if (path === "/v1/admin/dashboards") return send(200, []);
-    send(404, { detail: "Not Found" });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, stop: () => new Promise((resolve) => server.close(() => resolve())) };
-}
+const fixtures: Stoppable[] = [];
+afterEach(async () => {
+  while (fixtures.length > 0) await fixtures.pop()?.stop();
+});
 
 async function appOn(conduitUrl: string, token: string): Promise<{ app: Express; cookie: string }> {
   const app = createApp({
@@ -153,50 +106,47 @@ function cardsOf(doc: Document): Card[] {
 
 const ALL = ["investigate", "edit_pipelines", "read_held_rows", "read_alert_queue", "triage_alerts", "administer_system"];
 
-describe("Home's purpose (FE6, R99)", () => {
-  it("HC0: under the heading, before who is signed in, one paragraph says what the service is for, its aim in bold, for every reader", async () => {
+describe("Home's lead (v9, adviser 045 item 3; FE6's purpose paragraph went with it)", () => {
+  it("HC0: under the heading, one paragraph says what the search finds (your cases and the help guides), its Search in bold, for every reader; no identity line follows", async () => {
     for (const rights of [ALL, ["read_alert_queue", "author_rules"], []]) {
       const doc = await homeFor(rights);
-      const paragraphs = Array.from(doc.querySelectorAll("main p"));
-      const purpose = paragraphs[0];
-      expect(words(purpose), rights.join()).toBe(
-        "OspreyFlow helps analysts stitch intelligence together to support an investigation: records from many sources in one place, how people, places, phones, vehicles and events connect, and hypotheses tested in dossiers, with where every fact came from.",
+      const lead = doc.querySelector("main h1 + p");
+      expect(words(lead), rights.join()).toBe("Search finds your cases by their names, and the help guides by their words.");
+      // The search goes to the case list, which draws S.7's Help guides for the words (048 item 1): v9's placeholder and line say so.
+      const box = doc.querySelector("main [role=search] input[name=q]:not([type=hidden])");
+      expect(box?.getAttribute("placeholder"), rights.join()).toBe("A case's name or a help topic");
+      expect(words(doc.getElementById(box?.getAttribute("aria-describedby") ?? "")), rights.join()).toBe(
+        "Across every case you can open, and the help guides. Only what you may open is ever found.",
       );
-      expect(words(purpose?.querySelector("b, strong"))).toBe("stitch intelligence together to support an investigation");
-      expect(words(paragraphs[1])).toMatch(/^Signed in as /);
-      expect(doc.querySelector("main h1 + p")).toBe(purpose);
+      expect(words(lead?.querySelector("b, strong"))).toBe("Search");
+      expect(words(doc.querySelector("main")), rights.join()).not.toMatch(/Signed in as|stitch intelligence/);
     }
   });
 });
 
 describe("Home's cards (ruling R18)", () => {
-  it("HC8 (cowork 019, p02, the owner's ask): the cards are the prototype's grid of thirds, full width and left-aligned; two places are two thirds, never stretched", async () => {
+  it("HC8 (v9, adviser 045 item 3; cowork 019's never stretched kept): the cards are v9's four to a row, left-aligned; two places are two quarters, never stretched", async () => {
     for (const rights of [ALL, ["investigate", "read_alert_queue"]]) {
       const doc = await homeFor(rights);
-      // Full width: the page is not the narrow centred column.
-      expect(doc.querySelector(".app-width-container--full"), rights.join()).not.toBeNull();
+      // Adviser hand-off 054 (D-215) changed this: Home stands in the frame's standard column (v9's 1040px, centred), its type's.
+      expect(doc.querySelector(".app-col--standard"), rights.join()).not.toBeNull();
       const grid = doc.querySelector("main .app-tiles");
-      expect(grid?.classList.contains("app-tiles--thirds"), rights.join()).toBe(true);
+      expect(grid?.classList.contains("app-tiles--quarters"), rights.join()).toBe(true);
     }
     const css = readFileSync(new URL("../../../../packages/themes/govuk/plain.css", import.meta.url), "utf8");
-    expect(css).toMatch(/\.app-tiles--thirds\s*\{[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
+    expect(css).toMatch(/\.app-tiles--quarters\s*\{[^}]*grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/);
   });
 
-  it("HC1: the four cards in the sketch's order, each with who it is for, its sentence and its guide", async () => {
+  it("HC1: the four cards in v9's order (Rules and alerts second), each with who it is for and v9's sentence; a guide only where the card has no \"How ...\" link (v9: one way on)", async () => {
     const cards = cardsOf(await homeFor(ALL));
     expect(cards.map((c) => [c.name, c.who, c.what])).toEqual([
-      ["Analyse networks", "For analysts", "Work a case on the graph, map and timeline. Record assessments with their evidence, build trends, and publish dossiers."],
-      ["Load data", "For data engineers", "Declare the domain model and the sources, then build pipelines on the dataset map. Each pipeline is tested before it loads."],
-      ["Rules and alerts", "For analysts and rule authors", "Work the alerts that rules and watches raise, in one queue, and see what raises them."],
-      ["Admin", "For administrators", "Manage people, roles and datasets, and watch the services."],
+      ["Analyse networks", "For analysts", "Work a case on the graph, map and timeline."],
+      ["Rules and alerts", "For analysts and rule authors", "Work the alerts that rules and watches raise, in one queue."],
+      ["Load data", "For data engineers", "Declare the domain model and sources, and build pipelines."],
+      ["Admin", "For administrators", "People, roles, units and datasets."],
     ]);
-    expect(cards.map((c) => c.guide)).toEqual([
-      ["Read the user guide (PDF)", "/v1/guides/user"],
-      ["Read the developer guide (PDF)", "/v1/guides/developer"],
-      ["Read the user guide's chapter on alerts (PDF)", "/v1/guides/user"],
-      ["Read the administration guide (PDF)", "/v1/guides/administration"],
-    ]);
-    expect(cards.map((c) => c.label)).toEqual(["", "", "", "Administrators only"]);
+    expect(cards.map((c) => c.guide)).toEqual([null, ["Read the user guide's chapter on alerts (PDF)", "/v1/guides/user"], null, null]);
+    expect(cards.map((c) => c.label)).toEqual(["", "", "", "administrators only"]);
   });
 
   it("HC1c: each card says where \"How this works\" tells what its place is for, before its guide: Analyse networks and Load data the places, Admin the roles; Rules and alerts has none", async () => {
@@ -209,25 +159,23 @@ describe("Home's cards (ruling R18)", () => {
       return how ? [words(how), how.getAttribute("href") ?? ""] : null;
     });
     expect(hows).toEqual([
-      ["How cases and data work", "/help#help-places"],
-      ["How data reaches a dataset", "/help#help-places"],
+      ["How cases and data work", "/help/roles#help-places"],
       null,
-      ["How access works", "/help#help-roles"],
+      ["How data reaches a dataset", "/help/roles#help-places"],
+      ["How access works", "/help/roles#help-roles"],
     ]);
     // Each of them is a part of the Help page that is there.
-    for (const row of hows) if (row) expect(["/help#help-places", "/help#help-roles"]).toContain(row[1]);
+    for (const row of hows) if (row) expect(["/help/roles#help-places", "/help/roles#help-roles"]).toContain(row[1]);
     // A person whose rights open one place sees that place's link alone (nothing is offered for a card that is not drawn).
     const only = cardsOf(await homeFor(["administer_system"]));
     expect(only.map((c) => c.name)).toEqual(["Admin"]);
     expect(Array.from((await homeFor(["administer_system"])).querySelectorAll("[data-part='how'] a")).map((a) => words(a))).toEqual(["How access works"]);
   });
 
-  it("HC0b: Home links to Welcome, after who is signed in, for every reader", async () => {
+  it("HC0b: v9 draws no Welcome line on Home: the Welcome page is still where a first visit is sent (FC16), and Help's", async () => {
     for (const rights of [ALL, []]) {
       const doc = await homeFor(rights);
-      const paragraphs = Array.from(doc.querySelectorAll("main p"));
-      expect(words(paragraphs[2]), rights.join()).toBe("New here? Read Welcome for what OspreyFlow is for and where to start.");
-      expect(paragraphs[2]?.querySelector("a")?.getAttribute("href")).toBe("/start");
+      expect(words(doc.querySelector("main")), rights.join()).not.toMatch(/New here\?/);
     }
   });
 
@@ -261,7 +209,7 @@ describe("Home's cards (ruling R18)", () => {
     const cards = cardsOf(await homeFor(ALL));
     const withFigure = cards.filter((c) => c.figure !== "").map((c) => c.name);
     // Load data's figure is its dataset's types mapped (R18), drawn since each case here names its dataset (held rows are read through it).
-    expect(withFigure).toEqual(["Analyse networks", "Load data", "Rules and alerts"]);
+    expect(withFigure).toEqual(["Analyse networks", "Rules and alerts", "Load data"]);
     for (const c of cards) {
       // The figure is the pack's one figure span; no card draws a number in a heading class, a bold line or a size of its own.
       expect(c.html.match(/class="[^"]*app-tile__figure(?![-\w])[^"]*"/g)?.length ?? 0, c.name).toBe(c.figure === "" ? 0 : 1);

@@ -2,32 +2,36 @@
     opens; then the words they use. Every word is `server/views/explainerWords.ts`'s. Written against the pack's named components and
     plain elements: no design system's class (the seam check). -#}
 {% extends "layout.njk" %}
-{% from "ui/table.njk" import table %}
+{#- 065 item 1 (p09): the page names itself, so the GOV.UK theme draws it with v9's numbers (`packages/themes/govuk/pages.css`). -#}
+{% set pageKey = "how-this-works" %}
+{% from "ui/listTable.njk" import listTable %}
 {% block content %}
-<h1>{{ words.title }}</h1>
+<h1>{{ words.heading }}</h1>
 <p>{{ words.lead }}</p>
 {% if guideWalkthrough %}<p><a href="{{ guideWalkthrough.href }}">{{ guideWalkthrough.text }}</a></p>{% endif %}
-<ul>
+<ol class="hiw-contents">
 {% for e in words.explainers %}<li><a href="#{{ e.id }}">{{ e.heading }}</a> ({{ e.audience | lower }})</li>
-{% endfor %}</ul>
+{% endfor %}</ol>
 {% for e in words.explainers %}
 <section id="{{ e.id }}" aria-labelledby="{{ e.id }}-heading">
+{#- v9's caption over the chapter: its guide and where in it (065 item 1, p09). -#}
+<p class="hiw-caption">{{ e.caption }}</p>
 <h2 id="{{ e.id }}-heading">{{ e.heading }}</h2>
-<p>{{ e.audience }}. {{ e.guideChapter }}.</p>
 <p>{{ e.lead }}</p>
 {% for b in e.blocks %}
 <h3>{{ b.heading }}</h3>
 {% for para in b.paragraphs or [] %}<p>{{ para }}</p>
-{% endfor %}{% if b.list and b.list.length %}<ul>{% for item in b.list %}<li>{{ item }}</li>{% endfor %}</ul>
+{% endfor %}{% if b.gates %}<ol class="hiw-gates">{% for item in b.list %}{% set cut = item.indexOf(". ") %}<li><h4><span class="hiw-gates__number" aria-hidden="true">{{ loop.index }}</span> {{ item.slice(0, cut) }}</h4><p>{{ item.slice(cut + 2) }}</p></li>{% endfor %}</ol>
+{% elif b.list and b.list.length %}<ul>{% for item in b.list %}<li>{{ item }}</li>{% endfor %}</ul>
 {% endif %}{% if b.table %}
 {%- set head = [] -%}{%- for col in b.table.head -%}{%- set head = (head.push({ text: col }), head) -%}{%- endfor -%}
 {%- set rows = [] -%}{%- for r in b.table.rows -%}{%- set cells = [] -%}{%- for c in r -%}{%- set cells = (cells.push({ text: c }), cells) -%}{%- endfor -%}{%- set rows = (rows.push(cells), rows) -%}{%- endfor -%}
-{{ table({ caption: b.table.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{{ listTable({ caption: b.table.caption, head: head, rows: rows, columns: { keep: "how-it-works-" + e.id + "-" + loop.index } }) }}
 {% endif %}{% endfor %}
 </section>
 {% endfor %}
 <h2 id="words-used">{{ words.glossary.heading }}</h2>
 {%- set ghead = [] -%}{%- for col in words.glossary.head -%}{%- set ghead = (ghead.push({ text: col }), ghead) -%}{%- endfor -%}
 {%- set grows = [] -%}{%- for r in words.glossary.rows -%}{%- set grows = (grows.push([{ text: r[0] }, { text: r[1] }]), grows) -%}{%- endfor -%}
-{{ table({ head: ghead, rows: grows, firstCellIsHeader: true }) }}
+{{ listTable({ head: ghead, rows: grows, columns: { keep: "how-it-works-glossary" } }) }}
 {% endblock %}

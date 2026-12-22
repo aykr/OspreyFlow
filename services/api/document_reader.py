@@ -33,7 +33,7 @@ from services.extract.candidates import ExtractionCandidate
 from services.extract.recognised import properties_for
 
 from conduit_common.identity import new_id
-from ontology.handling import without_legal_basis
+from ontology.handling import HandlingScheme, without_legal_basis
 from ports.analytics import AnalyticsPort
 from ports.graph import GraphPort
 from ports.media import MediaNotFoundError, MediaStore
@@ -136,8 +136,12 @@ class DocumentReaderService:
         document_id: str,
         principal: Principal,
         *,
+        scheme: HandlingScheme | None,
         placed_node: PlacedNode | None = None,
     ) -> DocumentReaderView:
+        """The Document as `principal` reads it in the case, with the spans of its findings whose
+        own marking they may view (`scheme`, the scheme the request sees: the store's own filter,
+        owner, 5 December 2026, option a). `scheme=None` reads the text alone, no finding."""
         node = await self._working_set.visible_node(investigation_id, document_id, principal)
         if node is None or node.type != DOCUMENT_TYPE:
             raise DocumentNotFoundError(document_id)
@@ -182,7 +186,12 @@ class DocumentReaderService:
 
         try:
             stored = await get_document_view(
-                self._candidates, self._graph, node.id, principal, placed_node=placed_node
+                self._candidates,
+                self._graph,
+                node.id,
+                principal,
+                scheme=scheme,
+                placed_node=placed_node,
             )
         except DocumentNotFoundError:
             return view
@@ -231,7 +240,8 @@ class DocumentReaderService:
         one that does not exist), and only for words that are at that place in the text it shows."""
         if designation.entity_type not in DESIGNATABLE_TYPES:
             raise DesignationRefusedError(f"{designation.entity_type} cannot be marked by hand")
-        view = await self.read(investigation_id, document_id, principal)
+        # The text alone: the words are checked against it, and no finding is read.
+        view = await self.read(investigation_id, document_id, principal, scheme=None)
         if view.text[designation.start : designation.end] != designation.text:
             raise DesignationRefusedError("the words are not at that place in the text")
         document = await self._working_set.visible_node(investigation_id, document_id, principal)

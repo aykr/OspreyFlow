@@ -47,7 +47,7 @@ describe("P3: one row of case navigation, a Case disclosure, one graph toolbar m
       ["Graph", "/cases/graph?case=c-quay"],
       ["Map", "/cases/map?case=c-quay&graph=now"],
       ["Timeline", null],
-      ["Board", "/cases/boards?case=c-quay&tab=1"],
+      ["Field intelligence", "/cases/boards?case=c-quay&tab=1"],
       ["Submitted data", "/cases/submitted?case=c-quay"],
       ["Reports", "/reports/canvas?case=c-quay"],
       ["Dossiers", "/cases/dossiers?case=c-quay"],
@@ -73,7 +73,7 @@ describe("P3: one row of case navigation, a Case disclosure, one graph toolbar m
       ["Assessment", "/cases/assessment?case=c-quay"],
       ["Documents", "/cases/documents?case=c-quay"],
       ["Site plans", "/cases/sites?case=c-quay"],
-      ["Add items from a list", "/cases/graph/add?case=c-quay"],
+      // Hand-off 060: this reader is a Viewer of the case (its recording): Add items from a list (investigate at Editor) is not offered.
       ["Case settings", "/cases?case=c-quay&settings=1"],
     ]);
     const all = words(nav(d));

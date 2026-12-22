@@ -9,6 +9,7 @@
  *  - the scheme asked or drawn before the session is checked                                                            -> GD4
  *  - a table drawn from a failed or partial read                                                                        -> GD5
  *  - a script or a handler                                                                                              -> GD6
+ *  - the page not saying the scheme is set at install in this release (D-219 question 1 (b))                            -> GD7
  */
 import { withService } from "../../server/serviceName.js";
 import type { Express } from "express";
@@ -91,6 +92,15 @@ describe("Admin › Grading scheme (the govuk tree)", () => {
     ]);
     expect(textOf(mainOf(res.text))).toContain(withService(ADMIN_GRADING_WORDS.lede("5x5x5"), "OspreyFlow"));
     expect(w.conduit.calls).toEqual(["GET /v1/grading-scheme", "GET /v1/me/rights", ...FRAME_READS]);
+  });
+
+  // D-219 question 1 (b), hand-off 062: grading is set only at install in this release (Admin › Markings and its grading choice are
+  // not offered), and the page says so in one line.
+  it("GD7: the page says, in one line under its lede, that the scheme is set at install in this release", async () => {
+    const w = await world();
+    const main = mainOf((await getAs(w, SECTION)).text);
+    expect(main).toMatch(/<p>Set at install in this release\.<\/p>/);
+    expect(textOf(main).indexOf("Set at install in this release.")).toBeLessThan(textOf(main).indexOf(ADMIN_GRADING_WORDS.changing));
   });
 
   it("GD2: the command is the exact text in a code element, with no button", async () => {

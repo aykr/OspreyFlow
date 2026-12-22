@@ -76,6 +76,9 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "report_tidy",
         "report_publish",
         "report_withdraw",
+        # 0.7.6 item 8.2b: a report's definition imported from a file, as a new draft
+        # (`report_start`'s kind: it starts a report).
+        "report_definition_import",
         "assumption_save",
         "gap_save",
         "designate_in_document",
@@ -101,8 +104,10 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         # C3's board writes (FC8 part 2, FC9; R94): Same as…, an analysis's link, a graph item
         # placed on a board, evidence attached; and FC10's mark kept as a suggestion.
         "board_same_as",
+        "bring_into_case",
         "analysis_link",
         "place_on_board",
+        "expand_on_board",
         "attach_evidence",
         "suggest_in_document",
         "edit_drawn_item",
@@ -110,6 +115,8 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "set_drawn_picture",
         "choose_drawn_picture",
         "decide_board_match",
+        "match_not_the_same",
+        "match_confirm",
     ),
     "loads_and_promotions": (
         "run_studio_recipe",
@@ -184,6 +191,14 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         # queue, back to Added.
         "submission_verified",
         "submission_rejected",
+        # 0.7.6 (seat 2): a dataset's load rules set and a waiting run allowed its size (8.13,
+        # ADR-140 Amendment 31), a run undone (8.14, ADR-127 Amendment 50), a pipeline added from a
+        # profiled source (8.20) and renamed (8.21).
+        "set_load_rules",
+        "allow_run_size",
+        "undo_run",
+        "add_pipeline_from_source",
+        "rename_pipeline",
     ),
     "types": (
         "link_type_propose",
@@ -197,7 +212,10 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "revert_model",
         "save_model_draft",
         "discard_model_draft",
+        "train_matching",
+        "publish_training",
         "open_model_draft",
+        "set_probable_match_rules",
     ),
     "people_and_roles": (
         "invite_person",
@@ -205,10 +223,18 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "grant_first_administrator",
         # ADR-148 Amendment 15: the first administrators' values at install, on the poc fallback.
         "grant_first_administrator_access",
+        "person_added_at_install",  # D-216: one of the install's initial people, added once
+        "admin_added_by_server_command",  # D-216: ospreyflow people add-admin, the way back in
         "set_person_roles",
+        # 0.7.6 item 8.38 (D-135): a demo pack's single grant to the first administrator.
+        "demo_rule_grant",
         "set_guest_sign_in",  # ADR-148 Amendment 17: guests admitted, or no longer
+        "access_token_sign_in_refused",  # ADR-159: a refused access token's reason
         # ADR-148 Amendment 24: the default clearance and unit, and where each value comes from.
         "set_person_access",
+        # 0.7.6 item 5.2 (D-130 answers 7 and 9): a person moved between units, their old units'
+        # grants ended.
+        "move_person",
         "disable_person",
         "disable_person_incomplete",
         "enable_person",
@@ -222,10 +248,19 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "set_team_cover",
         "transfer_owned_item",
         "retire_leavers_private_rule",  # R208 (4): a leaver's private rule, retired
+        # 0.7.6 item 5.23 (ADR-146 Amendment 10): a private rule paused by an administrator of its
+        # case's unit, and resumed by them or its owner.
+        "pause_private_rule", "resume_private_rule",
         "name_an_author",
         "hand_over_case",  # R90: a case's Author hands it over (Case settings)
         "unit_added",  # R89 (ADR-145 Amendment 21): Admin › Organisation and units
         "unit_removed",
+        "unit_display_named",  # D-191: a unit's display name, before and after
+        # 0.7.6 item UX15 (ADR-157): the markings list, changed by an administrator.
+        "marking_added", "marking_renamed", "marking_retired", "marking_restored",
+        "marking_deleted", "markings_reordered", "markings_profile_applied",
+        "grading_scheme_chosen",  # UX23 (UX-19): the administrator's grading scheme
+        "unit_renamed",  # 0.7.6 item 5.3 (D-130 answer 10): `scripts.rename_unit`, offline
         "grant_access",
         "revoke_access",
     ),
@@ -238,6 +273,8 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "set_dataset_promotion_policy",
         "change_dataset_owners",
         "set_dataset_owner_setting",
+        # 0.7.6 item 5.2 (D-130 answer 8): a dataset moved to another unit, its records rewritten.
+        "move_dataset",
         "register_dataset_source",
         "edit_dataset_source_governance",
         # ADR-140 Amendment 19 (studio carries): a source's declared default marking, from and to.
@@ -257,6 +294,18 @@ KIND_ACTIONS: dict[str, tuple[str, ...]] = {
         "start_dataset_load",
         "refuse_dataset_load",
         "finish_dataset_load",
+    ),
+    # AS-15, AS-16 (0.7.6 item 4.4; the adviser's rulings 019 and 020): Admin › Audit's *Ask
+    # safeguards*. A watch, threshold or the word list changed (4.1's saves; never the word), the
+    # watch's alerts read (how many open), one closed (its id and watch, never the person or the
+    # reason) and the assurance report made (ADR-158 Amendment 5: its period and whether names were
+    # asked, never a name). Read by every reader of Audit, as every kind is; their words shown to a
+    # holder of watch_ask alone (`WORDS_SHOWN_WITH`), and only those `_ACTION_WORDS` names.
+    "ask_safeguards": (
+        "ask_watch_changed",
+        "ask_watch_alerts_read",
+        "ask_watch_alert_closed",
+        "ask_watch_assurance_report",
     ),
 }
 _CLASSIFIED: tuple[str, ...] = tuple(a for actions in KIND_ACTIONS.values() for a in actions)
@@ -302,17 +351,42 @@ READS_AND_OTHER: tuple[str, ...] = (
     # ADR-003 Amendment 2 decision 7: the Studio's database commands view read, so Audit shows who
     # looked (the dataset and the pipeline; never the commands' text).
     "read_store_commands",
+    "read_probable_match_rules",
+    "read_match_provenance",
     # Rules' L2.10 (ADR-146 Amendment 4): the lead's hand-off and Suppress until…, Raise an alert…,
     # a watched pattern's own schedule set, What raises alerts read; with the other alert actions.
     "alert_handed_off", "alert_suppressed", "alert_raised", "monitor_schedule_set",
     "read_alert_sources",
+    "read_training",
+    "read_training_impact",
     # Rules-b's L2.11a (ADR-146 decision 3): a rule's .bpmn or .dmn exported.
     "export_rule_file",
+    "read_person_page",
     # Rules-b's v052D (ADR-098 Amendment 7): what a question would read, before it is asked.
     "will_read_question",
+    "read_match_decisions",
     # SE8a: one row for each model call, with who asked, the case, the engine and the model
     # (names only; `services/api/model_calls.py`). Its words are withheld like any read's.
     "model_call",
+    # AS-14 (0.7.6 item 2.6): a question refused at the person's own limit; the safeguard, the
+    # window and the limit, never the question's words (`services/api/personal_limits.py`).
+    "ask_personal_limit_reached",
+    # 3.13: an asker's "Wrong?" on their own answer, and the administrator's read of the counts by
+    # model (no person, no case in it).
+    "mark_answer_wrong", "read_wrong_by_model",
+    # 0.7.6 B2 (seat 1): AS-12's record that a question read something carrying a planted
+    # instruction (`ask_material_flagged`: the ids, the titles and the signs, never the text), and
+    # a revised answer, a new version (`revise_question`, ADR-098 Amendment 12).
+    "ask_material_flagged", "revise_question",
+    # Hand-off 053 (ADR-098 Amendment 18, PROPOSED): a question asked outside a case, of the help
+    # guides alone; no case, and never the question's or the answer's words.
+    "ask_help_question",
+    # 0.7.6 (seat 2): a dataset's load rules read (8.13), its releases listed (8.15), a release
+    # import previewed, which writes nothing (8.16), and a run's held rows listed (8.23). Reads:
+    # their words are withheld like any read's.
+    "read_load_rules", "list_dataset_releases", "preview_dataset_release_import",
+    "list_run_held_rows",
+    # The Ask watch's actions (AS-15, AS-16; 0.7.6 items 4.2 and 4.3) are `ask_safeguards` (4.4).
     # SE8c: a session the Conduit saw for the first time, and the page service's report of a
     # sign-in and a sign-out (`services/api/sign_in_events.py`). Names and a keyed reference only.
     "sign_in_seen", "sign_in", "sign_out",
@@ -323,6 +397,8 @@ READS_AND_OTHER: tuple[str, ...] = (
     # R261 (the start step): a column-private rule's alerts moved to the rule's owner, one row for
     # each rule, naming the rule and the alert ids and nothing else (`services/api/alerts.py`).
     "private_rule_alerts_moved_to_owner",
+    # 0.7.6 item 5.23: the private rules an administrator may pause, listed (a read; a count).
+    "list_private_rules_to_pause",
     "access_admin_override", "access_denied", "add_by_identifiers", "add_by_ids", "add_pack_item",
     "alert_assigned", "alert_canvas", "alert_claimed", "alert_close_approved",
     "alert_close_proposed", "alert_close_sent_back", "alert_disposed", "alert_released",
@@ -332,6 +408,10 @@ READS_AND_OTHER: tuple[str, ...] = (
     "analytics_near_incidents", "analytics_seen_together",
     # FC6 (R100): the Timeline's list of the case's events, a page with the total.
     "analytics_events", "case_brief_add_requirement",
+    # UX10 point 4 (D-210 point 4): the items of the case's events, the request and the total only.
+    "analytics_event_items",
+    # 0.7.6 item 6.2r (ADR-087 Amendment 1): the case map's Play, its steps in one read.
+    "analytics_time_steps",
     "case_brief_attach", "case_brief_detach", "case_brief_edit_requirement",
     "case_brief_remove_requirement", "case_brief_set_priority", "case_brief_set_status",
     # R97 (FS5): the case's purpose and questions, with the brief's.
@@ -339,9 +419,14 @@ READS_AND_OTHER: tuple[str, ...] = (
     "case_question_answered", "case_question_reopened",
     # FS6 (R99, R100): Published's two reads of reports, as the dossiers' are.
     "list_published_reports", "read_published_report",
+    # 0.7.6 item 8.2b: a report's definition exported as a file, an import's preview, its dry run.
+    "report_definition_export", "report_definition_preview", "report_definition_import_planned",
     # FS2 to FS7 (R96 to R98, R131): the case's dossiers' working steps, saved results and History,
     # each by id; Published's two reads (review M2 of R124, as the published packs' were).
     "case_dossiers_seed", "dossier_cite_result", "dossier_comment_set",
+    # D-206 (hand-off 044): an own Ask answer cited in a dossier, by the dossier's and the
+    # answer's ids.
+    "dossier_cite_answer",
     "dossier_entry_take_out", "dossier_pin_moved", "dossier_question_set", "dossier_reopen",
     "dossier_restore", "dossier_start", "get_case_history", "list_published_dossiers",
     "read_published_dossier", "result_save",
@@ -349,7 +434,7 @@ READS_AND_OTHER: tuple[str, ...] = (
     "create_site", "delete_board", "delete_case_view", "delete_trend",
     # C-0137b: a held PDF plan's page chosen, and drawn (Add a site, step 2).
     "choose_site_plan_page",
-    "embedded_dashboard_guest_token", "expand", "expand_preview",
+    "expand", "expand_preview",
     # Case's S7 (v0.5.2): the case's suppression marks read back as the reader may see them.
     "list_suppression_marks",
     # ADR-151: the cap's batch job queued, and refused (its saved view is `save_case_view`).
@@ -362,6 +447,11 @@ READS_AND_OTHER: tuple[str, ...] = (
     "working_set_rebuilt",
     "explain_resolution_cluster", "explore_busiest_days", "explore_busiest_links",
     "explore_counts", "explore_groups", "explore_most_connected", "explore_starter_questions",
+    # 0.7.6 item F11b: the requester's own exports, the list and one, each a read (a miss is a read
+    # of nothing); the export itself stays `export`.
+    "read_my_export", "read_my_exports",
+    # 0.7.6 item 5.2 (D-130 answer 9): a person's or a dataset's move previewed before it is made.
+    "read_person_move_preview", "read_dataset_move_preview",
     "explore_starter_run", "explore_whats_new", "export", "export_pack", "extract_document",
     "extract_email", "geospatial_build_basemap", "geospatial_verify_map",
     "get_dataset_source_profile", "get_dossier_document", "get_history", "get_investigation",
@@ -372,27 +462,34 @@ READS_AND_OTHER: tuple[str, ...] = (
     "hotlist_match_suppressed", "hotlists_check", "hotlists_create", "kyc_status", "links_among",
     "list_dashboards",
     "list_data_feeds", "list_dataset_cases", "list_dataset_source_files", "list_dataset_sources",
-    "list_demo_packs", "list_documents", "list_embedded_dashboards", "list_extraction_candidates",
+    "list_demo_packs", "list_documents", "list_extraction_candidates",
     "list_held_rows",
     "list_ingest_source_files", "list_organisation_arrivals", "list_people", "list_units",
     "list_admin_cases", "read_person_reach",
+    # ADR-052 Amendment 15 (D-151): Admin › Cases' removed cases, a restore, and the daily purge's
+    # one row per case it purged, beside the remove (`remove_investigation`).
+    "list_removed_cases", "restore_investigation", "purge_investigation",
     "list_published_packs", "list_schedule_runs", "list_schedules", "list_screening_lists",
     "list_studio_recipe_drafts", "list_studio_recipe_registry", "make_board", "map_place_search",
     "monitors_create", "neighbourhood_risk", "open_alert_at_address", "ownership_canvas", "paths",
     "patterns_ask", "patterns_preview", "patterns_run", "patterns_save",
+    # 0.7.6 item S.5 (ADR-098 Amendment 15): *Explain the cluster* read, and its AI line asked.
+    "explain_cluster", "explain_cluster_ai",
     "preview_studio_recipe_element_handling", "preview_studio_recipe_graph",
     "preview_studio_recipe_staging", "preview_trend", "publish_pack", "read_alert_queue",
     "read_alert_queue_counts", "read_audit_section", "read_case_report", "read_disable_plan",
     "read_document", "read_document_file", "read_entity_picture", "read_entity_pictures",
     "read_load_checks", "read_operations_ageing", "read_pack", "read_people_rows",
     "read_studio_recipe_pipeline_yaml", "check_studio_recipe_sql", "read_dataset_provenance",
+    "read_item_history",
     "read_person_ownership",
     "read_published_pack", "read_report_feed", "read_rule_audit", "read_rule_runs",
     "read_rule_versions", "read_trend", "refresh_pack_item", "register_dashboard",
     "read_dashboard", "read_dashboard_cases", "choose_dashboard_cases",
     "remove_dashboard", "remove_investigation", "remove_pack_item", "rename_investigation",
     "reorder_pack", "restore_history_step", "rule_previewed", "run_extraction", "save_case_view",
-    "save_trend", "search", "seed", "set_case_domains", "set_resolution_threshold",
+    "save_trend", "search", "search_everything", "seed", "set_case_domains",
+    "set_resolution_threshold",
     "set_site_control_points", "set_site_grid", "set_tab_state", "share_board", "share_case_view",
     "shared_contacts", "shared_pair_canvas", "show_emails_as_documents", "stream_connect",
     "strength_influencers_approved", "strength_influencers_proposed",
@@ -444,6 +541,8 @@ WORDS_SHOWN_WITH: dict[str, Right] = {
     # dfl 025: Admin › Sign-in and access is behind manage_people, as People is.
     "access_sources": Right.MANAGE_PEOPLE,
     "datasets": Right.ADMINISTER_SYSTEM,
+    # 0.7.6 item 4.4 (the adviser's ruling 020): Admin › Ask safeguards is behind watch_ask.
+    "ask_safeguards": Right.WATCH_ASK,
 }
 
 STREAM_KINDS = (*KIND_ACTIONS, "reads_and_other")
@@ -601,7 +700,8 @@ class AuditSectionReader:
         cases: bool = False,
         lists_cleared: ListClearance | None = None,
     ) -> tuple[list[StreamRow], int]:
-        """The reader's unit's entries of the audit stream, newest first, and their total.
+        """The entries of the reader's units in the audit stream, newest first, and their total
+        (R92: every unit of theirs; an entry about no case is filed under its writer's first unit).
 
         `cases`: whether entries about the unit's cases are read at all — only for the unit's
         administrator (ADR-052 §4's safety net), whom the route names. `rights`: the dataset filter
@@ -611,8 +711,9 @@ class AuditSectionReader:
             "FROM audit_log a LEFT JOIN investigations i ON i.id = a.investigation_id "
             # The unit filter (rule 3): a case's entry by its case's unit, any other by its
             # writer's.
-            "WHERE ((a.investigation_id IS NOT NULL AND $8::boolean AND i.owning_unit = $1) "
-            "    OR (a.investigation_id IS NULL AND a.org_unit = $1)) "
+            "WHERE ((a.investigation_id IS NOT NULL AND $8::boolean "
+            "AND i.owning_unit = ANY($1::text[])) "
+            "    OR (a.investigation_id IS NULL AND a.org_unit = ANY($1::text[]))) "
             # The rule audit is read only through its own read (`readable_rule_audit`).
             "AND NOT (a.action = ANY($2::text[])) "
             "AND ($3::text[] IS NULL OR a.principal_id = ANY($3::text[])) "
@@ -624,7 +725,7 @@ class AuditSectionReader:
             "AND ($7::timestamptz IS NULL OR a.recorded_at < $7)"
         )
         args: list[Any] = [
-            reader.org_unit, list(RULE_AUDIT_ACTIONS), _ids(filters.who), filters.investigation_id,
+            reader.units, list(RULE_AUDIT_ACTIONS), _ids(filters.who), filters.investigation_id,
             filters.dataset_id, filters.since, filters.until, cases, shown_actions(rights),
         ]  # fmt: skip
         clause, extra = _kind_clause(filters.kind, len(args) + 1)
@@ -673,10 +774,11 @@ class AuditSectionReader:
             rows = await conn.fetch(
                 "SELECT DISTINCT a.principal_id FROM audit_log a "
                 "LEFT JOIN investigations i ON i.id = a.investigation_id "
-                "WHERE ((a.investigation_id IS NOT NULL AND $3::boolean AND i.owning_unit = $1) "
-                "    OR (a.investigation_id IS NULL AND a.org_unit = $1)) "
+                "WHERE ((a.investigation_id IS NOT NULL AND $3::boolean "
+                "AND i.owning_unit = ANY($1::text[])) "
+                "    OR (a.investigation_id IS NULL AND a.org_unit = ANY($1::text[]))) "
                 "AND NOT (a.action = ANY($2::text[]))" + _lists_clause(4),
-                reader.org_unit, list(RULE_AUDIT_ACTIONS), cases, *_cleared_args(lists_cleared),
+                reader.units, list(RULE_AUDIT_ACTIONS), cases, *_cleared_args(lists_cleared),
             )  # fmt: skip
         return {r["principal_id"] for r in rows}
 
@@ -746,6 +848,8 @@ _PERSON_WORDS: dict[str, dict[str, str]] = {
     "make_home_case": {"owners": "many"},
     "transfer_owned_item": {"from": "one", "to": "one"},
     "retire_leavers_private_rule": {"from": "one"},
+    "pause_private_rule": {"from": "one"},
+    "resume_private_rule": {"from": "one"},
     # R90: the Authors a hand over or a Change Author replaced.
     "hand_over_case": {"before": "many"},
     "name_an_author": {"before": "many"},
@@ -775,8 +879,22 @@ _PLAIN_WORDS = frozenset(
         "highest_marking",
         "kind",
         "id",
+        # ADR-159: a refused access token's reason, the resolver's words (never a claim's value).
+        "sign_in_refusal",
     }
 )
+#: Actions whose shown words are these and no others: not the plain words, not a person by name.
+#: The Ask watch's (0.7.6 item 4.4, the adviser's ruling 020; written by `app.py`'s
+#: `ask_watch_*_route`), shown to a holder of watch_ask: a watch's setting, whether the word list
+#: had a word added or removed (never the word), how many alerts were open, the closed alert's id
+#: and watch (never the person it was about or the reason), and the report's period and whether
+#: names were asked (never a name). Never a question, an answer or a case's words.
+_ACTION_WORDS: dict[str, frozenset[str]] = {
+    "ask_watch_changed": frozenset({"watch", "active", "threshold", "word_list"}),
+    "ask_watch_alerts_read": frozenset({"open"}),
+    "ask_watch_alert_closed": frozenset({"alert_id", "watch"}),
+    "ask_watch_assurance_report": frozenset({"start", "end", "names"}),
+}
 #: Never shown, though *Datasets* shows its words: a source's governance edit writes its handling,
 #: its legal basis (free text) and what follows from them, which no Admin read serves
 #: (`test_a_sources_governance_words_stay_withheld`).
@@ -819,6 +937,8 @@ def _person_values(action: str, key: str, value: Any) -> list[str]:
 
 def people_in(action: str, detail: dict[str, Any]) -> set[str]:
     """The accounts a shown entry's words name, to be asked their names (ADR-106 decision 3)."""
+    if action in _ACTION_WORDS:
+        return set()
     return {
         i for k, v in detail.items() for i in _person_values(action, k, v)
         if not i.startswith(TEAM_GRANT_PREFIX)
@@ -827,7 +947,10 @@ def people_in(action: str, detail: dict[str, Any]) -> set[str]:
 
 def shown_words(action: str, detail: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
     """An entry's words as the Glass is served them: a person by name, the plain words named in
-    `_PLAIN_WORDS` as they are, and nothing else."""
+    `_PLAIN_WORDS` as they are, and nothing else; an action `_ACTION_WORDS` names, those words
+    alone."""
+    if action in _ACTION_WORDS:
+        return {k: v for k, v in detail.items() if k in _ACTION_WORDS[action]}
     out: dict[str, Any] = {}
     for key, value in detail.items():
         shape = "one" if key in _PERSON_KEYS else _PERSON_WORDS.get(action, {}).get(key)

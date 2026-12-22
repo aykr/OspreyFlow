@@ -13,6 +13,7 @@
 {% from "ui/radios.njk" import radios as frameRadios %}
 {% from "ui/select.njk" import select as frameSelect %}
 {% from "ui/button.njk" import button as frameButton %}
+{% from "ui/backLink.njk" import backLink as frameBackLink %}
 {% from "ui/details.njk" import details as frameDetails %}
 {% from "ui/inset.njk" import inset as frameInset %}
 {% from "ui/notification.njk" import notification as frameNotification %}
@@ -47,13 +48,18 @@
 {% else %}{% for d in f.datasets %}{{ frameDataBar({ dataset: { label: words.datasetLabel, name: d.name }, access: f.nav.access if f.nav else none }) }}{% endfor %}
 {% endif %}
 {% endif %}
-{% call frameSideNav(f.nav.side if f.nav else none) %}
-<h1>{{ studioHeading }}</h1>
+{#- Hand-off 061 (U-01): New dataset, for a holder of edit_pipelines alone (hidden otherwise: D-225, D-229), beside the dataset bar. -#}
+{% if f.mayNewDataset and not f.datasetsProblem and newDatasetHref %}<p class="app-new-dataset"><a href="{{ newDatasetHref }}">{{ words.newDataset }}</a></p>
+{% endif %}{% call frameSideNav(f.nav.side if f.nav else none) %}
+{#- 088 (D-314): a page may give a back link above its h1 (One run's All runs, as v9 draws it). -#}
+{% if studioBack %}{{ frameBackLink({ href: studioBack.href, text: studioBack.text }) }}
+{% endif %}<h1>{{ studioHeading }}</h1>
 {#- Data mappings' two tabs (Amendment 29): the dataset map and the pipeline editor, both canvases; links, the open one marked. -#}
 {% if f.nav and f.nav.tabs %}{{ frameSubTabs({ label: navWords.tabsLabel, groups: [{ items: f.nav.tabs }] }) }}
 {% endif %}
 
-{% if not f.datasetId and not f.datasetsProblem %}
+{#- A page that needs no dataset open draws its own place all the same (`withoutDataset`: New dataset, hand-off 061). -#}
+{% if not f.datasetId and not f.datasetsProblem and not withoutDataset %}
 {% if f.datasets | length == 0 %}{% if f.switchProblem %}<p role="alert">{{ f.switchProblem }}</p>
 {% endif %}<p>{{ words.noDataset }}</p>
 {% endif %}

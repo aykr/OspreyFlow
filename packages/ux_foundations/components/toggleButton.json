@@ -1,0 +1,15 @@
+{
+  "params": {
+    "name": "read",
+    "value": "person-1",
+    "text": "Alex Morgan",
+    "pressed": true,
+    "words": {
+      "on": "Read",
+      "off": "Left out"
+    }
+  },
+  "shows": [
+    "Alex Morgan"
+  ]
+}

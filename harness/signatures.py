@@ -51,12 +51,11 @@ COSIGN_PLATFORM_IMAGES = {
 }
 GITHUB_ISSUER = "https://token.actions.githubusercontent.com"
 #: The images this repository builds that every release's lock names; every other image in a lock
-#: is a third party's, except those below.
+#: is a third party's. Superset's, signed whenever a lock named it from build order step 20a on,
+#: left with Superset in 0.7.6 (ADR-156): a lock from before still pins it by digest, and the lock
+#: itself is signed, but no deployment of this release runs it.
 OWNED_SERVICES = ("pages", "api", "ingest", "ner")
-#: Built and signed by the release too, and checked whenever a lock names them: Superset, which a
-#: release's lock names from build order step 20a on (a lock from before names none).
-OPTIONAL_OWNED_SERVICES = ("superset",)
-SIGNED_SERVICES = OWNED_SERVICES + OPTIONAL_OWNED_SERVICES
+SIGNED_SERVICES = OWNED_SERVICES
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 Run = Callable[[Sequence[str]], tuple[int, str]]
@@ -225,9 +224,8 @@ class Cosign:
 
 
 def owned_references(lock_text: str) -> list[str]:
-    """`repository@digest` of each owned image in a lock, in the lock's order (an optional one,
-    Superset, whenever the lock names it). An owned image with no real digest, or one of
-    `OWNED_SERVICES` missing, refuses the release."""
+    """`repository@digest` of each owned image in a lock, in the lock's order. An owned image with
+    no real digest, or one of `OWNED_SERVICES` missing, refuses the release."""
     entries = (yaml.safe_load(lock_text) or {}).get("images") or []
     by_service = {e.get("service"): e for e in entries if isinstance(e, dict)}
     missing = [s for s in OWNED_SERVICES if s not in by_service]

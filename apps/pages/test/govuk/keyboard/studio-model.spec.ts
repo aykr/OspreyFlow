@@ -7,8 +7,9 @@ import { expect, test } from "@playwright/test";
 
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
+import { withResizeStops } from "../resizeStops.js";
 import { withStudio } from "../studioServer.js";
-import { inspectWalk, organiseWalk, MODEL_PERSON, MODEL_TAB_ORDER, modelTabOrder, openModel, proveTheTables, saveThenDiscard, seedModel, staleSave } from "../studioModelWalk.js";
+import { inspectWalk, organiseWalk, MODEL_PERSON, MODEL_TAB_ORDER, modelTabOrder, openModel, proveTheTables, removeWalk, saveThenDiscard, seedModel, staleSave } from "../studioModelWalk.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -26,7 +27,8 @@ test.describe("the Model step on the GOV.UK tree by keyboard", () => {
         seedModel(conduit);
         await openModel(page, base);
         await proveTheTables(page);
-        expect(await modelTabOrder(page)).toEqual(MODEL_TAB_ORDER);
+        // Hand-off 059: a resize handle on each column of the types table.
+        expect(await modelTabOrder(page)).toEqual(withResizeStops(MODEL_TAB_ORDER, "div: Types in the draft of Harbour prison extract (synthetic)", ["Type", "Class", "Identifiers", "Matching rule", "Properties"]));
         await expect(page.getByRole("link", { name: "Domain model" })).toHaveAttribute("aria-current", "step");
       },
       MODEL_PERSON,
@@ -82,4 +84,16 @@ test.describe("the Model step on the GOV.UK tree by keyboard", () => {
   });
 
   // GM4 (izi 060): removed. The help no longer shares a page with a form (it is on Who can work on it alone), so there is no typed value for opening it to lose; GF3 proves it opens by keyboard.
+
+  test("GM5 (hand-off 079; rule 13): a type the draft adds is removed by keyboard: Remove, the confirm step, its button", async ({ page }) => {
+    await withStudio(
+      assets,
+      async (base, conduit) => {
+        seedModel(conduit);
+        await openModel(page, base);
+        await removeWalk(page, conduit);
+      },
+      MODEL_PERSON,
+    );
+  });
 });

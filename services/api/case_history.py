@@ -147,7 +147,7 @@ class CaseHistoryService:
                         version=version.version,
                     )  # fmt: skip
                 )
-        for publication in await self._dossiers.store.publications(case_id):
+        for publication in await self._dossiers.publications(case_id, reader):
             title = titles.get(publication.dossier_id)
             if title is None:
                 continue
@@ -185,7 +185,7 @@ class CaseHistoryService:
             node = shown.get(submission.item_id)
             if node is None:
                 continue  # an item this reader may not see: no entry, no count (rule 3)
-            for event in await self._submissions.history(submission.item_id):
+            for event in await self._submissions.history(submission.item_id, reader, self._scheme):
                 out.append(
                     HistoryEntry(
                         at=event.at,

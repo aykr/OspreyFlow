@@ -1,10 +1,10 @@
 <!-- Made by `python -m tools.walkthrough_html --write` from DEMO_GUIDE.md part 1. Do not edit. -->
-<p>This walkthrough steps through OspreyFlow 0.7.5 with the Prison Intelligence demo. The data is synthetic.</p>
+<p>This walkthrough steps through OspreyFlow 0.7.6 with the Prison Intelligence demo. The data is synthetic.</p>
 <p>Each step says:</p>
 <ul><li><strong>who</strong> does it;</li><li><strong>where</strong>;</li><li>what to <strong>do</strong>;</li><li>what you <strong>see</strong>;</li><li>what to do <strong>if it isn&#x27;t there</strong>.</li></ul>
 <p>The numbers in a step match the numbered boxes on its picture. Where the product lets you make something, the step makes one.</p>
 <p>The demo accounts are the administrator (<code>osprey-demo-admin</code>), the analyst (<code>osprey-demo-analyst</code>) and the data engineer (<code>osprey-demo-engineer</code>). The install makes them, with their passwords in the deployment&#x27;s settings (the administration guide&#x27;s §11 and its table of first sign-ins).</p>
-<p>Ask AI is not part of 0.7.5. Where a page shows <em>Ask about these</em>, it arrives in the next release.</p>
+<p>Ask AI is beside Search on every page, for people who may ask the model.</p>
 <h2 id="walkthrough-part-1">1. Setting up (administrator)</h2>
 <h3 id="walkthrough-1-1">1.1 Install and add the demo pack</h3>
 <ul><li><strong>Where:</strong> command line</li><li><strong>Do:</strong> <code>ospreyflow install …</code>, then <code>ospreyflow demo --name &lt;d&gt; add prison-intelligence --complete</code></li><li><strong>See:</strong> The seed&#x27;s lines, and <code>examples made:</code> or <code>examples kept:</code> lines</li><li><strong>If it isn&#x27;t there:</strong> A <code>STOPPED:</code> line names the step: fix it, then play the rest with <code>--examples-only</code></li></ul>
@@ -77,7 +77,7 @@
 <p><em>Prototype screen: the released screen replaces it.</em></p>
 <ol><li>The Wings reference list</li><li>The Watched numbers screening list</li><li>Add a value</li></ol>
 <h3 id="walkthrough-2-10">2.10 Runs and their results</h3>
-<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Load data › Runs and schedules › Runs</li><li><strong>Do:</strong> Read the runs, then open <strong>One run, and undoing it</strong></li><li><strong>See:</strong> 23 or more runs, succeeded; no rows held. One run opens on the latest run&#x27;s record, with <strong>Choose another run</strong> at the top; undoing a run is the operator&#x27;s command, shown to a holder of the right</li><li><strong>If it isn&#x27;t there:</strong> Undo of a run is the operator&#x27;s command in 0.7.5</li></ul>
+<ul><li><strong>Who:</strong> the data engineer (<code>osprey-demo-engineer</code>)</li><li><strong>Where:</strong> Load data › Runs and schedules › Runs</li><li><strong>Do:</strong> Read the runs, then open <strong>One run, and undoing it</strong></li><li><strong>See:</strong> 23 or more runs, succeeded; no rows held. One run opens on the latest run&#x27;s record, with <strong>Choose another run</strong> at the top; undoing the run is on that page too, for a holder of the Revert loads right, who gives a reason (recorded in the audit and shown to the analysts)</li><li><strong>If it isn&#x27;t there:</strong> Undo of a run is on its own page (Load data › Runs and schedules › One run, and undoing it), and the person gives a reason. The operator&#x27;s command (<code>python -m scripts.revert_load</code>, run with the Conduit stopped) still works as a second route.</li></ul>
 <figure><img src="/help/walkthrough/picture?name=p2-runs.png" alt="Load data › Runs and schedules › Runs. 1: the runs. 2: One run, and undoing it. 3: Run now and schedules."><figcaption>Load data › Runs and schedules › Runs. 1: the runs. 2: One run, and undoing it. 3: Run now and schedules.</figcaption></figure>
 <p><em>Prototype screen: the released screen replaces it.</em></p>
 <ol><li>The runs and their results</li><li>One run, and undoing it</li><li>Run now and schedules</li></ol>

@@ -16,6 +16,11 @@ export type RaisedAt1 = string;
 export type Words1 = string;
 export type ScheduleNotices = ScheduleNoticeEntry[];
 export type ScheduleNoticesTotal = number;
+export type RuleId = string;
+export type InvestigationId = string;
+export type PausedAt = string;
+export type Words2 = string;
+export type RulesPaused = PausedRuleNotice[];
 
 /**
  * The reader's *Needs you* (L2.7): their overdue promotions, served only while they are still a
@@ -28,6 +33,7 @@ export interface NeedsYou {
   proposals: Proposals;
   schedule_notices?: ScheduleNotices;
   schedule_notices_total?: ScheduleNoticesTotal;
+  rules_paused?: RulesPaused;
   [k: string]: unknown;
 }
 /**
@@ -64,5 +70,16 @@ export interface ScheduleNoticeEntry {
   recipe_id: RecipeId;
   raised_at: RaisedAt1;
   words: Words1;
+  [k: string]: unknown;
+}
+/**
+ * 0.7.6 item 5.23: the owner's own rule paused by an administrator, told in *Needs you* in
+ * fixed words (the rule's name is the owner's own); never who paused it.
+ */
+export interface PausedRuleNotice {
+  rule_id: RuleId;
+  investigation_id: InvestigationId;
+  paused_at: PausedAt;
+  words: Words2;
   [k: string]: unknown;
 }

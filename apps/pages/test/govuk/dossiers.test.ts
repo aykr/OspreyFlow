@@ -40,8 +40,8 @@ import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { withoutCaseBar } from "../support/caseBar.js";
-import { CASE, dossiersConduit } from "./dossiersConduit.js";
-import type { DossiersConduit } from "./dossiersConduit.js";
+import { CASE, dossiersConduit, dossiersWorld } from "./dossiersConduit.js";
+import type { DossiersConduit, World } from "./dossiersConduit.js";
 
 const PATH = `/cases/dossiers?case=${CASE}`;
 const conduits: DossiersConduit[] = [];
@@ -55,9 +55,9 @@ interface Signed {
   conduit: DossiersConduit;
 }
 
-async function signedIn(as = "alex"): Promise<Signed> {
+async function signedIn(as = "alex", world?: World): Promise<Signed> {
   const token = bearer();
-  const conduit = await dossiersConduit([{ token, key: as }]);
+  const conduit = await dossiersConduit([{ token, key: as }], world);
   conduits.push(conduit);
   const app = createApp({
     store: new MemorySessionStore({ clock: testClock() }),
@@ -160,7 +160,8 @@ describe("the case's Dossiers (FS2)", () => {
     // buttons are (a link drawn as a button).
     const doc = new JSDOM(page.html).window.document;
     const trail = textIn(doc.querySelector(".app-context-bar__where")).replace(/\s*,\s*/g, " ");
-    expect(trail).toBe("Where you are: Analyse networks › Fenwick Moor throw-overs › Dossiers");
+    // Adviser 051 item 3 (v9): inside a case the trail stops at the case; the page's own name is its h1.
+    expect(trail).toBe("Where you are: Analyse networks › Fenwick Moor throw-overs");
     const tabs = main.querySelector('nav[aria-label="Dossier"]');
     expect(tabs?.querySelector("ul")?.className).toContain("app-sub-tabs__list");
     expect(textIn(tabs?.querySelector('[aria-current="page"]'))).toBe("Dossier");
@@ -323,6 +324,26 @@ describe("the case's Dossiers (FS2)", () => {
     expect(rowsOf(mainOf(added.html), "Evidence against (2)").map((r) => r[0])).toContain("Fairlop, Dominic Person · OFFICIAL");
   });
 
+  it("DO13 (090, D-320; v9's dossier): the evidence tables are v9's compact rows: the item, its kind and marking on a line of its own under it in the secondary colour, the comment, and Take out a small secondary button", async () => {
+    const w = await signedIn("priya");
+    const page = await open(w, `${PATH}&dossier=d-handset`);
+    const main = mainOf(page.html);
+    for (const side of ["for", "against"]) {
+      const table = main.querySelector(`#evidence-${side}-table`);
+      expect(table?.classList.contains("app-dossier-evidence"), side).toBe(true);
+      const first = table?.querySelector("tbody tr");
+      const cell = first?.firstElementChild;
+      // The item's link, then its kind line as its own element (no <br> between), in the kind's class.
+      expect(cell?.querySelector("a + .app-dossier-kind"), side).toBeTruthy(); // a space between them, for the text and a screen reader
+      expect(cell?.querySelector("br"), side).toBeNull();
+      // Take out: a secondary button in the small class.
+      const take = Array.from(first?.querySelectorAll("button") ?? []).find((b) => textIn(b) === "Take out");
+      expect(take?.className, side).toMatch(/\bgovuk-button--secondary\b/);
+      expect(take?.className, side).toMatch(/\bapp-dossier-take-out\b/);
+    }
+    expect(textIn(main.querySelector("#evidence-for-table tbody tr .app-dossier-kind"))).toBe("Person · OFFICIAL");
+  });
+
   it("DO12: Add to a dossier from the selection bar (group 5): the chosen items, one dossier, a side and the note, each through the add-item route, and nothing else sent", async () => {
     const w = await signedIn("alex");
     const page = await open(w, `${PATH}&pick=n-fairlop,n-handset`);
@@ -362,6 +383,21 @@ describe("the case's Dossiers (FS2)", () => {
     expect(rowsOf(mainOf(dossier.html), "Analysis cited (1)").map((r) => r[0])).toEqual([
       "How are these connected? Vance, Ryan to Fairlop, Dominic 2 steps: through Seized handset",
     ]);
+    await checkPage(dossier);
+  });
+
+  it("DO9b (D-206): a cited Ask answer is cited analysis: its question, its words and the names of its sources, its side and comment; never evidence", async () => {
+    const world = dossiersWorld();
+    const handset = world.dossiers.find((d) => d.id === "d-handset");
+    const now = handset?.versions[handset.versions.length - 1];
+    now?.content.entries.push({ id: "e-ask", kind: "answer", side: "for", ref: "q-ask", comment: "From Ask AI, version 1", version: 1, answer: { question: "Who holds the seized handset?", words: "Vance held it [1].", sources: ["Seized handset"], rests: ["n-handset"] } });
+    const dossier = await open(await signedIn("alex", world), `${PATH}&dossier=d-handset`);
+    expect(rowsOf(mainOf(dossier.html), "Analysis cited (2)").map((r) => r.slice(0, 3))).toEqual([
+      ["How are these connected? Vance, Ryan to Fairlop, Dominic 2 steps: through Seized handset", "For", ""],
+      ["Who holds the seized handset? Vance held it [1].Sources: Seized handset", "For", "From Ask AI, version 1"],
+    ]);
+    // Not counted with the items for and against (it is the dossier's cited analysis, as v9 draws a cited answer).
+    expect(dossier.text).not.toContain("Who holds the seized handset? Vance held it [1]. Sources: Seized handset · ");
     await checkPage(dossier);
   });
 

@@ -1,0 +1,12 @@
+{#- clearanceChoice: the one clearance choice of the GOV.UK tree (D-219 question 3 (b), hand-off 062). p: legend; levels, [{ value, label,
+    checked, disabled }], lowest first; held, true when the directory holds the person's clearance (D-192, section 5a.5: the form sends
+    none of its own); error; hint; hintHtml. With the deployment's single marking (`singleMarking`, the page
+    service's `OSPREY_PAGES_MARKINGS_MODE=off`) no choice is drawn: the form sends the single marking, the first level not retired, as
+    a hidden field, or nothing when the directory holds it. Otherwise the radios, as each form drew them before. -#}
+{% from "ui/radios.njk" import radios %}
+{% macro clearanceChoice(p) -%}
+{% if singleMarking %}{% set open = [] %}{% for l in p.levels %}{% if not l.disabled %}{% set open = (open.push(l.value), open) %}{% endif %}{% endfor %}{% if not p.held and open.length %}<input type="hidden" name="clearance" value="{{ open[0] }}">{% endif %}
+{%- else %}{% set items = [] %}{% for l in p.levels %}{% set items = (items.push({ value: l.value, text: l.label, checked: l.checked, disabled: l.disabled }), items) %}{% endfor %}
+{{ radios({ name: "clearance", legend: p.legend, hint: p.hint, hintHtml: p.hintHtml, items: items, error: p.error }) }}
+{%- endif %}
+{%- endmacro %}

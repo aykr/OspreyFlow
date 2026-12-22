@@ -13,7 +13,7 @@
  * A save reads the step again and sends React's `checksToSend` for it, exactly `{"checks": [...]}`: the ticked rules the step offers
  * and their hits, never the anti-forgery token, the case or a rule the step does not offer. Its outcome is said once in a banner held
  * in the session for the page's next view, never in the address. A step the page cannot read whole is said in words, never drawn in
- * part (rule 2). The rules are written by analysts in Monitoring; nothing here writes one.
+ * part (rule 2). The rules are written by analysts in Rules and alerts; nothing here writes one.
  */
 import type { Request, Response } from "express";
 
@@ -27,12 +27,14 @@ import { choiceRows } from "./views/pipelineChoice.js";
 import type { ChoiceRow } from "./views/pipelineChoice.js";
 import { LOAD_RULES_WORDS, aboutRule, checksToSend, choiceOf, holdFixed, initialChoice, readChecks, runsWords } from "./views/loadRulesWords.js";
 import type { ChecksView, Choice } from "./views/loadRulesWords.js";
-import { refusalWords, whyNot } from "./views/studioWords.js";
+import { refusalWords, whyNot, type Why } from "./views/studioWords.js";
 
 declare module "express-session" {
   interface SessionData {
     /** A choice just saved: the page says so once, at its next view of that pipeline (slice CK1). */
     loadRulesSaved?: { datasetId: string; pipeline: string; words: string };
+    /** The dataset's own load rules just saved (p58): said once at the list's next view. */
+    datasetRulesSaved?: { datasetId: string; words: string };
   }
 }
 
@@ -60,9 +62,34 @@ interface ListRow {
   action: { href: string; text: string; hidden: string };
 }
 
+/** The dataset's own load rules as the Conduit holds them (`DatasetLoadRules`), the fields the page draws. */
+interface DatasetRules {
+  unfit_rows: string;
+  match_strictness: string;
+  vanished_rows: string;
+  change_limit: number | null;
+  version: number;
+}
+
+/** The form's values: the stored ones, or what was posted and refused. */
+interface SettingsForm {
+  unfit: string;
+  strict: string;
+  vanished: string;
+  limit: string;
+  reason: string;
+}
+
 interface PageView {
-  /** `list`: the choice and the settings list; `rules`: the form, opened by a rule's Change or redrawn after a refused save. */
-  kind: "none" | "pipelines" | "refused" | "unreadable" | "rules" | "list";
+  /** `list`: the choice and the settings list; `rules`: the form, opened by a rule's Change or redrawn after a refused save;
+   *  `settings`: the dataset's own load rules' form (p58). */
+  kind: "none" | "pipelines" | "refused" | "unreadable" | "rules" | "list" | "settings";
+  /** The dataset's own four settings as a settings list (p58); null where they could not be read or are not the person's to read. */
+  settings: ListRow[] | null;
+  settingsProblem: string | null;
+  /** The dataset's own rules just saved (p58), said once above the list. */
+  datasetBanner: string | null;
+  form: SettingsForm | null;
   problem: string | null;
   banner: string | null;
   choices: ChoiceRow[];
@@ -71,7 +98,7 @@ interface PageView {
   pipelineName: string | null;
   notChosen: boolean;
   rows: RuleRow[];
-  whySave: string | null;
+  whySave: Why;
   back: string;
 }
 
@@ -96,6 +123,10 @@ const refusedStatus = (reply: Reply | undefined): number | null =>
 function bare(frame: Frame, kind: PageView["kind"], problem: string | null = null): PageView {
   return {
     kind,
+    settings: null,
+    settingsProblem: null,
+    datasetBanner: null,
+    form: null,
     problem,
     banner: null,
     choices: [],
@@ -120,6 +151,87 @@ function listOf(rows: RuleRow[], datasetId: string, pipeline: string): ListRow[]
       action: { href: `${changeHref(datasetId, pipeline)}#rule-${r.id}`, text: LOAD_RULES_WORDS.change, hidden: ` ${r.name}` },
     };
   });
+}
+
+const DR = LOAD_RULES_WORDS.datasetRules;
+const settingsHref = (datasetId: string): string => `${listHref(datasetId)}&view=settings`;
+
+/** The dataset's load rules, whole, or undefined (unreadable, refused, or not the shape the Conduit says). */
+function readDatasetRules(value: unknown): DatasetRules | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const v = value as Record<string, unknown>;
+  const limit = v["change_limit"];
+  if (typeof v["unfit_rows"] !== "string" || typeof v["match_strictness"] !== "string" || typeof v["vanished_rows"] !== "string") return undefined;
+  if (limit !== null && typeof limit !== "number") return undefined;
+  return { unfit_rows: v["unfit_rows"], match_strictness: v["match_strictness"], vanished_rows: v["vanished_rows"], change_limit: limit, version: typeof v["version"] === "number" ? v["version"] : 0 };
+}
+
+const wordsIn = (table: Record<string, string>, key: string): string => table[key] ?? key;
+
+/** The four settings as v9 says them (p58): each a row with its words and a Change to the one form. */
+function settingsOf(rules: DatasetRules, datasetId: string): ListRow[] {
+  const change = (hidden: string): ListRow["action"] => ({ href: settingsHref(datasetId), text: LOAD_RULES_WORDS.change, hidden: ` ${hidden}` });
+  return [
+    { key: DR.unfitKey, value: wordsIn(DR.unfit, rules.unfit_rows), action: change(DR.unfitKey) },
+    { key: DR.strictKey, value: DR.strict(wordsIn(DR.levels, rules.match_strictness)), action: change(DR.strictKey) },
+    { key: DR.vanishedKey, value: wordsIn(DR.vanished, rules.vanished_rows), action: change(DR.vanishedKey) },
+    { key: DR.limitKey, value: rules.change_limit === null ? DR.noLimit : DR.limit(rules.change_limit), action: change(DR.limitKey) },
+  ];
+}
+
+async function readRulesOf(frame: Frame): Promise<{ reply: Reply | undefined; rules: DatasetRules | undefined }> {
+  if (frame.datasetId === null || frame.conduit === undefined) return { reply: undefined, rules: undefined };
+  const reply = await ask(frame.conduit, { path: v1("datasets", frame.datasetId, "load-rules") });
+  return { reply, rules: reply?.status === 200 ? readDatasetRules(reply.json) : undefined };
+}
+
+/**
+ * The dataset's own load rules for the list. A refusal draws nothing of them (the Conduit decides who may read, rule 3: the
+ * pipeline's rules below ask the same right); a read that fails says so in one sentence, never a part.
+ */
+async function withSettings(frame: Frame, view: PageView): Promise<PageView> {
+  if (frame.datasetId === null) return view;
+  const { reply, rules } = await readRulesOf(frame);
+  if (reply === undefined || reply.status >= 500) return { ...view, settingsProblem: DR.unreadable };
+  return rules === undefined ? view : { ...view, settings: settingsOf(rules, frame.datasetId) };
+}
+
+const formOfRules = (rules: DatasetRules): SettingsForm => ({
+  unfit: rules.unfit_rows,
+  strict: rules.match_strictness,
+  vanished: rules.vanished_rows,
+  limit: rules.change_limit === null ? "" : String(rules.change_limit),
+  reason: "",
+});
+
+/** The form for the dataset's own load rules, from what is stored, or from what was posted and refused. */
+async function showSettings(
+  req: Request,
+  res: Response,
+  frame: Frame,
+  over: { problem?: string | null; posted?: SettingsForm; status?: number } = {},
+): Promise<void> {
+  if (frame.datasetId === null || frame.conduit === undefined) {
+    render(req, res, frame, bare(frame, "none"));
+    return;
+  }
+  const { reply, rules } = await readRulesOf(frame);
+  const refused = refusedStatus(reply);
+  if (refused !== null) {
+    render(req, res, frame, bare(frame, "refused", refusalWords(refused, undefined, LOAD_RULES_WORDS.refusedWhat)), refused);
+    return;
+  }
+  if (rules === undefined) {
+    render(req, res, frame, bare(frame, "unreadable", DR.unreadable), 502);
+    return;
+  }
+  render(
+    req,
+    res,
+    frame,
+    { ...bare(frame, "settings", over.problem ?? null), form: over.posted ?? formOfRules(rules), whySave: whyNot(frame.rights, SAVE_NEEDS) },
+    over.status ?? 200,
+  );
 }
 
 function render(req: Request, res: Response, frame: Frame, view: PageView, status = 200): void {
@@ -174,7 +286,7 @@ async function showPipelines(req: Request, res: Response, frame: Frame): Promise
   }
   const first = mapRows(registry.list, frame.datasetId)[0];
   if (first === undefined) {
-    render(req, res, frame, bare(frame, "pipelines"));
+    render(req, res, frame, await withSettings(frame, bare(frame, "pipelines")));
     return;
   }
   await showRules(req, res, frame, first.id, { list: true });
@@ -216,13 +328,18 @@ async function showRules(
   const choice = over.posted === undefined ? initialChoice(view) : choiceOf(view, over.posted.ticked, over.posted.hits);
   const rows = rowsOf(view, choice);
   const pipelines = frame.registry?.list === undefined ? [] : mapRows(frame.registry.list, frame.datasetId);
+  const savedRules = req.session.datasetRulesSaved;
+  if (savedRules !== undefined && over.list === true) delete req.session.datasetRulesSaved;
+  const base = bare(frame, over.list === true ? "list" : "rules", over.problem ?? null);
+  const withRules = over.list === true ? await withSettings(frame, base) : base;
   render(
     req,
     res,
     frame,
     {
-      ...bare(frame, over.list === true ? "list" : "rules", over.problem ?? null),
+      ...withRules,
       banner,
+      datasetBanner: savedRules !== undefined && savedRules.datasetId === frame.datasetId && over.list === true ? savedRules.words : null,
       choices: choiceRows(pipelines, pipeline),
       list: listOf(rows, frame.datasetId, pipeline),
       pipelineId: pipeline,
@@ -243,6 +360,10 @@ async function loadRulesGet(req: Request, res: Response): Promise<void> {
     dataset: one(req.query["dataset"]),
   });
   if (frame === "sent") return;
+  if (one(req.query["view"]) === "settings") {
+    await showSettings(req, res, frame);
+    return;
+  }
   const asked = req.query["pipeline"];
   if (asked === undefined) {
     await showPipelines(req, res, frame);
@@ -264,10 +385,66 @@ function formOf(req: Request): { one: (key: string) => string | undefined; all: 
   return { one: (key) => (typeof fields[key] === "string" ? fields[key] : undefined), all, keys: Object.keys(fields) };
 }
 
+const LIMIT_MAX = 10_000_000;
+
+/** A save of the dataset's own load rules (p58): exactly the Conduit's `DatasetLoadRulesInput`, as the person; its outcome said once. */
+async function datasetRulesPost(req: Request, res: Response, frame: Frame, form: ReturnType<typeof formOf>): Promise<void> {
+  const posted: SettingsForm = {
+    unfit: form.one("unfit_rows") ?? "",
+    strict: form.one("match_strictness") ?? "",
+    vanished: form.one("vanished_rows") ?? "",
+    limit: (form.one("change_limit") ?? "").trim(),
+    reason: (form.one("reason") ?? "").trim(),
+  };
+  if (frame.datasetId === null || frame.conduit === undefined) {
+    await showSettings(req, res, frame);
+    return;
+  }
+  const limit = posted.limit === "" ? null : /^\d{1,8}$/.test(posted.limit) ? Number(posted.limit) : Number.NaN;
+  if (limit !== null && (Number.isNaN(limit) || limit < 1 || limit > LIMIT_MAX)) {
+    await showSettings(req, res, frame, { problem: DR.limitRefused, posted, status: 422 });
+    return;
+  }
+  if (posted.reason.length > 500) {
+    await showSettings(req, res, frame, { problem: DR.reasonRefused, posted, status: 422 });
+    return;
+  }
+  const json = {
+    unfit_rows: posted.unfit,
+    match_strictness: posted.strict,
+    vanished_rows: posted.vanished,
+    change_limit: limit,
+    ...(posted.reason === "" ? {} : { reason: posted.reason }),
+  };
+  const reply = await ask(frame.conduit, { method: "PUT", path: v1("datasets", frame.datasetId, "load-rules"), json });
+  const saved = reply?.status === 200 ? readDatasetRules(reply.json) : undefined;
+  if (saved !== undefined) {
+    req.session.datasetRulesSaved = { datasetId: frame.datasetId, words: DR.saved(saved.version) };
+    res.redirect(303, listHref(frame.datasetId));
+    return;
+  }
+  const refused = refusedStatus(reply);
+  if (refused !== null) {
+    render(req, res, frame, bare(frame, "refused", refusalWords(refused, undefined, LOAD_RULES_WORDS.failedWhat)), refused);
+    return;
+  }
+  const status = reply === undefined || reply.status >= 500 ? 502 : reply.status;
+  const words = reply !== undefined && reply.status >= 400 && reply.status < 500 ? refusalWords(reply.status, reply.json, LOAD_RULES_WORDS.failedWhat) : refusalWords(502, undefined, LOAD_RULES_WORDS.failedWhat);
+  if (status === 409) {
+    render(req, res, frame, bare(frame, "refused", words), 409);
+    return;
+  }
+  await showSettings(req, res, frame, { problem: words, posted, status });
+}
+
 async function loadRulesPost(req: Request, res: Response): Promise<void> {
   const form = formOf(req);
   const frame = await loadFrame(req, res, { path: PATH, place: "pipelines", dataset: form.one("dataset") });
   if (frame === "sent") return;
+  if (form.one("scope") === "dataset") {
+    await datasetRulesPost(req, res, frame, form);
+    return;
+  }
   const pipeline = plainId(form.one("pipeline"));
   if (frame.datasetId === null || frame.conduit === undefined || pipeline === null) {
     await showRules(req, res, frame, pipeline);

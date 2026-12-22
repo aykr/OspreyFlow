@@ -1,0 +1,49 @@
+{
+  "params": {
+    "id": "sample-match",
+    "headingLevel": 2,
+    "strictness": "balanced",
+    "match": {
+      "link_id": "link-sample-1",
+      "where": "resolution_engine",
+      "where_words": "Matched across the store, by the resolution engine",
+      "score": 0.97,
+      "fields": [
+        { "name": "address", "agreed": "not", "weight": -1.2 },
+        { "name": "date_of_birth", "agreed": "exactly", "weight": 6.8 },
+        { "name": "family_name", "agreed": "exactly", "weight": 4.1 },
+        { "name": "given_names", "agreed": "partly", "weight": 1.5 },
+        { "name": "phone", "agreed": "no value", "weight": null }
+      ],
+      "library": "Splink 3.9.9",
+      "weights": "trained",
+      "trained_version": "2",
+      "rules": "dataset sample-dataset's rules, version 4",
+      "words": "Matched across the store, by the resolution engine. Score 0.97."
+    }
+  },
+  "shows": [
+    "Why these records are probably the same person",
+    "How sure",
+    "97%",
+    "likely to be the same person",
+    "This case shows matches from 95% (Balanced).",
+    "Where",
+    "Matched across the store, by the resolution engine",
+    "How",
+    "Date of birth",
+    "Exactly the same",
+    "+6.8",
+    "Given names",
+    "Partly the same",
+    "Address",
+    "Different",
+    "-1.2",
+    "Phone",
+    "Not in both records, so not compared",
+    "With what",
+    "Splink 3.9.9, the probable-match engine",
+    "Trained on this dataset, version 2",
+    "dataset sample-dataset's rules, version 4"
+  ]
+}

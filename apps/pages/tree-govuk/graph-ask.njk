@@ -1,28 +1,48 @@
 {#- Ask beside the graph (batch 8, 0.7.5; the owner's R50 (B) and (F), sketch 0.3 keys B and F), drawn at the top of the graph page's
     side column when the address says `&ask=open` (the case bar's "Ask AI about this case" on this page). Complete without a script: the
-    heading with the AI mark beside its words; the sentence that answers are suggested by AI; the latest answer, its question, its lines
-    and its label "Suggested by AI" with the line to check it; *Show on the graph* (the Ask page's own form, which marks the answer's items
-    on this graph) where the Ask page offers it; the question's form (the Ask page's own, sent to its address with `back=graph`, so the
-    answer comes back here) for a holder of `ask_model` at Editor or Author, else what it needs (REQ-044); and the whole conversation on
-    the Ask page. Read by `server/liveGraph.ts`'s `askBeside`; the words are `server/views/askWords.ts`'s. -#}
+    heading with the AI mark beside its words; the sentence that answers are suggested by AI; the link to the full Ask page; the latest
+    answer; *Show on the graph* (the Ask page's own form, which marks the answer's items on this graph) where the Ask page offers it; the
+    question's form (the Ask page's own, sent to its address with `back=graph`, so the answer comes back here) for a holder of `ask_model`
+    at Editor or Author, else what it needs (REQ-044). Read by `server/liveGraph.ts`'s `askBeside`; the words are
+    `server/views/askWords.ts`'s and `server/views/askPanel.ts`'s.
+
+    **0.7.6 item 3b.1: one Ask component in two places.** The latest answer is the `askPanel` pattern's (its `askAnswer`: the question, the
+    flagged-source and No source lines, the sentences with their source numbers, the quiet line with "Suggested by AI" and the model,
+    Sources closed, the safeguards), built by the Ask page's own builder (`besideOf`); the question's form is its `askComposer`, its Model
+    and Reading chips (Reading is Everything on the graph unless chosen otherwise). Nothing of either is written here. Around them, the
+    graph's own: with scripts on, a source number lights its items on the graph (`modules/graph/live-graph.page.ts`, said in
+    `#graph-ask-lit`); with scripts off it leads to its row in Sources and, from there, to the marker's page, as on the Ask page. Under the
+    answer, each cited source not wholly on the graph, offered to be brought in by the Ask page's own marker post with `back=graph`
+    (*Bring onto the graph*). The link to the full page (the answer's conversation on the Ask page) is drawn first and outside the panel's
+    body, which gives way to it at a narrow width or a high zoom (the pack's `plain.css`, `.app-ask-beside__body`). -#}
 {% from "ui/aiMark.njk" import aiMark %}
+{% from "ui/askPanel.njk" import askPanel %}
+{% from "ui/askComposer.njk" import askComposer %}
 {% from "ui/button.njk" import button %}
-{% from "ui/textarea.njk" import textarea %}
 {% macro graphAsk(a, csrfToken) %}
 {% set W = a.words %}
-<section class="graph-ask" id="graph-ask" aria-labelledby="graph-ask-heading" data-open-asked>
+<section class="graph-ask app-ask-beside" id="graph-ask" aria-labelledby="graph-ask-heading" data-open-asked>
 <h3 id="graph-ask-heading">{{ aiMark({ words: W.beside.heading }) }}</h3>
 <p id="ask-ai-said">{{ W.beside.says }}</p>
+<p class="app-ask-beside__full" data-ask-full><a class="govuk-link" href="{{ a.fullHref }}">{{ W.beside.whole }}</a></p>
+<div class="app-ask-beside__body" data-ask-beside-body>
 {% if a.unread %}<p role="alert">{{ W.beside.unread }}</p>
-{% elif a.latest %}{% set e = a.latest %}
-<h4>{{ W.beside.latest }}: {{ e.question }}</h4>
-{% for line in e.answer %}<p>{{ line }}</p>
-{% endfor %}<p data-ai-label>{{ aiMark({ words: W.suggested }) }}. {{ W.checkIt }}</p>
+{% elif a.beside %}{% set b = a.beside %}
+{{ askPanel({ id: "graph-ask-panel", label: b.label, turns: [b.turn] }) }}
+<p class="app-ask-beside__lit" id="graph-ask-lit" role="status" aria-live="polite"></p>
+{% for line in b.older %}<p data-ask-older>{{ line }}</p>
+{% endfor %}{% if b.bringIn.length %}<div class="app-ask-beside__bring" data-ask-bring>
+<h4>{{ W.beside.bringHeading }}</h4>
+<ul class="govuk-list">{% for m in b.bringIn %}<li><p>{{ m.label }} {{ m.name }}</p><form method="post" action="{{ a.formAction }}" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="answer_id" value="{{ m.answerId }}"><input type="hidden" name="marker" value="{{ m.code }}"><input type="hidden" name="back" value="graph">
+{{ button({ text: W.beside.bring, kind: "secondary", name: "action", value: "show", attributes: { "aria-label": W.beside.bringFor(m.label, m.name) } }) }}
+</form></li>{% endfor %}</ul>
+</div>
+{% endif -%}
 {#- FC3 (R97; the conductor's C-2108): Ask AI runs the same Analyse tools: up to three pairs of the items this answer cites, both on the
     reader's graph, each the Analyse panel's own address with both ends filled, where the tool's answer is labelled Asked through AI. -#}
 {% if a.tries and a.tries.length %}<div data-ask-try><p class="govuk-body">{{ W.beside.try }}</p>
 <ul class="govuk-list">{% for t in a.tries %}<li><a class="govuk-link" href="{{ t.href }}">{{ t.words }}</a></li>{% endfor %}</ul></div>{% endif %}
-{% if a.may and a.may.show and e.items %}<form method="post" action="{{ a.formAction }}" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="answer_id" value="{{ e.items.id }}">
+{% if a.may and a.may.show and a.items %}<form method="post" action="{{ a.formAction }}" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="answer_id" value="{{ a.items.id }}">
 {{ button({ text: W.beside.show, kind: "secondary", name: "action", value: "show" }) }}
 </form>{% endif %}
 {% else %}<p>{{ W.beside.nobody }}</p>
@@ -30,13 +50,10 @@
 {% if a.mayUnread %}<p>{{ W.beside.mayUnread }}</p>
 {% elif a.may and a.may.ask and a.model == "unread" %}<p>{{ W.beside.modelUnread }}</p>
 {% elif a.may and a.may.ask and a.model == "none" %}<p>{{ W.beside.noModel }}</p>
-{% elif a.may and a.may.ask %}<form method="post" action="{{ a.formAction }}" novalidate><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="back" value="graph">
-{{ textarea({ id: "graph-ask-question", name: "question", label: W.form.label, hint: W.form.hint, attributes: { autofocus: "" } }) }}
-<p>{{ W.form.wait }}</p>
-{{ button({ text: W.beside.askButton, name: "action", value: "ask" }) }}
-</form>
+{% elif a.may and a.may.ask and a.model == "notReady" %}<p>{{ W.beside.notReady }}</p>
+{% elif a.may and a.may.ask %}{% if a.about %}<p class="graph-ask__about">{{ a.about.says }} <a href="{{ a.about.allHref }}">{{ W.beside.aboutAll }}</a></p>{% endif %}<div class="app-dense">{{ askComposer({ id: "graph-ask-form", start: true, form: { action: a.formAction, csrf: csrfToken, hidden: ([{ name: "back", value: "graph" }].concat(a.about.idFields if a.about else [])) }, model: { name: "engine", label: W.panel.model, groups: a.chips.model }, reads: (none if a.about else { name: "read_from", label: W.panel.reading, groups: a.chips.reads }), question: { name: "question", hint: W.form.hint, autofocus: true }, ask: { name: "action", value: "ask" } }) }}</div>
 {% elif a.may %}{% for need in a.may.askNeeds %}<p>{{ need }}</p>{% endfor %}
 {% endif %}
-<p><a href="{{ a.conversationHref }}">{{ W.beside.whole }}</a></p>
+</div>
 </section>
 {% endmacro %}

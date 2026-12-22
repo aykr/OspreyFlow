@@ -8,17 +8,25 @@
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { closeAll, openPage } from "../kit/page.js";
+import { closeAll, openPage, recording } from "../kit/page.js";
+import type { Recording } from "../kit/page.js";
 
 afterEach(closeAll);
 
 const doc = (html: string): Document => new JSDOM(html).window.document;
 const words = (el: Element | null | undefined): string => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 const PAGE = "/rules?case=case-b9";
+/** RR1-F4: Write a new rule is the case's Author's holding author_rules (the draft route's); the recording's reader is the case's Author, given
+ * the right here, as a rule author holds it. The recording's own reader (an analyst's rights) is offered no such button. */
+const AUTHORING: Recording = (() => {
+  const rec = recording("b9-rules");
+  return { ...rec, answers: rec.answers.map((a) => (a.request === "GET /v1/me/rights" ? { ...a, body: { rights: [...((a.body as { rights: string[] }).rights), "author_rules"] } } : a)) };
+})();
 
 describe("All alert rules, as the final prototype draws it", () => {
   it("RTB1: a green Write a new rule, then the table: Rule, About, State, Severity, Raised; each state a tag", async () => {
-    const d = doc((await openPage(PAGE, { recording: "b9-rules" })).html);
+    expect(doc((await openPage(PAGE, { recording: "b9-rules" })).html).querySelector("main")?.textContent).not.toContain("Write a new rule");
+    const d = doc((await openPage(PAGE, { recording: AUTHORING })).html);
     const main = d.querySelector("main") as Element;
     const write = Array.from(main.querySelectorAll("a")).find((a) => words(a) === "Write a new rule");
     expect(write?.className).toContain("govuk-button");

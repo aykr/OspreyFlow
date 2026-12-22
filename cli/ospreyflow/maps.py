@@ -41,10 +41,16 @@ KEY_GIVEN = "OSPREY_MAP_KEY_GIVEN"
 #: `PLANETILER_JAR` and `BUILT_FOLDER`).
 PLANETILER_JAR = Path("planetiler") / "planetiler.jar"
 BUILT_FOLDER = "built"
+#: The regions the build can fetch, by name (`scripts.map_sources.GEOFABRIK_REGIONS`: the command
+#: cannot import the checkout, so `tests/cli/test_map_offer.py` holds the two equal). A region is
+#: suggested only where the chosen demo packs declare one (`suggested_region`); never guessed.
+KNOWN_REGIONS = ("berkshire", "california", "great-britain", "rutland", "texas")
 DEFAULT_TILES = "/var/lib/osprey/tiles"
 #: The demo unit: where the demo packs' cases are made when the demo accounts exist, the unit those
 #: accounts hold (`scripts.seed_internal.DEMO_UNIT`, `harness.realm`'s `_SUBJECT_ATTRIBUTES`).
-#: Held to those by `tests/cli/test_map_default_unit.py`: the command cannot import the checkout.
+#: The command cannot import the checkout, so this is a copy of `schemas.deployment.DEMO_UNIT`
+#: (0.7.6 item 8.10), held to it by `tests/cli/test_map_install.py`. Its key stays `verify` (D-211);
+#: an install records its own unit (`UNIT_KEY`), which `map build` reads first.
 DEMO_UNIT = "verify"
 #: The starting unit: the first administrator's (`harness.first_admin`'s `org_unit`, the first of
 #: `harness.realm.STARTING_UNITS`), whose case a demo pack is where there are no demo accounts.
@@ -59,6 +65,17 @@ def default_unit(demo_packs: Sequence[str], demo_accounts: bool) -> str:
     are loaded into the first administrator's case (`seed_internal._sharing`), so the starting
     unit is the one that holds them."""
     return DEMO_UNIT if demo_packs and demo_accounts else STARTING_UNIT
+
+
+def suggested_region(demo_packs: Sequence[str], declared: Mapping[str, str]) -> str | None:
+    """Hand-off 008: the region "Build the basemap now?" suggests. It is the one the chosen packs
+    declare, when they declare exactly one between them and it is a region the build can fetch.
+    No pack region, or packs in two regions, suggest none: the person names one, as in step F."""
+    regions = {declared[p] for p in demo_packs if p in declared}
+    if len(regions) != 1:
+        return None
+    (region,) = regions
+    return region if region in KNOWN_REGIONS else None
 
 
 def recorded_unit(config_path: Path) -> str | None:

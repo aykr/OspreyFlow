@@ -15,12 +15,13 @@
  * Which test fails if it is broken (rule 12):
  *  - the bar missing from a case page, or drawn below the page's heading                                      -> B8B1
  *  - the bar on a page that is not a case's, or on a refusal                                                   -> B8B2, B8B3
- *  - the bar's field, hint, button, Ask link, mark or sentence not as the sketch says (a placeholder for a hint) -> B8B1
+ *  - the bar's field, hint, button, Ask link, mark or sentence not as the sketch says (and v9's placeholder) -> B8B1
  *  - two words boxes, or two Search buttons, on the search page                                               -> B8B4
  *  - the bar drawn on a refusal or the 404 page of a case path                                               -> B8B8
  *  - the bar's search needing a script, or not reaching this case's results with the words                     -> B8B5
  *  - "Ask AI about this case" needing a script, or not opening this case's Ask page                           -> B8B6
  *  - a page's own Ask address replaced by the wrapper's                                                       -> B8B7
+ *  - the Ask safeguards guide link drawn in the row (0.7.6 F4 drew it; adviser 051 item 4 took it out, as v9) or off a case page -> B8B1, B8B2
  */
 import type { Request, Response } from "express";
 import { JSDOM } from "jsdom";
@@ -75,26 +76,28 @@ function expectBar(page: OpenedPage, caseId: string, name: string, askHref = `/c
   // FE1 (ruling (b)): on a view's own page the h1 is the case's name, at the top of the main landmark; elsewhere the page's own.
   const h1 = (main.querySelector("h1") ?? d.querySelector("h1")) as Element;
   expect(bar?.compareDocumentPosition(h1) && (bar.compareDocumentPosition(h1) & 4) !== 0, `${name}: the bar is not above the h1`).toBe(true);
-  // The one search landmark, a GET form to the case's search: the frame's, in the service navigation row since FE1 (R96).
-  const form = d.querySelector(".govuk-service-navigation form[role='search']");
+  // The one search landmark, a GET form to the case's search: the frame's, in the row under the navigation (v9, UX foundations 3.0.0;
+  // from FE1, R96, to then in the service navigation row), before Ask.
+  const form = d.querySelector(".app-context-bar form[role='search']");
+  expect(d.querySelector(".govuk-service-navigation form[role='search']"), name).toBeNull();
   expect(form?.getAttribute("role"), name).toBe("search");
   expect(d.querySelectorAll("[role='search'], search")).toHaveLength(1);
   expect(form?.getAttribute("method")?.toLowerCase()).toBe("get");
   expect(form?.getAttribute("action")).toBe("/cases/search");
   const hidden = form?.querySelector("input[type='hidden'][name='case']") as HTMLInputElement | null;
   expect(hidden?.value, name).toBe(caseId);
-  // The field: labelled "Search this case", with a hint (never a placeholder).
+  // The field: labelled "Search this case" (for a screen reader alone), with a hint, and since adviser 046 v9's placeholder.
   const box = form?.querySelector("input[name='q']") as HTMLInputElement | null;
   expect(box, name).not.toBeNull();
   expect(words(d.querySelector(`label[for='${box?.id ?? ""}']`))).toBe("Search this case");
-  expect(box?.getAttribute("placeholder")).toBeNull();
+  expect(box?.getAttribute("placeholder")).toBe("Search this case or the help");
   const hint = (box?.getAttribute("aria-describedby") ?? "").split(/\s+/).map((id) => words(d.getElementById(id))).join(" ");
   expect(hint).toBe("People, numbers, places, documents");
-  // Search, a secondary button (FRAME_SKETCH_v3: one primary per working area, and the context bar's Search is grey); then Ask, a
-  // secondary button-styled link carrying the AI mark.
+  // Search, v9's green button attached to the box (adviser 046: the row's one primary); then Ask, a secondary button-styled link
+  // carrying the AI mark.
   const search = Array.from(form?.querySelectorAll("button") ?? []).filter((b) => words(b) === "Search");
   expect(search).toHaveLength(1);
-  expect(search[0]?.className).toContain("govuk-button--secondary");
+  expect(search[0]?.className).not.toContain("govuk-button--secondary");
   expectAsk(d.querySelector(".app-context-bar") as Element, askHref, name);
 }
 
@@ -108,6 +111,10 @@ function expectAsk(bar: Element, href: string, name: string, described = true): 
   expect(ask, `${name}: no Ask link`).toBeDefined();
   expect(ask?.getAttribute("href")).toBe(href);
   expect(ask?.className).toContain("govuk-button--secondary");
+  // Adviser hand-off 051 item 4 (v9's row has none): the Ask safeguards guide is not in the row, by its words or its address. (0.7.6 F4 had
+  // drawn it beside Ask AI; the Ask page's composer still links "How Ask AI is kept safe" to it: `ask-page.test.ts` P2.)
+  expect(Array.from(bar.querySelectorAll("a")).map(spoken), `${name}: the guide in the row`).not.toContain("Ask safeguards guide");
+  expect(bar.querySelector('a[href^="/help/ask-safeguards"]'), `${name}: a link to the guide in the row`).toBeNull();
   const mark = ask?.querySelector("[data-ai-mark]");
   expect(words(mark)).toBe("AI");
   expect(mark?.getAttribute("aria-hidden")).toBe("true");
@@ -142,6 +149,7 @@ describe("the case bar on every case page (R50 B)", () => {
       expect(doc(page.html).querySelector(BAR), path).toBeNull();
       expect(page.text, path).not.toContain("Search this case");
       expect(page.text, path).not.toContain("Ask AI about this case");
+      expect(page.text, path).not.toContain("Ask safeguards guide");
     }
   });
 
@@ -183,13 +191,15 @@ describe("the case bar on every case page (R50 B)", () => {
     expect(doc(twice.html).querySelector(BAR)).toBeNull();
   });
 
-  it("B8B4: on the search page the one box is the navigation's, holding the words; the page has none of its own, and no two fields share a label", async () => {
+  it("B8B4: on the search page the one box is the row's (v9), holding the words; the page has none of its own, and no two fields share a label", async () => {
     const page = await openPage("/cases/search?case=c-quay&q=harbour", { recording: "search-results" });
     expect(page.status).toBe(200);
     const d = doc(page.html);
     const bar = d.querySelector(`.app-context-bar ${BAR}`);
     expect(bar).not.toBeNull();
-    expect(d.querySelector(".app-context-bar input[name='q']")).toBeNull();
+    // Since v9 (UX foundations 3.0.0) the frame's box is the row under the navigation's.
+    expect(d.querySelector(".govuk-service-navigation input[name='q']")).toBeNull();
+    expect(d.querySelector(".app-context-bar input[name='q']")?.id).toBe("case-bar-q");
     expectAsk(d.querySelector(".app-context-bar") as Element, "/cases/ask?case=c-quay", "search");
     // The governing prototype (6 December 2026): the words are the frame's Search's, which holds them; the page keeps them only hidden
     // (its filters' form and FE5's How are these connected? form), which is no box.
@@ -214,7 +224,7 @@ describe("the case bar with scripts off (R50 B)", () => {
     const at = new URL(searched.url, "https://pages.test");
     expect([searched.status, at.pathname, at.searchParams.get("case"), at.searchParams.get("q")]).toEqual([200, "/cases/search", "c-quay", "harbour"]);
     expect(searched.calls).toContain("POST /v1/investigations/c-quay/search");
-    // The navigation's box holds the words on the results (the governing prototype, 6 December 2026).
+    // The row's box holds the words on the results (the governing prototype, 6 December 2026).
     expect((doc(searched.html).getElementById("case-bar-q") as HTMLInputElement | null)?.value).toBe("harbour");
     expect(searched.text).toContain("Results");
     await checkPage(searched);
@@ -226,7 +236,9 @@ describe("the case bar with scripts off (R50 B)", () => {
     // The link's words as a sighted reader sees them: the mark, then its words.
     const asked = await follow(sites, "AI Ask AI about this case");
     expect([asked.status, asked.url]).toEqual([200, "/cases/ask?case=c-harbour"]);
-    expect(words(doc(asked.html).querySelector("main h1"))).toBe("Ask & Chat");
+    // 0.7.6 P1: the Ask page redesigned, under v9's heading; the bar's Ask AI is the current page there (item 7.7).
+    expect(words(doc(asked.html).querySelector("main h1"))).toBe("Ask AI about this case");
+    expect(doc(asked.html).querySelector("[data-case-bar] a[aria-current=\"page\"]")?.getAttribute("href")).toBe("/cases/ask?case=c-harbour");
     await checkPage(asked);
   });
 });

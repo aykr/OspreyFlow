@@ -137,8 +137,9 @@ const steady = (html: string): string =>
   html.replace(/nonce="[^"]*"/g, 'nonce="N"').replace(/(name="csrf-token" content=")[^"]*/g, "$1T").replace(/(name="_csrf" value=")[^"]*/g, "$1T");
 const h1Of = (html: string): string => unescape(textOf(/<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(mainOf(html))?.[1] ?? "")).trim();
 /** The conversation's questions, in the order drawn: each answer's heading of the second level inside the list. */
+// 0.7.6 P1: the start page lists the case's conversations by their first questions, each a link to its own page.
 const questionsOf = (html: string): string[] =>
-  [...(/<ol>([\s\S]*?)<\/ol>/.exec(mainOf(html))?.[1] ?? "").matchAll(/<h2>([^<]*)<\/h2>/g)].map((m) => unescape(m[1] as string));
+  [...mainOf(html).matchAll(/<ul class="app-ask-conversations"[^>]*>([\s\S]*?)<\/ul>/g)].flatMap((list) => [...(list[1] as string).matchAll(/<a href="[^"]*">([^<]*)<\/a>/g)].map((m) => unescape(m[1] as string)));
 // The pack's success notification since 0.7.5 slice A1 (REQ-028), announced as it arrives.
 const bannerOf = (html: string): string[] =>
   [...mainOf(html).matchAll(/<div class="govuk-notification-banner govuk-notification-banner--success" role="alert"[\s\S]*?<p class="govuk-notification-banner__heading">\s*([^<]*?)\s*<\/p>/g)].map((m) => unescape(m[1] as string));
@@ -180,7 +181,9 @@ function scriptsOffProblems(html: string): string[] {
   if (/\son[a-z]+\s*=/i.test(page)) found.push("an event-handler attribute");
   if (/\sstyle\s*=/i.test(page)) found.push("an inline style attribute");
   for (const f of mainOf(page).matchAll(/<form\b([^>]*)>/g)) {
-    if (attr(f[1] as string, "method") !== "post" || attr(f[1] as string, "action") !== undefined) found.push(`a form that does not post to the page's own address: <form${f[1] as string}>`);
+    // 0.7.6 P1: the composer names the page's own address as its action; any other form has none (it posts to the page's own).
+    const action = attr(f[1] as string, "action");
+    if (attr(f[1] as string, "method") !== "post" || (action !== undefined && action !== THE_PAGE)) found.push(`a form that does not post to the page's own address: <form${f[1] as string}>`);
   }
   return found;
 }
@@ -251,7 +254,8 @@ describe("a saved view's own conversation is gone from the GOV.UK Ask & Chat pag
   it("AC51: one render of the case's page asks its conversation, the rights and the cases, once each: never a view's conversation or the views", async () => {
     const w = await signedIn();
     await getAs(w, THE_PAGE);
-    expect(calls(w.conduit)).toEqual([`GET ${QUESTIONS}`, "GET /v1/me/rights", "GET /v1/investigations", ...FRAME_READS]);
+    // D-157: the case's engines read once, the form being offered.
+    expect(calls(w.conduit)).toEqual([`GET ${QUESTIONS}`, "GET /v1/me/rights", "GET /v1/investigations", "GET /v1/investigations/c-harbour/models/engines", ...FRAME_READS]);
   });
 
   it("AC52: the case's page says nothing of a view: not what a view's model reads, nor that a view is private", async () => {

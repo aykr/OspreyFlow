@@ -2,7 +2,7 @@
  * What the GOV.UK tree's drawn-merge walks share (slice IS5d4; scenario DW12 and DW13): the person (one case, the right to merge datasets),
  * a drawing with one target seeded on the fake, and React's keyboard cases (`apps/workspace/keyboard/drawn-merge.spec.ts`) rebuilt for the
  * page, on the GOV.UK service of `studioServer.ts`. No mouse: every step is a key (Tab, Space on a radio or a box, Enter on a button,
- * the arrow keys in a select). Each step's page puts its heading in view; React's Escape is the page's Cancel link.
+ * typing in a select, 8.29). Each step's page puts its heading in view; React's Escape is the page's Cancel link.
  */
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -12,6 +12,7 @@ import { ALL_RIGHTS, CASE_ID, caseRow, DATASET } from "../support/studioWorld.js
 import { seedDrawnMerge } from "./drawnMergeConduit.js";
 import { focusedName } from "./studioDatasetMapWalk.js";
 import { openStudio } from "./studioServer.js";
+import { chooseByTyping } from "./chooseByTyping.js";
 
 export const PATH = `/studio/runs/drawn-merge?dataset=${DATASET}`;
 
@@ -81,12 +82,11 @@ export async function mergeAsTheDryRunShowed(page: Page, base: string, conduit: 
   ]);
 }
 
-/** Vehicle mapped onto Asset with the arrow keys, Read the matches again, and its plate placed. */
+/** Vehicle mapped onto Asset by typing, Read the matches again, and its plate placed. */
 export async function mapOntoAnotherType(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   await chooseAndMapAndMatch(page, base);
   await tabTo(page, "select: Vehicle goes in as");
-  await page.keyboard.press("ArrowDown");
-  await expect(page.locator("#drawn-merge-type-0")).toHaveValue("Asset");
+  await chooseByTyping(page, page.locator("#drawn-merge-type-0"), "Asset");
   await tabTo(page, "button: Read the matches again");
   await page.keyboard.press("Enter");
   await expect(page.getByText("Each goes in as a new Asset, a new item beside its drawn one, which stays on the drawing.")).toBeVisible();

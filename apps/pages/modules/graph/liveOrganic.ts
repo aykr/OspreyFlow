@@ -5,11 +5,16 @@
 // the room, so the fit frames the main group. Places are in room pixels, the drawing's scale at the opening zoom. Nothing is sent.
 import { settleLayout } from "@ospreyflow/glass-shared";
 
+import { boxOverDisc, linkNudges } from "./liveLabelSpacing.js";
+
 export interface OrganicNode {
   id: string;
   label: string;
   x: number;
   y: number;
+  /** The item's drawn disc's radius in the room's pixels (D-299, hand-off 103): given, another item's label is kept off it and the item is
+   * kept off links it is not an end of. Not given (a graph past the page's `SMALL_GRAPH_MOST`), neither is. */
+  radius?: number;
 }
 
 export interface OrganicRoom {
@@ -26,6 +31,9 @@ const PAD_PX = 6;
 const ROW_GAP_PX = 10;
 const MAX_STRETCH = 3;
 const PASSES = 400;
+/** The rounds of nudging items off links they are not an end of, each followed by up to `RESPREAD_PASSES` of the spreader. */
+const NUDGE_ROUNDS = 4;
+const RESPREAD_PASSES = 60;
 
 const widthOf = (label: string): number => ITEM_PX + GAP_PX + CHAR_PX * label.length;
 
@@ -114,48 +122,102 @@ export function organicPlace(
     placed.set(id, { x: (at.x - minX) * scaleX, y: (at.y - minY) * scaleY });
   }
 
-  // Pushed apart until no two label boxes overlap, along the axis needing the smaller move, kept inside the room.
+  // Pushed apart until no two label boxes overlap, along the axis needing the smaller move, kept inside the room. With the discs given
+  // (D-299, hand-off 103), a label is pushed off another item's disc too, up, down or sideways, whichever is the shorter.
   const boxOf = (id: string, at: { x: number; y: number }) => ({ l: at.x, r: at.x + widthOf((byId.get(id) as OrganicNode).label), t: at.y - LINE_PX / 2, b: at.y + LINE_PX / 2 });
-  for (let pass = 0; pass < PASSES; pass += 1) {
-    let moved = false;
-    for (let i = 0; i < main.length; i += 1) {
-      for (let j = i + 1; j < main.length; j += 1) {
-        const a = placed.get(main[i] as string) as { x: number; y: number };
-        const b = placed.get(main[j] as string) as { x: number; y: number };
-        const ba = boxOf(main[i] as string, a);
-        const bb = boxOf(main[j] as string, b);
-        const overlapX = Math.min(ba.r, bb.r) - Math.max(ba.l, bb.l) + PAD_PX;
-        const overlapY = Math.min(ba.b, bb.b) - Math.max(ba.t, bb.t) + PAD_PX / 2;
-        if (overlapX <= 0 || overlapY <= 0) continue;
-        moved = true;
-        if (overlapY <= overlapX) {
-          const push = overlapY / 2 + 0.5;
-          if (a.y <= b.y) {
-            a.y -= push;
-            b.y += push;
-          } else {
-            a.y += push;
-            b.y -= push;
-          }
-        } else {
-          const push = overlapX / 2 + 0.5;
-          if (a.x <= b.x) {
-            a.x -= push;
-            b.x += push;
-          } else {
-            a.x += push;
-            b.x -= push;
-          }
-        }
+  const radiusOf = (id: string): number | undefined => (byId.get(id) as OrganicNode).radius;
+  const discs = main.every((id) => radiusOf(id) !== undefined);
+  /** A label's own words' box: from its disc's edge, the gap, then the text. */
+  const wordsOf = (id: string, at: { x: number; y: number }) => {
+    const r = radiusOf(id) ?? ITEM_PX / 2;
+    const l = at.x + r;
+    return { l, r: l + GAP_PX + CHAR_PX * (byId.get(id) as OrganicNode).label.length, t: at.y - LINE_PX / 2, b: at.y + LINE_PX / 2 };
+  };
+  const pushApart = (a: { x: number; y: number }, b: { x: number; y: number }, overlapX: number, overlapY: number): void => {
+    if (overlapY <= overlapX) {
+      const push = overlapY / 2 + 0.5;
+      if (a.y <= b.y) {
+        a.y -= push;
+        b.y += push;
+      } else {
+        a.y += push;
+        b.y -= push;
+      }
+    } else {
+      const push = overlapX / 2 + 0.5;
+      if (a.x <= b.x) {
+        a.x -= push;
+        b.x += push;
+      } else {
+        a.x += push;
+        b.x -= push;
       }
     }
+  };
+  /** `a`'s label off `b`'s disc: the two pushed apart along the axis needing the smaller move. Whether they were. */
+  const offDisc = (ida: string, a: { x: number; y: number }, idb: string, b: { x: number; y: number }): boolean => {
+    const words = wordsOf(ida, a);
+    const rb = radiusOf(idb) as number;
+    if (!boxOverDisc(words, { id: idb, x: b.x, y: b.y, radius: rb })) return false;
+    const overlapX = Math.min(words.r, b.x + rb) - Math.max(words.l, b.x - rb) + PAD_PX / 2;
+    const overlapY = Math.min(words.b, b.y + rb) - Math.max(words.t, b.y - rb) + PAD_PX / 2;
+    pushApart(a, b, overlapX, overlapY);
+    return true;
+  };
+  const keepInside = (): void => {
     for (const id of main) {
       const at = placed.get(id) as { x: number; y: number };
       const w = widthOf((byId.get(id) as OrganicNode).label);
       at.x = Math.min(Math.max(at.x, 0), Math.max(room.width - w, 0));
       at.y = Math.min(Math.max(at.y, LINE_PX / 2), Math.max(mainHeight - LINE_PX / 2, LINE_PX / 2));
     }
-    if (!moved) break;
+  };
+  const spread = (passes: number): void => {
+    for (let pass = 0; pass < passes; pass += 1) {
+      let moved = false;
+      for (let i = 0; i < main.length; i += 1) {
+        for (let j = i + 1; j < main.length; j += 1) {
+          const a = placed.get(main[i] as string) as { x: number; y: number };
+          const b = placed.get(main[j] as string) as { x: number; y: number };
+          const ba = boxOf(main[i] as string, a);
+          const bb = boxOf(main[j] as string, b);
+          const overlapX = Math.min(ba.r, bb.r) - Math.max(ba.l, bb.l) + PAD_PX;
+          const overlapY = Math.min(ba.b, bb.b) - Math.max(ba.t, bb.t) + PAD_PX / 2;
+          if (overlapX > 0 && overlapY > 0) {
+            moved = true;
+            pushApart(a, b, overlapX, overlapY);
+          }
+          if (discs) {
+            if (offDisc(main[i] as string, a, main[j] as string, b)) moved = true;
+            if (offDisc(main[j] as string, b, main[i] as string, a)) moved = true;
+          }
+        }
+      }
+      keepInside();
+      if (!moved) break;
+    }
+  };
+  spread(PASSES);
+  // D-299 (hand-off 103): an item a link passes through, where it is neither end, nudged off it at a right angle, a few rounds, the labels
+  // spread again after each.
+  if (discs) {
+    const inMain = new Set(main);
+    const mainLinks = edges.filter(([a, b]) => inMain.has(a) && inMain.has(b));
+    for (let round = 0; round < NUDGE_ROUNDS; round += 1) {
+      const nudges = linkNudges(
+        main.map((id) => ({ id, x: (placed.get(id) as { x: number }).x, y: (placed.get(id) as { y: number }).y, radius: radiusOf(id) as number })),
+        mainLinks,
+        GAP_PX,
+      );
+      if (nudges.size === 0) break;
+      for (const [id, move] of nudges) {
+        const at = placed.get(id) as { x: number; y: number };
+        at.x += move.dx;
+        at.y += move.dy;
+      }
+      keepInside();
+      spread(RESPREAD_PASSES);
+    }
   }
 
   rows.forEach((row, r) => {

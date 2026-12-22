@@ -38,7 +38,11 @@ export const PURPOSE_REFUSALS = ["invalid_purpose_text", "too_many_questions", "
 
 export const CASES_WORDS = {
   listTitle: "Your cases",
-  lede: "The cases you hold a level on. Open a case to work on it: its name opens its graph.",
+  // Hand-off 051 (the owner on p11; v9's Your cases): one line, naming the reader's unit by its display name (D-208), or "your unit"
+  // where it cannot be read.
+  lede: "Every case on your unit's datasets. Every analyst in the unit can work them.",
+  ledeOf: (unit: string | null): string =>
+    `Every case on ${unit === null || unit.trim() === "" ? "your unit" : unit}'s datasets. Every analyst in the unit can work them.`,
   // R121: for a reader whose cases open on their reports.
   ledeReports: "The cases you hold a level on. Open a case to read its reports: its name opens them.",
   // Beside each case's name (R54): its own page, with its brief, history, saved views and settings. Its case is said to a screen reader.
@@ -46,8 +50,9 @@ export const CASES_WORDS = {
   // REQ-064 (slice C3): beside the name of the case the person last opened.
   lastOpened: "You last opened this case",
   caption: "Your cases",
-  // The last column holds each case's About this case (R54), its own page: the name opens its graph.
-  columns: ["Case", "Reads dataset", "Author", "Your level", "Domains", "Made", "Details"],
+  // 0.7.6 item 7.1 (D-195; v9's Your cases): three columns. About this case (R54) sits beside the case's name, in its cell; the name
+  // opens its graph. Your level, Domains and Made are left out (spec/08's CS "Left out"; each is on the case's own pages).
+  columns: ["Case", "Reads dataset", "Author"],
   // Group 2 (0.7.5; the prototype's Your cases): two tabs over the list, and the Author column. The list sends the reader's own level on
   // each case and no name for anyone else, so the Author is said as the reader ("You") or as another analyst: never a name the route
   // does not send.
@@ -55,12 +60,14 @@ export const CASES_WORDS = {
   // The search's two tabs (group 2; the prototype's Search results), seen from the cases page: the case last opened is where "In this case" goes.
   searchTabsLabel: "Where to search",
   searchTabHere: "In this case",
-  searchTabAcross: "Across your cases",
+  searchTabAcross: "Everything you can open",
   tabAll: (n: number): string => `All you can open (${n})`,
   tabMine: (n: number): string => `You're the Author (${n})`,
   authorYou: "You",
   authorOther: "Another analyst",
   noneAuthored: "You are not the Author of any case you can open.",
+  /** D-202: the name of the way between the list's pages (the pagination's landmark). */
+  pagesLabel: "Pages of your cases",
   closed: "You closed this case's tab",
   noCases: "You have no cases to show.",
   /** The context bar's search of your cases (0.7.5 group 4, the owner's ruling (a)): what the Conduit's filter kept, and the way back. */
@@ -106,7 +113,7 @@ export const CASES_WORDS = {
   unreadableList: "Your cases could not be read just now. Nothing is shown, and nothing has changed. Try again in a few minutes.",
   unreadableCase: "This case could not be read just now. Nothing is shown, and nothing has changed. Try again in a few minutes.",
   // The case's drawing boards (slice GG4a; scenario BD): a link to the boards page, which reads the boards' own route.
-  boards: "Whiteboards in this case",
+  boards: "Sketches in this case",
   // The case's timeline (slice GG3c; scenario TL): a link to the timeline page, which reads the case's own counts.
   timeline: "The case's timeline",
   // The case's settings and access (slice GR1f1): a link with the case's facts, after its boards.
@@ -124,6 +131,7 @@ export const CASES_WORDS = {
   // ruled words (26 November 2026) and `spec/02`'s.
   newCase: "New case",
   // izi 018 (p12): the analyst's own explainer, by its own heading and its own section (`explainerWords.ts`), no new help text.
+  howItWorks: "How this works",
   howLink: "How cases and data work",
   howHref: "/how-this-works#analyst",
   rightsUnread: "Whether you can make cases could not be read just now, so New case is not offered.",
@@ -136,8 +144,9 @@ export const CASES_WORDS = {
   caseNameHint: `Left empty, the case is called ${UNTITLED_CASE}.`,
   // R86 (the owner's ruling, 5 December 2026): a new case reads one existing dataset of the person's unit, and never makes one: new
   // datasets come only through Load data.
-  dataQuestion: "Which dataset does this case read?",
-  datasetHint: "One of your unit's datasets. The case reads this dataset only; its Author can change it later.",
+  // 0.7.6 item 7.2: v8's New case words.
+  dataQuestion: "Which dataset is this case about?",
+  datasetHint: "The datasets of your unit. To use other data, ask a data engineer to load it. The case reads this dataset only; its Author can change it later.",
   unitOf: (unit: string): string => `Unit: ${unit}`,
   noDatasetToRead: "Your unit has no dataset yet. A data engineer loads data in Load data; then you can start a case on it.",
   domainsLegend: "Domain models",
@@ -185,7 +194,8 @@ export const NEW_CASE_CENSUS = {
 
 /** Each model the page reads: the fields it draws and the fields it leaves out (Scenario CS names the same). */
 export const CENSUS = {
-  InvestigationListing: { drawn: ["id", "name", "level", "created_at", "created_by_name", "domains", "tab_hidden", "datasets"], left: ["created_by", "dataset_ids"] },
+  // 0.7.6 item 7.1 (D-195): Your cases draws v9's three columns, so a listing's domains and when it was made are left out (spec/08 CS).
+  InvestigationListing: { drawn: ["id", "name", "level", "created_by_name", "tab_hidden", "datasets"], left: ["created_by", "dataset_ids", "domains", "created_at"] },
   Investigation: { drawn: ["name", "created_at", "domains"], left: ["id", "created_by", "owning_unit", "domains_chosen"] },
   CaseBrief: { drawn: ["priority", "requirements"], left: [] },
   BriefRequirement: { drawn: ["text", "status", "answered_at", "attachments"], left: ["id"] },

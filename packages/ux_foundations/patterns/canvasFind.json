@@ -1,0 +1,24 @@
+{
+  "params": {
+    "id": "graph-find",
+    "action": "/sample/find",
+    "name": "find",
+    "value": "",
+    "keep": [{ "name": "case", "value": "case-sample-1" }],
+    "said": "",
+    "words": {
+      "open": "Find on the graph",
+      "label": "Find an item on this graph",
+      "placeholder": "Find a name, number or place on this graph",
+      "go": "Find",
+      "previous": "Previous",
+      "next": "Next",
+      "close": "Close",
+      "empty": "Type a name, number, registration or place.",
+      "none": "Nothing on the graph matches “{q}”. To look further, use Search this case at the top.",
+      "one": "Found in this case: {label}.",
+      "many": "{n} items in this case match. Showing {i} of {n}: {label}."
+    }
+  },
+  "shows": ["Find an item on this graph", "Find"]
+}

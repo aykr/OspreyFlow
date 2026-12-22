@@ -252,7 +252,7 @@ describe("Admin › Operations (the govuk tree)", () => {
   it("OP10: one render asks the ageing, the runs and the schedules once each, in order, then the rights; a schedule's runs ask the schedules then its runs", async () => {
     const w = await world();
     expect((await getAs(w, SECTION)).status).toBe(200);
-    expect(calls(w.conduit)).toEqual(["GET /v1/admin/operations/ageing", "GET /v1/admin/operations/runs?days=7", "GET /v1/admin/schedules", "GET /v1/me/rights", ...FRAME_READS]);
+    expect(calls(w.conduit)).toEqual(["GET /v1/admin/operations/ageing", "GET /v1/admin/operations/runs?days=7", "GET /v1/admin/schedules", "GET /v1/units/display-names?unit=unit-north", "GET /v1/me/rights", ...FRAME_READS]);
     const v = await world();
     expect((await getAs(v, RUNS_OF)).status).toBe(200);
     expect(calls(v.conduit)).toEqual(["GET /v1/admin/schedules", "GET /v1/admin/schedules/pl-harbour/runs", "GET /v1/me/rights", ...FRAME_READS]);

@@ -29,9 +29,6 @@ from harness.cloud_platform.connections import (  # noqa: F401 - the figures, re
     POSTGRES_MAX_CONNECTIONS,
     REPORT_SYNC_POOL,
     RUNNING_LOADS_ALLOWED,
-    SQLALCHEMY_POOL,
-    SUPERSET_MART_QUERIES,
-    SUPERSET_WORKERS,
     UPGRADE_OVERLAP,
     least_connections,
     least_for,
@@ -51,37 +48,24 @@ RENDER = '"$PY" -m harness.render --config "$CONFIG"'
 _FENCE = re.compile(r"^```bash( platform)?\n(.*?)^```\n", re.S | re.M)
 
 
-def _bi(values: dict[str, Any]) -> str | None:
-    return next((r["host"] for r in values["ingress"]["rules"] if r["service"] == "superset"), None)
-
-
 _COUNT = {2: "two", 3: "three", 4: "four"}
 
 
 def entra_registrations(config: OspreyConfig) -> int:
     """The app registrations the client's Entra administrator makes for this deployment (the poc
-    manifest's `entra` list): the Glass and the API always, Superset's own and the report sync's
-    where reporting renders them (ADR-148 Amendments 8, 9 and 10)."""
-    return 2 + int(config.reporting.superset) + int(config.reporting.sync)
+    manifest's `entra` list): the Glass and the API always, and the report sync's where reporting
+    renders it (ADR-148 Amendments 8 and 10). Superset's own (Amendment 9) left with Superset in
+    0.7.6 (ADR-156)."""
+    return 2 + int(config.reporting.sync)
 
 
 def _reporting_registrations(config: OspreyConfig, values: dict[str, Any]) -> str:
-    """ADR-148 Amendments 9 and 10: what the client's Entra administrator registers for Superset and
-    the report sync, before step 2 (whose Terraform asks for their secrets); and Amendment 20's app
+    """ADR-148 Amendment 10: what the client's Entra administrator registers for the report sync,
+    before step 2 (whose Terraform asks for their secrets); and Amendment 20's app
     role for an orchestrator's own registration."""
     cp = config.cloud_platform
     assert cp is not None and cp.claims is not None
     claims, parts = cp.claims, []
-    if config.reporting.superset:
-        parts.append(
-            f"**For Superset, before step 2** (ADR-148 Amendment 9): a third app registration, Superset's own (application id\n"
-            f"`{claims.superset_client_id}`), a web application whose redirect URI is\n"
-            f"`https://{_bi(values)}/oauth-authorized/entra`, with a client secret, and granted this API's\n"
-            f"delegated scope `{claims.scope}` with admin consent. Its secret is step 2's\n"
-            f"`superset_oidc_client_secret`. Superset reads who signed in from the Conduit, so its roles are\n"
-            f"the person's rights here: `administer_system` is Superset's Admin, `manage_dashboards` its\n"
-            f"builder (Alpha), `read_reports` its read-only Gamma, and a person with none of them is not let in."
-        )
     if config.reporting.sync:
         parts.append(
             "**For the report sync, before step 2** (ADR-148 Amendment 10): on this API's registration, an app role\n"
@@ -108,16 +92,9 @@ def _reporting_registrations(config: OspreyConfig, values: dict[str, Any]) -> st
 
 def _reporting_section(config: OspreyConfig, values: dict[str, Any]) -> str:
     """ADR-148 Amendment 11: reports on this profile, after sign-in."""
-    if not (config.reporting.superset or config.reporting.sync):
+    if not config.reporting.sync:
         return ""
     lines = ["## 6a. Reports\n"]
-    if config.reporting.superset:
-        lines.append(
-            f"Superset answers at `https://{_bi(values)}`, signing people in with Entra ID as its own\n"
-            "registration; its settings live in its own database, `superset`, which it makes on the managed\n"
-            "PostgreSQL at its first start, beside `ospreyflow` and the gateway's `litellm`. The reports\n"
-            "themselves are the schema `osprey_reports` inside `ospreyflow`, as on Small.\n"
-        )
     if config.reporting.sync:
         # fmt: off
         lines.append(
@@ -295,14 +272,17 @@ that folder. If a command fails, stop there: put right what it says, then run it
 A block fenced `bash later` is not part of that order: the words before it say when, if ever, it is run.
 
 **Before step 5, from the client's Entra administrator** (ADR-148 Amendment 8; step 6 checks it):
-{_COUNT[entra_registrations(config)]} app registrations in tenant `{claims.tenant_id}`: the Glass (application id `{claims.client_id}`)
+{_COUNT[entra_registrations(config)]} app registrations in tenant `{claims.tenant_id}`: the Glass (application id `{claims.client_id}`),
+one registration of type Web whose redirect URI is `https://<the deployment's name>/session/callback`,
+with a client secret, which the page service sends from the server: step 2's `osprey_pages_client_secret`,
+at least 32 characters (ADR-148 Amendment 25),
 and this API (`{claims.api_client_id}`, exposing the scope `{claims.scope}`, which the Glass is
 granted), with the claims `cloud_platform.claims` names{"; and, for reports, those below" if entra_registrations(config) > 2 else ""}.
 {_reporting_registrations(config, values)}
 **The managed PostgreSQL** allows a `max_connections` of {POSTGRES_MAX_CONNECTIONS}. The least it must allow in this
 shape is {least}: two Conduits side by side during an update, the worker, the gateway and a reserve (ADR-114
-Amendment 43's figures), with Superset and the report sync (as many copies as this shape renders)
-doubled by an upgrade in progress. {POSTGRES_MAX_CONNECTIONS} is set for every shape, the production shape's least
+Amendment 43's figures), with the report sync (as many copies as this shape renders) doubled by an
+upgrade in progress. {POSTGRES_MAX_CONNECTIONS} is set for every shape, the production shape's least
 ({least_for(True)}) among them, so this shape has more room: {POSTGRES_MAX_CONNECTIONS - least} to spare. The Terraform
 renders it as a {RDS_INSTANCE_CLASS} (8 GiB) with a parameter group setting it. In the environments repository,
 with `cloud-platform-terraform-rds-instance`, set it on the module:

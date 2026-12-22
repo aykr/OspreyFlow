@@ -22,7 +22,7 @@
  * Each check is red against the real page or calls with one thing changed (BD70, rule 15). The keyboard and scripts-off cases are
  * `keyboard/boards.spec.ts` BK11 and `scripts-off/boards.spec.ts` BO5 (BD68).
  */
-import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, CASE_LIST_READ, FRAME_READS } from "../support/frameRead.js";
 import type { Express } from "express";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -40,7 +40,7 @@ import { withoutCaseBar } from "../support/caseBar.js";
 
 const TAG = "Suggested, not yet decided";
 const MORE = "More drawn items may match than are shown here.";
-const NONE = "No drawn item on this board looks like an item already in the case's data.";
+const NONE = "No drawn item on this sketch looks like an item already in the case's data.";
 const DOES_NOTHING = "A suggestion does nothing by itself. Same keeps a link in this case; nothing is merged.";
 const YOURS = "Yes: you are alerted when a load looks like it";
 
@@ -155,7 +155,7 @@ const said = (html: string): { text: string; tagged: boolean }[] =>
   }));
 /** The drawn items table's Watched column, by the item's label. */
 const watched = (html: string): Record<string, string> => {
-  const table = /<caption\b[^>]*>Drawn items on this board<\/caption>([\s\S]*?)<\/table>/.exec(mainOf(html))?.[1] ?? "";
+  const table = /<caption\b[^>]*>Drawn items on this sketch<\/caption>([\s\S]*?)<\/table>/.exec(mainOf(html))?.[1] ?? "";
   return Object.fromEntries(
     [...table.matchAll(/<tr\b[^>]*>\s*<th scope="row"[^>]*>([\s\S]*?)<p>[\s\S]*?<\/th>([\s\S]*?)<\/tr>/g)].map((r) => {
       const cells = [...(r[2] as string).matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map((c) => unescape(textOf(c[1] as string)).trim());
@@ -230,7 +230,7 @@ describe("a board's drawn watches and its matches on the GOV.UK tree (scenario B
     w.conduit.calls.splice(0);
     const asked = await getAs(w, same?.href ?? "");
     expect(asked.status).toBe(200);
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, `GET ${base}/boards/b-quay/matches`, ...CASE_FRAME_READS]);
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, CASE_LIST_READ, `GET ${base}/boards/b-quay/matches`, ...FRAME_READS]);
     expect(h1Of(asked.text)).toBe("R. Halloran is Rory Halloran?");
     expect(mainText(asked.text)).toContain("R. Halloran is Rory Halloran: this keeps a link in this case. Nothing is merged and neither item is changed. It cannot be undone here; withdrawing the drawn item takes it with it.");
     const form = formsOf(asked.text)[0];
@@ -350,7 +350,7 @@ describe("a board's drawn watches and its matches on the GOV.UK tree (scenario B
   it("BD66: one render asks the board, its matches, the drawn watches and /v1/me once each; a part that fails says so and the rest is drawn", async () => {
     const w = await world();
     await getAs(w, boardOf());
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, `GET ${base}/boards/b-quay/matches`, `GET ${base}/drawn-watches`, "GET /v1/me", `GET ${base}/boards/b-quay/pictures`, `GET ${base}/boards/b-quay/promotions`, `GET ${base}/submissions`, `GET ${base}/documents`, ...CASE_FRAME_READS]);
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base}/boards/b-quay`, CASE_LIST_READ, `GET ${base}/boards/b-quay/matches`, `GET ${base}/drawn-watches`, "GET /v1/me", `GET ${base}/boards/b-quay/pictures`, `GET ${base}/boards/b-quay/promotions`, `GET ${base}/submissions`, "GET /v1/markings", `GET ${base}/documents`, ...FRAME_READS]);
     for (const options of [{ matches_answer: { status: 500, body: {} } }, { matches_no_answer: true }, { matches_answer: { status: 200, body: { suggestions: "x", more: false } } }] as WorldOptions[]) {
       const f = await world(options);
       const res = await getAs(f, boardOf());
@@ -432,7 +432,7 @@ describe("a board's drawn watches and its matches on the GOV.UK tree (scenario B
     expect(decisions).toEqual(["Same: R. Halloran is Rory Halloran", "Not the same: R. Halloran and Rory Halloran", "Same: Tall man is Tallis", "Not the same: Tall man and Tallis"]);
     const asked = await getAs(w, decideOf(true, "d-tall", "n-tallis"));
     const main = mainOf(asked.text);
-    expect([...main.matchAll(/<(a|button)\b[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => `${m[1] as string}: ${unescape(textOf(m[2] as string)).trim()}`)).toEqual(["button: Yes, they are the same", "a: Cancel and go back to the board", "a: Back to Home"]);
+    expect([...main.matchAll(/<(a|button)\b[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => `${m[1] as string}: ${unescape(textOf(m[2] as string)).trim()}`)).toEqual(["button: Yes, they are the same", "a: Cancel and go back to the sketch", "a: Back to Home"]);
     expect(main).toMatch(/<form method="post" action="[^"]+">/);
     for (const page of [board.text, asked.text]) {
       for (const s2 of strip(page).matchAll(/<script\b([^>]*)>/g)) expect(attr(s2[1] as string, "type")).toBe("application/json");

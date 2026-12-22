@@ -1,5 +1,6 @@
 // izi 007, p28 (13 December 2026): the timeline page's first screen as the frozen prototype's Timeline: the kinds of event and the dates in a
 // rail on the left from the top, the views, then Speed, Play and Save as a trend on one row, and the chart already in view.
+// 030 (v9): the views come first and the player's row is under them, as v9 draws them; at 1024 too, Speed, Play and Save as a trend stay on one row.
 // Which test fails if it is broken (rule 12): the rail pushed below the player, the speed choices stacked, Save as a trend absent from the
 // player's row, or the chart starting below the first screen -> TP1 (at 1440 and 1024); Save as a trend reaching the existing form by
 // keyboard -> TP2.
@@ -28,13 +29,15 @@ for (const width of [1440, 1024]) {
       const rail = await box("[data-timeline-rail]");
       const views = await box(".app-timeline__views");
       expect(rail.x + rail.width, "the rail is left of the views").toBeLessThanOrEqual(views.x);
-      expect(Math.abs(rail.y - (await box(".app-timeline__player")).y), "the rail starts level with the player row").toBeLessThanOrEqual(40);
+      expect(Math.abs(rail.y - views.y), "the rail starts level with the views row").toBeLessThanOrEqual(40);
       const play = await box("[data-timeline=play]");
       const trend = await box(".app-timeline__trend");
       const speed = await box(".app-timeline__speed");
       expect(Math.abs(play.y - trend.y), "Play and Save as a trend on one row").toBeLessThanOrEqual(8);
-      expect(speed.y, "Speed comes first, on the row of Play or the one above").toBeLessThanOrEqual(play.y + 20);
-      expect(views.y, "the views follow the player row").toBeGreaterThan(play.y);
+      expect(Math.abs(speed.y + speed.height / 2 - (play.y + play.height / 2)), "Speed, Play and Save as a trend on one row, at 1024 too").toBeLessThanOrEqual(8);
+      expect(play.y, "the player's row is under the views (v9)").toBeGreaterThanOrEqual(views.y + views.height - 4);
+      expect(play.x + play.width, "Play is inside the events part").toBeLessThanOrEqual(trend.x);
+      expect(trend.x + trend.width, "Save as a trend is inside the page").toBeLessThanOrEqual(width);
       expect(speed.height, "Speed is one row of choices, not three stacked").toBeLessThanOrEqual(60);
       const chart = await box("svg.timeline-chart");
       expect(chart.y, "the chart starts on the first screen").toBeLessThan(700);

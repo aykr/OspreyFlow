@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 
 import { buildPackedAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
+import { editorSays } from "../pipelineCanvasWalk.js";
 import { DATASET, PIPELINE_ID, editor, seedPreview, startEditorService } from "../../support/pipelineEditorConduit.js";
 
 const EDIT = `/studio/pipelines?dataset=${DATASET}&pipeline=${PIPELINE_ID}&view=edit&mode=expert`;
@@ -39,7 +40,7 @@ test("BX5 (izi 069): a source's columns each have an output dot, not a tab stop,
     await column.click();
     await expect(page.locator("#pipeline-canvas-says")).toContainText("chosen: now choose a step or an item");
     await page.locator("figure.pipeline-canvas [aria-label='Input of Depot names']").click({ force: true });
-    await expect(page.locator("#editor").getByRole("status")).toContainText("Depot names now reads Orders, column ");
+    await expect(await editorSays(page)).toContainText("Depot names now reads Orders, column ");
   } finally {
     await s.stop();
   }

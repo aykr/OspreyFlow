@@ -16,6 +16,14 @@ export const CASE_HISTORY_WORDS = {
   lede:
     "Everything that happened in this case. Restore works on case steps only: what was in the case, the layout and filters. Data " +
     "events are listed but never undone; a mistake in the data is corrected by submitting again.",
+  // Hand-off 055 item 1 (v9 casesettings.html): the lede as v9 sets it, its "Restore" bold.
+  ledeBefore: "Everything that happened in this case. ",
+  ledeBold: "Restore",
+  ledeAfter:
+    " works on case steps only: what was in the case, the layout and filters. Data events are listed but never undone; a mistake in " +
+    "the data is corrected by submitting again.",
+  /** Hand-off 055 item 1: each kind's tag colour, as v9 draws it (the library's tag atom: Case step and Case grey, Dossier green, Data blue). */
+  kindTag: { case_step: "neutral", dossier: "good", data: "info", case: "neutral" } as Record<Kind, string>,
   filtersLabel: "Kinds of change",
   all: (n: number): string => `All (${n})`,
   kindFilter: { case_step: "Case steps", dossier: "Dossiers", data: "Data", case: "Case" } as Record<Kind, string>,

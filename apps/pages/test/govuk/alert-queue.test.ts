@@ -137,6 +137,8 @@ async function world(): Promise<World> {
 
 const queueUrl = (caseId: string): string => `/alert-queue?case=${encodeURIComponent(caseId)}`;
 const queueCalls = (conduit: GoldenConduit): string[] => conduit.calls.filter((c) => /alert-queue$/.test(c.path)).map((c) => c.url);
+/** D-202: a Conduit that is not the route answering a page's ask with these rows as the route pages them (one page, counted). */
+const pageBody = (rows: unknown[]): unknown => ({ items: rows, total: rows.length, page: 1, page_size: 100 });
 /**
  * A golden row with one field changed (`alert.status`, `kind`): what a Conduit that is not the route might send. Named by its path, so no
  * row is written here as an object of its own (`test_the_queue_page_reads_no_hand_written_rows`).
@@ -275,7 +277,9 @@ const FILTER_STOPS = [...Array<string>(4 + 1 + 3 + 6 + 4).fill("input: "), "butt
 
 /** A count the page states of its own (AQ7): a number of alerts, rows, results or cases anywhere but in the rows' own words. */
 function countProblems(html: string): string[] {
-  const page = strip(html);
+  // D-202: the one number the page shows is the Conduit's own total, in the line "Showing 1 to 100 of 150" and the pagination under the
+  // table; `showingOf` reads it, and AQ7 holds it to the total the route sent. Anything else stated is the page's own count.
+  const page = strip(html).replace(/<p[^>]*data-list-showing[^>]*>[\s\S]*?<\/p>/g, " ").replace(/<nav class="govuk-pagination[\s\S]*?<\/nav>/g, " ");
   const outsideRows = page.replace(/<tbody\b[\s\S]*?<\/tbody>/g, " ");
   const text = `${textOf(outsideRows)} ${[...outsideRows.matchAll(/\s(?:aria-[a-z]+|data-[a-z-]+|title|alt)="([^"]*)"/g)].map((m) => m[1]).join(" ")}`;
   const found: string[] = [];
@@ -285,6 +289,9 @@ function countProblems(html: string): string[] {
   if (/aria-rowcount|data-count|data-total|aria-setsize/i.test(page)) found.push("a count in an attribute");
   return found;
 }
+
+/** D-202: the page's "Showing X to Y of N" line, or `undefined` when it draws none. */
+const showingOf = (html: string): string | undefined => /<p[^>]*data-list-showing[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1]?.trim();
 
 /** Where a marker the page must not carry is found in a page, by place (empty when it is nowhere). */
 function leakProblems(html: string, markers: string[]): string[] {
@@ -362,7 +369,8 @@ describe("the alert queue page (the govuk tree)", () => {
     );
     expect(leakProblems(withoutOwnLinks(res.text, rows), rows.map((r) => r.alert.id))).toEqual([]);
     // One read of the queue, with no filter, and one of the case list for the case's name: nothing else, and never a write.
-    expect(queueCalls(w.conduit)).toEqual([queuePath(WING)]);
+    // D-202: the first page of it (the Conduit cuts the page and counts the total as the reader).
+    expect(queueCalls(w.conduit)).toEqual([`${queuePath(WING)}?page=1`]);
     expect(w.conduit.calls.map((c) => `${c.method} ${c.path}`).sort()).toEqual([`GET /v1/investigations`, `GET ${queuePath(WING)}`, ...FRAME_READS].sort());
     expect(w.conduit.misses).toEqual([]);
     const heading = headings(mainOf(res.text));
@@ -380,7 +388,7 @@ describe("the alert queue page (the govuk tree)", () => {
     const w = await world();
     const p = await w.as("official-analyst");
     const readPage = async (row: QueuedAlert): Promise<string> => {
-      w.conduit.fault = { path: queuePath(WING), body: [row] };
+      w.conduit.fault = { path: queuePath(WING), body: pageBody([row]) };
       const res = await p.get(queueUrl(WING));
       expect(res.status).toBe(200);
       return sameFor(res.text, p.signed.csrf);
@@ -525,8 +533,12 @@ describe("the alert queue page (the govuk tree)", () => {
       ["a body that is an object", { alerts: [good] }],
       ["a body that is text", "an answer"],
       ["a body that is null", null],
-      ["a row that is not an object", [good, "a row"]],
-      ["a row that is null", [good, null]],
+      ["a row that is not an object", pageBody([good, "a row"])],
+      ["a row that is null", pageBody([good, null])],
+      // D-202: the whole list where a page was asked for, and a page whose numbers are not the route's.
+      ["the whole list, not a page", [good]],
+      ["a page with no total", { items: [good], page: 1, page_size: 100 }],
+      ["a page holding more rows than its size", { items: [good, good], total: 2, page: 1, page_size: 1 }],
     ];
     for (const [why, body, status] of answers) {
       w.conduit.fault = { path: queuePath(WORDS_CASE), body, ...(status === undefined ? {} : { status }) };
@@ -541,7 +553,7 @@ describe("the alert queue page (the govuk tree)", () => {
       return copy as unknown as QueuedAlert;
     };
     for (const path of ["summary", "kind", "suppressed", "assignee_name", "alert", "alert.status", "alert.created_at"]) {
-      w.conduit.fault = { path: queuePath(WORDS_CASE), body: [good, without(good, path)] };
+      w.conduit.fault = { path: queuePath(WORDS_CASE), body: pageBody([good, without(good, path)]) };
       await unreadable(`a row without ${path}`);
     }
     const wrong: [string, QueuedAlert][] = [
@@ -558,7 +570,7 @@ describe("the alert queue page (the govuk tree)", () => {
       ["an analyst alert without a rule", without(analyst, "alert.rule_id")],
     ];
     for (const [why, row] of wrong) {
-      w.conduit.fault = { path: queuePath(WORDS_CASE), body: [good, row] };
+      w.conduit.fault = { path: queuePath(WORDS_CASE), body: pageBody([good, row]) };
       await unreadable(why);
     }
     // A Conduit that cannot be reached at all.
@@ -672,7 +684,7 @@ describe("the alert queue page (the govuk tree)", () => {
       expect(headerProblems(call.headers, who.token), call.url).toEqual([]);
       expect(call.rawHeaders.join(" ")).not.toContain("probe-marker");
       expect(call.rawHeaders.join(" ")).not.toContain("browser-chosen");
-      expect(call.query.toString()).toBe("");
+      expect(call.query.toString()).toBe(/alert-queue$/.test(call.path) ? "page=1" : "");
     }
     // A's session carrying B's case: the Conduit decides, and says no, as for a case that does not exist (the route's own 404).
     const crossed = await pa.get(queueUrl(HARBOUR));
@@ -707,20 +719,34 @@ describe("the alert queue page (the govuk tree)", () => {
     // A Conduit that is not the route: it did NOT leave out the alert the reader may not see (it sends the OFFICIAL reader the SECRET
     // reader's answer, the hidden alert among it). The page is not the access control and keeps no filter of its own.
     const unfiltered = queueOf("wing", "secret-analyst");
-    w.conduit.fault = { path: queuePath(WING), body: unfiltered };
+    w.conduit.fault = { path: queuePath(WING), body: pageBody(unfiltered) };
     const res = await p.get(queueUrl(WING));
     expect(res.status).toBe(200);
     expect(gridOf(res.text)?.rows.map((r) => r[0])).toEqual(unfiltered.map((r) => r.summary));
     expect(countProblems(res.text)).toEqual([]);
-    expect(textOf(res.text)).not.toMatch(new RegExp(`\\b${unfiltered.length}\\b`));
-    // And a hundred and fifty alerts, as the route sends them: none is cut (a bare slice near a limit is a defect, rule 2).
+    // D-202: the one place the number is said is the Conduit's own total, in its line; the page states it nowhere else.
+    expect(showingOf(res.text)).toBe(`Showing 1 to ${unfiltered.length} of ${unfiltered.length}`);
+    expect(textOf(res.text.replace(/<p[^>]*data-list-showing[^>]*>[\s\S]*?<\/p>/, ""))).not.toMatch(new RegExp(`\\b${unfiltered.length}\\b`));
+    // And a hundred and fifty alerts: D-202, the Conduit's pages of 100, each drawn whole in the order sent, and said as the route counted
+    // them; never cut by the page (a bare slice near a limit is a defect, rule 2), and the second page holds the rest.
     w.conduit.fault = undefined;
     const many = queueOf("many", "official-analyst");
     expect(many.length).toBe(150);
     const big = await p.get(queueUrl(MANY));
-    expect(gridOf(big.text)?.rows.length).toBe(150);
-    expect(gridOf(big.text)?.rows.map((r) => r[0])).toEqual(many.map((r) => r.summary));
+    expect(gridOf(big.text)?.rows.map((r) => r[0])).toEqual(many.slice(0, 100).map((r) => r.summary));
+    expect(showingOf(big.text)).toBe("Showing 1 to 100 of 150");
     expect(countProblems(big.text)).toEqual([]);
+    const second = await p.get(`${queueUrl(MANY)}&page=2`);
+    expect(second.status).toBe(200);
+    expect(gridOf(second.text)?.rows.map((r) => r[0])).toEqual(many.slice(100).map((r) => r.summary));
+    expect(showingOf(second.text)).toBe("Showing 101 to 150 of 150");
+    // A page past the last is a page that is not there.
+    expect((await p.get(`${queueUrl(MANY)}&page=3`)).status).toBe(404);
+    // One page of a list on one page says where it is, with the route's own total, and offers no other page.
+    const one = await p.get(queueUrl(WING));
+    const wing = queueOf("wing", "official-analyst").length;
+    expect(showingOf(one.text)).toBe(`Showing 1 to ${wing} of ${wing}`);
+    expect(one.text).not.toContain("govuk-pagination");
   });
 
   it("AQ8: answers GET alone, has no form but sign-out and the GET filter form, no control that acts, and calls the Conduit for two reads and nothing else", async () => {
@@ -730,7 +756,7 @@ describe("the alert queue page (the govuk tree)", () => {
     expect(formProblems(res.text)).toEqual([]);
     // RM1f: the sign-out, the context bar's search of your cases (its box and Search, a GET that writes nothing), and the GET filter
     // form's fields and its Filter button, which read and write nothing.
-    expect(focusable(res.text).filter((s) => s.tag !== "a").map((s) => `${s.tag}: ${s.text}`)).toEqual(["input: ", "button: Search", "button: Sign out", ...FILTER_STOPS]);
+    expect(focusable(res.text).filter((s) => s.tag !== "a").map((s) => `${s.tag}: ${s.text}`)).toEqual(["button: Sign out", "input: ", "button: Search", ...FILTER_STOPS]);
     expect(textOf(mainOf(res.text))).not.toMatch(/\b(close|claim|assign|suppress|approve|release|edit|delete|add a|new rule|new watch)\b/i);
     const before = w.conduit.calls.length;
     const api = request(p.app);
@@ -760,10 +786,10 @@ describe("the alert queue page (the govuk tree)", () => {
     const places = treeStops(WING, "alerts-open", PAGES_REPORTS);
     // R109 (ADR-146 Amendment 8): with a case chosen, the tree's plain Change case comes first, and the queue ends without All cases.
     // R223 (P2): the plain Search link, and Ask AI (the case is chosen) in the context bar.
-    expect(order(queue.text)).toEqual(["a: Skip to main content", "a: Home", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out", "a: AI Ask AI about this case", "a: Change case", ...places, ...FILTER_STOPS, ...rows.flatMap((r) => [`a: ${r.summary}`, `a: Show on the graph for ${r.summary}`]), "a: Back to Home", ...FOOTER_TAB_STOPS]);
-    expect(order(list.text)).toEqual(["a: Skip to main content", "a: Home", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out", "a: Closed alerts", ...casesOf("official-analyst").map((c) => `a: ${c.name}`), "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(order(queue.text)).toEqual(["a: Skip to main content", "a: Home", "a: Your account", "button: Sign out", "input: ", "button: Search", "a: AI Ask AI about this case", "a: Change case", ...places, ...FILTER_STOPS, ...rows.flatMap((r) => [`a: ${r.summary}`, `a: Show on the graph for ${r.summary}`]), "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(order(list.text)).toEqual(["a: Skip to main content", "a: Home", "a: Your account", "button: Sign out", "input: ", "button: Search", "a: Closed alerts", ...casesOf("official-analyst").map((c) => `a: ${c.name}`), "a: Back to Home", ...FOOTER_TAB_STOPS]);
     const placeHrefs = treeLinks(WING, "alerts-open", PAGES_REPORTS).map((l) => l.href.replace(/&/g, "&amp;"));
-    expect(focusable(queue.text).map((s) => s.href)).toEqual(["#main", "/", `/cases/search?case=${WING}`, undefined, undefined, "/account", undefined, `/cases/ask?case=${WING}`, "/alert-queue", ...placeHrefs, ...FILTER_STOPS.map(() => undefined), ...rows.flatMap((r) => [`/alerts?alert=${encodeURIComponent(r.alert.id)}`, `/alerts?alert=${encodeURIComponent(r.alert.id)}&amp;show=graph#what-matched`]), "/", ...FOOTER_HREFS]);
+    expect(focusable(queue.text).map((s) => s.href)).toEqual(["#main", "/", "/account", undefined, undefined, undefined, `/cases/ask?case=${WING}`, "/alert-queue", ...placeHrefs, ...FILTER_STOPS.map(() => undefined), ...rows.flatMap((r) => [`/alerts?alert=${encodeURIComponent(r.alert.id)}`, `/alerts?alert=${encodeURIComponent(r.alert.id)}&amp;show=graph#what-matched`]), "/", ...FOOTER_HREFS]);
   });
 
   it("AQ10: the route is in the tree's list and in its table of pages, the govuk tree serves it", async () => {

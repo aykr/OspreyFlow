@@ -12,6 +12,7 @@ import type { Running } from "../../../server/start.js";
 import { generateSecret } from "../../support/secret.js";
 import { bearer } from "../../support/studioWorld.js";
 import { focusThenEnter } from "../focusThenEnter.js";
+import { chooseByTyping, nextValueOf } from "../chooseByTyping.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -22,9 +23,9 @@ test.beforeEach(async ({ context }) => {
 });
 test.use({ javaScriptEnabled: false });
 
-async function withAudit(run: (base: string) => Promise<void>): Promise<void> {
+async function withAudit(run: (base: string) => Promise<void>, rights: string[] = [READ_AUDIT]): Promise<void> {
   const token = bearer();
-  const conduit = await auditConduit({ readers: [{ token, rights: [READ_AUDIT] }] });
+  const conduit = await auditConduit({ readers: [{ token, rights }] });
   const io = { log: () => undefined, error: () => undefined, exit: () => undefined };
   const running: Running | undefined = await main(
     {
@@ -69,10 +70,28 @@ test.describe("Admin › Audit with scripts switched off", () => {
       await focusThenEnter(page, page.getByRole("link", { name: "Newer entries", exact: true }));
       await expect(page.getByRole("status")).toContainText("Entries 1–50 of 120, newest first.");
       await page.locator("#kind").focus();
-      await page.keyboard.press("ArrowDown");
+      await chooseByTyping(page, page.locator("#kind"), await nextValueOf(page.locator("#kind")));
       await focusThenEnter(page, page.getByRole("button", { name: "Show entries", exact: true }));
       await expect(page).toHaveURL(/kind=assertions/);
       await expect(page.getByRole("status")).toContainText("of 40, newest first.");
+    });
+  });
+
+  // 0.7.6 item 4.4 (rule 13; typed, unrun where there is no loopback): the link back to Ask safeguards, offered to a holder of watch_ask
+  // on the audit filtered to its kind, is followed by Enter; a reader without watch_ask is offered none.
+  test("AU13: the audit filtered to Ask safeguards links back to it, followed by Enter, for a holder of watch_ask only", async ({ page }) => {
+    await withAudit(async (base) => {
+      await page.goto(`${base}/session/sign-in`);
+      await page.goto(`${base}/admin?section=audit&kind=ask_safeguards`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Audit");
+      await focusThenEnter(page, page.getByRole("link", { name: "Open Ask safeguards", exact: true }));
+      await expect(page).toHaveURL(/section=ask-safeguards/);
+    }, [READ_AUDIT, "watch_ask"]);
+    await withAudit(async (base) => {
+      await page.goto(`${base}/session/sign-in`);
+      await page.goto(`${base}/admin?section=audit&kind=ask_safeguards`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Audit");
+      await expect(page.getByRole("link", { name: "Open Ask safeguards" })).toHaveCount(0);
     });
   });
 });

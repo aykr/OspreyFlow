@@ -228,7 +228,7 @@ describe("the board arranged (FE3, R94)", () => {
       expect(at.y).toBeLessThanOrEqual(0.95);
     }
     const after = await getAs(w, BOARD);
-    expect(bannerOf(after.text)).toBe("The board is arranged: Circle.");
+    expect(bannerOf(after.text)).toBe("The sketch is arranged: Circle.");
     const again = await getAs(w, BOARD);
     expect(bannerOf(again.text)).toBe("");
     // The review's S6: the arrangement just used stays chosen in the form, for the board it was used on.
@@ -353,7 +353,8 @@ describe("a file dropped on an item (FE3, R94)", () => {
     expect(form?.querySelector<HTMLInputElement>("input[name='node']")?.value).toBe("");
     expect(form?.querySelector<HTMLInputElement>("input[type='file'][name='file']")).not.toBeNull();
     expect(form?.querySelector("textarea[name='source_note']")).not.toBeNull();
-    expect(form?.querySelectorAll("input[type='radio'][name='marking']").length).toBeGreaterThan(0);
+    // UX21 M8: the shared marking drop-down, `GET /v1/markings`' choices narrowed to the board's own.
+    expect([...(form?.querySelectorAll<HTMLOptionElement>("select[name='marking'] option") ?? [])].map((o) => o.value)).toEqual(["", "OFFICIAL", "OFFICIAL-SENSITIVE"]);
     // The module's data: which items take a dropped picture (the reader's own drawn ones), and where a double-click adds.
     const data = JSON.parse(d.getElementById("page-data")?.textContent ?? "{}") as { addForm?: string; items?: { id: string; picture?: boolean }[] };
     expect(data.addForm).toBe(`${BOARD}&add=item`);
@@ -431,7 +432,7 @@ describe("one step undone, and Delete (FE3; the owner's ruling of 6 December)", 
     expect(undo?.getAttribute("action")).toBe(BOARD);
     expect(undo?.id).toBe("board-undo");
     expect(Array.from(undo?.querySelectorAll("button") ?? []).map(words)).toEqual(["Undo"]);
-    expect(words(undo)).toContain("Undo puts the board back as it was before Circle.");
+    expect(words(undo)).toContain("Undo puts the sketch back as it was before Circle.");
     for (const id of [...SHOWN, "d-hidden"]) expect(undo?.outerHTML ?? "", id).not.toContain(id);
     w.options.layout_calls?.splice(0);
     w.conduit.calls.splice(0);
@@ -441,7 +442,7 @@ describe("one step undone, and Delete (FE3; the owner's ruling of 6 December)", 
     expect(writes(w.conduit.calls)).toEqual([`PUT ${LAYOUT}`]);
     expect(sentPositions(w)).toEqual(was);
     const after = await getAs(w, BOARD);
-    expect(bannerOf(after.text)).toBe("Undone: the board is back as it was before Circle.");
+    expect(bannerOf(after.text)).toBe("Undone: the sketch is back as it was before Circle.");
     expect(formFor(mainOf(after.text), "undo"), "one step: nothing more to undo").toBeUndefined();
     // One step, no history: a second Undo writes nothing and says so.
     w.conduit.calls.splice(0);

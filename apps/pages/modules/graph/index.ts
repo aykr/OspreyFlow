@@ -15,12 +15,20 @@
 // whichever way a later Sigma schedules its first one. That costs one more draw, so the figure errs slow, never fast. When the
 // signal is given, and when `expand` resolves, are held by `test/server/budgetPageModule.test.ts` on every run of the pages'
 // tests, and the signal again, against the real renderer, by the perf spec's readiness case.
+import { SOLID_DASH_PX, linkColour, strokeOf } from "./linkStyle.js";
+import { boxRound, frameStep } from "./framePlace.js";
+import type { Place } from "./framePlace.js";
+// 099: the span lives with the framing decision; re-exported so its readers are unchanged.
+export { SINGLE_PLACE_SPAN } from "./framePlace.js";
 import { layerImage } from "@sigma/node-image";
 import Graph from "graphology";
 import Sigma, { DEFAULT_STYLES } from "sigma";
 import { layerDashed, layerFill, sdfCircle, sdfDiamond, sdfSquare, sdfTriangle } from "sigma/rendering";
 
+import { edgeLabelStyle, nodeLabelStyle } from "./liveLabelDrawing.js";
+import type { LabelInks } from "./liveLabelDrawing.js";
 import { guardPickingTexture } from "./pickingTextureGuard.js";
+import { sigmaMotion } from "../reducedMotion.js";
 
 /** What the module draws: the shape of the shared package's `Node` and `Edge`, narrowed to what drawing reads. */
 export interface DrawnNode {
@@ -55,22 +63,14 @@ export interface GraphOptions {
   /** The owner's look of 6 December 2026, 17:08, item 2: draws each node's `shape` attribute (circle, square, diamond, triangle) and a
    * halo, in the colour given, around a node whose `halo` attribute is true (the item chosen). With `images` only. */
   halo?: string;
+  /** UX08 (labels as 0.6.0 drew them): the ink and ground of the labels; with them, labels are 12px, cut in the middle, on a backing of the
+   * ground, and link labels are switched on (the page names the links it wants named). With `images` and `halo` only. */
+  labelInks?: LabelInks;
 }
 
-/** R259 (spec 02, "Provenance is stroke"): how each way a link is known is drawn, in screen pixels at every zoom (Sigma 4's `layerDashed` in
- * its pixel mode). Asserted is solid: Sigma reads a dash or a gap of 0 as "use the layer's default", so a solid link is one dash too long
- * to end, with a gap that never shows. Inferred is dashed, 8 on and 4 off; unresolved is dotted, 3 on and 4 off. */
-export const SOLID_DASH_PX = 100_000;
-export const STROKES = {
-  asserted: { dashSize: SOLID_DASH_PX, gapSize: 4 },
-  inferred: { dashSize: 8, gapSize: 4 },
-  unresolved: { dashSize: 3, gapSize: 4 },
-} as const;
-export type LinkState = keyof typeof STROKES;
-/** The dash and the gap a link is drawn with, from the state it came with; asserted for a state not sent or not known. */
-export function strokeOf(state?: string): { dashSize: number; gapSize: number } {
-  return Object.prototype.hasOwnProperty.call(STROKES, state ?? "") ? STROKES[state as LinkState] : STROKES.asserted;
-}
+// 083 step 6: the strokes and the link colour are `linkStyle.ts`'s (no drawing library there, so a test reads them); said again from here.
+export { SOLID_DASH_PX, STROKES, strokeOf, linkColour } from "./linkStyle.js";
+export type { LinkState } from "./linkStyle.js";
 /** Above this many links the workspace draws one pixel per link (spec 02, "Provenance is stroke"; ADR-119), so no stroke is drawn: the
  * plain edge layer draws every link, as the budget was measured. */
 export const DASHED_BELOW_LINKS = 10_000;
@@ -85,6 +85,10 @@ function strokePrimitives() {
 export const PICTURED_NODE_SIZE = 9;
 /** The size every other node is drawn at. */
 export const NODE_SIZE = 2;
+
+/** The width and height, in graph units, Sigma frames when every item sits at one place (a view of one item, or items piled on one point). Sigma
+ * sizes an item in graph units (`itemSizesReference: "positions"`) and frames the items' own extent, which is then nothing: a unit of it is
+ * the whole canvas, so the one item is drawn some 800 pixels wide, a solid block. At this span an item of `NODE_SIZE` is a few pixels across. */
 
 /** The shared loader's other three shapes (`color/nodeVisual.ts` draws them as SVG for the map and the legend), drawn on the canvas as
  * signed distance functions in Sigma's form (`sdf_<name>(uv, size)`), each to the same proportions as its SVG: the conductor's ruling
@@ -160,7 +164,7 @@ function imagePrimitives() {
 
 /** Sigma's own styles, with each node's `shape` drawn and, around a node whose `halo` is true, a ring of `halo`'s colour with no
  * shadow; a node under the pointer keeps Sigma's own white backdrop. */
-function lookStyles(halo: string) {
+function lookStyles(halo: string, inks: LabelInks | undefined) {
   return {
     ...DEFAULT_STYLES,
     nodes: {
@@ -173,9 +177,11 @@ function lookStyles(halo: string) {
       backdropPadding: 5,
       // The labels' size (ADR-155: 12px labels, as the frozen prototype's graph draws them): the size the page measures its labels at (`LABEL_PX`).
       labelSize: 12,
+      ...(inks ? nodeLabelStyle(inks) : {}),
       // R241 (Organic A): on a crowded graph the page names some items (`labelShown`); the rest are named while the pointer is on them.
       labelVisibility: { whenData: "labelShown", then: "visible", else: { whenState: "isHovered", then: "visible", else: "auto" } },
     },
+    ...(inks ? { edges: { ...DEFAULT_STYLES.edges, ...edgeLabelStyle(inks) } } : {}),
   } as const;
 }
 
@@ -241,7 +247,7 @@ export function mountGraph(container: HTMLElement, data: WorkingSetData, options
     return colours.get(type);
   };
   const graph = new Graph({ multi: true, type: "undirected" });
-  addTo(graph, data, colourOf, token(container, "--border"), options);
+  addTo(graph, data, colourOf, linkColour(container), options);
   // Sigma 4 reads its settings from `options.settings` (Sigma 3 took them at the top level, where Sigma 4 ignores them without
   // a word: the first runs of this module measured Sigma's defaults that way). These five have the workspace canvas's own
   // values (`GlassCanvas.tsx`): `spec/02` §1.1's "`hideEdgesOnMove` during interaction, never at rest ... what buys the frame
@@ -261,9 +267,11 @@ export function mountGraph(container: HTMLElement, data: WorkingSetData, options
     renderLabels: true,
     // Off: this module's links carry no label, and with link labels on Sigma builds its link-label drawing the first time the picture moves,
     // a stall of about 0.45 s on the first drag (measured 13 December 2026, 269 items: 467 ms a frame with them, 67 without).
-    renderEdgeLabels: false,
+    renderEdgeLabels: options.labelInks !== undefined,
     enableEdgeEvents: true,
     labelRenderedSizeThreshold: 0,
+    // 0.7.6 item 6.1: under reduced motion Sigma's own wheel zoom, drag inertia and double-click zoom are at once (`reducedMotion.ts`).
+    ...sigmaMotion(),
     ...options.settings,
   };
   // R259: the dashed layer draws every link's stroke, below DASHED_BELOW_LINKS links.
@@ -272,8 +280,33 @@ export function mountGraph(container: HTMLElement, data: WorkingSetData, options
   const renderer = new Sigma(graph, container, {
     settings,
     ...(Object.keys(primitives).length > 0 ? { primitives } : {}),
-    ...(options.images && options.halo ? { styles: lookStyles(options.halo) } : {}),
+    ...(options.images && options.halo ? { styles: lookStyles(options.halo, options.labelInks) } : {}),
   });
+
+  // Every item at one place has no extent for Sigma to frame, and it draws the item as large as the canvas (`SINGLE_PLACE_SPAN`): so such a
+  // graph is framed on a box round that place, and any other graph on its own items, as ever. Looked at after each frame; a graph with two
+  // places is told apart from one at the second item it reads, so the look costs nothing on a graph of any size.
+  // 099 (D-349; GW60): the place last framed, compared with itself, never with the box's centre recomputed (which loops, `framePlace.ts`).
+  let framed: Place | undefined;
+  const framePlace = (): void => {
+    let first: { x: number; y: number } | undefined;
+    let apart = false;
+    graph.someNode((_id: string, attributes: Record<string, unknown>) => {
+      const at = { x: Number(attributes["x"]), y: Number(attributes["y"]) };
+      if (first === undefined) first = at;
+      else if (at.x !== first.x || at.y !== first.y) apart = true;
+      return apart;
+    });
+    const wanted = first !== undefined && !apart ? { x: first.x, y: first.y } : undefined;
+    const step = frameStep(wanted, framed);
+    if (step === null) return;
+    framed = step.frame ?? undefined;
+    renderer.setCustomBBox(step.frame === null ? null : boxRound(step.frame));
+    // The new box is read when the items are processed again, not when the next frame is drawn.
+    renderer.refresh();
+  };
+  framePlace();
+  renderer.on("afterRender", framePlace);
 
   // Sigma's pixel-mode dash is in the layer's own units: it grows with the zoom (the square root of it, as a link's thickness does) and with
   // the graph's extent on the screen (`itemSizesReference: "positions"`), and Sigma draws it at `scaleSize(1) / 2` screen pixels for each
@@ -292,6 +325,30 @@ export function mountGraph(container: HTMLElement, data: WorkingSetData, options
   };
   keepStrokesInPixels();
   if (dashed) renderer.on("afterRender", keepStrokesInPixels);
+  // 052 (the owner, from the tracker: the live graph on the review copy drew no link lines; GS1, GS2 and GS4 red since 13 December 2026).
+  // Sigma leaves the links out of every frame drawn while the camera animates, not only while the reader drags or wheels
+  // (`hideEdgesOnMove`: "moving" is `camera.isAnimating()` too). The page animates its own fits: the first one, the refit when the selection
+  // bar comes or goes (izi 005), the refit after every resize, and the zoom buttons. So any picture taken in one of those, a screenshot,
+  // a full-page capture (which resizes the page, so refits it), a print, showed the items with no link between them, and a slow machine
+  // drew those frames for a second or more. The links stay in through the camera animations the page starts itself (150ms each, the
+  // motion rule's `graphCamera`); a drag or the wheel still leaves them out, which is what the setting is for (the owner's sweep of
+  // 13 December 2026, 269 items). Changing the setting costs Sigma one refresh at the start and one at the end of such an animation.
+  {
+    const camera = renderer.getCamera();
+    const animate = camera.animate.bind(camera);
+    const hideOnMove = renderer.getSetting("hideEdgesOnMove");
+    let running = 0;
+    camera.animate = ((...args: Parameters<typeof camera.animate>) => {
+      if (hideOnMove && running++ === 0) renderer.setSetting("hideEdgesOnMove", false);
+      const done = animate(...args);
+      if (hideOnMove) {
+        void Promise.resolve(done).finally(() => {
+          if (--running === 0) renderer.setSetting("hideEdgesOnMove", true);
+        });
+      }
+      return done;
+    }) as typeof camera.animate;
+  }
   // The picking texture is never left on a unit the image layer samples (`pickingTextureGuard.ts`; sweep, 13 December 2026).
   const internals = renderer as unknown as { webGLContext?: WebGL2RenderingContext | null; pickingTexture?: WebGLTexture | null };
   if (internals.webGLContext) guardPickingTexture(internals.webGLContext, renderer, () => internals.pickingTexture);
@@ -319,7 +376,8 @@ export function mountGraph(container: HTMLElement, data: WorkingSetData, options
           void nextFrame().then(() => resolve());
         });
       });
-      addTo(graph, more, colourOf, token(container, "--border"), options);
+      addTo(graph, more, colourOf, linkColour(container), options);
+      framePlace();
       keepStrokesInPixels();
       renderer.scheduleRender();
       await drawn;

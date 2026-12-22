@@ -26,24 +26,34 @@ const WORLD = askWorld();
 export const CASE_PATH = `/cases?case=${WORLD.case_id}`;
 export const ASK_PATH = `/cases/ask?case=${WORLD.case_id}`;
 
-/** The page's stops for the senior reader, an Editor who may ask (slice GA1b), in its own order: the skip link, the frame's place
- * link, the layout's sign-out and the account link, the question's field and its two buttons, the way back to the case, the way back
- * to Home, then the footer's. */
-// The world's one pending proposal carries its two review buttons (slice GA1c), before the question's form.
-// Slice GA1e: then each answer's actions that stands for items, in the conversation's order (the graph fact's, the third answer, and the
-// search's record, the fifth): *Show all on graph*, the view's name, *Save as a view*, each named by its question for a screen reader.
-// A shared pin, added to and not rewritten (the owner's rule 5 widening of 28 November 2026).
+/** 0.7.6 P1 (the Ask page redesigned): the start page and each conversation's own page (`&conversation=<id>`, its first question's id). */
+export const conversationPath = (id: string): string => `${ASK_PATH}&conversation=${id}`;
 export const SHOWN_QUESTION = "Who is Vance linked to?";
 export const FOUND_QUESTION = "Where is the Kestrel mentioned?";
-// 0.7.5 slice A1: the view's name is named by its question too (the pack's field, its `aria-label`), and the help beside the question's
-// form (the pack's details component, REQ-034) is a stop, its summary, before the field.
+/** The senior's five conversations, oldest first, as the start page and each conversation's side column list them. */
+export const SENIOR_QUESTIONS = ["What did we hold before the summer?", "Which berths does the ledger name?", SHOWN_QUESTION, "What did the debrief say?", FOUND_QUESTION];
 // FC1 (C-0154, Q1 (a)): *Show all on graph* alone under an answer; *Save as a view* is the cap page's (held with Q2).
 export const ACTION_STOPS = (question: string): string[] => [`button: Show all on graph for “${question}”`];
-export const HELP_STOP = "summary: Help with asking a question";
-// 0.7.5 slice A3 (REQ-004): each answer's marker that acts is a link, before its answer's actions.
+/** A graph fact's marker: its words, as the live graph's message names it after Show on the graph. */
 export const SHOWN_MARKER = "[G-1] VANCE, Callum, associate of, MARCHBANK, Lewis";
-export const FOUND_MARKER = "[S-1] VANCE, Callum";
-export const ASK_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "button: Accept as inferred Person · MERCER, Dana · 82%", "button: Reject Person · MERCER, Dana · 82%", `a: ${SHOWN_MARKER}`, ...ACTION_STOPS(SHOWN_QUESTION), `a: ${FOUND_MARKER}`, ...ACTION_STOPS(FOUND_QUESTION), HELP_STOP, "textarea: ", "button: Check what will be read", "button: Ask", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+/** Its link in its answer's Sources (0.7.5 slice A3, REQ-004; 0.7.6 P1: v9's "Show on the graph", naming the marker). */
+export const SHOWN_MARKER_LINK = "Show [G-1] on the graph";
+/** The composer's stops with scripts on (`chip-select` makes each chip a button saying its label and its choice), then without. */
+// The chip's words as its text says them: the label, its choice and the turned mark (`chip-select.ts`).
+export const COMPOSER_STOPS = ["button: Model: Recommended (The deployment’s own model)▾", "button: Reading: The whole case▾", "textarea: ", "button: Ask", "a: How Ask AI is kept safe"];
+// With scripts off a select's stop is said by all its options' words (the walk reads its text).
+const READS_OFF = "select: Everything on the graph – Every item, link and document on your graph. The whole case – Finds things by their names and words, then reads what it finds. OspreyFlow help – The help guides for analysts, data engineers and administrators. No case data is read.";
+export const COMPOSER_STOPS_OFF = ["select: Recommended (The deployment’s own model) – Chosen by your administrator. The deployment’s own model – Stays on this service", READS_OFF, "textarea: ", "button: Ask", "a: How Ask AI is kept safe"];
+const FRAME_STOPS = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true })];
+const BACK_STOPS = ["a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+/** The start page's stops for the senior reader, an Editor who may ask: the frame's, the composer's, the reader's conversations, the ways back. */
+export const ASK_TAB_ORDER = [...FRAME_STOPS, ...COMPOSER_STOPS, ...SENIOR_QUESTIONS.map((q) => `a: ${q}`), ...BACK_STOPS];
+export const ASK_TAB_ORDER_OFF = [...FRAME_STOPS, ...COMPOSER_STOPS_OFF, ...SENIOR_QUESTIONS.map((q) => `a: ${q}`), ...BACK_STOPS];
+/** The graph fact's conversation page: the other conversations and New conversation, the answer's source number, Show all on graph (its
+ * marker's link is in Sources, closed until opened), the follow-up's composer, the ways back. */
+// 0.7.6 item 3.10: Choose for a dossier under the answer, before its action.
+export const CHOOSE_STOP = (question: string): string => `a: Choose for a dossier from the answer to “${question}”`;
+export const SHOWN_TAB_ORDER = [...FRAME_STOPS, "a: New conversation", ...SENIOR_QUESTIONS.filter((q) => q !== SHOWN_QUESTION).map((q) => `a: ${q}`), "a: [G-1]", CHOOSE_STOP(SHOWN_QUESTION), ...ACTION_STOPS(SHOWN_QUESTION), ...COMPOSER_STOPS, ...BACK_STOPS];
 
 /** Tab through the page once and say each stop as `helpServer.ts`'s `tabOrder` says it, stopping when focus leaves the page or comes back
  * to a stop already seen, told apart by the element and not by its words (slice GA1e, as `patternsServer.ts`'s walk of slice GA1f): two
@@ -86,7 +96,13 @@ async function oneConduit(conversation: string, rest: string): Promise<{ url: st
     // the list of the case's saved views (slice GA1d), so that the case's page lists the views whose conversations the ask fixture holds.
     const views = (req.method === "GET" || req.method === "POST") && /^\/v1\/investigations\/[^/?]+\/views(\?|$)/.test(url);
     const adds = /^\/v1\/investigations\/[^/?]+\/working-set\/add-by-ids(\?|$)/.test(url);
-    const target = views || adds || /\/questions(\/will-read|\/candidates\/[^/?]+\/(accept|reject))?(\?|$)|^\/v1\/me\/rights(\?|$)/.test(url) ? conversation : rest;
+    // 0.7.6 P1b: a revision (`POST .../questions/{id}/revise`) is the ask fixture's too.
+    // 0.7.6 P1: the case's engines (`GET .../models/engines`, D-157's one read) fill the composer's Model chip: the ask fixture's too.
+    const engines = /^\/v1\/investigations\/[^/?]+\/models\/engines(\?|$)/.test(url);
+    // 0.7.6 item 3.10: the case's dossiers and a dossier's items (send to a dossier) are the ask fixture's too.
+    // D-206: a dossier's cited answers, and the deployment's order of markings (D-207: the dialogs' and the send page's marking line).
+    const dossiers = /^\/v1\/investigations\/[^/?]+\/dossiers(\/[^/?]+\/(items|answers))?(\?|$)/.test(url) || /^\/v1\/handling-scheme(\?|$)/.test(url);
+    const target = views || adds || engines || dossiers || /\/questions(\/will-read|\/candidates\/[^/?]+\/(accept|reject)|\/[^/?]+\/revise)?(\?|$)|^\/v1\/me\/rights(\?|$)/.test(url) ? conversation : rest;
     const headers: Record<string, string> = {};
     for (const name of ["authorization", "content-type"]) {
       const value = req.headers[name];

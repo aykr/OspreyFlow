@@ -48,7 +48,8 @@ from schemas.ingest import StudioRecipeDraft, StudioRecipeStatus
 from schemas.rights import Right, rights_for
 
 from .dataset_scope import CompositeReadOnlyError
-from .recipe_runs import NotRunOutcome, RecipeRunStore, RunTrigger
+from .load_rules import ChangeLimitReached
+from .recipe_runs import NotRunOutcome, RecipeRunStore, RunTrigger, RunWaitsForUndoError
 from .run_quotas import QuotaRefused
 from .schedule_notices import NOTICE_RULE_PREFIX, NoticeKind, notice_words
 from .studio_map import resolve_source_handling
@@ -199,7 +200,8 @@ class SourceWatch:
     paused: bool = False
     #: How each file is read (Amendment 6 point 1), from the source's policy.
     mode: str = "snapshot"
-    dropped_rows: str = "keep"
+    #: The source's own override; `None` follows its dataset's rule (ADR-140 Amendment 31).
+    dropped_rows: str | None = None
     watermark_column: str | None = None
 
     @property
@@ -265,6 +267,8 @@ def failure_kind(error: BaseException) -> NoticeKind:
         return "in_progress"
     if isinstance(error, TimeoutError):  # asyncio.TimeoutError is TimeoutError from Python 3.11
         return "timed_out"
+    if isinstance(error, ChangeLimitReached):  # ADR-140 Amendment 31: the ledger has it waiting
+        return "waiting_for_size"
     return "failed"
 
 
@@ -425,6 +429,10 @@ class ScheduleExecutor:
             await self.run(owner, recipe, dataset, latest)
         except QuotaRefused:  # ADR-141 decision 6: its own words stay in the ledger
             await self._tell_owner(recipe, notice_words(self._due(recipe, latest), "refused_quota"))
+        except RunWaitsForUndoError:  # ADR-127 Amendment 50: refused, its words in the ledger
+            await self._tell_owner(
+                recipe, notice_words(self._due(recipe, latest), "undo_under_way")
+            )
         except Exception as error:  # noqa: BLE001 - the ledger has it as failed, in words
             log.exception("scheduled run of recipe %s failed", recipe.recipe_id)
             await self._tell_owner(
@@ -497,6 +505,8 @@ class ScheduleExecutor:
                 )  # fmt: skip
             except QuotaRefused:  # ADR-141 decision 6: its own words stay in the ledger
                 await self._tell_owner(recipe, notice_words(words, "refused_quota"))
+            except RunWaitsForUndoError:  # ADR-127 Amendment 50
+                await self._tell_owner(recipe, notice_words(words, "undo_under_way"))
             except Exception as error:  # noqa: BLE001 - the ledger has it as failed, in words
                 log.exception("watched run of recipe %s failed", recipe.recipe_id)
                 await self._tell_owner(recipe, notice_words(words, failure_kind(error)))

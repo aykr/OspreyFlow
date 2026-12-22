@@ -479,15 +479,20 @@ export async function withLive(
   }
 }
 
-export async function openLive(page: Page, base: string, path = LIVE_PATH): Promise<void> {
+/** UX09a (v9): the page opens with the sections under the graph hidden. The world opens it with them shown, so a spec that reads the
+ * matrix or the strictness section (most of them) reads it as before; the hidden default is held by its own cases (B8E1, B8K2, B8S2),
+ * which give their own path. */
+export const LIVE_OPEN_PATH = `${LIVE_PATH}&below=shown`;
+
+export async function openLive(page: Page, base: string, path = LIVE_OPEN_PATH): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
   await page.goto(`${base}${path}`);
 }
 
 /** The owner's look at 17:08, item 4: a tool under the toolbar's More, found whether More is open or not. */
 export const moreTool = (page: Page, action: string): Locator =>
-  // ADR-155: Grid is on the toolbar's row now, not under Tools.
-  action === "grid" ? page.locator('.live-graph__toolbar button[data-action="grid"]') : page.locator(`details.live-graph__more button[data-action="${action}"]`);
+  // 083 step 5 (v9's toolbar): every tool is under Tools now, the display group (Communities, Ranking, Grid, Labels, Icons) with the rest.
+  page.locator(`details.live-graph__more button[data-action="${action}"]`);
 
 /** Opens the toolbar's More as a reader does by keyboard (its summary focused, Enter), if it is closed; waits until it is open. */
 export async function openMore(page: Page): Promise<void> {
@@ -496,6 +501,24 @@ export async function openMore(page: Page): Promise<void> {
   await focusThenEnter(page, more.locator("summary"));
   // Open, though for a Viewer it may hold nothing the person may do: waiting for the list to be visible would wait for ever.
   await more.evaluate((el) => new Promise<void>((done) => { const t = setInterval(() => { if ((el as HTMLDetailsElement).open) { clearInterval(t); done(); } }, 20); }));
+}
+
+/** 083 step 5: a tool under Tools pressed as a reader does by keyboard: Tools opened (its summary, Enter), then the tool focused and Enter. */
+export async function pressTool(page: Page, action: string): Promise<void> {
+  await openMore(page);
+  const tool = moreTool(page, action);
+  await tool.focus();
+  await page.keyboard.press("Enter");
+}
+
+/** UX09b (v9): the legend opens folded, a Key button at the canvas's top right. A spec that reads the legend opens it first, as a reader
+ * does by keyboard (the Key focused, Enter), if it is folded; waits until its lists are shown. The folded default is held by
+ * `graph-key.spec.ts` (KY1 to KY3) and `keyboard/live-graph.spec.ts`'s LK10. */
+export async function openKey(page: Page): Promise<void> {
+  const key = page.locator('#live-graph-legend button[data-action="legend-fold"]');
+  if ((await key.getAttribute("aria-expanded")) === "true") return;
+  await focusThenEnter(page, key);
+  await page.locator("#live-graph-legend-body").waitFor({ state: "visible" });
 }
 
 /** The graph's ready mark (`modules/graph/index.ts`, `READY_ATTRIBUTE`). */

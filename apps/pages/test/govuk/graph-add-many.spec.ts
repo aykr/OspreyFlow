@@ -16,6 +16,8 @@ test.beforeEach(async ({ context }) => {
 });
 const ADD = LIVE_PATH.replace("/cases/graph?", "/cases/graph/add?");
 const SHOT = process.env.IZI007_SHOT;
+/** RR1-F4: the form is drawn only to an Editor holding investigate (a Viewer is offered none), so the walk is an Editor's. */
+const EDITOR = { level: "editor" as const };
 
 for (const width of [1440, 1024]) {
   test(`AM1 at ${width}: the label is a heading-sized label, the hint is hint grey, the tick is a drawn box, and Count them is on the first screen`, async ({ page }) => {
@@ -32,7 +34,7 @@ for (const width of [1440, 1024]) {
       const at = (await count.boundingBox()) as { y: number; height: number };
       expect(at.y + at.height, "Count them's foot is inside the window").toBeLessThanOrEqual(900);
       if (SHOT) await page.screenshot({ path: SHOT + "_" + width + ".png" });
-    });
+    }, EDITOR);
   });
 }
 
@@ -46,5 +48,5 @@ test("AM2: Tab reaches the box, the tick and Count them in that order, and Space
     await expect(page.locator("#add-with-links")).toBeChecked();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Count them" })).toBeFocused();
-  });
+  }, EDITOR);
 });

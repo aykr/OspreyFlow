@@ -45,8 +45,14 @@ variable "api_cidrs" {
   description = "The addresses allowed to reach the cluster's API (the operator's network); never the whole internet."
   type        = list(string)
   validation {
-    condition     = length(var.api_cidrs) > 0 && !contains(var.api_cidrs, "0.0.0.0/0")
-    error_message = "api_cidrs names the operator's own addresses; 0.0.0.0/0 is refused."
+    condition     = length(var.api_cidrs) > 0
+    error_message = "api_cidrs names at least one address range the operator works from."
+  }
+  # Pen test 027 (P-05), and 005 B5-6 for Azure as for AWS: a range with no prefix, or one shorter than /8 (0.0.0.0/0,
+  # ::/0, 10.0.0.0/7 and 2000::/3 among them), is the internet or most of it. `cli/ospreyflow/answers.py` holds the same /8.
+  validation {
+    condition     = alltrue([for c in var.api_cidrs : try(tonumber(split("/", c)[1]), 0) >= 8])
+    error_message = "api_cidrs names the operator's own addresses: each is a range with a prefix of /8 or longer (such as 203.0.113.0/24); 0.0.0.0/0, ::/0 and any range shorter than /8 are refused."
   }
 }
 

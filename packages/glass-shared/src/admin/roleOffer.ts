@@ -3,26 +3,19 @@
 // form offers, the administration rights only their holder may give, the rights a set of roles confers, the rights a change would newly
 // give that the giver does not hold, and the words that say so. An offer only: the Conduit's `_may_give` refuses all the same (rule 3).
 import { rightName } from "../help/roles";
+// The built-in roles table (RR-1 F2; D-227): written from `schemas.rights.ROLE_TABLE` by `test_role_table.py`, never by hand.
+import TABLE from "./roleTable.json" with { type: "json" };
 
 /** The built-in roles, by the name the identity provider gives them: ADR-112's four and Amendment 5's
- * Rule author. */
-export const ROLES: { id: string; label: string }[] = [
-  { id: "analyst", label: "Analyst" },
-  { id: "data_engineer", label: "Data Engineer" },
-  { id: "osprey-admin", label: "Admin" },
-  { id: "reports_viewer", label: "Reports Viewer" },
-  { id: "rule_author", label: "Rule author" },
-];
+ * Rule author. Read from the table, never kept here. */
+export const ROLES: { id: string; label: string }[] = TABLE.roles.map((r) => ({ id: r.id, label: r.label }));
 
 /** The Super user preset (ADR-145 Amendment 5 point 2): three roles given together, never one. */
-export const SUPER_USER = ["analyst", "data_engineer", "rule_author"];
+export const SUPER_USER: string[] = [...TABLE.super_user];
 
-/** The rights only their holder may give (`schemas.rights.ADMINISTRATION_RIGHTS`, ADR-145 Amendment 5;
- * `test_admin_giver_rights.py` holds this list to it). Every other right is given freely. */
-export const ADMINISTRATION_RIGHTS = [
-  "administer_system", "manage_people", "manage_organisation", "manage_dashboards", "operate_schedules", "manage_ontology",
-  "manage_geospatial", "read_audit", "read_export_ledger", "manage_models",
-] as const;  // prettier-ignore
+/** The rights only their holder may give (`schemas.rights.ADMINISTRATION_RIGHTS`, ADR-145 Amendment 5), from the
+ * table (`test_role_table.py` holds it to the Conduit's list). Every other right is given freely. */
+export const ADMINISTRATION_RIGHTS: readonly string[] = TABLE.administration_rights;
 const ADMINISTRATION = new Set<string>(ADMINISTRATION_RIGHTS);
 
 /** What the rule reads: the built-in roles' rights and the custom roles' (`GET /v1/admin/roles`), and the giver's own rights

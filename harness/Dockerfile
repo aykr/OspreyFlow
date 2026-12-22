@@ -49,6 +49,10 @@ COPY packages/ontology ./packages/ontology
 # seeded case, and `SeedDataset.domains` is `packages/demo_fixtures/datasets.py`'s (a module of
 # dataclasses, importing only `schemas`). Without it `harness.apply` failed on import.
 COPY packages/demo_fixtures ./packages/demo_fixtures
+# 049 (CI run 1): `harness/gateway_key.py` checks a gateway master key against the digests of the retired ones, which
+# `packages/conduit_common/retired_gateway_keys.py` holds (044), the one list the Conduit's start-up check reads too. Without it
+# `import harness.apply` failed in the image on `ModuleNotFoundError: conduit_common`. The package's own `__init__` imports nothing.
+COPY packages/conduit_common ./packages/conduit_common
 COPY scripts ./scripts
 
 # The Docker CLI itself, taken from Docker's own official `cli` image rather than Debian's package

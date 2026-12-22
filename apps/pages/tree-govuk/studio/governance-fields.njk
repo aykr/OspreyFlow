@@ -4,11 +4,11 @@
     as text, `markings` the classifications offered (at or below the reader's clearance), `codes` the scheme's handling codes, `gw` the
     words (`server/views/sourceGovernanceWords.ts`). Complete without a script: every refresh field is drawn, and the route reads only
     those its choice needs. -#}
-{% macro governanceFields(form, markings, codes, gw, required = false) %}
-<div class="govuk-form-group"><fieldset class="govuk-fieldset"><legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ gw.classification }}{% if required %} {{ gw.required }}{% endif %}</legend>
-<div class="govuk-radios govuk-radios--small">{% for m in markings %}<div class="govuk-radios__item"><input class="govuk-radios__input" id="{{ m.id }}" name="classification" type="radio" value="{{ m.value }}"{% if m.checked %} checked{% endif %}>
-<label class="govuk-label govuk-radios__label" for="{{ m.id }}">{{ m.label }}</label></div>
-{% endfor %}</div></fieldset></div>
+{% from "markingSelect.njk" import markingSelect %}
+{#- UX21 M8 (ADR-157 decision 7): the marking is the shared drop-down, `markings` `GET /v1/markings`' choices (and the one kept);
+    `markingLabel` its label where v8 draws one ("Marking for items from …"), else the form's own words. -#}
+{% macro governanceFields(form, markings, codes, gw, required = false, markingLabel = "") %}
+{{ markingSelect({ choices: markings, name: "classification", id: "governance-classification", value: form.classification, label: markingLabel or (gw.classification ~ (" " ~ gw.required if required else "")) }) }}
 <div class="govuk-form-group"><label class="govuk-label" for="governance-handling-code">{{ gw.handlingCode }}{% if required %} {{ gw.required }}{% endif %}</label>
 <select class="govuk-select" id="governance-handling-code" name="handling_code"><option value="">{{ gw.chooseCode }}</option>{% for c in codes %}<option value="{{ c.value }}"{% if c.selected %} selected{% endif %}>{{ c.label }}</option>{% endfor %}</select></div>
 <div class="govuk-form-group"><label class="govuk-label" for="governance-originator">{{ gw.originator }}{% if required %} {{ gw.required }}{% endif %}</label>

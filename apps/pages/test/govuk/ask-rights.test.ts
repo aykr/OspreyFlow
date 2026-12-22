@@ -22,6 +22,7 @@ import { NOT_FOUND } from "../../server/views/notFoundWords.js";
 import { closeAll, openPage } from "../kit/page.js";
 import { announced, checkPage } from "../kit/pageRules.js";
 import { submit } from "../kit/scriptsOff.js";
+import { csrfFromPage, request } from "../support/http.js";
 
 afterEach(closeAll);
 
@@ -90,15 +91,19 @@ describe("the case's Ask page says which right a refusal is for (slice A2)", () 
     const asked = await submit(page, { button: ASK_FORM_WORDS.ask }, { question: "Who rented the unit in March?" });
     expect(rightProblems(asked, "Ask model", "ask_model")).toEqual([]);
     await checkPage(asked);
-    const checked = await submit(page, { button: ASK_FORM_WORDS.check }, { question: "Who rented the unit in March?" });
-    expect(rightProblems(checked, "Ask model", "ask_model")).toEqual([]);
-    const button = (words: string): string =>
-      (Array.from(new JSDOM(page.html).window.document.querySelectorAll("main button")).find((b) => (b.textContent ?? "").trim() === words)?.textContent ?? "").trim();
-    const shown = await submit(page, { button: button(ACTION_WORDS.showAll) }, {});
+    // 0.7.6 P1: no Check what will be read is drawn (v9 has none); its post, which the page still answers, is refused for the same right.
+    const checked = await request(page.app).post(ASK).set("Cookie", page.cookie).type("form").send(new URLSearchParams({ _csrf: csrfFromPage(page.html), question: "Who rented the unit in March?", action: "check" }).toString());
+    expect(rightProblems({ status: checked.status, html: checked.text }, "Ask model", "ask_model")).toEqual([]);
+    // The answers' actions and reviews are on their conversations' pages.
+    const shownPage = await openPage(`${ASK}&conversation=q-graph-in`, { recording: "ask-refused" });
+    const reviewPage = await openPage(`${ASK}&conversation=q-documents`, { recording: "ask-refused" });
+    const button = (on: { html: string }, words: string): string =>
+      (Array.from(new JSDOM(on.html).window.document.querySelectorAll("main button")).find((b) => (b.textContent ?? "").trim() === words)?.textContent ?? "").trim();
+    const shown = await submit(shownPage, { button: button(shownPage, ACTION_WORDS.showAll) }, {});
     expect(rightProblems(shown, "Investigate", "investigate")).toEqual([]);
     await checkPage(shown);
     // The review's 403 is the case's level, not a right: said as the level, and no right is named.
-    const reviewed = await submit(page, { button: button(REVIEW_WORDS.accept) }, {});
+    const reviewed = await submit(reviewPage, { button: button(reviewPage, REVIEW_WORDS.accept) }, {});
     expect(reviewed.status).toBe(403);
     expect(mainText(reviewed.html)).toContain(REVIEW_WORDS.cannotLede);
     expect(mainText(reviewed.html)).not.toContain(ADMIN);

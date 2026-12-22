@@ -49,7 +49,8 @@ describe("adding a site plan: the upload-and-calibrate page (slice S2)", () => {
     expect(doc(page.html).querySelector("main ol.maps-steps [aria-current='step']")?.textContent ?? "").toContain(ADD_WORDS.steps[0]);
     const form = doc(page.html).querySelector("main form");
     expect(form?.querySelector("input[name='label']")).not.toBeNull();
-    expect(form?.querySelectorAll("input[name='marking'][type='radio']")).toHaveLength(3);
+    // UX21 M8: the shared marking drop-down, the recorded `GET /v1/markings`' choices by label after its empty first choice.
+    expect(Array.from(form?.querySelectorAll<HTMLOptionElement>("select[name='marking'] option") ?? []).map((o) => [o.value, o.textContent?.trim()])).toEqual([["", "Choose a marking"], ["OFFICIAL", "Official"], ["OFFICIAL-SENSITIVE", "Official sensitive"]]);
     expect(buttonProblems(page.html)).toEqual([]);
     expect(mainActions(page.html)).toEqual([ADD_WORDS.continue]);
     // The list links here as its main action.
@@ -78,15 +79,10 @@ describe("adding a site plan: the upload-and-calibrate page (slice S2)", () => {
     for (const [fields, problem, field] of cases) {
       const sent = await submit(page, { button: ADD_WORDS.continue }, fields);
       expect(sent.status, problem).toBe(422);
-      if (field !== "site-marking") await checkPage(sent);
-      else {
-        // The foundation's REQ-008 rule reads a radio's own `aria-describedby`, where GOV.UK Frontend puts it on the fieldset (as above).
-        const others = pageRuleProblems(sent.html).filter((p) => !(p.rule === "REQ-008" && p.detail.includes(problem)));
-        expect(others, problem).toEqual([]);
-        expect(await accessibilityProblems(sent.html), problem).toEqual([]);
-        const described = (doc(sent.html).getElementById(field)?.closest("fieldset")?.getAttribute("aria-describedby") ?? "").split(/\s+/);
-        expect(described, problem).toContain(`${field}-error`);
-      }
+      // UX21 M8: the marking is the shared drop-down, its error on the select itself, so the page's own checks hold for both fields.
+      await checkPage(sent);
+      const described = (doc(sent.html).getElementById(field)?.getAttribute("aria-describedby") ?? "").split(/\s+/);
+      expect(described, problem).toContain(`${field}-error`);
       const link = doc(sent.html).querySelector(`.govuk-error-summary a[href='#${field}']`);
       expect(link?.textContent ?? "", problem).toContain(problem);
       expect(doc(sent.html).getElementById(`${field}-error`)?.textContent ?? "", problem).toContain(problem);

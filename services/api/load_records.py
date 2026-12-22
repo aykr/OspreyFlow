@@ -56,6 +56,7 @@ class _RunLedger(Protocol):
         row_key_fingerprint: str = "",
         row_elements: Mapping[str, RowElements] | None = None,
         withdrawn_row_keys: Sequence[str] = (),
+        marked_gone_row_keys: Sequence[str] | None = None,
     ) -> None: ...
 
     async def fingerprints(self, recipe_id: str, case: str) -> dict[str, int]: ...
@@ -142,6 +143,13 @@ class LedgerSink:
             # ADR-110 Amendment 8 point 2: what each kept row wrote, kept with its key.
             row_elements=report.kept_row_elements,
             withdrawn_row_keys=report.withdrawn_row_keys,
+            # ADR-140 Amendment 31: a snapshot under "keep and mark" sets the pipeline's marks;
+            # any other load leaves them, and is not asked to.
+            **(
+                {}
+                if report.marked_gone_row_keys is None
+                else {"marked_gone_row_keys": report.marked_gone_row_keys}
+            ),
         )
 
     async def kept(self, recipe_id: str, case: str, keys: Sequence[str]) -> set[str]:

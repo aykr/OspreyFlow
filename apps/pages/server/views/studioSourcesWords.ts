@@ -17,20 +17,24 @@ export interface SourceRow {
 }
 
 export const SOURCES_WORDS = {
-  title: "Load data · Sources and pipelines",
-  caption: "Source tables",
-  intro: "Each source is registered once, with its marking, legal basis and refresh; every pipeline that reads it inherits them.",
+  // Hand-off 057 (v9 studio.html, Sources): the page headed "Data sources" (its h1 is the title's own words), introduced in v9's words;
+  // the table's caption the screen reader's alone, the h1 already saying it.
+  title: "Load data · Data sources",
+  caption: "Data sources",
+  intro: "A source is declared once and can feed any number of pipelines.",
   // Refresh since batch 1, slice 7 (the design's "every source shows its columns, marking and refresh in one table"); the columns
   // themselves are each source's profile, on its own page.
   // The prototype's table (hand-off 058, the owner's ruling on p46): Source, File, Columns, Marking, Refresh, and a last column that is a
   // Register button for a file no source reads and a Registered tag for one that has a source. The legal basis and the version are on each
   // source's own page. Columns are the profile's, read for one source on its own page (a read for every row would read every file).
-  columns: ["Source", "File", "Columns", "Marking", "Refresh"],
-  /** The last column's header, for a screen reader only. */
-  registrationHeader: "Registration",
+  // Hand-off 057: v9's five columns, the file under the source's name (no File column: it pushed the table past the column at 1024),
+  // and the last headed State, as v9 heads it.
+  columns: ["Source", "Columns", "Marking", "Refresh", "State"],
   columnsLink: "See the columns",
   /** A file no source reads has no columns, marking or refresh yet: they are said when it is registered. */
   notYet: "Not registered yet",
+  /** A cell with nothing to say yet (an unregistered file's Marking and Refresh): the dash itself, as Nunjucks reads no "\u" escape (hand-off 046). */
+  blank: "—",
   register: "Register",
   registered: "Registered",
   refreshByHand: "By hand",

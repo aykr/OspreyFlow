@@ -28,6 +28,7 @@ from conduit_common.identity import new_edge_id, new_node_id, now_utc
 from ports.graph import GraphPort
 from ports.media import MediaStore
 from schemas.analytics import EventRecord, GeometryKind, GeometryRecord
+from schemas.deployment import DEMO_UNIT
 from schemas.domain import (
     EdgeWrite,
     Handling,
@@ -44,7 +45,7 @@ INVESTIGATION_SCOPE = "ledger-fixture"
 SOURCE = "ledger-fixture"
 
 _HANDLING = Handling(
-    classification="OFFICIAL", handling_code="P", originator="unit-fincrime", owning_unit="verify"
+    classification="OFFICIAL", handling_code="P", originator="unit-fincrime", owning_unit=DEMO_UNIT
 )
 
 #: The geometry partition's rows and the `geometry_ref` strings the nodes carry — minted here,

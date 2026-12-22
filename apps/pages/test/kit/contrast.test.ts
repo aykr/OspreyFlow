@@ -38,7 +38,7 @@ describe("text contrast, with the stylesheet the build writes", () => {
     expect(problems[0]?.ratio).toBeLessThan(1.5);
   }, 60_000);
 
-  it("CT2: Home's text meets WCAG 2.2 AA contrast: its heading, the identity line, the cards and Recent cases", async () => {
+  it("CT2: Home's text meets WCAG 2.2 AA contrast: its heading, its lead, the search's shown hint, the cards and the Recent line", async () => {
     const page = await openPage("/", { recording: "home" });
     expect(saidOf(await contrastProblems(page.html, css))).toEqual([]);
   }, 60_000);

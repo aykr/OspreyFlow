@@ -11,6 +11,7 @@ import type { Call } from "../dossiersConduit.js";
 import { DOSSIERS_PAGE, openDossiers, withDossiers } from "../dossiersServer.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
+import { chooseByTyping, nextValueOf } from "../chooseByTyping.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -84,7 +85,7 @@ async function startToClose(page: Page, base: string): Promise<void> {
   await tabTo(page, page.locator("#conclusion-judgement"));
   await page.keyboard.type("She collects them, on the evidence so far.");
   await tabTo(page, page.locator("#conclusion-confidence"));
-  await page.keyboard.press("ArrowDown"); // the first band, after "Choose"
+  await chooseByTyping(page, page.locator("#conclusion-confidence"), await nextValueOf(page.locator("#conclusion-confidence"))); // the first band, after "Choose"
   await press(page, page.getByRole("button", { name: "Save the conclusion" }));
   await expect(page.getByText("The conclusion is saved.")).toBeVisible();
   await press(page, page.getByRole("button", { name: "Supported", exact: true }));

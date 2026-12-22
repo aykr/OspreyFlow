@@ -31,6 +31,8 @@ export const RUN_OUTCOME_WORDS: Record<ScheduleRunView["outcome"], string> = {
   blocked: "Blocked",
   skipped: "Skipped",
   missed: "Missed",
+  // ADR-140 Amendment 31 (0.7.6 item 8.13): stopped before it committed; a person may start it again allowing its size.
+  waiting: "Waiting: past its change limit, so nothing was saved",
 };
 
 /** Why a run's counts are not shown (rule 3, ADR-127 Amendment 25; ADR-124 option A′: a withheld

@@ -107,7 +107,7 @@ class DisableRefused(Exception):
 
 
 async def l38_owned_items(
-    conn: asyncpg.Connection, person: str, *, admin_unit: str | None, cleared: list[str], top: str
+    conn: asyncpg.Connection, person: str, *, admin_units: list[str], cleared: list[str], top: str
 ) -> list[OwnedItem]:
     """What the case lane's ownership route (L3.8) says the person owns, read by its own SQL with
     the administrator's unit and the markings they clear (`person_ownership.reach`), each placed by
@@ -115,7 +115,7 @@ async def l38_owned_items(
     module."""
     from .person_ownership import owned_items
 
-    found = await owned_items(conn, person, admin_unit=admin_unit, cleared=cleared, top=top)
+    found = await owned_items(conn, person, admin_units=admin_units, cleared=cleared, top=top)
     return [
         OwnedItem(kind=i.kind, id=i.id, label=i.label, investigation_id=i.investigation_id)
         for i in found
@@ -162,7 +162,7 @@ _MARKING_SQL: Mapping[str, str] = {
 
 
 _AUTHOR_ONLY_SQL = """
-SELECT i.id, i.name, h.dataset_id, d.name AS dataset_name,
+SELECT i.id, i.name, i.owning_unit, h.dataset_id, d.name AS dataset_name,
        ARRAY(SELECT o.account_id FROM investigation_grants o
              WHERE o.investigation_id = i.id AND o.level = 'author' AND o.account_id <> $1
              ORDER BY o.account_id) AS others
@@ -170,23 +170,27 @@ FROM investigation_grants g
 JOIN investigations i ON i.id = g.investigation_id AND i.removed_at IS NULL
 LEFT JOIN home_cases h ON h.investigation_id = i.id
 LEFT JOIN datasets d ON d.id = h.dataset_id
-WHERE g.account_id = $1 AND g.level = 'author' AND i.owning_unit = $2
+WHERE g.account_id = $1 AND g.level = 'author' AND i.owning_unit = ANY($2::text[])
 ORDER BY i.id
 """
 
 #: How many of the same kinds the person owns in another unit: counted, never read, so a plan is
 #: whole or refused (a case of another unit is that unit's administrator's to transfer).
-_ELSEWHERE_SQL = """
+_ELSEWHERE_SQL = f"""
 SELECT
   (SELECT count(*) FROM investigation_grants g
      JOIN investigations i ON i.id = g.investigation_id AND i.removed_at IS NULL
-    WHERE g.account_id = $1 AND g.level = 'author' AND i.owning_unit <> $2
+    WHERE g.account_id = $1 AND g.level = 'author' AND NOT (i.owning_unit = ANY($2::text[]))
       AND NOT EXISTS (SELECT 1 FROM investigation_grants o WHERE o.investigation_id = i.id
                       AND o.level = 'author' AND o.account_id <> $1))
 + (SELECT count(*) FROM typology_rules r JOIN investigations i ON i.id = r.investigation_id
-    WHERE r.owner_id = $1 AND r.status = 'active' AND i.owning_unit <> $2)
+    WHERE r.owner_id = $1 AND r.status = 'active'
+      AND NOT (i.owning_unit = ANY($2::text[]))
+      -- 0.7.6 item 5.23 (R208 (4)): a private rule is retired, never handed over, so it is no
+      -- reason to refuse, and says nothing of itself to the administrator.
+      AND NOT {private_rule_sql("r")})
 + (SELECT count(DISTINCT recipe_id) FROM studio_recipes
-    WHERE schedule_owner = $1 AND owning_unit <> $2)
+    WHERE schedule_owner = $1 AND NOT (owning_unit = ANY($2::text[])))
 """
 
 
@@ -198,6 +202,9 @@ class _Plan:
     case_of: dict[tuple[str, str], str]
     #: Items of the same kinds in another unit, counted only.
     elsewhere: int
+    #: Each case item's case's unit (R92: an administrator of several units plans across them, and
+    #: a recipient must be of the item's own case's unit).
+    unit_of: dict[tuple[str, str], str | None] = field(default_factory=dict)
     #: The marking each proposal's and watch's recipient must clear.
     marking_of: dict[tuple[str, str], str] = field(default_factory=dict)
     #: Each list schedule's list marking, by the list (only one the administrator is cleared for is
@@ -205,16 +212,15 @@ class _Plan:
     list_marking_of: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
-def answering(
-    people: Sequence[PersonAccount], person: str, unit: str | None
-) -> Callable[[str], bool]:
+def answering(people: Sequence[PersonAccount], person: str) -> Callable[[str, str | None], bool]:
     """Whether another of a case's Author grants still answers for it once `person` is disabled
-    (round 2's finding 6): an enabled person of the case's unit, or a team with an enabled member
-    of that unit other than `person`. A disabled Author, or a team whose only member is `person`,
+    (round 2's finding 6): an enabled person of the case's unit (`unit`, asked per case: R92, an
+    administrator may hold several), or a team with an enabled member of that unit other than
+    `person`. A disabled Author, or a team whose only member is `person`,
     answers for nothing, so the case is theirs to transfer."""
     by_id = {p.id: p for p in people}
 
-    def answers(account: str) -> bool:
+    def answers(account: str, unit: str | None) -> bool:
         if account.startswith(TEAM_GRANT_PREFIX):
             role = f"{CUSTOM_ROLE_PREFIX}{account[len(TEAM_GRANT_PREFIX) :]}"
             return any(
@@ -236,8 +242,8 @@ def answering(
 async def _plan_items(
     conn: asyncpg.Connection,
     person: str,
-    admin_unit: str | None,
-    answers: Callable[[str], bool] | None = None,
+    admin_units: list[str],
+    answers: Callable[[str, str | None], bool] | None = None,
     *,
     cleared: list[str],
     top: str,
@@ -251,12 +257,12 @@ async def _plan_items(
     them."""
     items: list[OwnedItem] = []
     case_of: dict[tuple[str, str], str] = {}
-    for row in await conn.fetch(_AUTHOR_ONLY_SQL, person, admin_unit):
+    for row in await conn.fetch(_AUTHOR_ONLY_SQL, person, admin_units):
         others = list(row["others"])
-        if any(answers(o) for o in others) if answers is not None else others:
+        if any(answers(o, row["owning_unit"]) for o in others) if answers is not None else others:
             continue
         if row["dataset_id"] is not None:
-            label = f"Author of the home case of the dataset {row['dataset_name']}"
+            label = f"Author of the case for the dataset {row['dataset_name']}"
             items.append(OwnedItem(kind="home_case_author", id=row["id"], label=label))
         else:
             label = f"Only Author of the case {row['name'] or row['id']}"
@@ -285,6 +291,10 @@ async def _plan_items(
         items.append(OwnedItem(kind="monitor", id=row["id"], label="A watch on a saved pattern"))
     for row in await conn.fetch(
         "SELECT pattern_id, max(version) AS versions FROM saved_patterns WHERE owner_id = $1 "
+        # 0.7.6 item 5.23 (R208 (4)): the drawn pattern a private rule runs is its content, so it
+        # goes with the rule (retired), never to the recipient.
+        "AND pattern_id NOT IN (SELECT r.params->>'pattern_id' FROM typology_rules r "
+        f"WHERE r.owner_id = $1 AND {_PRIVATE_RULE} AND r.params->>'pattern_id' IS NOT NULL) "
         "GROUP BY pattern_id ORDER BY pattern_id",
         person,
     ):
@@ -298,11 +308,11 @@ async def _plan_items(
     for row in await conn.fetch(
         "SELECT r.id, r.investigation_id, i.name AS case_name FROM typology_rules r "
         "JOIN investigations i ON i.id = r.investigation_id "
-        "WHERE r.owner_id = $1 AND r.status = 'active' AND i.owning_unit = $2 "
+        "WHERE r.owner_id = $1 AND r.status = 'active' AND i.owning_unit = ANY($2::text[]) "
         # R208 (4): a private rule is never handed over; the disable retires it (`transfer`).
         f"AND NOT {_PRIVATE_RULE} ORDER BY r.id",
         person,
-        admin_unit,
+        admin_units,
     ):
         case = row["case_name"] or row["investigation_id"]
         label = f"A rule of the case {case}, whose runs act as them"
@@ -312,10 +322,10 @@ async def _plan_items(
     # in the pipeline's dataset, so its recipient is held to no case's level.
     for row in await conn.fetch(
         "SELECT recipe_id, max(label) AS label "
-        "FROM studio_recipes WHERE schedule_owner = $1 AND owning_unit = $2 "
+        "FROM studio_recipes WHERE schedule_owner = $1 AND owning_unit = ANY($2::text[]) "
         "GROUP BY recipe_id ORDER BY recipe_id",
         person,
-        admin_unit,
+        admin_units,
     ):
         items.append(
             OwnedItem(
@@ -343,7 +353,7 @@ async def _plan_items(
         label = f"The refresh schedule of the list {row['list_name']}"
         items.append(OwnedItem(kind="list_schedule", id=row["list_name"], label=label))
         list_marking_of[row["list_name"]] = (row["classification"], row["handling_code"])
-    l38 = await l38_owned_items(conn, person, admin_unit=admin_unit, cleared=cleared, top=top)
+    l38 = await l38_owned_items(conn, person, admin_units=admin_units, cleared=cleared, top=top)
     marking_of: dict[tuple[str, str], str] = {}
     for kind, sql in _MARKING_SQL.items():
         ids = [i.id for i in l38 if i.kind == kind]
@@ -364,9 +374,27 @@ async def _plan_items(
             case_of[(item.kind, item.id)] = item.investigation_id
     l38 = [i.model_copy(update={"needs_clearance": marking_of.get((i.kind, i.id))}) for i in l38]
     items.extend(l38)
-    elsewhere = int(await conn.fetchval(_ELSEWHERE_SQL, person, admin_unit) or 0)
+    elsewhere = int(await conn.fetchval(_ELSEWHERE_SQL, person, admin_units) or 0)
+    cases_of_items = {
+        _key(i.kind, i.id): i.id
+        if i.kind in ("case_author", "home_case_author")
+        else case_of.get(_key(i.kind, i.id))
+        for i in items
+    }
+    wanted = sorted({c for c in cases_of_items.values() if c is not None})
+    case_units = {
+        r["id"]: r["owning_unit"]
+        for r in (
+            await conn.fetch(
+                "SELECT id, owning_unit FROM investigations WHERE id = ANY($1::text[])", wanted
+            )
+            if wanted
+            else []
+        )
+    }
+    unit_of = {k: case_units.get(c) if c is not None else None for k, c in cases_of_items.items()}
     return _Plan(items=items, case_of=case_of, elsewhere=elsewhere, marking_of=marking_of,
-                 list_marking_of=list_marking_of)  # fmt: skip
+                 list_marking_of=list_marking_of, unit_of=unit_of)  # fmt: skip
 
 
 _RANK = {level.value: level.rank for level in AccessLevel}
@@ -592,7 +620,7 @@ def check_transfers(
     items: Sequence[OwnedItem],
     transfers: Sequence[OwnedTransfer],
     who: Recipients,
-    unit: str | None = None,
+    unit_of: Mapping[tuple[str, str], str | None] | None = None,
 ) -> dict[tuple[str, str], str]:
     """Every item given a recipient who may take it, or `DisableRefused` in words; nothing is
     written."""
@@ -629,7 +657,7 @@ def check_transfers(
             why = f"{to}: {STALE_ACCESS_WORDS}"
         elif (
             item.kind in ("case_author", "home_case_author") or item.kind in CASE_KINDS
-        ) and not unit_among(unit, account):
+        ) and not unit_among((unit_of or {}).get(_key(item.kind, item.id)), account):
             why = f"{to} is of another unit, and a case's level is held only within its unit"
         elif item.kind == "team_lead" and to not in who.team_members.get(item.id, frozenset()):
             why = f"{to} is not a member of the team"
@@ -700,7 +728,7 @@ class AdminPeopleStore:
     async def close(self) -> None:
         await self._pool.close()
 
-    async def rows(self, people: Sequence[PersonAccount], *, unit: str | None) -> AdminPeopleRows:
+    async def rows(self, people: Sequence[PersonAccount], *, units: list[str]) -> AdminPeopleRows:
         """Each person's levels in the unit's open cases, and the cases no enabled person is Author
         of, in their own name or through a team with an enabled member. One read, scoped in SQL to
         the administrator's unit."""
@@ -709,13 +737,13 @@ class AdminPeopleStore:
                 "SELECT g.investigation_id, i.name, g.account_id, g.level "
                 "FROM investigation_grants g JOIN investigations i "
                 "ON i.id = g.investigation_id AND i.removed_at IS NULL "
-                "WHERE i.owning_unit = $1 ORDER BY lower(i.name), i.id",
-                unit,
+                "WHERE i.owning_unit = ANY($1::text[]) ORDER BY lower(i.name), i.id",
+                units,
             )
             cases = await conn.fetch(
-                "SELECT id, name FROM investigations WHERE owning_unit = $1 AND removed_at IS NULL "
-                "ORDER BY lower(name), id",
-                unit,
+                "SELECT id, name FROM investigations WHERE owning_unit = ANY($1::text[]) "
+                "AND removed_at IS NULL ORDER BY lower(name), id",
+                units,
             )
             teams = {
                 r["role_id"]: r["display_name"]
@@ -742,7 +770,7 @@ class AdminPeopleStore:
                 conn,
                 person,
                 unit,
-                None if people is None else answering(people, person, unit),
+                None if people is None else answering(people, person),
                 cleared=cleared,
                 top=top,
                 lists_cleared=ListClearance.of(admin, scheme),
@@ -750,7 +778,7 @@ class AdminPeopleStore:
             )
         return DisablePlan(person=person, items=plan.items, not_yet_listed=list(L38_OWNED_KINDS))
 
-    async def converted_views(self, unit: str | None) -> ConvertedViews:
+    async def converted_views(self, units: list[str]) -> ConvertedViews:
         """*Admin › System*'s line for ADR-144 decision 6: how many views the migration made from
         cases made from another, and in how many cases. Counted in SQL within the administrator's
         own unit, open cases only (rule 7: never another unit's count). The cases it did not
@@ -760,8 +788,8 @@ class AdminPeopleStore:
             made = await conn.fetchrow(
                 "SELECT count(*) AS views, count(DISTINCT v.case_id) AS cases FROM case_views v "
                 "JOIN investigations i ON i.id = v.case_id AND i.removed_at IS NULL "
-                "AND i.owning_unit = $1 WHERE v.converted_from_case IS NOT NULL",
-                unit,
+                "AND i.owning_unit = ANY($1::text[]) WHERE v.converted_from_case IS NOT NULL",
+                units,
             )
         return ConvertedViews(views=made["views"], cases=made["cases"])
 
@@ -784,7 +812,7 @@ class AdminPeopleStore:
         *,
         by: Principal,
         audit: AuditWriter,
-        admin_unit: str | None,
+        admin_units: list[str],
         scheme: HandlingScheme,
     ) -> tuple[list[tuple[OwnedItem, str]], int]:
         """Every item of the administrator's unit to its recipient, in one transaction with an
@@ -801,15 +829,15 @@ class AdminPeopleStore:
             plan = await _plan_items(
                 conn,
                 person,
-                admin_unit,
-                answering(list(who.people.values()), person, admin_unit),
+                admin_units,
+                answering(list(who.people.values()), person),
                 cleared=cleared,
                 top=top,
                 lists_cleared=ListClearance.of(by, scheme),
                 classification=scheme.classification,
             )
             items = plan.items
-            chosen = check_transfers(person, items, transfers, who, admin_unit)
+            chosen = check_transfers(person, items, transfers, who, plan.unit_of)
             await _case_levels_hold(conn, plan, chosen, who)
             markings_hold(plan.marking_of, items, chosen, who, scheme, plan.list_marking_of)
             await _watch_clash(conn, items, chosen)
@@ -862,10 +890,10 @@ class AdminPeopleStore:
             for row in await conn.fetch(
                 "SELECT r.id, r.investigation_id FROM typology_rules r "
                 "JOIN investigations i ON i.id = r.investigation_id "
-                "WHERE r.owner_id = $1 AND r.status IN ('active', 'draft') "
-                f"AND i.owning_unit = $2 AND {_PRIVATE_RULE} ORDER BY r.id",
+                "WHERE r.owner_id = $1 AND r.status IN ('active', 'draft', 'paused') "
+                f"AND i.owning_unit = ANY($2::text[]) AND {_PRIVATE_RULE} ORDER BY r.id",
                 person,
-                admin_unit,
+                admin_units,
             ):
                 await TypologyRuleStore.retire_on_leaving(conn, row["id"], by=by.id, at=now)
                 await audit.record(

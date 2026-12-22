@@ -40,6 +40,7 @@ already given to every other consequence of this same missing method, not invent
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -54,6 +55,7 @@ from schemas.rights import Right, rights_for
 
 from .assessments import JudgementStore, judgement_visible_to
 from .audit import AuditWriteError
+from .investigations import grant_subjects, role_level
 from .working_set.service import WorkingSetService
 
 # --- ADR-045: the withheld-item manifest policy ----------------------------------------------
@@ -286,7 +288,7 @@ def compute_handling_level(handlings: list[Handling], scheme: HandlingScheme) ->
 class ComplianceRoleRequiredError(Exception):
     """`06_DECISIONS.md` ADR-047's own Gap 2 decision: the ledger is "readable by a compliance
     principal without needing per-investigation access" — and, symmetrically, not readable by
-    anyone lacking that role, the same shape `services/api/app.py::require_studio_role` already
+    anyone lacking that role, the same shape `services/api/app.py::require_studio_right` already
     establishes for a different cross-cutting role."""
 
 
@@ -317,6 +319,7 @@ class ExportLedgerEntry(BaseModel):
     #: `report_pack` (ADR-113 decision 6): a published report pack, through `packs.export_pack`.
     #: `case_report`: the Reports view's figures, handed to the Glass. `dataset_release`: a
     #: dataset's release bundle (Studio › Releases). `rule_file`: a rule's `.bpmn` or `.dmn`.
+    #: `report_definition`: a canvas report's definition as one YAML file (0.7.6 item 8.2b).
     artefact_kind: Literal[
         "chart",
         "subgraph",
@@ -326,6 +329,7 @@ class ExportLedgerEntry(BaseModel):
         "case_report",
         "dataset_release",
         "rule_file",
+        "report_definition",
     ]
     #: The highest marking of what was exported. `None` where the export has none: a dataset's
     #: release is a model, lists and pipelines, and only a pipeline carries a source marking, so a
@@ -452,6 +456,32 @@ NO_CASE_DATASET_ROWS_SQL = (
 )
 
 
+#: The page of own exports a request may ask for (rule 2: bounded, and `more` says what is left).
+MY_EXPORTS_PAGE_DEFAULT = 50
+MY_EXPORTS_PAGE_MAX = 100
+
+#: 0.7.6 item F11b: which ledger rows are the requester's to read, all in the `WHERE` (rule 3).
+#: `$1` the requester: their own rows alone. Then, of those, only what they reach **now**, the
+#: conservative answer (an export once made does not keep its maker's access): a row of a case
+#: while they can open the case, by the case list's own reach (`InvestigationStore.list_for`,
+#: written out the same: the case's unit among theirs, `$2`; not removed; a level by their role,
+#: `$3`, or an Author grant to them or a team of theirs, `$4`). A dashboard's chosen cases are
+#: not a reach here: no dashboard identity is admitted to the route. A row with no case is a
+#: dataset's release: read by `NO_CASE_DATASET_ROWS_SQL`'s own condition, `$5` naming every
+#: dataset (`administer_system`), `$6` the datasets they reach now; a row with no case that is not
+#: a dataset's is no one's to read here (failing closed; none is written today).
+MY_EXPORTS_WHERE = (
+    "l.principal_id = $1 AND ("
+    "(l.investigation_id IS NOT NULL AND EXISTS (SELECT 1 FROM investigations i "
+    "WHERE i.id = l.investigation_id AND i.owning_unit = ANY($2::text[]) "
+    "AND i.removed_at IS NULL AND ($3::boolean OR EXISTS (SELECT 1 FROM investigation_grants g "
+    "WHERE g.investigation_id = i.id AND g.account_id = ANY($4::text[]) "
+    "AND g.level = 'author')))) "
+    "OR (l.investigation_id IS NULL AND l.subject_kind = 'dataset' "
+    "AND ($5::boolean OR l.subject_id = ANY($6::text[]))))"
+)
+
+
 class ExportLedgerStore:
     """**Deliberately not `investigations`-scoped and not `owning_unit`-filtered** — ADR-047's own
     Gap 2 reasoning: the ledger's entire value to compliance is that it is readable by someone who
@@ -538,6 +568,96 @@ class ExportLedgerStore:
             )
             for row in rows
         ]
+
+    # --- 0.7.6 item F11b: a person's own exports, the status read of a scripts-off page ---------
+
+    async def list_own_authorized(
+        self,
+        principal: Principal,
+        *,
+        datasets_read: Sequence[str],
+        investigation_id: str | None = None,
+        artefact_kind: str | None = None,
+        before: str | None = None,
+        limit: int = MY_EXPORTS_PAGE_DEFAULT,
+    ) -> MyExportsPage:
+        """`principal`'s own exports, newest first, a page at a time (`GET /v1/me/exports`).
+        Every condition is in the query's own `WHERE` (rule 3; `MY_EXPORTS_WHERE` says what each
+        is): the requester's id, and their reach now over what each row names. `datasets_read` is
+        the datasets they reach now (the route's `unit_datasets`); an `administer_system` holder
+        names every dataset, as at the ledger. One row more than the page is fetched, so `more` is
+        a fact and never a guess (rule 2), and `next_before` is the last row's id, the cursor."""
+        if not 1 <= limit <= MY_EXPORTS_PAGE_MAX:
+            raise ValueError(f"a page of own exports holds 1 to {MY_EXPORTS_PAGE_MAX} rows")
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT l.* FROM export_ledger l WHERE {MY_EXPORTS_WHERE} "
+                "AND ($7::text IS NULL OR l.investigation_id = $7) "
+                "AND ($8::text IS NULL OR l.artefact_kind = $8) "
+                "AND ($9::text IS NULL OR (l.exported_at, l.id) < (SELECT c.exported_at, c.id "
+                "FROM export_ledger c WHERE c.id = $9 AND c.principal_id = $1)) "
+                "ORDER BY l.exported_at DESC, l.id DESC LIMIT $10",
+                principal.id,
+                principal.units,
+                role_level(principal) is not None,
+                grant_subjects(principal),
+                Right.ADMINISTER_SYSTEM in rights_for(principal.roles),
+                list(datasets_read),
+                investigation_id,
+                artefact_kind,
+                before,
+                limit + 1,
+            )
+        entries = [_my_export(row) for row in rows[:limit]]
+        more = len(rows) > limit
+        return MyExportsPage(
+            entries=entries, more=more, next_before=entries[-1].id if more else None
+        )
+
+    async def get_own_authorized(
+        self, principal: Principal, export_id: str, *, datasets_read: Sequence[str]
+    ) -> MyExportEntry | None:
+        """One of `principal`'s own exports (`GET /v1/me/exports/{export_id}`), under the same
+        `WHERE` as the list. Another person's row, a row of a case or dataset the requester no
+        longer reaches, and an id that names nothing are all `None`, alike: the route answers each
+        with the one 404, so none can be told from another (rule 3)."""
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                f"SELECT l.* FROM export_ledger l WHERE {MY_EXPORTS_WHERE} AND l.id = $7",
+                principal.id,
+                principal.units,
+                role_level(principal) is not None,
+                grant_subjects(principal),
+                Right.ADMINISTER_SYSTEM in rights_for(principal.roles),
+                list(datasets_read),
+                export_id,
+            )
+        return None if row is None else _my_export(row)
+
+
+class MyExportEntry(ExportLedgerEntry):
+    """One of the requester's own exports, as the ledger holds it (metadata only, never content:
+    `ExportLedgerEntry`), and its state for a status page. An export is made, and its row written,
+    in the one request that makes it; a refused or failed export writes no row. So every row is
+    `done`: the state is a field so that a page reads it, never infers it, and an export that
+    later runs in the background adds its states here."""
+
+    status: Literal["done"] = "done"
+
+
+class MyExportsPage(BaseModel):
+    """A page of the requester's own exports, newest first. `more` says whether older ones are
+    left, and `next_before` is the cursor that reads them (`?before=`); neither is ever a count."""
+
+    entries: list[MyExportEntry]
+    more: bool
+    next_before: str | None
+
+
+def _my_export(row: asyncpg.Record) -> MyExportEntry:
+    return MyExportEntry.model_validate(
+        {k: row[k] for k in MyExportEntry.model_fields if k != "status"}
+    )
 
 
 # --- Orchestration ------------------------------------------------------------------------------
@@ -704,6 +824,8 @@ __all__ = [
     "ExportMark",
     "ExportRequest",
     "ExportResult",
+    "MyExportEntry",
+    "MyExportsPage",
     "OverrideRequiredError",
     "compute_handling_level",
     "evaluate_export_selection",

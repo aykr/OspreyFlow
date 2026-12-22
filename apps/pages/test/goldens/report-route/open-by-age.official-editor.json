@@ -2,225 +2,288 @@
   "answers": [
     {
       "body": {
-        "alerts_by_week": [
-          {
-            "count": 1,
-            "typology": "structuring",
-            "week_start": "2026-11-16"
-          },
-          {
-            "count": 2,
-            "typology": "structuring",
-            "week_start": "2026-11-23"
-          }
-        ],
         "alerts_total": 3,
         "as_of": "2026-11-23",
         "drawing": null,
         "generated_at": "2026-11-23T09:00:00Z",
+        "groups": [
+          {
+            "label": "typology",
+            "typology": "structuring"
+          },
+          {
+            "label": "hotlists",
+            "typology": ""
+          },
+          {
+            "label": "monitors",
+            "typology": ""
+          }
+        ],
         "held": {
           "held": 2,
           "rejected": 1,
           "released": 5
         },
+        "hotlist_matches": 1,
         "kyc": null,
-        "monitoring": {
-          "closed_by_outcome": [
-            {
-              "count": 1,
-              "label": "false_positive",
-              "typology": "",
-              "week_start": "2026-10-26"
-            },
-            {
-              "count": 1,
-              "label": "true_positive",
-              "typology": "",
-              "week_start": "2026-11-23"
-            }
-          ],
-          "hotlist_matches": [
-            {
-              "count": 1,
-              "label": "hotlists",
-              "typology": "",
-              "week_start": "2026-09-28"
-            }
-          ],
-          "open_by_source": [
-            {
-              "age": "7 to 30 days",
-              "count": 1,
-              "label": "monitors",
-              "typology": ""
-            },
-            {
-              "age": "over 30 days",
-              "count": 2,
-              "label": "monitors",
-              "typology": ""
-            },
-            {
-              "age": "1 to 7 days",
-              "count": 1,
-              "label": "typology",
-              "typology": "structuring"
-            },
-            {
-              "age": "under a day",
-              "count": 1,
-              "label": "typology",
-              "typology": "structuring"
-            }
-          ],
-          "raised_by_rule": [
-            {
-              "count": 1,
-              "label": "hotlists",
-              "typology": "",
-              "week_start": "2026-09-28"
-            },
-            {
-              "count": 2,
-              "label": "monitors",
-              "typology": "",
-              "week_start": "2026-09-28"
-            },
-            {
-              "count": 1,
-              "label": "monitors",
-              "typology": "",
-              "week_start": "2026-11-02"
-            },
-            {
-              "count": 1,
-              "label": "typology",
-              "typology": "structuring",
-              "week_start": "2026-11-16"
-            },
-            {
-              "count": 2,
-              "label": "typology",
-              "typology": "structuring",
-              "week_start": "2026-11-23"
-            }
-          ],
-          "team": [
-            {
-              "closed": 1,
-              "label": "hotlists",
-              "mine": 0,
-              "not_of_interest": 1,
-              "older_than_week": 0,
-              "typology": "",
-              "unassigned": 0
-            },
-            {
-              "closed": 0,
-              "label": "monitors",
-              "mine": 0,
-              "not_of_interest": 0,
-              "older_than_week": 3,
-              "typology": "",
-              "unassigned": 3
-            },
-            {
-              "closed": 1,
-              "label": "typology",
-              "mine": 0,
-              "not_of_interest": 0,
-              "older_than_week": 0,
-              "typology": "structuring",
-              "unassigned": 2
-            }
-          ],
-          "time_to_close": [
-            {
-              "label": "under a day",
-              "value": 1
-            },
-            {
-              "label": "1 to 7 days",
-              "value": 0
-            },
-            {
-              "label": "7 to 30 days",
-              "value": 0
-            },
-            {
-              "label": "over 30 days",
-              "value": 1
-            }
-          ]
-        },
-        "open_by_age": [
-          {
-            "label": "under a day",
-            "value": 1
-          },
-          {
-            "label": "1 to 7 days",
-            "value": 1
-          },
-          {
-            "label": "7 to 30 days",
-            "value": 0
-          },
-          {
-            "label": "over 30 days",
-            "value": 0
-          }
-        ],
-        "outcomes": [
-          {
-            "claimed": 0,
-            "closed": 0,
-            "duplicate": 0,
-            "false_positive": 0,
-            "no_further_action": 0,
-            "open": 2,
-            "referred": 0,
-            "true_positive": 1,
-            "typology": "structuring"
-          }
-        ],
+        "open": 5,
         "period_weeks": 52,
         "pole": {
-          "classes": [
-            {
-              "pole_class": "person",
-              "total": 0,
-              "types": []
-            },
-            {
-              "pole_class": "object",
-              "total": 0,
-              "types": []
-            },
-            {
-              "pole_class": "location",
-              "total": 0,
-              "types": []
-            },
-            {
-              "pole_class": "event",
-              "total": 0,
-              "types": []
-            },
-            {
-              "pole_class": "organisation",
-              "total": 0,
-              "types": []
-            }
-          ],
           "counted_at": "2026-11-23T09:00:00Z",
-          "links": 0,
-          "other": []
-        }
+          "links": 0
+        },
+        "raised": 7,
+        "rule": null,
+        "tables": [
+          {
+            "id": "open",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  0,
+                  0,
+                  1,
+                  2
+                ],
+                "label": "monitors",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  1,
+                  1,
+                  0,
+                  0
+                ],
+                "label": "typology",
+                "typology": "structuring"
+              }
+            ],
+            "total": 2
+          },
+          {
+            "id": "week",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  3
+                ],
+                "label": "2026-09-28",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  1
+                ],
+                "label": "2026-11-02",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  1
+                ],
+                "label": "2026-11-16",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  2
+                ],
+                "label": "2026-11-23",
+                "typology": ""
+              }
+            ],
+            "total": 4
+          },
+          {
+            "id": "rule",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  3
+                ],
+                "label": "typology",
+                "typology": "structuring"
+              },
+              {
+                "counts": [
+                  1
+                ],
+                "label": "hotlists",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  3
+                ],
+                "label": "monitors",
+                "typology": ""
+              }
+            ],
+            "total": 3
+          },
+          {
+            "id": "outcome",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  1
+                ],
+                "label": "false_positive",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  1
+                ],
+                "label": "true_positive",
+                "typology": ""
+              }
+            ],
+            "total": 2
+          },
+          {
+            "id": "time",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  1
+                ],
+                "label": "under a day",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "1 to 7 days",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "7 to 30 days",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  1
+                ],
+                "label": "over 30 days",
+                "typology": ""
+              }
+            ],
+            "total": 4
+          },
+          {
+            "id": "team",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  2,
+                  0,
+                  0,
+                  1,
+                  0
+                ],
+                "label": "typology",
+                "typology": "structuring"
+              },
+              {
+                "counts": [
+                  0,
+                  0,
+                  0,
+                  1,
+                  1
+                ],
+                "label": "hotlists",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  3,
+                  0,
+                  3,
+                  0,
+                  0
+                ],
+                "label": "monitors",
+                "typology": ""
+              }
+            ],
+            "total": 3
+          },
+          {
+            "id": "pole",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  0
+                ],
+                "label": "person",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "object",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "location",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "event",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "organisation",
+                "typology": ""
+              }
+            ],
+            "total": 5
+          },
+          {
+            "id": "pole_types",
+            "page": 1,
+            "page_size": 100,
+            "rows": [],
+            "total": 0
+          }
+        ]
       },
       "method": "GET",
       "path": "/v1/investigations/case-open-ages/reports",
       "query": {
+        "page_size": "100",
         "weeks": "52"
       },
       "status": 200

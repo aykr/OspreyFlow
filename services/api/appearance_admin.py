@@ -395,6 +395,7 @@ class AppearanceAdmin:
             organisation=held.organisation,
             phase=held.phase,
             banner_text=held.banner_text,
+            marking_label=held.marking_label,
             **{key: getattr(held, key) for key in WIDER_KEYS},
             logo=LogoTold(address=LOGO_ADDRESS, sha256=logo.sha256) if logo is not None else None,
         )

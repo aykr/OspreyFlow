@@ -56,6 +56,7 @@ from schemas.ingest import (
     UnmappedField,
     check_source_declarations,
 )
+from schemas.rights import Right, rights_for
 
 from .dataset_scope import made_in, reach_clause
 from .run_source import VerifiedSource
@@ -142,6 +143,11 @@ class StudioRecipeNotADraftError(Exception):
     only ever edit a draft in place; a published/flagged/superseded row is
     immutable from here. Reopening one for further editing is
     `create_new_version`'s job, not a relaxed guard here."""
+
+
+class RenameNotPermittedError(PermissionError):
+    """0.7.6 item 8.21: the renamer holds no `edit_pipelines`. The route refuses first (403); the
+    store asks too, so no caller renames on a dependency's word alone."""
 
 
 class StudioRecipeNotVerifiedError(Exception):
@@ -519,10 +525,17 @@ class StudioRecipeStore:
         )
         created_at = datetime.now(UTC)
         async with self._pool.acquire() as conn:
+            # R92 (D-130 answer 2): a pipeline is of its dataset's unit, read in the same statement;
+            # one made in no dataset (or where no dataset table is kept) takes its maker's first.
+            unit = (
+                "COALESCE((SELECT d.owning_unit FROM datasets d WHERE d.id = $9), $6)"
+                if await conn.fetchval("SELECT to_regclass('datasets')") is not None
+                else "$6"
+            )
             await conn.execute(
                 "INSERT INTO studio_recipes (recipe_id, version, label, status, content, "
                 "owning_unit, created_by, created_at, dataset_id) "
-                "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                f"VALUES ($1, $2, $3, $4, $5, {unit}, $7, $8, $9)",
                 recipe_id,
                 1,
                 label,
@@ -564,10 +577,11 @@ class StudioRecipeStore:
         reach, extra = reach_clause(principal, 3)
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                "SELECT * FROM studio_recipes WHERE recipe_id = $1 AND owning_unit = $2"
+                "SELECT * FROM studio_recipes WHERE recipe_id = $1 "
+                "AND owning_unit = ANY($2::text[])"
                 f"{reach} ORDER BY version DESC LIMIT 1",
                 recipe_id,
-                principal.org_unit,
+                principal.units,
                 *extra,
             )
         if row is None:
@@ -615,6 +629,55 @@ class StudioRecipeStore:
                 draft.version,
             )
         return await self.get(recipe_id)
+
+    async def rename_draft(
+        self,
+        recipe_id: str,
+        principal: Principal,
+        *,
+        dataset_id: str,
+        label: str,
+        scheme: HandlingScheme,
+    ) -> tuple[str, StudioRecipeDraft]:
+        """0.7.6 item 8.21: the draft's label changed, and nothing else; the label it had, and the
+        draft as written. One update, under the row's lock, whose `WHERE` holds the access rule
+        (rule 3): the renamer's unit, the route's dataset (one the renamer reaches), the current
+        version still a draft, and its marking one the renamer is cleared for (an unmarked draft
+        reads as the scheme's highest: fail closed). Anything else is `StudioRecipeNotFoundError`,
+        as for a pipeline that does not exist; a pipeline the renamer may see but that is no longer
+        a draft is `StudioRecipeNotADraftError` (its label is in its committed file, and a
+        published version is never rewritten in place). Not an edit of what runs: a Test that
+        stands still stands."""
+        if Right.EDIT_PIPELINES not in rights_for(principal.roles):
+            raise RenameNotPermittedError(recipe_id)
+        if principal.datasets is not None and dataset_id not in principal.datasets:
+            raise StudioRecipeNotFoundError(recipe_id)
+        visible = (
+            "recipe_id = $1 AND owning_unit = ANY($2::text[]) AND dataset_id = $3 "
+            "AND COALESCE(content::jsonb -> 'handling' ->> 'classification', $4) = ANY($5::text[]) "
+            "AND version = (SELECT max(version) FROM studio_recipes WHERE recipe_id = $1)"
+        )
+        args = (
+            recipe_id, principal.units, dataset_id, scheme.classification[-1],
+            scheme.cleared_by(principal.clearance),
+        )  # fmt: skip
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "UPDATE studio_recipes AS r SET label = $6 "
+                "FROM (SELECT recipe_id, version, label AS before FROM studio_recipes "
+                f"WHERE {visible} AND status = $7 FOR UPDATE) AS old "
+                "WHERE r.recipe_id = old.recipe_id AND r.version = old.version "
+                "RETURNING old.before AS previous, r.*",
+                *args, label, StudioRecipeStatus.DRAFT.value,
+            )  # fmt: skip
+            if row is None:
+                seen = await conn.fetchval(f"SELECT 1 FROM studio_recipes WHERE {visible}", *args)
+                if seen is None:
+                    raise StudioRecipeNotFoundError(recipe_id)
+                raise StudioRecipeNotADraftError(recipe_id)
+        data = dict(row)
+        previous = str(data.pop("previous"))
+        return previous, _row_to_draft(data)
 
     async def update_pipeline(
         self,
@@ -674,16 +737,16 @@ class StudioRecipeStore:
         reach, extra = reach_clause(principal, 3)
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT * FROM studio_recipes WHERE owning_unit = $1 AND status = $2"
+                "SELECT * FROM studio_recipes WHERE owning_unit = ANY($1::text[]) AND status = $2"
                 f"{reach} ORDER BY created_at DESC",
-                principal.org_unit,
+                principal.units,
                 StudioRecipeStatus.DRAFT.value,
                 *extra,
             )
         return [_row_to_draft(row) for row in rows]
 
     async def list_all(self, principal: Principal) -> list[StudioRecipeDraft]:
-        """Publish's own listing — every recipe the principal's unit owns,
+        """Publish's own listing — every recipe the principal's units own,
         at whatever status, one row per `recipe_id` (its latest version
         only — an older `superseded` version is reachable only by
         `get`/`get_authorized` naming its own `recipe_id`, not by this
@@ -693,13 +756,35 @@ class StudioRecipeStore:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT DISTINCT ON (recipe_id) * FROM studio_recipes "
-                f"WHERE owning_unit = $1{reach} ORDER BY recipe_id, version DESC",
-                principal.org_unit,
+                f"WHERE owning_unit = ANY($1::text[]){reach} ORDER BY recipe_id, version DESC",
+                principal.units,
                 *extra,
             )
         drafts = [_row_to_draft(row) for row in rows]
         drafts.sort(key=lambda d: d.created_at, reverse=True)
         return drafts
+
+    async def list_for_reader(
+        self, dataset_id: str, principal: Principal, scheme: HandlingScheme
+    ) -> list[StudioRecipeDraft]:
+        """0.7.6 item 8.16: the dataset's pipelines as `principal` may see them, each at its latest
+        version, for a release preview to say which it already holds. Rule 3 in the query: the
+        principal's unit, this dataset (one they reach), and the latest version's marking one they
+        are cleared for (an unmarked pipeline reads as the scheme's highest: fail closed), judged on
+        the latest version so an older, lower one never stands in for it."""
+        if principal.datasets is not None and dataset_id not in principal.datasets:
+            return []
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT * FROM (SELECT DISTINCT ON (recipe_id) * FROM studio_recipes "
+                "WHERE owning_unit = ANY($1::text[]) AND dataset_id = $2 "
+                "ORDER BY recipe_id, version DESC) "
+                "AS latest WHERE COALESCE(content::jsonb -> 'handling' ->> 'classification', $3) "
+                "= ANY($4::text[]) ORDER BY label, recipe_id",
+                principal.units, dataset_id, scheme.classification[-1],
+                scheme.cleared_by(principal.clearance),
+            )  # fmt: skip
+        return [_row_to_draft(row) for row in rows]
 
     async def mark_verified(
         self,
@@ -994,7 +1079,9 @@ class StudioRecipeStore:
                     draft.label,
                     StudioRecipeStatus.DRAFT.value,
                     content,
-                    principal.org_unit,
+                    # A new version stays of its recipe's unit, whoever makes it (R92: an editor
+                    # in several units would otherwise move it into their first).
+                    draft.owning_unit,
                     principal.id,
                     now,
                     # A new version stays in its recipe's dataset (one made before keeps none).

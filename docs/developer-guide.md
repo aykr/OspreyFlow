@@ -37,10 +37,12 @@ what is "coming".
 <!-- document-control:begin -->
 ## Document control
 
-**Version 1.62** · 2026-12-16 · For OspreyFlow v0.7.5 · Issued
+**Version 1.64** · 2026-12-22 · For OspreyFlow v0.7.6 · Issued
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 1.64 | 2026-12-22 | The 0.7.6 release cut: the guide is for OspreyFlow v0.7.6 (it named v0.7.5). |
+| 1.63 | 2026-12-20 | A dataset's own case, where it said its home case (D-154): the words only. |
 | 1.62 | 2026-12-16 | The 0.7.5 release cut: the guide is for OspreyFlow v0.7.5 (it named v0.7.0). |
 | 1.61 | 2026-12-15 | The 0.7.5 documentation refresh (hand-off 082): §11's hand-run stack starts the page service on port 8090; the live browser specs of the React era and `make glass-live` are gone from §11.7; Rules and alerts is named as the service names it. |
 | 1.60 | 2026-12-15 | §3 follows the new Load data screens (hand-off 072): the seven numbered sections and their pages; Connect a source (Name, then the kind, the upload one of the kinds); Cloud storage and other services (read-only; keys in Admin › Connections); the source pages that open on the first source with Change source; Register's "(required)" labels; Run now and schedules, One run and Publish and export; section names in §1.1, §6, §7.8 and §8. Not walked against the pages: the Pipeline editor's sections (3.1, 3.2, 3.5 to 3.8), which are still changing. Version set at merge. |
@@ -309,7 +311,7 @@ A pack only adds types, or widens which types a link may join; it cannot change 
 impact read, then **made live**, and a live version can be reverted. A composite's model is never made
 live. **The first *Make live* in an environment asks who answers for the dataset**: people, a team, or
 both, as Admin → System allows, never a service account. It refuses to go live without them ("who
-answers for this dataset?"), makes the dataset's **home case**, named for it, and makes them its
+answers for this dataset?"), makes the dataset's own case, named for it, and makes them its
 Authors. *Coming:* a *Make live* screen in the Studio; until then the route is the way.
 
 ### 3.4 Sources and connectors
@@ -912,7 +914,7 @@ accepted extractions and loads go into the dataset, as before. No other case rea
 can infer it from a degree, a path length or a count.
 
 **A drawn dataset** is made by a drawing begun with no case (`POST /v1/drawings`, or
-`POST /v1/datasets/drawn`): the dataset, its home case, its board and a live model at version 1.
+`POST /v1/datasets/drawn`): the dataset, its case, its board and a live model at version 1.
 No pipeline loads into it and no rule runs on it.
 
 **Link types proposed by analysts.** An analyst who finds no link type that fits proposes one in the
@@ -950,7 +952,7 @@ an administrator may delete the layer there too (section 9.1); the merge is done
 
 **Merging a drawn dataset into another.** In Data submissions › **Drawn merges**, *Merge into a dataset…* is offered for a drawn dataset
 to someone who may merge it: an Author of the target dataset holding `merge_datasets`, who reads the drawing
-through its home case (its Author shares the case with them). It is merged only into a dataset of the
+through its own case (its Author shares the case with them). It is merged only into a dataset of the
 drawing's unit. It takes four steps.
 **1. Map the models**: each drawn type onto a type of the target's live model, or left out, saying why, and a
 retyped type's properties each placed in one of its new type's, or not carried. **2. Match**: the *Looks like a
@@ -958,7 +960,7 @@ loaded item* pairs, read within the target alone, each chosen one written as a p
 that a person confirms later; nothing is merged in storage. **3. Dry run**: what would be added and matched, with
 nothing written. **4. Merge**, or **4. Send for review** where the target's policy asks for a second person: one
 load into the target, all or nothing, under its highest marking, listed with its promotions and reverted as a
-promotion is. Afterwards the drawing's home case reads the target, and the drawn dataset read-only; each of its
+promotion is. Afterwards the drawing's own case reads the target, and the drawn dataset read-only; each of its
 boards becomes a view, and what did not become data is shown on the view as annotations, each reader seeing only
 what their own handling allows.
 
@@ -1065,7 +1067,7 @@ signed in like every other route. Its `info.version` is the release the deployme
 | `ospreyflow demo list`, `ospreyflow demo add <id>` | The synthetic demo packs, each loaded into its own case. HMP and Ledger record their load for Load data ("Recorded the load for Load data: N items and M links."); one run again that adds nothing records none ("Nothing was added, so no load is recorded for Load data.") |
 | `python -m scripts.seed_ingest_folder` | Writes the demo packs' synthetic source files into the ingest folder |
 | `python -m scripts.load_screening_list <file.yaml>` | Loads or replaces a screening list (section 8) |
-| `python -m scripts.make_home_cases` | Gives every existing dataset its home case, dry run first |
+| `python -m scripts.make_home_cases` | Gives every existing dataset its case, dry run first |
 | `ospreyflow grading change` | Changes the deployment's grading scheme, regrading every drawn item, with its dry run (administration guide, section 8) |
 | `ospreyflow models`, `ospreyflow map` | Model engines and map providers from the command line, beside Admin → Models and Maps |
 

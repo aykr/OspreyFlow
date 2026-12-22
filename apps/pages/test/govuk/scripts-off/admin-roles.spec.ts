@@ -88,10 +88,10 @@ test.describe("Admin › Roles with scripts switched off", () => {
     });
   });
 
-  test("AR12: New role by keyboard: the link by Enter, the name typed, a right ticked by Space, Save by Enter, said once", async ({ page }) => {
+  test("AR12: New role by keyboard: Make a new role (072) by Enter, the name typed, a right ticked by Space, Save by Enter, said once", async ({ page }) => {
     await withRoles(async (base) => {
       await openRoles(page, base);
-      await focusThenEnter(page, page.getByRole("link", { name: "New role", exact: true }));
+      await focusThenEnter(page, page.getByRole("button", { name: "Make a new role", exact: true }));
       await page.getByRole("textbox", { name: "Role name" }).focus();
       await page.keyboard.type("Readers");
       const box = page.getByRole("checkbox", { name: "Read reports" });

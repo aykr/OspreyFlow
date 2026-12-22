@@ -48,11 +48,14 @@ import asyncpg
 from ontology.handling import HandlingScheme
 from principal_auth import (
     ACCESS_FRESH,
+    ACCESS_TOKEN_NAMESPACE,
     ClaimMapping,
     SeenPerson,
     StoredDashboard,
     StoredOwner,
     StoredPerson,
+    access_token_person_id,
+    is_access_token_person_id,
     is_object_id,
 )
 from schemas.admin import (
@@ -217,12 +220,99 @@ def first_administrator_access_from_env(
     return {f: held[f] for f in sets}
 
 
-def first_administrators_from_env() -> list[str]:
-    """`OSPREY_FIRST_ADMINISTRATORS`, each an object id. Empty, or any entry not an object id, is
-    refused at start: an Entra deployment with no administrator named could never be administered,
-    and "none named" is never read as "everyone"."""
+#: D-216 (hand-off 059): the people the install adds once (`harness.access_token_sign_in`).
+INITIAL_PEOPLE_VARIABLE = "OSPREY_INITIAL_PEOPLE"
+INITIAL_PEOPLE_ACTION = "person_added_at_install"
+#: Who adds them: the install, recorded as the system's (`audit.SYSTEM_UNITS`).
+INITIAL_PEOPLE_PRINCIPAL = Principal(id="install", clearance="", org_unit="system")
+#: The shipped roles an initial person may hold (`schemas.rights.ROLE_RIGHTS`), as the schema
+#: checks.
+_SHIPPED_ROLES = frozenset(
+    {"analyst", "data_engineer", ADMIN_ROLE, "reports_viewer", "rule_author"}
+)
+
+
+@dataclass(frozen=True)
+class InitialPersonSeed:
+    """One of `OSPREY_INITIAL_PEOPLE`, keyed as this type's person (an object id; `at:<user
+    ID>`)."""
+
+    oid: str
+    name: str | None
+    unit: str
+    roles: tuple[str, ...]
+
+
+def initial_people_from_env(mapping: ClaimMapping) -> list[InitialPersonSeed]:
+    """`OSPREY_INITIAL_PEOPLE`, refused at start in words when it is not the list the install
+    writes:
+    each a person of this type with a unit and shipped roles, none twice, one an administrator.
+    Absent or empty is none (S.10's first administrators then stand alone)."""
+    raw = os.environ.get(INITIAL_PEOPLE_VARIABLE, "").strip()
+    if not raw:
+        return []
+    try:
+        given = json.loads(raw)
+    except ValueError:
+        raise ValueError(f"{INITIAL_PEOPLE_VARIABLE} is not JSON") from None
+    if not isinstance(given, list):
+        raise ValueError(f"{INITIAL_PEOPLE_VARIABLE} is not a list of people")
+    people: list[InitialPersonSeed] = []
+    for n, entry in enumerate(given, start=1):
+        if not isinstance(entry, dict):
+            raise ValueError(f"{INITIAL_PEOPLE_VARIABLE}: person {n} is not a person")
+        user, unit, roles, name = (
+            entry.get("user_id"),
+            entry.get("unit"),
+            entry.get("roles"),
+            entry.get("display_name"),
+        )
+        if not isinstance(user, str) or not isinstance(unit, str) or not unit.strip():
+            raise ValueError(f"{INITIAL_PEOPLE_VARIABLE}: person {n} needs a user_id and a unit")
+        if not isinstance(roles, list) or not roles or not all(r in _SHIPPED_ROLES for r in roles):
+            raise ValueError(f"{INITIAL_PEOPLE_VARIABLE}: person {n}'s roles are not shipped roles")
+        if name is not None and not isinstance(name, str):
+            raise ValueError(f"{INITIAL_PEOPLE_VARIABLE}: person {n}'s display_name is not words")
+        if mapping.is_access_token:
+            try:
+                oid = access_token_person_id(user)
+            except ValueError:
+                raise ValueError(f"{INITIAL_PEOPLE_VARIABLE}: person {n} has no user ID") from None
+        else:
+            oid = user.strip().lower()
+            if not is_object_id(oid):
+                raise ValueError(f"{INITIAL_PEOPLE_VARIABLE}: person {n} is not an Entra object id")
+        people.append(InitialPersonSeed(oid, name, unit.strip(), tuple(dict.fromkeys(roles))))
+    if len({p.oid for p in people}) != len(people):
+        raise ValueError(f"{INITIAL_PEOPLE_VARIABLE} names a person twice")
+    if people and not any(ADMIN_ROLE in p.roles for p in people):
+        raise ValueError(f"{INITIAL_PEOPLE_VARIABLE} names no administrator")
+    return people
+
+
+def first_administrators_from_env(
+    mapping: ClaimMapping | None = None, *, none_named: bool = False
+) -> list[str]:
+    """`OSPREY_FIRST_ADMINISTRATORS`, each an object id (or, under access-token sign-in, a user ID,
+    ADR-159). Empty, or any entry not one, is refused at start: a deployment with no administrator
+    named could never be administered, and "none named" is never read as "everyone"."""
     raw = os.environ.get(FIRST_ADMINISTRATORS_VARIABLE, "")
     oids = [o.strip() for o in raw.split(",") if o.strip()]
+    if not oids and none_named:
+        # D-216: the initial people name the administrators instead.
+        return []
+    if mapping is not None and mapping.is_access_token:
+        if not oids:
+            raise ValueError(
+                f"{FIRST_ADMINISTRATORS_VARIABLE} names no administrator: access-token sign-in "
+                "needs at least one, by user ID (sign_in.access_token.first_administrators)"
+            )
+        try:
+            return list(dict.fromkeys(access_token_person_id(o) for o in oids))
+        except ValueError:
+            raise ValueError(
+                f"{FIRST_ADMINISTRATORS_VARIABLE}: an entry is not a user ID"
+            ) from None
     if not oids:
         raise ValueError(
             f"{FIRST_ADMINISTRATORS_VARIABLE} names no administrator: an Entra ID deployment "
@@ -313,6 +403,7 @@ def _person(
         roles=list(row["roles"]),
         clearance=held("clearance", "clearance"),
         org_unit=held("org_unit", "org_unit"),
+        org_units=_units_held(row, by_administrator, held("org_unit", "org_unit")),
         email=row["email"],
         receivable_handling_codes=list(codes or []),
         # A person whose values set here are not all set is refused at sign-in after being
@@ -336,6 +427,19 @@ def _person(
         org_unit_source=_source(held("org_unit", "org_unit"), "org_unit", by_administrator),
         handling_codes_source=_source(codes, "handling_codes", by_administrator),
     )
+
+
+def _units_held(
+    row: Mapping[str, Any], by_administrator: frozenset[str], first: str | None
+) -> list[str]:
+    """R92: every unit held, from where the first comes from (set here, or the token's), when it
+    starts with that first unit; else the first alone (a row from before keeps one); none without
+    one."""
+    column = "admin_org_units" if "org_unit" in by_administrator else "org_units"
+    units = list(row.get(column) or [])
+    if first and units and units[0] == first:
+        return units
+    return [first] if first else []
 
 
 def _source(value: Any, field: str, by_administrator: frozenset[str]) -> PersonValueSource:
@@ -396,6 +500,7 @@ def _owner(
         access_read_at=read_at,
         unset=unset,
         guest=bool(row.get("guest")),
+        org_units=tuple(_units_held(row, sets, org_unit)),
     )
 
 
@@ -407,6 +512,7 @@ def _stored(row: Mapping[str, Any]) -> StoredPerson:
         roles=tuple(row["roles"]), disabled=bool(row["disabled"]),
         clearance=row.get("admin_clearance"), org_unit=row.get("admin_org_unit"),
         receivable_handling_codes=None if codes is None else tuple(codes),
+        org_units=tuple(row.get("admin_org_units") or ()),
     )  # fmt: skip
 
 
@@ -494,7 +600,7 @@ class EntraPeopleStore:
     async def connect(
         cls, dsn: str, tenant_id: str, by_administrator: Iterable[str] = ()
     ) -> EntraPeopleStore:
-        if not is_object_id(tenant_id):
+        if not is_object_id(tenant_id) and tenant_id != ACCESS_TOKEN_NAMESPACE:
             raise ValueError("the people store's tenant must be an Entra tenant id")
         pool = await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=4)
         async with pool.acquire() as conn, conn.transaction():
@@ -516,6 +622,12 @@ class EntraPeopleStore:
                 "ADD COLUMN IF NOT EXISTS access_set_by text, "
                 "ADD COLUMN IF NOT EXISTS access_set_at timestamptz"
             )
+            # R92 (ADR-145 Amendment 26): every unit, beside the first unit's own column (a row
+            # from before holds none, read as its one unit).
+            await conn.execute(
+                "ALTER TABLE entra_people ADD COLUMN IF NOT EXISTS org_units text[], "
+                "ADD COLUMN IF NOT EXISTS admin_org_units text[]"
+            )
         unknown = set(by_administrator) - ADMINISTRATOR_FIELDS.keys()
         if unknown:
             raise ValueError(f"not a value the administrator may set: {sorted(unknown)}")
@@ -523,6 +635,13 @@ class EntraPeopleStore:
 
     async def close(self) -> None:
         await self.pool.close()
+
+    def is_person_id(self, value: object) -> bool:
+        """A person id of this store: an Entra object id, or under access-token sign-in (ADR-159)
+        the type's prefix and a user ID; never the other kind."""
+        if self.tenant_id == ACCESS_TOKEN_NAMESPACE:
+            return is_access_token_person_id(value)
+        return is_object_id(value)
 
     async def ping(self) -> None:
         async with self.pool.acquire() as conn:
@@ -599,12 +718,13 @@ class EntraPeopleStore:
             # None where the administrator sets the value (Amendment 15): the token was not read.
             list(seen.receivable_handling_codes or ()),
             bool(seen.guest),
+            list(getattr(seen, "org_units", ()) or ()) or None,
         )
         async with self.pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT roles, disabled, name, username, email, clearance, org_unit, "
-                "receivable_handling_codes, guest, access_read_at, admin_clearance, "
-                "admin_org_unit, admin_codes, now() AS at "
+                "receivable_handling_codes, guest, org_units, access_read_at, admin_clearance, "
+                "admin_org_unit, admin_codes, admin_org_units, now() AS at "
                 "FROM entra_people WHERE tenant_id = $1 AND oid = $2",
                 tenant_id,
                 oid,
@@ -612,15 +732,17 @@ class EntraPeopleStore:
             if row is None:
                 row = await conn.fetchrow(
                     "INSERT INTO entra_people (tenant_id, oid, name, username, email, clearance, "
-                    "org_unit, receivable_handling_codes, guest, first_seen, access_read_at) "
-                    "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), now()) "
+                    "org_unit, receivable_handling_codes, guest, org_units, first_seen, "
+                    "access_read_at) "
+                    "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), now()) "
                     "ON CONFLICT (tenant_id, oid) DO UPDATE SET first_seen = "
                     "COALESCE(entra_people.first_seen, now()), access_read_at = now(), "
                     "name = EXCLUDED.name, username = EXCLUDED.username, email = EXCLUDED.email, "
                     "clearance = EXCLUDED.clearance, org_unit = EXCLUDED.org_unit, "
                     "receivable_handling_codes = EXCLUDED.receivable_handling_codes, "
-                    "guest = EXCLUDED.guest "
-                    "RETURNING roles, disabled, admin_clearance, admin_org_unit, admin_codes",
+                    "guest = EXCLUDED.guest, org_units = EXCLUDED.org_units "
+                    "RETURNING roles, disabled, admin_clearance, admin_org_unit, admin_codes, "
+                    "admin_org_units",
                     tenant_id,
                     oid,
                     *values,
@@ -633,13 +755,15 @@ class EntraPeopleStore:
                 row["org_unit"],
                 list(row["receivable_handling_codes"]),
                 bool(row["guest"]),
+                list(row["org_units"]) if row["org_units"] else None,
             ) != values or (
                 row["access_read_at"] is None or row["at"] - row["access_read_at"] > ACCESS_REFRESH
             ):
                 await conn.execute(
                     "UPDATE entra_people SET name = $3, username = $4, email = $5, "
                     "clearance = $6, org_unit = $7, receivable_handling_codes = $8, guest = $9, "
-                    "first_seen = COALESCE(first_seen, now()), access_read_at = now() "
+                    "org_units = $10, first_seen = COALESCE(first_seen, now()), "
+                    "access_read_at = now() "
                     "WHERE tenant_id = $1 AND oid = $2",
                     tenant_id,
                     oid,
@@ -655,7 +779,8 @@ class EntraPeopleStore:
             # A guest, once guests are no longer admitted, stands as disabled (ADR-148 Am 17).
             row = await conn.fetchrow(
                 "SELECT p.roles, p.disabled OR (p.guest AND NOT COALESCE(s.admit_guests, false)) "
-                "AS disabled, p.admin_clearance, p.admin_org_unit, p.admin_codes "
+                "AS disabled, p.admin_clearance, p.admin_org_unit, p.admin_codes, "
+                "p.admin_org_units "
                 "FROM entra_people p LEFT JOIN entra_sign_in s "
                 "ON s.tenant_id = p.tenant_id WHERE p.tenant_id = $1 AND p.oid = $2",
                 self.tenant_id,
@@ -718,7 +843,8 @@ class EntraPeopleStore:
         async with self.pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT roles, disabled, clearance, org_unit, receivable_handling_codes, "
-                "access_read_at, guest, admin_clearance, admin_org_unit, admin_codes "
+                "access_read_at, guest, admin_clearance, admin_org_unit, admin_codes, "
+                "org_units, admin_org_units "
                 "FROM entra_people WHERE tenant_id = $1 AND oid = $2",
                 self.tenant_id,
                 oid,
@@ -754,8 +880,8 @@ class EntraPeopleStore:
         (`audit_log` is in this database; the third review's should-fix 3)."""
         oids = list(oids)
         for oid in oids:
-            if not is_object_id(oid):
-                raise ValueError(f"not an Entra object id: {oid!r}")
+            if not self.is_person_id(oid):
+                raise ValueError(f"not a person id of this deployment: {oid!r}")
         given: list[str] = []
         async with self.pool.acquire() as conn, conn.transaction():
             await conn.execute("SELECT pg_advisory_xact_lock($1)", PEOPLE_LOCK)
@@ -809,6 +935,145 @@ class EntraPeopleStore:
                 if access and (added is not None or nobody_administers):
                     await self._seed_access(conn, oid, access, audit)
         return given
+
+    async def seed_initial_people(
+        self,
+        people: Iterable[InitialPersonSeed],
+        audit: AuditWriter | None = None,
+        clearance: str | None = None,
+    ) -> list[str]:
+        """D-216 (hand-off 059): the install's people, added at the first start that finds none
+        given
+        for this type (`initial_people_given`), each with their roles, name and unit, the unit put
+        on the organisation's list where it is not; a person already recorded (signed in, or a first
+        administrator) is left as they are. Later starts, re-installs and upgrades change nobody: an
+        administrator's changes in Admin › People stand. Under `PEOPLE_LOCK`, each person's audit
+        row (`person_added_at_install`) on the same transaction. Returns the people added.
+
+        Their clearance is `clearance` (the start passes the handling scheme's lowest: least
+        privilege, and the single marking under D-213/D-214) and their handling codes none, so each
+        can sign in; an administrator raises either in Admin › People."""
+        from .org_units import declare_units
+
+        people = list(people)
+        added: list[str] = []
+        async with self.pool.acquire() as conn, conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock($1)", PEOPLE_LOCK)
+            await conn.execute(
+                "CREATE TABLE IF NOT EXISTS initial_people_given (tenant_id TEXT PRIMARY KEY, "
+                "given_at TIMESTAMPTZ NOT NULL, people INTEGER NOT NULL)"
+            )
+            if await conn.fetchval(
+                "SELECT 1 FROM initial_people_given WHERE tenant_id = $1", self.tenant_id
+            ):
+                return []
+            await declare_units(conn, [p.unit for p in people], by="install")
+            for person in people:
+                if not self.is_person_id(person.oid):
+                    raise ValueError(f"not a person id of this deployment: {person.oid!r}")
+                made = await conn.fetchval(
+                    "INSERT INTO entra_people (tenant_id, oid, roles, name, admin_org_unit, "
+                    "admin_org_units, admin_clearance, admin_codes, added_by, access_set_by, "
+                    "access_set_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'install', 'install', "
+                    "now()) ON CONFLICT (tenant_id, oid) DO NOTHING RETURNING oid",
+                    self.tenant_id, person.oid, list(person.roles), person.name,
+                    person.unit, [person.unit], clearance, [],
+                )  # fmt: skip
+                if made is None:
+                    continue
+                added.append(person.oid)
+                if audit is not None:
+                    await audit.record(
+                        principal=INITIAL_PEOPLE_PRINCIPAL,
+                        action=INITIAL_PEOPLE_ACTION,
+                        resolved_query={
+                            "user_id": person.oid,
+                            "roles": list(person.roles),
+                            "unit": person.unit,
+                        },
+                        result_cardinality=1,
+                        conn=conn,
+                    )
+            await conn.execute(
+                "INSERT INTO initial_people_given (tenant_id, given_at, people) VALUES ($1, now(), "
+                "$2)",
+                self.tenant_id,
+                len(added),
+            )
+        return added
+
+    async def add_administrator(
+        self,
+        oid: str,
+        unit: str | None,
+        *,
+        by: str,
+        clearance: str | None,
+        audit: AuditWriter,
+        action: str,
+    ) -> tuple[bool, str]:
+        """D-216 (hand-off 059 point 4): `ospreyflow people add-admin`, the lockout's way back in. A
+        person not yet recorded is added with the Admin role, `unit` (else `administration`), the
+        given clearance and no codes; one recorded gets the Admin role beside what they hold, and
+        `unit` only when given. The unit is declared if it is not. Under `PEOPLE_LOCK`, the audit
+        row
+        (`action`, as `by`) on the same transaction. Returns whether they were added, and their
+        unit."""
+        from .org_units import declare_units
+
+        if not self.is_person_id(oid):
+            raise ValueError("not a person id of this deployment")
+        principal = Principal(id=by, clearance="", org_unit="system")
+        async with self.pool.acquire() as conn, conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock($1)", PEOPLE_LOCK)
+            held = await conn.fetchrow(
+                "SELECT roles, admin_org_unit FROM entra_people WHERE tenant_id = $1 AND oid = $2 "
+                "FOR UPDATE",
+                self.tenant_id,
+                oid,
+            )
+            recorded = held["admin_org_unit"] if held is not None else None
+            placed = unit or recorded or "administration"
+            await declare_units(conn, [placed], by=by)
+            if held is None:
+                await conn.execute(
+                    "INSERT INTO entra_people (tenant_id, oid, roles, admin_org_unit, "
+                    "admin_org_units, "
+                    "admin_clearance, admin_codes, added_by, access_set_by, access_set_at) "
+                    "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, now())",
+                    self.tenant_id, oid, [ADMIN_ROLE], placed, [placed], clearance, [], by,
+                )  # fmt: skip
+            else:
+                roles = list(held["roles"] or [])
+                if ADMIN_ROLE not in roles:
+                    roles.append(ADMIN_ROLE)
+                await conn.execute(
+                    "UPDATE entra_people SET roles = $3, admin_org_unit = $4, "
+                    "admin_org_units = "
+                    "CASE WHEN $5 THEN ARRAY[$4]::text[] ELSE admin_org_units END "
+                    ""
+                    "WHERE tenant_id = $1 AND oid = $2",
+                    self.tenant_id, oid, roles, placed, unit is not None,
+                )  # fmt: skip
+            await audit.record(
+                principal=principal,
+                action=action,
+                resolved_query={"user_id": oid, "unit": placed, "added": held is None},
+                result_cardinality=1,
+                conn=conn,
+            )
+        return held is None, placed
+
+    async def administrators(self) -> list[tuple[str, str | None]]:
+        """D-216: each person holding the Admin role, as (their id, their name), by name."""
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT oid, name FROM entra_people WHERE tenant_id = $1 AND $2 = ANY(roles) "
+                "ORDER BY name NULLS LAST, oid",
+                self.tenant_id,
+                ADMIN_ROLE,
+            )
+        return [(str(r["oid"]), r["name"]) for r in rows]
 
     async def _seed_access(
         self, conn: Any, oid: str, access: Mapping[str, Any], audit: AuditWriter | None
@@ -928,6 +1193,8 @@ class EntraPeopleStore:
             if target is None:
                 raise NoSuchPerson(f"{oid} is not in People here")
             check_administrator_access(sets, setter, access, classification)
+            # R92: every unit given, the first first (none: the unit is left as it is).
+            units = access.units()
             codes = access.receivable_handling_codes
             if codes is not None and setter is not None:
                 # AD3e1 point 1 (a): the codes the person holds here that the setter cannot give
@@ -942,9 +1209,11 @@ class EntraPeopleStore:
                 "admin_clearance = COALESCE($3, admin_clearance), "
                 "admin_org_unit = COALESCE($4, admin_org_unit), "
                 "admin_codes = COALESCE($5::text[], admin_codes), "
+                "admin_org_units = CASE WHEN $4 IS NULL THEN admin_org_units ELSE $7 END, "
                 "access_set_by = $6, access_set_at = now() "
                 "WHERE tenant_id = $1 AND oid = $2 RETURNING *",
-                self.tenant_id, oid, access.clearance, access.org_unit, codes, by.id,
+                self.tenant_id, oid, access.clearance, units[0] if units else None, codes, by.id,
+                units or None,
             )  # fmt: skip
             assert row is not None
             before, after = _person(target, sets), _person(row, sets)
@@ -957,6 +1226,10 @@ class EntraPeopleStore:
                         "by_administrator": sorted(sets),
                         "before": _held(before),
                         "after": _held(after),
+                        # D-192: which choice the administrator made for the clearance.
+                        "clearance_choice": (
+                            "kept_retired" if access.keep_retired_clearance else "given"
+                        ),
                     },  # fmt: skip
                     result_cardinality=1,
                     conn=conn,
@@ -1030,7 +1303,15 @@ class EntraPeopleAdmin(FindsPeople):
         return await self.store.update(user_id, "disabled", not enabled)
 
     async def add_person(self, oid: str, by: str) -> PersonAccount:
-        if not is_object_id(oid):
+        if self.store.tenant_id == ACCESS_TOKEN_NAMESPACE:
+            # ADR-159: a person is added by the user ID the provider gives them.
+            try:
+                oid = oid if is_access_token_person_id(oid) else access_token_person_id(oid)
+            except ValueError:
+                raise UnknownRoleError(
+                    "not a user ID (text of 1 to 200 characters, as the sign-in service gives it)"
+                ) from None
+        elif not is_object_id(oid):
             raise UnknownRoleError(
                 "not an Entra object id (like 1b2c3d4e-0000-4000-8000-00000000abcd, in lower case)"
             )
@@ -1155,10 +1436,12 @@ async def open_people_store(
     """The people store, its first administrators seeded, for an Entra mapping; None otherwise.
     Refuses to start an Entra deployment that names no first administrator. Each Admin role the
     start gives is audited (`grant_first_administrator`), the install's and a way back in alike."""
-    if not mapping.is_entra:
+    if not mapping.holds_people:
         return None
-    assert mapping.tenant_id is not None
-    first = first_administrators_from_env()
+    namespace = mapping.people_namespace
+    assert namespace is not None
+    initial = initial_people_from_env(mapping)
+    first = first_administrators_from_env(mapping, none_named=bool(initial))
     # ADR-148 Amendment 15: the values the mapping sources from the administrator.
     by_administrator = [
         field
@@ -1169,10 +1452,18 @@ async def open_people_store(
         )
         if source.administrator
     ]  # fmt: skip
-    store = await EntraPeopleStore.connect(dsn, mapping.tenant_id, by_administrator)
+    store = await EntraPeopleStore.connect(dsn, namespace, by_administrator)
     try:
-        access = first_administrator_access_from_env(store.by_administrator, scheme)
-        await store.seed_first_administrators(first, audit, access)
+        if first:
+            access = first_administrator_access_from_env(store.by_administrator, scheme)
+            await store.seed_first_administrators(first, audit, access)
+        # D-216: the install's people, once ever for this type; the first administrators above stay
+        # the way back in at every start.
+        if initial:
+            lowest = (
+                scheme.classification[0] if scheme is not None and scheme.classification else None
+            )
+            await store.seed_initial_people(initial, audit, lowest)
     except BaseException:
         await store.close()
         raise

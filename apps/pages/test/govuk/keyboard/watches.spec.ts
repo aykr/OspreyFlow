@@ -3,12 +3,16 @@
 // answers). No `page.mouse`, no `.click()`.
 import { expect, test } from "@playwright/test";
 
-import { goldenConduit, goldenReaders } from "../../support/goldenConduit.js";
+import { goldenConduit, goldenReaders, offeredShell, homeFiguresAside } from "../../support/goldenConduit.js";
 import { startQueueService } from "../alertQueueServer.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
+import { chooseByTyping } from "../chooseByTyping.js";
 
 let assets: Assets;
+/** RR1-F4: an Analyst's rights at the Editor level of the case, so the page offers its writes (no golden records the shell's reads). */
+const WATCHER = offeredShell("case-watching", ["investigate", "keep_watches", "read_alert_queue", "triage_alerts"]);
+
 test.beforeAll(async () => {
   assets = await buildScratchAssets();
 });
@@ -19,7 +23,7 @@ test.beforeEach(async ({ context }) => {
 test.describe("watches with scripts", () => {
   test("WHK1: a saved pattern watched by keyboard alone, then a watch's schedule set weekly, each by Enter", async ({ page }) => {
     const routes = ["watches-routes"];
-    const conduit = await goldenConduit(routes, Object.fromEntries(goldenReaders(routes).map((r, n) => [r, `tok-watch-keyboard-${n}-${r}`])));
+    const conduit = await goldenConduit(routes, Object.fromEntries(goldenReaders(routes).map((r, n) => [r, `tok-watch-keyboard-${n}-${r}`])), { shell: WATCHER, beside: homeFiguresAside });
     const service = await startQueueService(assets, conduit.url, conduit.tokens["watch-owner"] as string);
     try {
       await page.goto(`${service.base}/session/sign-in`);
@@ -34,11 +38,9 @@ test.describe("watches with scripts", () => {
       await row.getByLabel("Every week").focus();
       await page.keyboard.press("Space");
       await row.locator("select[name=hour]").focus();
-      for (let i = 0; i < 3; i += 1) await page.keyboard.press("ArrowDown");
-      await expect(row.locator("select[name=hour]")).toHaveValue("9");
+      await chooseByTyping(page, row.locator("select[name=hour]"), "9");
       await row.locator("select[name=weekday]").focus();
-      for (let i = 0; i < 2; i += 1) await page.keyboard.press("ArrowDown");
-      await expect(row.locator("select[name=weekday]")).toHaveValue("2");
+      await chooseByTyping(page, row.locator("select[name=weekday]"), "2");
       await row.getByRole("button", { name: /^Set the schedule/ }).focus();
       await page.keyboard.press("Enter");
       await expect(page.getByText("The schedule is set.")).toBeVisible();
@@ -53,13 +55,14 @@ test.describe("watches with scripts", () => {
 test.describe("hotlists with scripts (RM3b)", () => {
   test("WHK2: a hotlist kept by keyboard alone, its identifier, date and audience typed and chosen, and Enter on Keep", async ({ page }) => {
     const routes = ["hotlists-routes"];
-    const conduit = await goldenConduit(routes, Object.fromEntries(goldenReaders(routes).map((r, n) => [r, `tok-hot-keyboard-${n}-${r}`])));
+    const conduit = await goldenConduit(routes, Object.fromEntries(goldenReaders(routes).map((r, n) => [r, `tok-hot-keyboard-${n}-${r}`])), { shell: WATCHER, beside: homeFiguresAside });
     const service = await startQueueService(assets, conduit.url, conduit.tokens["watch-owner"] as string);
     try {
       await page.goto(`${service.base}/session/sign-in`);
       await page.goto(`${service.base}/watches?case=case-watching`);
       // Batch 9 (R53): any value; How to match it (exactly, chosen already) lies between it and the review date.
-      await page.getByLabel("Value", { exact: true }).focus();
+      // By its role: the hotlist table's "Value" column header is named by its words too (hand-off 059).
+      await page.getByRole("textbox", { name: "Value", exact: true }).focus();
       await page.keyboard.type("07700 900111");
       await page.locator("#review-day").focus();
       await page.keyboard.type("1");

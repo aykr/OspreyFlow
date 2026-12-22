@@ -76,6 +76,10 @@ test.describe("Admin › Themes with scripts", () => {
       await expect(page.getByRole("radio", { name: "Live" })).toBeChecked();
       await page.keyboard.press("Tab");
       await expect(page.getByLabel("Banner words")).toBeFocused();
+      // D-214: the strip's label, next, typed by keyboard and saved.
+      await page.keyboard.press("Tab");
+      await expect(page.getByLabel("Marking", { exact: true })).toBeFocused();
+      await page.keyboard.type("PROTECT");
       // The wider list (slice AD4e, TH63): 8 pairs of link fields for the header, then for the footer, each reached in order; the
       // first header pair typed by keyboard and saved.
       for (const [list, which] of [["header", "Header"], ["footer", "Footer"]] as const) {
@@ -98,6 +102,7 @@ test.describe("Admin › Themes with scripts", () => {
       await expect(page.getByRole("alert").filter({ hasText: "Themes saved." })).toHaveCount(1);
       await expect(page.getByRole("radio", { name: "Live" })).toBeChecked();
       expect(conduit.state.appearance.organisation).toBe("Deliveries unit");
+      expect(conduit.state.appearance.marking_label).toBe("PROTECT");
       expect(conduit.state.appearance.header_links).toEqual([{ text: "Help", href: "/help" }]);
     });
   });

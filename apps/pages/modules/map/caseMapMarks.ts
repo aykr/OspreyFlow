@@ -10,6 +10,7 @@
 import type { CaseMapPart } from "./caseMapContext.js";
 import { PLACES_LAYER, PLACES_SOURCE } from "./caseMapLayers.js";
 import { MAP_MARKS } from "./caseMapPlay.js";
+import { MOTION_MS, motionMs } from "../reducedMotion.js";
 
 export const SELECTED_LAYER = "case-places-selected";
 /** How faint a place the dates do not light is drawn. */
@@ -20,13 +21,24 @@ export function opacityFor(lit: readonly number[] | null): number | unknown[] {
   return lit === null ? 1 : ["case", ["in", ["get", "i"], ["literal", [...lit]]], 1, FAINT];
 }
 
+/** How long a place takes to light or dim at a step of Play: MapLibre's own default fade for a paint change. */
+export const MARKS_FADE_MS = MOTION_MS.marksFade;
+
+/** The places' fade at each step: none under reduced motion (ADR-155; WCAG 2.3.3), so the step changes at once and nothing else moves. */
+export function marksFade(): { duration: number; delay: number } {
+  return { duration: motionMs(MARKS_FADE_MS), delay: 0 };
+}
+
 /** The selected layer's filter: the places selected, by their index. */
 export function selectedFilter(selected: readonly number[]): unknown[] {
   return ["in", ["get", "i"], ["literal", [...selected]]];
 }
 
-export const wireMapMarks: CaseMapPart = ({ map, token }) => {
+export const wireMapMarks: CaseMapPart = ({ map, token, container }) => {
   if (!map.getLayer(PLACES_LAYER) || !map.getSource(PLACES_SOURCE)) return;
+  const fade = marksFade();
+  map.setPaintProperty(PLACES_LAYER, "icon-opacity-transition", fade as never);
+  container.setAttribute("data-marks-fade", String(fade.duration));
   if (!map.getLayer(SELECTED_LAYER)) {
     map.addLayer({
       id: SELECTED_LAYER,

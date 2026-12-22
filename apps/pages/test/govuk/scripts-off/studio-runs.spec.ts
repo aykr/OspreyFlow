@@ -6,7 +6,7 @@ import type { Page } from "@playwright/test";
 
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
-import { openADaysRuns, openARun, runNowFromRuns, runsPerson, seedRunsDrafts } from "../studioRunsWalk.js";
+import { openADaysRuns, openARun, runNowFromRuns, runsPerson, seedRunsDrafts, undoARun, undoPerson } from "../studioRunsWalk.js";
 import { withStudio } from "../studioServer.js";
 import type { FakeConduit } from "../../support/fakeConduit.js";
 
@@ -19,18 +19,19 @@ test.beforeEach(async ({ context }) => {
 });
 test.use({ javaScriptEnabled: false });
 
-const walk = (page: Page, step: (page: Page, base: string, conduit: FakeConduit) => Promise<void>) =>
+const walk = (page: Page, step: (page: Page, base: string, conduit: FakeConduit) => Promise<void>, who = runsPerson()) =>
   withStudio(
     assets,
     async (base, conduit) => {
       seedRunsDrafts(conduit);
       await step(page, base, conduit);
     },
-    runsPerson(),
+    who,
   );
 
 test.describe("The Runs place on the GOV.UK tree with scripts switched off", () => {
   test("RN11: a day's runs open from its cell with scripts switched off", async ({ page }) => walk(page, openADaysRuns));
   test("RN11: a deployed pipeline is run from Runs with scripts switched off, through Run now or schedule", async ({ page }) => walk(page, runNowFromRuns));
   test("RL9: a run of the list opens by Enter with scripts switched off, and its held rows are one more stop", async ({ page }) => walk(page, openARun));
+  test("RL11: a run is undone with scripts switched off, by its Undo this run button", async ({ page }) => walk(page, undoARun, undoPerson()));
 });

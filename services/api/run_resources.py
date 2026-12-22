@@ -63,6 +63,7 @@ from .hotlists import HotlistStore
 from .investigations import InvestigationStore
 from .jobs import JobQueue
 from .kyc_expiries import KycExpiryStore
+from .load_rules import PostgresLoadRulesStore
 from .media_store import open_media_store
 from .monitors import MonitorStore
 from .pattern_store import PatternStore
@@ -149,6 +150,9 @@ class RunResources:
     #: R46: the client the live stream subscribes on, with no read timeout (`subscription_kwargs`).
     #: `None` only where a caller builds resources by hand; the stream then falls back to `valkey`.
     valkey_subscriptions: Valkey | None = None
+    #: ADR-140 Amendment 31: the datasets' load rules, which a command-line run applies as the
+    #: Conduit's do. `None` only where a caller builds resources by hand.
+    load_rules: PostgresLoadRulesStore | None = None
 
     @property
     def watch_reach(self) -> DatasetReach:
@@ -218,6 +222,7 @@ class RunResources:
             board_items=self.board_items,
             datasets=self.datasets_store,
             investigations=self.investigations,
+            load_rules=self.load_rules,
         )
 
     async def close(self) -> None:
@@ -245,6 +250,8 @@ class RunResources:
         await self.list_store.close()
         await self.sources.close()
         await self.board_items.close()
+        if self.load_rules is not None:
+            await self.load_rules.close()
         await self.principal_resolver.aclose()
         if self.people_store is not None:
             await self.people_store.close()
@@ -311,6 +318,7 @@ async def build_run_resources(config: ApiConfig) -> RunResources:
     sources = await PostgresSourceStore.connect(config.postgres.dsn)
     # L3.6: a command-line load runs the drawn watches on its dataset, as the Conduit's do.
     board_items = await PostgresBoardItemStore.connect(config.postgres.dsn)
+    load_rules = await PostgresLoadRulesStore.connect(config.postgres.dsn, pool=audit.pool)
     # ADR-099 Amendment 6: no write names a dataset the registry does not hold.
     cast(DatasetStampingGraph, graph).check_against(datasets_store)
 
@@ -412,4 +420,5 @@ async def build_run_resources(config: ApiConfig) -> RunResources:
         access_sources=access_sources,
         live_sources=live_sources,
         board_items=board_items,
+        load_rules=load_rules,
     )

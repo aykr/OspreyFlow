@@ -1,0 +1,111 @@
+{#- askTrace (UX foundations 1.8.0, 0.7.6 F6, items 3.5 and 3.9, D-026; the frozen v8 prototype's `ask.html`: `marks()`, `chipsOf()`, the
+    steps table, `svgFlow()`, `asText()`): "How this was answered", a fold (`details`) closed until opened.
+    - Its summary: the name, then the steps' marks as a strip hidden from a screen reader and said to one in words ("Asked: done, ...").
+    - Inside: what was looked up, what was read from text and what was carried forward; the steps (the `table` atom), each its mark said in
+      words; "What it read, by stage": the key, the drawing, and the same content as text (a `details`, "Show as text"); then the line that
+      the names are the asker's.
+    - The drawing is SVG drawn here, on the server: no script and no drawing library. Four stages left to right (1 Your question, 2 What it
+      read, 3 Sources, 4 The answer). A source read but cited by no sentence is grey, dashed, "read, not cited", below the cited ones
+      (D-026). A line into a sentence from a document is "read from text", dashed; any other line is "looked up", solid; the key, each
+      box's second line and the text say which in words, so neither shape nor colour carries it alone. Colours are the GOV.UK pack's.
+    Parameters: id; level (the heading level of "What it read, by stage"; 3 by default); question (its words); steps [{ name ("Asked"),
+    mark ("done", "check", "you" for Changed by you, or "waiting" for a person: proposed), words }]; counts { items, facts, documents,
+    carried } (optional: the chips); read [{ id, name, type }] (what it read, by name); more { count, names } (optional: "and N more",
+    read and not cited; `names` only when the caller has them); sources [{ label ("[1]", "[G-2]"), name, type ("Document", "Graph fact"),
+    how ("looked-up" or "read-from-text"), cited (false for read and not cited), flagged, from [the ids in `read` it was found through] }];
+    sentences [{ text, sources [labels], sourced }] (the answer's: `askAnswer` passes its own question, sources and sentences).
+    **Names are for the asker only (rule 3).** The pattern draws only what the caller passes, and nothing else: no name, account or field
+    it is not given. Whether the reader may see a name is the caller's to decide, before it is passed; an administrator's view of the same
+    question is counts, with no names (round 3), which the caller gives by passing no names. -#}
+{% from "ui/details.njk" import details %}
+{% from "ui/table.njk" import table %}
+{% macro askTrace(p) -%}
+{%- set G = { done: "✓", check: "!", you: "✎", waiting: "◷" } -%}
+{%- set SAID = { done: "done", check: "check", you: "changed by you", waiting: "waiting for you" } -%}
+{%- set STAGES = ["Your question", "What it read", "Sources", "The answer"] -%}
+{%- set CX = [105, 335, 565, 795] -%}
+{%- set NW = 205 -%}{%- set NH = 38 -%}{%- set GAP = 50 -%}
+{%- set level = p.level or 3 -%}
+{#- The boxes, column by column. -#}
+{%- set cols = [[], [], [], []] -%}
+{%- set _ = cols[0].push({ id: "q", name: p.question, sub: "Question", type: "" }) -%}
+{%- for r in p.read %}{% set _ = cols[1].push({ id: "read:" + r.id, readId: r.id, name: r.name, sub: r.type, type: r.type }) %}{% endfor -%}
+{%- if p.more and p.more.count %}{% set _ = cols[1].push({ id: "more", name: "and " + p.more.count + " more", sub: "read, not cited", type: "", uncited: true, more: true }) %}{% endif -%}
+{%- for cited in [true, false] %}{% for s in p.sources %}{% if (s.cited != false) == cited -%}
+{%- set _ = cols[2].push({ id: s.label, name: s.name, sub: s.label + " · " + s.type + ("" if cited else " · read, not cited") + (" · flagged" if s.flagged else ""), type: s.type, how: s.how, from: s.from, uncited: not cited, flagged: s.flagged }) -%}
+{%- endif %}{% endfor %}{% endfor -%}
+{%- for s in p.sentences -%}
+{%- set ft = [] -%}{%- set fg = [] -%}
+{%- for lab in s.sources %}{% for src in p.sources %}{% if src.label == lab %}{% if src.how == "looked-up" %}{% set _ = fg.push(lab) %}{% else %}{% set _ = ft.push(lab) %}{% endif %}{% endif %}{% endfor %}{% endfor -%}
+{%- set kind = "No source" if s.sourced == false else ("From text and the graph" if (ft.length and fg.length) else ("Looked up" if fg.length else "Read from text")) -%}
+{%- set _ = cols[3].push({ id: "s" + loop.index0, name: s.text, sub: kind, type: kind, own: s.sourced == false }) -%}
+{%- endfor -%}
+{#- Where each box sits: each column centred on the tallest. -#}
+{%- set H = ([cols[0].length, cols[1].length, cols[2].length, cols[3].length] | sort | last) * GAP + 50 -%}
+{%- set placed = [] -%}
+{%- for col in cols %}{% set c = loop.index0 %}{% for n in col -%}
+{%- set _ = placed.push({ id: n.id, col: c, x: CX[c], y: 40 + (H - 50 - col.length * GAP) / 2 + loop.index0 * GAP + GAP / 2, n: n }) -%}
+{%- endfor %}{% endfor -%}
+{#- The lines: the question to what it read; what it read to the sources found through it (else the question); a source to each sentence that cites it. -#}
+{%- set edges = [] -%}
+{%- for n in cols[1] %}{% set _ = edges.push(["q", n.id, "looked-up"]) %}{% endfor -%}
+{%- for n in cols[2] -%}
+{%- set matched = [] -%}
+{%- for f in n.from %}{% for r in cols[1] %}{% if r.readId == f %}{% set _ = edges.push([r.id, n.id, "looked-up"]) %}{% set _ = matched.push(f) %}{% endif %}{% endfor %}{% endfor -%}
+{%- if not matched.length %}{% set _ = edges.push(["q", n.id, "looked-up"]) %}{% endif -%}
+{%- endfor -%}
+{%- for s in cols[3] %}{% set i = loop.index0 %}{% for lab in p.sentences[i].sources %}{% for n in cols[2] %}{% if n.id == lab %}{% set _ = edges.push([lab, s.id, "looked-up" if n.how == "looked-up" else "read-from-text"]) %}{% endif %}{% endfor %}{% endfor %}{% endfor -%}
+{#- The summary: the name, and the marks. -#}
+{%- set said = [] -%}{%- for s in p.steps %}{% set _ = said.push(s.name + ": " + SAID[s.mark]) %}{% endfor -%}
+{%- set summary %}How this was answered <span class="app-ask-trace__marks" data-ask-marks aria-hidden="true">{% for s in p.steps %}<span class="app-ask-trace__mark app-ask-trace__mark--{{ s.mark }}">{{ G[s.mark] }}</span>{% endfor %}</span><span class="govuk-visually-hidden" data-ask-marks-said>{{ said | join(", ") }}</span>{% endset -%}
+{#- The steps. -#}
+{%- set stepRows = [] -%}
+{%- for s in p.steps -%}
+{%- set mark %}<span class="app-ask-trace__mark app-ask-trace__mark--{{ s.mark }}" aria-hidden="true">{{ G[s.mark] }}</span> <span class="govuk-visually-hidden">{{ SAID[s.mark] }}</span>{% endset -%}
+{%- set _ = stepRows.push([{ html: mark }, { text: s.name }, { text: s.words }]) -%}
+{%- endfor -%}
+{#- The text equivalent: every box by stage, then every line. -#}
+{%- set textRows = [] -%}
+{%- for col in cols %}{% set c = loop.index0 -%}
+{%- set cell %}{% for n in col %}{{ n.name }}{% if c > 0 %} <span class="app-ask-trace__muted">({% if n.more %}read, not cited{% else %}{{ n.type }}{% if n.uncited %}, read, not cited{% endif %}{% if n.flagged %}, flagged{% endif %}{% endif %})</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}{% endset -%}
+{%- set _ = textRows.push([{ text: (c + 1) + " " + STAGES[c] }, { html: cell }]) -%}
+{%- endfor -%}
+{%- set asText %}{{ table({ caption: "How this was answered, as text", captionHidden: true, head: [{ text: "Stage" }, { text: "What" }], rows: textRows, firstCellIsHeader: true }) }}
+{% if p.more and p.more.names and p.more.names.length %}<p class="govuk-body-s" data-ask-also><b>Also read, not cited:</b> {{ p.more.names | join(", ") }}.</p>
+{% endif %}<p class="govuk-body-s"><b>Leads to:</b></p>
+<ul class="govuk-list govuk-list--bullet app-ask-trace__leads" data-ask-leads>
+{% for e in edges %}{% if e[0] != "q" %}{% for a in placed %}{% if a.id == e[0] %}{% for b in placed %}{% if b.id == e[1] %}<li>{{ a.n.name }} → {{ b.n.name }} ({{ "looked up" if e[2] == "looked-up" else "read from text" }})</li>
+{% endif %}{% endfor %}{% endif %}{% endfor %}{% endif %}{% endfor %}</ul>{% endset -%}
+{#- The drawing. -#}
+{%- set svg %}<svg class="app-ask-trace__svg" width="900" height="{{ H }}" viewBox="0 0 900 {{ H }}" role="img" aria-label="How this was answered, as a drawing. The same content is available as text." focusable="false" font-family="Arial, sans-serif">
+{% for s in STAGES %}<text data-stage x="{{ CX[loop.index0] }}" y="22" text-anchor="middle" font-size="15" font-weight="bold" fill="#0b0c0c">{{ loop.index }} {{ s }}</text>
+{% endfor %}{% for e in edges %}{% for a in placed %}{% if a.id == e[0] %}{% for b in placed %}{% if b.id == e[1] -%}
+{%- set x1 = a.x + NW / 2 %}{% set x2 = b.x - NW / 2 %}{% set mid = (x1 + x2) / 2 -%}
+<path data-from="{{ e[0] }}" data-to="{{ e[1] }}" data-how="{{ e[2] }}" d="M{{ x1 }},{{ a.y }} C{{ mid }},{{ a.y }} {{ mid }},{{ b.y }} {{ x2 }},{{ b.y }}" fill="none" stroke="#0b0c0c" stroke-width="1.5"{% if e[2] == "read-from-text" %} stroke-dasharray="6 4"{% endif %}/>
+{% endif %}{% endfor %}{% endif %}{% endfor %}{% endfor %}{% for a in placed -%}
+{%- set n = a.n -%}
+{%- set colour = "#0b0c0c" if a.col == 0 else ("#1d70b8" if a.col == 1 and not n.more else ("#b1b4b6" if n.uncited else ("#505a5f" if (a.col == 2 and n.type == "Document") or n.own else ("#1d70b8" if a.col == 2 else "#0f7a52")))) -%}
+{%- set left = a.x - NW / 2 %}{% set top = a.y - NH / 2 -%}
+<g data-node="{{ n.id }}" data-node-col="{{ a.col }}"{% if a.col == 3 %} data-kind="{{ n.sub }}"{% endif %} data-label="{{ n.name }}, {{ n.sub }}">
+<title>{{ n.name }}</title>
+<rect data-box x="{{ left }}" y="{{ top }}" width="{{ NW }}" height="{{ NH }}" fill="#ffffff" stroke="{{ colour }}" stroke-width="2"{% if n.uncited or n.own %} stroke-dasharray="5 3"{% endif %}/>
+<rect x="{{ left }}" y="{{ top }}" width="6" height="{{ NH }}" fill="{{ colour }}"/>
+<text x="{{ left + 12 }}" y="{{ a.y - 3 }}" font-size="14" font-weight="bold" fill="#0b0c0c">{{ n.name if n.name.length <= 27 else n.name.slice(0, 26) + "…" }}</text>
+<text x="{{ left + 12 }}" y="{{ a.y + 13 }}" font-size="12" fill="#505a5f">{{ n.sub if n.sub.length <= 32 else n.sub.slice(0, 31) + "…" }}</text>
+{% if n.flagged %}<g data-flag><circle cx="{{ left + NW }}" cy="{{ top }}" r="9" fill="#ca3535" stroke="#ffffff" stroke-width="2"/><text x="{{ left + NW }}" y="{{ top + 4 }}" text-anchor="middle" font-size="12" font-weight="bold" fill="#ffffff">!</text></g>
+{% endif %}</g>
+{% endfor %}</svg>{% endset -%}
+{%- set body -%}
+{%- if p.counts %}<p class="app-ask-trace__chips"><span class="app-ask-trace__chip" data-ask-chip><b>✓ Looked up</b> {{ p.counts.items }} item{{ "" if p.counts.items == 1 else "s" }}{% if p.counts.facts %} · {{ p.counts.facts }} graph fact{{ "" if p.counts.facts == 1 else "s" }}{% endif %}, by name or attribute</span>
+{%- if p.counts.documents %} <span class="app-ask-trace__chip" data-ask-chip><b>… Read from text</b> {{ p.counts.documents }} document{{ "" if p.counts.documents == 1 else "s" }}, by the model</span>{% endif %}
+{%- if p.counts.carried %} <span class="app-ask-trace__chip" data-ask-chip><b>↻ Carried forward</b> {{ p.counts.carried }} earlier turn{{ "" if p.counts.carried == 1 else "s" }}, sent inside the same fence as the documents</span>{% endif %}</p>
+{% endif -%}
+<div class="app-ask-trace__steps" data-ask-steps>{{ table({ caption: "Steps", captionHidden: true, head: [{ text: "Mark", hidden: true }, { text: "Step", hidden: true }, { text: "What was done", hidden: true }], rows: stepRows, rowHeaderAt: 1 }) }}</div>
+<h{{ level }} class="govuk-heading-s app-ask-trace__heading">What it read, by stage</h{{ level }}>
+<div class="app-ask-trace__key" data-ask-key><p><svg width="34" height="8" aria-hidden="true" focusable="false"><line x1="0" y1="4" x2="34" y2="4" stroke="#0b0c0c" stroke-width="2"/></svg> <b>Looked up</b>: matched by name or attribute in the case's data. Nothing interpreted.</p><p><svg width="34" height="8" aria-hidden="true" focusable="false"><line x1="0" y1="4" x2="34" y2="4" stroke="#0b0c0c" stroke-width="2" stroke-dasharray="6 4"/></svg> <b>Read from text</b>: the model read a document and drew this from it. Check the source.</p></div>
+<div class="app-ask-trace__flow" data-ask-flow role="group" tabindex="0" aria-label="What it read, by stage, as a drawing">{{ svg | safe }}</div>
+{{ details({ summary: "Show as text", html: asText, attributes: { "data-ask-as-text": "" } }) }}
+<p class="govuk-body-s app-ask-trace__names">Only you see these names. Everything here is something you may already open. Your administrator sees this question as counts, with no names.</p>
+{%- endset -%}
+{{ details({ summaryHtml: summary, html: body, id: p.id, attributes: { "data-ask-trace": "" } }) }}
+{%- endmacro %}

@@ -40,6 +40,13 @@ export const DEPLOY_WORDS = {
   testStopped: "The Test did not pass, so nothing was loaded.",
   pipelineLabel: "Pipeline",
   choosePipeline: "Choose pipeline",
+  // p62 (hand-off 055, ADR-161): v9's `load` page ("Load now"): "Runs the pipeline outside its schedule. It is tested first; if the test
+  // finds more than 500 changes, it stops and asks you." The number is the dataset's own limit on a run's changes (item 8.13); with no
+  // limit, or one not read, no limit is claimed.
+  runIntro: (limit: number | null | undefined): string =>
+    typeof limit === "number"
+      ? `Runs the pipeline outside its schedule. It is tested first; if the test finds more than ${limit.toLocaleString("en-GB")} changes, it stops and asks you.`
+      : "Runs the pipeline outside its schedule. It is tested first.",
   committed:
     "Deploying commits a version; it does not run it or schedule it. This pipeline is run, and its schedule and folder watch are set, in Runs.",
   runReads:

@@ -96,10 +96,17 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
     initialDelaySeconds: {{ . }}
     {{- end }}
   {{- end }}
-  {{- if or .w.files .w.fileDirs .w.shared .w.claims .w.scratch }}
+  {{- if or .w.files .w.fileDirs .w.shared .w.claims .w.scratch .w.secretFiles }}
   volumeMounts:
     {{- range .w.files }}
     - name: files
+      mountPath: {{ .mountPath }}
+      subPath: {{ .key }}
+      readOnly: true
+    {{- end }}
+    {{- /* S-01: a secret the process reads from a file, never from its command line. */}}
+    {{- range .w.secretFiles }}
+    - name: secret-files
       mountPath: {{ .mountPath }}
       subPath: {{ .key }}
       readOnly: true
@@ -141,12 +148,22 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 {{- $claims := dict -}}
 {{- range .w.shared }}{{ with .claim }}{{ $_ := set $claims . true }}{{ end }}{{ end -}}
 {{- range .w.initContainers }}{{ range .shared }}{{ with .claim }}{{ $_ := set $claims . true }}{{ end }}{{ end }}{{ end -}}
-{{- if or .w.files .w.fileDirs $shared .w.scratch }}
+{{- if or .w.files .w.fileDirs $shared .w.scratch .w.secretFiles }}
 volumes:
   {{- if .w.files }}
   - name: files
     configMap:
       name: ospreyflow-files
+  {{- end }}
+  {{- with .w.secretFiles }}
+  - name: secret-files
+    secret:
+      secretName: {{ $.root.Values.secrets.name }}
+      items:
+        {{- range . }}
+        - key: {{ .key }}
+          path: {{ .key }}
+        {{- end }}
   {{- end }}
   {{- range $i, $d := .w.fileDirs }}
   - name: {{ printf "dir-%d" $i }}

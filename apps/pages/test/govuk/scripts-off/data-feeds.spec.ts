@@ -22,7 +22,7 @@ test.describe("the data feeds page with scripts switched off", () => {
     await withFeeds(assets, async (base) => {
       await page.goto(`${base}/session/sign-in`);
       await page.goto(`${base}/reports/data-feeds?case=${FEEDS_CASE}`);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Data feeds");
+      await expect(page.getByRole("heading", { level: 2, name: "Data feeds", exact: true })).toBeVisible();
       await expect(page.getByRole("table", { name: "Data feeds" }).getByRole("row")).toHaveCount(6);
       await expect(page.getByText("Stopped: the domain model changed since it was published")).toHaveCount(1);
       expect(await tabOrder(page)).toEqual(FEEDS_TAB_ORDER);
@@ -34,7 +34,7 @@ test.describe("the data feeds page with scripts switched off", () => {
       await page.goto(`${base}/session/sign-in`);
       await page.goto(`${base}/reports/data-feeds?case=${FEEDS_CASE}`);
       await focusThenEnter(page, page.getByRole("link", { name: "Back to Home" }));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
     });
   });
 });

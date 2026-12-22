@@ -168,15 +168,20 @@ test("IC4 at 1440: the heading and its tag on one line, then the facts, the link
   });
 });
 
-test("TC1 at 1440: the dock's line is plain black text, Timeline then the count and dates, with what is shown at its right", async ({ page }) => {
+test("TC1 at 1440: the dock's line is plain black text, Timeline then the count and dates, with what is shown at its right, on the line when open", async ({ page }) => {
   await open(page, 1440, 900, async () => {
     const summary = page.locator("#graph-timeline-fold > summary");
-    await expect(summary).toHaveText(/^\s*Timeline \d+ dated events? · .+ to .+ Shown: .+/);
+    await expect(summary).toHaveText(/^\s*Timeline \d+ dated events? · .+ to .+$/);
     expect(await summary.evaluate((el) => getComputedStyle(el).color)).toBe(rgb(await token(page, "--text-primary")));
+    // 073 (v9's `.oftl-shown`): what is shown is its own line beside the fold, at the right; 090: with the dock open (as here), on the
+    // head line itself (v9's `.oftl-h`), level with the summary.
     const line = await box(summary);
-    const shown = await box(page.locator("#graph-timeline-fold > summary .timeline-dock__shown"));
-    expect(Math.abs(shown.y + shown.height / 2 - (line.y + line.height / 2)), "one line").toBeLessThanOrEqual(shown.height);
-    expect(line.x + line.width - (shown.x + shown.width), "what is shown at the right").toBeLessThanOrEqual(24);
+    const shownLine = page.locator("#graph-timeline > [data-dock-shown]");
+    await expect(shownLine).toHaveText(/^Shown: .+/);
+    const shown = await box(shownLine);
+    expect(Math.abs(shown.y + shown.height / 2 - (line.y + line.height / 2)), "on the head line").toBeLessThanOrEqual(6);
+    expect(shown.x, "after the head's words").toBeGreaterThan(line.x + 200);
+    expect(await shownLine.evaluate((el) => getComputedStyle(el).textAlign), "what is shown at the right").toBe("right");
   });
 });
 

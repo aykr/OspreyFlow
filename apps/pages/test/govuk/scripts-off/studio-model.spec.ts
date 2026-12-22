@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { withStudio } from "../studioServer.js";
-import { DIAGRAM_SCRIPT_STOPS, inspectWalk, organiseWalk, MODEL_PERSON, MODEL_TAB_ORDER, modelTabOrder, openModel, proveTheTables, saveThenDiscard, seedModel, staleSave } from "../studioModelWalk.js";
+import { DIAGRAM_SCRIPT_STOPS, inspectWalk, organiseWalk, MODEL_PERSON, MODEL_TAB_ORDER, modelTabOrder, openModel, proveTheTables, removeWalk, saveThenDiscard, seedModel, staleSave } from "../studioModelWalk.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -78,6 +78,18 @@ test.describe("the Model step on the GOV.UK tree with scripts switched off", () 
         seedModel(conduit);
         await openModel(page, base);
         await staleSave(page, conduit);
+      },
+      MODEL_PERSON,
+    );
+  });
+
+  test("GMO5 (hand-off 079; rule 13): a type the draft adds is removed by keyboard with scripts switched off: Remove, the confirm step, its button", async ({ page }) => {
+    await withStudio(
+      assets,
+      async (base, conduit) => {
+        seedModel(conduit);
+        await openModel(page, base);
+        await removeWalk(page, conduit);
       },
       MODEL_PERSON,
     );

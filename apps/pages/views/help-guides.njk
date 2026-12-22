@@ -1,0 +1,17 @@
+{#- The help guides on the search results (0.7.6 item S.7; D-112): the prototype's "Help guides (n)" block, drawn on the server and whole
+    without a script. `helpGuides` are the guides the shell's help index found for the words searched (`areas/shell/server/helpIndex.ts`,
+    put on the app by `server/app.ts`); none, and nothing is drawn. The same for every signed-in person: it names no case, count of
+    records or person. The closing "Ask AI how to do this instead" line is left out: Ask is a page of a case (`/cases/ask?case=`),
+    and no general Ask page exists to link to. Placed with the common views since both search pages draw it. -#}
+{% from "ui/tag.njk" import tag %}
+{% if helpGuides and helpGuides.length %}
+<section data-help-guides aria-labelledby="help-guides-heading">
+<h2 id="help-guides-heading">Help guides ({{ helpGuides.length }})</h2>
+<p class="app-measure" data-help-hint>How to use {{ frame.service }}, for analysts, data engineers and administrators.</p>
+{% for guide in helpGuides %}<div data-help-guide>
+<p>Guide · {{ tag({ text: "For " + (guide.audience | lower), kind: "neutral" }) }}</p>
+<h3><a href="{{ guide.link }}">{{ guide.title }}</a></h3>
+<p>{{ guide.summary }}</p>
+</div>
+{% endfor %}</section>
+{% endif %}

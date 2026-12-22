@@ -38,7 +38,7 @@ export const STRIP_STOPS: readonly string[] = [
  * Hide button (`modules/side-nav.ts`); with scripts off there is none.
  */
 export const STEP_LEAVES: readonly (readonly string[])[] = [
-  ["The model", "Proposals and versions"],
+  ["The model", "Proposals and versions", "Probable-match rules"],
   ["Sources", "Connect a source", "Cloud storage and other services", "A source and its settings", "Profile of a source", "Markings and handling codes"],
   // No leaf carries the ↗ mark since uxf 029 (`studio-frame.test.ts` SF17); the walks follow the menu as drawn (dfl 001).
   ["Dataset map", "Pipeline editor", "Test before loading", "Load rules"],
@@ -62,7 +62,8 @@ export const textStops = (stops: string[]): string[] => stops.map((s) => (s === 
 
 /** The Pipeline editor's frame stops with a dataset open (Amendment 29): the crumb's Load data link (dfl 004: Load data › the dataset, as
  * the other Load data pages), the strip, Change dataset, Who can work on it, the menu with the editor's leaf open, then the other tab. */
-export const editorFrameStops = (scripts: boolean): string[] => ["a: Load data", ...STRIP_STOPS, "a: Change dataset", "a: Who can work on it", ...leafStopsBut("Pipeline editor", scripts), "a: Dataset map"];
+// v9 (adviser 045 item 2): the row under the navigation holds the crumb's Load data, then the frame's Search (its box, then Search).
+export const editorFrameStops = (scripts: boolean): string[] => ["a: Load data", "input: ", "button: Search", ...STRIP_STOPS, "a: Change dataset", "a: Who can work on it", ...leafStopsBut("Pipeline editor", scripts), "a: Dataset map"];
 
 /** The side navigation's stops on a page that is one of its leaves: the open one is marked and not a link, so not a stop. */
 export const leafStopsBut = (open: string, scripts = true): string[] => menuStops(open, scripts);
@@ -76,9 +77,7 @@ export const frameTabOrder = (scripts: boolean): string[] => [
   "a: Load data",
   // The frame's search of your cases, in the service navigation row before the account (FE1, R96): `helpServer.ts`'s `tabOrder` names
   // a field by its aria-label or text, so none.
-  "a: Search", "input: ", "button: Search",
-  "a: Your account",
-  "button: Sign out", "a: Load data",
+  "a: Your account", "button: Sign out", "a: Load data", "input: ", "button: Search",
   // The strip (FE9), first in the main landmark.
   ...STRIP_STOPS,
   // C-2314: the Dataset bar, above the navigation and the content. With a dataset open it is the dataset's name and Change (the owner's
@@ -86,6 +85,8 @@ export const frameTabOrder = (scripts: boolean): string[] => [
   "summary: Change dataset",
   // "Who can work on it", beside Change dataset (option B: it left the menu).
   "a: Who can work on it",
+  // New dataset, under the dataset line (061 U-01).
+  "a: New dataset",
   // The side navigation (option B): the strip's five headings, each a link to its step (no step is open on the frame alone).
   ...menuStops(null, scripts),
   // 0.7.5 group 1: the tracker's one stop, the next step's button, in the page's content (the steps' own pages are the strip's links).
@@ -104,6 +105,8 @@ export async function withStudio(
   assets: Assets,
   run: (base: string, conduit: FakeConduit) => Promise<void>,
   over: Partial<Person> = {},
+  /** More of the service's own settings (hand-off 088: `OSPREY_PAGES_MARKINGS_MODE: "off"`, a single-marking deployment, D-219). */
+  env: Record<string, string> = {},
 ): Promise<void> {
   const me = person({
     cases: [caseRow(), caseRow({ id: OTHER_CASE, name: "Other work", datasets: [OTHER_DATASET_NAME], dataset_ids: [OTHER_DATASET] })],
@@ -120,6 +123,7 @@ export async function withStudio(
       OSPREY_PAGES_TREE: "govuk",
       OSPREY_PAGES_CONDUIT_URL: conduit.url,
       OSPREY_PAGES_PUBLIC_ORIGIN: "https://osprey.test",
+      ...env,
     },
     io,
     {

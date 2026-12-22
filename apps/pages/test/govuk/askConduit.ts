@@ -128,7 +128,24 @@ export interface World {
     answers: (Canned & { reader: string; node_ids: string[] })[];
     refusals: Record<SaveRefusal, Canned>;
   };
+  /** 0.7.6 item 3.10: the case's dossiers as the real dossier routes answer over this world (`askWorld.json`'s `dossiers.about`). */
+  dossiers: {
+    listed: Record<string, (Record<string, unknown> & { id: string; status: string })[]>;
+    hidden: string[];
+    seen: Record<string, string[]>;
+    refusals: Record<DossierRefusal, Canned>;
+    started: Canned;
+    added: Canned;
+    /** D-206: what `POST .../dossiers/{d}/answers` answers over this world: its refusals, in its order, and a cited answer's 201. */
+    answers: { refusals: Record<AnswerRefusal, Canned>; cited: Canned };
+  };
 }
+
+/** D-206: the answers route's refusals, by the names `test_govuk_ask_send_scenario.py` runs the real route under. */
+export type AnswerRefusal = "no_right" | "no_investigate" | "no_case" | "viewer" | "answer" | "dossier" | "closed";
+
+/** 0.7.6 item 3.10: the dossier routes' refusals, by the names `test_govuk_ask_send_scenario.py` runs the real routes under. */
+export type DossierRefusal = "no_right" | "no_investigate" | "list_no_right" | "no_case" | "viewer" | "item" | "dossier" | "closed";
 
 /** Slice GA1e: the refusals of the two writes, by the names the scenario test runs the real routes under. */
 export type AddRefusal = "no_right" | "no_right_no_case" | "unshared" | "elsewhere" | "no_case" | "viewer" | "viewer_bad_body" | "too_many";
@@ -171,7 +188,8 @@ export function askWorldCiting(question: string, citations: string[][]): World {
     id: "q-cites",
     question,
     answer: "These items are named in the case [G-1].",
-    graph_citations: citations.map((node_ids, i) => ({ number: i + 1, label: `[G-${i + 1}]`, node_ids, link_ids: [], about: "named in the case" })),
+    // 071: each citation's classification, as the route sends it since 0.7.6 item 3.10 (D-206, D-207; `GraphCitation`, `SearchCitation`).
+    graph_citations: citations.map((node_ids, i) => ({ number: i + 1, label: `[G-${i + 1}]`, node_ids, link_ids: [], about: "named in the case", classification: "OFFICIAL" })),
     created_at: "2026-11-05T09:00:00Z",
   } as Answer;
   world.sent.senior.push(latest);
@@ -179,11 +197,26 @@ export function askWorldCiting(question: string, citations: string[][]): World {
   return world;
 }
 
+/** 0.7.6 item 3b.1 (the graph-ask-beside specs): the ask world, its latest answer citing a graph fact on the graph and a whole-case source not on it; the add of that source's item. */
+export function citingOffGraph(): World {
+  const world = askWorldCiting("Who carries for Northgate Supplies?", [["ls"]]);
+  for (const list of [world.sent.senior, world.sent.junior]) {
+    const last = list[list.length - 1] as Answer;
+    last.answer = "Northgate Supplies is named [G-1]. Kestrel Haulage carries for it [S-1].";
+    last["sentences"] = [];
+    last["conversation_id"] = "q-cites";
+    last.search_citations = [{ number: 1, label: "[S-1]", name: "Kestrel Haulage", type: "Organisation", why: "Named in a delivery note", node_ids: ["lx"], classification: "OFFICIAL" }];
+  }
+  world.adding.answers.push({ reader: "senior", node_ids: ["lx"], link_ids: [], status: 200, body: { outcome: { delta: { seq: 2, op: "add", nodes: [], edges: [] } }, not_shown: 0 } });
+  return world;
+}
+
 /** The rights each role of the world holds, of those the page and the routes ask about (`rights_for` in `packages/schemas/rights.py`,
  * which `test_govuk_ask_scenario.py` holds this to): `GET /v1/me/rights` answers these, sorted, for the page reads no other. */
 export const ROLE_RIGHTS: Record<string, string[]> = {
-  analyst: ["ask_model", "extract_files", "investigate"],
-  data_engineer: ["investigate"],
+  analyst: ["ask_model", "extract_files", "investigate", "record_assessment"],
+  // D-221: the built-in Data engineer holds `ask_model` too, so it is no longer the reader who is refused asking; the engineer reader holds `investigate` singly.
+  data_engineer: ["ask_model", "investigate"],
   // R90's Viewer (the junior): read_cases by their role, none of the asked rights; the asked ones as single-right roles.
   reports_viewer: [],
   "right:ask_model": ["ask_model"],
@@ -192,7 +225,7 @@ export const ROLE_RIGHTS: Record<string, string[]> = {
 };
 
 /** The values `read_from` may take (`ReadFrom` in `packages/schemas/questions.py`). */
-const READ_FROM = ["selection", "graph", "case"];
+const READ_FROM = ["selection", "graph", "case", "help"];
 const MAX_QUESTION_CHARS = 2000;
 
 export interface Call {
@@ -237,6 +270,17 @@ export interface AskConduitOptions {
   /** A save that passes every gate is answered this in place of the world's answer for it (slice GA1e). */
   save_answer?: Canned;
   save_no_answer?: boolean;
+  /** A revision that passes every gate is answered this in place of the new version (0.7.6 P1b: the personal limit's refusal, say). */
+  revise_answer?: Canned;
+  revise_no_answer?: boolean;
+  /** 0.7.6 item 3.10: items the reader can no longer see when they send (the store reads each as the person at the write). */
+  dossier_hidden_items?: string[];
+  /** A dossier write that passes every gate is answered this in place of the world's (a fault, say), or with nothing at all. */
+  dossier_write_answer?: Canned;
+  dossier_write_no_answer?: boolean;
+  /** D-206: the reader's own answers resting on something they can no longer see when they cite them (the route reads each as the person
+   * at the write, `QuestionsService.cited_answer`). */
+  dossier_hidden_answers?: string[];
 }
 
 export interface AskConduit {
@@ -311,12 +355,24 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
       if (method !== "GET") return send(405, { detail: "Method Not Allowed" });
       return canned(options.engines_answer, undefined, () => send(200, { engines: [LOCAL_ENGINE] }));
     }
+    // 0.7.6 P1b: `POST .../questions/{id}/revise` (`revise_question_route`, ADR-098 Amendment 12).
+    const revising = /^\/v1\/investigations\/([^/]+)\/questions\/([^/]+)\/revise$/.exec(path);
+    if (revising) return answerRevise(req, res, method, revising[1] as string, revising[2] as string, text, send);
     const viewsList = /^\/v1\/investigations\/([^/]+)\/views$/.exec(path);
     if (viewsList && method === "GET") return answerViews(req, res, viewsList[1] as string, send);
     // An answer's two writes (slice GA1e): the add, and a save of a view (the views' list answers GET and POST alone).
     const adding = /^\/v1\/investigations\/([^/]+)\/working-set\/add-by-ids$/.exec(path);
     if (adding) return answerWrite(req, method, adding[1] as string, "add", text, send);
     if (viewsList) return method === "POST" ? answerWrite(req, method, viewsList[1] as string, "save", text, send) : send(405, { detail: "Method Not Allowed" });
+    // D-207: the deployment's classifications, lowest first (`GET /v1/handling-scheme`, the scheme `load_uk_le_scheme` loads), as the strip
+    // and the Ask page's dialogs read them.
+    if (path === "/v1/handling-scheme") return method === "GET" ? send(200, { classification: ["PUBLIC", "OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"], handling_codes: [] }) : send(405, { detail: "Method Not Allowed" });
+    // D-206: an own answer cited in a dossier (`POST .../dossiers/{d}/answers`).
+    const citing = /^\/v1\/investigations\/([^/]+)\/dossiers\/([^/]+)\/answers$/.exec(path);
+    if (citing) return answerCite(req, method, citing[1] as string, citing[2] as string, text, send);
+    // 0.7.6 item 3.10: the case's dossiers (`GET`, `POST`) and a dossier's items (`POST`).
+    const dossiers = /^\/v1\/investigations\/([^/]+)\/dossiers(?:\/([^/]+)\/items)?$/.exec(path);
+    if (dossiers) return answerDossier(req, method, dossiers[1] as string, dossiers[2], text, send);
     if (!match && !rightsPath && !listPath) {
       if (/^\/v1\/investigations(\/.*)?$/.test(path)) return send(500, { detail: "the fixture Conduit does not model this route" });
       return send(404, { detail: "Not Found" });
@@ -384,7 +440,7 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
       return send(500, { detail: "the fixture Conduit does not model a body that is not JSON" });
     }
     if (typeof posted !== "object" || posted === null || Array.isArray(posted)) return send(500, { detail: "the fixture Conduit does not model a body that is not an object" });
-    const { question, read_from: readFrom, view_id: postedView } = posted as Record<string, unknown>;
+    const { question, read_from: readFrom, view_id: postedView, conversation_id: postedConversation } = posted as Record<string, unknown>;
     const length = typeof question === "string" ? [...question].length : undefined;
     // The view's id (slice GA1d), validated with the rest of the body: a body with two faults is not modelled.
     if (postedView !== undefined && postedView !== null && (typeof postedView !== "string" || postedView === "")) return send(500, { detail: "the fixture Conduit does not model a view id that is not text" });
@@ -409,13 +465,20 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
       if (!seesView(world, caseId as string, inView, reader)) return send(said.hidden.status, said.hidden.body);
     }
 
+    // ADR-098 Amendment 11 (0.7.6 P1's follow-up): a conversation that is not one of the asker's own the route sends them is the route's
+    // `404 conversation_not_found`, in the same words for any id (`app.py`'s handler); one of theirs is continued.
+    const own = key === "senior" || key === "junior" ? world.sent[key] : [];
+    if (postedConversation !== undefined && postedConversation !== null) {
+      const theirs = own.some((a) => a["conversation_id"] === postedConversation && a["author"] !== null);
+      if (!theirs) return send(404, { error: "conversation_not_found", detail: "No conversation of yours by that name is in this case." });
+    }
     if (willRead) return canned(options.will_answer, options.will_no_answer, () => send(200, world.asking.will_read));
     if (options.ask_silent === true) {
       held.add(res);
       return;
     }
     canned(options.ask_answer, options.ask_no_answer, () => {
-      const asked = { ...structuredClone(world.asking.answer), question } as Answer;
+      const asked = { ...structuredClone(world.asking.answer), question, ...(typeof postedConversation === "string" ? { conversation_id: postedConversation } : {}) } as Answer;
       // The question is in the asker's conversation from now on, as the route keeps it: a view's, kept with the view and its proposals
       // with it (slice GA1d), or the case's own.
       if (inView !== undefined) {
@@ -425,6 +488,64 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
       } else if (key === "senior" || key === "junior") world.sent[key].push(asked);
       send(200, asked);
     });
+  };
+  /**
+   * A revision (0.7.6 P1b; `revise_question_route`, `services/api/app.py`), in the route's order: the router (POST alone), the bearer, the two
+   * rights its dependencies name (`ask_model`, then `investigate`: 403 before the case's gate), the case's gate and the Editor's level
+   * (`InvestigationEditorDep`: no case, another unit and no level are one 404; a Viewer's is 403), the body as `RevisionRequest` validates it (a
+   * note of 1 to 1,000 characters, an engine of 1 to 64, `left_out` and `scope` as given), then the question: only its owner's (N1), else the
+   * one 404 `question_not_found`. What passes is a new version kept beside the one revised, never over it: `revision_of` the first version,
+   * `version` the next number, what it changed, the sources left out gone from what it cites; it is then in the asker's conversation.
+   */
+  const answerRevise = (req: IncomingMessage, res: ServerResponse, method: string, caseId: string, questionId: string, text: string, send: (status: number, body: unknown) => void): void => {
+    if (method !== "POST") return send(405, { detail: "Method Not Allowed" });
+    const header = req.headers["authorization"];
+    const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
+    if (token === undefined) return send(401, { detail: "Not authenticated" });
+    const key = options.readers.find((r) => r.token === token)?.key;
+    const reader = key === undefined ? undefined : world.readers[key];
+    if (key === undefined || !reader) return send(401, { detail: UNKNOWN_BEARER });
+    const held = rightsOf(reader);
+    const said = world.asking.refusals.ask;
+    if (!held.includes("ask_model")) return send(said.no_right.status, said.no_right.body);
+    if (!held.includes("investigate")) return send(world.refusals.no_right.status, world.refusals.no_right.body);
+    if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return send(said.no_case.status, said.no_case.body);
+    if (reader.level === "viewer") return send(said.viewer.status, said.viewer.body);
+    let posted: Record<string, unknown>;
+    try {
+      posted = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      return send(500, { detail: "the fixture Conduit does not model a body that is not JSON" });
+    }
+    const unknownField = Object.keys(posted).find((k) => !["scope", "left_out", "engine", "note"].includes(k));
+    if (unknownField !== undefined) return send(500, { detail: `the fixture Conduit does not model a field the route does not take: ${unknownField}` });
+    const { left_out: leftOut = [], engine, note } = posted;
+    const wrongNote = note !== undefined && note !== null && (typeof note !== "string" || [...note].length < 1 || [...note].length > 1_000);
+    const wrongEngine = engine !== undefined && engine !== null && (typeof engine !== "string" || engine.length < 1 || engine.length > 64);
+    const wrongLeft = !Array.isArray(leftOut) || !(leftOut as unknown[]).every((x) => typeof x === "string");
+    if (wrongNote || wrongEngine || wrongLeft) return send(422, { detail: [{ type: "value_error", loc: ["body"], msg: "Invalid revision" }] });
+    const mine = key === "senior" || key === "junior" ? world.sent[key] : [];
+    const revised = mine.find((a) => a["id"] === questionId && a["author"] !== null);
+    if (revised === undefined) return send(404, { error: "question_not_found", detail: "No question of yours by that name is in this case." });
+    if (options.revise_no_answer === true) return void req.socket.destroy();
+    if (options.revise_answer) return send(options.revise_answer.status, options.revise_answer.body);
+    const root = (revised["revision_of"] as string | null) ?? revised.id;
+    const conversation = (revised["conversation_id"] as string | null) ?? revised.id;
+    const versions = mine.filter((a) => ((a["revision_of"] as string | null) ?? a.id) === root && ((a["conversation_id"] as string | null) ?? a.id) === conversation);
+    const left = new Set(leftOut as string[]);
+    const next = structuredClone(revised) as Answer;
+    next.id = `${root}-v${versions.length + 1}`;
+    next["revision_of"] = root;
+    next["version"] = Math.max(...versions.map((a) => a["version"] as number)) + 1;
+    next["conversation_id"] = conversation;
+    if (typeof engine === "string") next["engine"] = engine;
+    next.citations = next.citations.filter((c) => !left.has(c["document_id"] as string));
+    next.search_citations = next.search_citations.filter((c) => !(c["node_ids"] as string[]).some((n) => left.has(n)));
+    const changed = [...(left.size > 0 ? ["left_out"] : []), ...(typeof engine === "string" && engine !== revised["engine"] ? ["model"] : []), ...(typeof note === "string" ? ["note"] : [])];
+    next["revision"] = { revises: questionId, note: typeof note === "string" ? note : null, left_out: [...left], engine: typeof engine === "string" ? engine : null, changed };
+    next["created_at"] = "2026-12-19T10:00:00Z";
+    mine.push(next);
+    send(200, next);
   };
   /** A review (slice GA1c), in the routes' order: the right (`extract_files`), the case's gate and level, the candidate (another unit's
    * is the same 404 as a missing one), then not pending (409). A review made changes the proposal's state in what every reader is sent. */
@@ -469,6 +590,106 @@ export async function askConduit(options: AskConduitOptions): Promise<AskConduit
   /** An answer's two writes (slice GA1e), in the real routes' order: the bearer, the right, the case's gate, the add's level, the body,
    * then the world's answer for exactly what was posted. */
   let saved = 0;
+  /**
+   * 0.7.6 item 3.10: the dossier routes, in the real routes' order (`services/api/app.py`): the router (`GET` and `POST` on the list, `POST`
+   * alone on the items; another method 405), the bearer, the right (`record_assessment` then `investigate` for a write, `investigate` for the
+   * list: 403 `right_required`, before the case), the case's gate (one 404), the Editor's level for a write (403, before the body), the body;
+   * then, for an item, the item read as the person (`GraphPort.get_node`: one they may not see is `item_not_found`), the dossier (one not
+   * there and one they may not read are one `dossier_not_found`), and a closed dossier (409). What passes is the world's `started` (its
+   * hypothesis as sent) and `added`.
+   */
+  const started: { reader: string; dossier: Record<string, unknown> & { id: string; status: string } }[] = [];
+  const answerDossier = (req: IncomingMessage, method: string, caseId: string, dossierId: string | undefined, text: string, send: (status: number, body: unknown) => void): void => {
+    if (!(dossierId === undefined ? ["GET", "POST"] : ["POST"]).includes(method)) return send(405, { detail: "Method Not Allowed" });
+    const header = req.headers["authorization"];
+    const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
+    if (token === undefined) return send(401, { detail: "Not authenticated" });
+    const key = options.readers.find((r) => r.token === token)?.key;
+    const reader = key === undefined ? undefined : world.readers[key];
+    if (key === undefined || !reader) return send(401, { detail: UNKNOWN_BEARER });
+    const said = world.dossiers;
+    const refuse = (name: DossierRefusal): void => send(said.refusals[name].status, said.refusals[name].body);
+    const rights = rightsOf(reader);
+    if (method === "GET") {
+      if (!rights.includes("investigate")) return refuse("list_no_right");
+      if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return refuse("no_case");
+      return send(200, { dossiers: said.listed[key] ?? [] });
+    }
+    if (!rights.includes("record_assessment")) return refuse("no_right");
+    if (!rights.includes("investigate")) return refuse("no_investigate");
+    if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return refuse("no_case");
+    if (reader.level === "viewer") return refuse("viewer");
+    let posted: unknown;
+    try {
+      posted = JSON.parse(text);
+    } catch {
+      return send(500, { detail: "the fixture Conduit does not model a body that is not JSON" });
+    }
+    const body = typeof posted === "object" && posted !== null && !Array.isArray(posted) ? (posted as Record<string, unknown>) : undefined;
+    if (dossierId === undefined) {
+      if (body === undefined || Object.keys(body).some((k) => k !== "hypothesis") || typeof body["hypothesis"] !== "string" || body["hypothesis"].trim() === "") return send(500, { detail: "the fixture Conduit does not model this start" });
+      if (options.dossier_write_no_answer === true) return void req.socket.destroy();
+      if (options.dossier_write_answer) return send(options.dossier_write_answer.status, options.dossier_write_answer.body);
+      const made = asSent(said.started.body, body["hypothesis"]) as Record<string, unknown> & { id: string; status: string };
+      // The new dossier is its maker's to add to, as the store keeps it.
+      started.push({ reader: key, dossier: made });
+      return send(said.started.status, made);
+    }
+    if (body === undefined || Object.keys(body).some((k) => !["node_id", "side", "comment"].includes(k)) || typeof body["node_id"] !== "string" || (body["side"] !== "for" && body["side"] !== "against") || (body["comment"] !== undefined && typeof body["comment"] !== "string")) {
+      return send(500, { detail: "the fixture Conduit does not model this item" });
+    }
+    const seen = (said.seen[key] ?? []).filter((id) => !(options.dossier_hidden_items ?? []).includes(id));
+    if (!seen.includes(body["node_id"])) return refuse("item");
+    const dossier = [...(said.listed[key] ?? []), ...started.filter((s) => s.reader === key).map((s) => s.dossier)].find((d) => d.id === dossierId);
+    if (dossier === undefined) return refuse("dossier");
+    if (dossier.status !== "working") return refuse("closed");
+    if (options.dossier_write_no_answer === true) return void req.socket.destroy();
+    if (options.dossier_write_answer) return send(options.dossier_write_answer.status, options.dossier_write_answer.body);
+    return send(said.added.status, said.added.body);
+  };
+
+  /**
+   * D-206: `POST .../dossiers/{d}/answers`, in the real route's order (`services/api/app.py` `cite_answer_route`): the router (`POST` alone),
+   * the bearer, the right (`record_assessment` then `investigate`, 403 `right_required`, before the case), the case's gate (one 404), the
+   * Editor's level (403), the body; the dossier (one not there and one not theirs are one `dossier_not_found`), the answer read as the
+   * person (their own, one the conversation's route sends them and not resting on anything they can no longer see; otherwise one
+   * `answer_not_found`), and a closed dossier (409). What passes is the world's `cited`.
+   */
+  const answerCite = (req: IncomingMessage, method: string, caseId: string, dossierId: string, text: string, send: (status: number, body: unknown) => void): void => {
+    if (method !== "POST") return send(405, { detail: "Method Not Allowed" });
+    const header = req.headers["authorization"];
+    const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
+    if (token === undefined) return send(401, { detail: "Not authenticated" });
+    const key = options.readers.find((r) => r.token === token)?.key;
+    const reader = key === undefined ? undefined : world.readers[key];
+    if (key === undefined || !reader) return send(401, { detail: UNKNOWN_BEARER });
+    const said = world.dossiers.answers;
+    const refuse = (name: AnswerRefusal): void => send(said.refusals[name].status, said.refusals[name].body);
+    const rights = rightsOf(reader);
+    if (!rights.includes("record_assessment")) return refuse("no_right");
+    if (!rights.includes("investigate")) return refuse("no_investigate");
+    if (caseId !== world.case_id || reader.unit !== world.unit || reader.level === null) return refuse("no_case");
+    if (reader.level === "viewer") return refuse("viewer");
+    let posted: unknown;
+    try {
+      posted = JSON.parse(text);
+    } catch {
+      return send(500, { detail: "the fixture Conduit does not model a body that is not JSON" });
+    }
+    const body = typeof posted === "object" && posted !== null && !Array.isArray(posted) ? (posted as Record<string, unknown>) : undefined;
+    if (body === undefined || Object.keys(body).some((k) => !["question_id", "side", "comment"].includes(k)) || typeof body["question_id"] !== "string" || (body["side"] !== "for" && body["side"] !== "against") || (body["comment"] !== undefined && typeof body["comment"] !== "string")) {
+      return send(500, { detail: "the fixture Conduit does not model this citation" });
+    }
+    const dossier = [...(world.dossiers.listed[key] ?? []), ...started.filter((s) => s.reader === key).map((s) => s.dossier)].find((d) => d.id === dossierId);
+    if (dossier === undefined) return refuse("dossier");
+    const theirs = (key === "senior" || key === "junior" ? world.sent[key] : []).map((a) => a.id).filter((id) => !(options.dossier_hidden_answers ?? []).includes(id));
+    if (!theirs.includes(body["question_id"])) return refuse("answer");
+    if (dossier.status !== "working") return refuse("closed");
+    if (options.dossier_write_no_answer === true) return void req.socket.destroy();
+    if (options.dossier_write_answer) return send(options.dossier_write_answer.status, options.dossier_write_answer.body);
+    return send(said.cited.status, said.cited.body);
+  };
+
   const answerWrite = (req: IncomingMessage, method: string, caseId: string, kind: "add" | "save", text: string, send: (status: number, body: unknown) => void): void => {
     if (method !== "POST") return send(405, { detail: "Method Not Allowed" });
     const header = req.headers["authorization"];

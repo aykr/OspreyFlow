@@ -1,0 +1,33 @@
+NOTICE: the install screen's Python packages
+
+The `ospreyflow` command (cli/) can install an optional terminal screen: `ospreyflow-cli[screen]`,
+which the bootstraps install. It is not OspreyFlow's own work. Textual and the eight packages it needs
+are installed unmodified from PyPI, at the versions and with the hashes in cli/screen.requirements.txt,
+each under the licence its own metadata declares. Each package's full licence text travels in its own
+`.dist-info` folder when it is installed. The command does not load any of them unless the screen is
+used (ADR-114 Amendment 53).
+
+Package                Version   Licence        Copyright
+---------------------  --------  -------------  --------------------------------------------------
+textual                8.2.8     MIT            (c) 2021 Will McGugan
+rich                   15.0.0    MIT            (c) 2020 Will McGugan
+markdown-it-py         4.3.0     MIT            (c) 2020 ExecutableBookProject
+mdit-py-plugins        0.7.0     MIT            (c) 2020 ExecutableBookProject
+linkify-it-py          2.2.0     MIT            (c) 2020 tsutsu3
+mdurl                  0.1.2     MIT            (c) 2015 Vitaly Puzrin, Alex Kocharin; (c) 2021 Taneli Hukkinen
+platformdirs           4.14.10   MIT            (c) 2010-202x The platformdirs developers
+pygments               2.21.0    BSD-2-Clause   (c) 2006-2022 by the respective authors (see its AUTHORS file)
+typing-extensions      4.16.0    PSF-2.0        Python Software Foundation
+
+The MIT licence: permission is granted, free of charge, to use, copy, modify, merge, publish,
+distribute, sublicense and sell copies of the software, on condition that the copyright notice above
+and this permission notice are included in all copies or substantial portions of it. The software is
+provided "as is", without warranty of any kind.
+
+The BSD 2-Clause licence (pygments): redistributions of source code must retain the copyright notice,
+this list of conditions and the disclaimer; redistributions in binary form must reproduce them in the
+documentation or other materials provided with the distribution. The software is provided "as is",
+without warranty of any kind.
+
+The Python Software Foundation Licence 2.0 (typing-extensions): its text is the one in the package's
+own LICENSE file, which travels with it.

@@ -1,6 +1,12 @@
 {
-  "about": "Batch 4: a person who holds author_rules but is not an Author of the case; the case's own refusal, which must stay the not-found page (rule 3). Synthetic.",
+  "about": "Batch 4; 0.7.6 item 8.27: a person who holds author_rules and is an Editor of the case, not its Author; the Conduit's own level denial (services/api/investigations.py, get_authorized), said as the level needed. Synthetic.",
   "answers": [
-    { "request": "GET /v1/investigations/case-b4/rules/datasets", "status": 403, "body": { "detail": "author access is needed" } }
+    {
+      "request": "GET /v1/investigations/case-b4/rules/datasets",
+      "status": 403,
+      "body": {
+        "detail": "author access is needed on this case; this account has editor"
+      }
+    }
   ]
 }

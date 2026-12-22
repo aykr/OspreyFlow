@@ -36,7 +36,7 @@ test.describe("Reports › Published with scripts switched off", () => {
     await withPublished(assets, async (base) => {
       await page.goto(`${base}/session/sign-in`);
       await page.goto(`${base}${LIST}`);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Published");
+      await expect(page.getByRole("heading", { level: 2, name: "Published", exact: true })).toBeVisible();
       await expect(page.getByRole("link", { name: "Callum Vance throws the packages himself", exact: true })).toHaveAttribute("href", `${LIST}&dossier=d-callum`);
       await page.goto(`${base}${LIST}&dossier=d-callum`);
       await expect(page.getByText("The phone places him elsewhere on two of the nights.")).toBeVisible();

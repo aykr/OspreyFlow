@@ -112,12 +112,14 @@ describe("connection strength on the GOV.UK tree", () => {
     await checkPage({ html: res.text, url: PAGE });
   });
 
-  it("CT1 (izi 063): the crumb ends with the page's own name, and the Case tab is marked (no tab was)", async () => {
+  it("CT1 (izi 063): with no case named, the crumb ends with the page's own name, and the Case tab is marked (no tab was)", async () => {
     const v = await visit();
     const res = await v.get(PAGE);
     expect(res.status).toBe(200);
     const crumb = plain(/Where you are:([\s\S]*?)<\/p>/.exec(res.text)?.[1] ?? "");
-    expect(crumb.endsWith("Connection strength"), crumb).toBe(true);
+    // This world's case list does not name the case, so the crumb has no case to stop at and ends with the page's own name. Where the
+    // case is named, the crumb stops at it (adviser 051 item 3): `frame-v9.test.ts` V7.
+    expect(crumb, crumb).toBe("Analyse networks › Connection strength");
     // The Case tab is marked as every page of the Case menu marks it (`app-case-nav__case--here`, caseHeaderTabs.njk).
     expect(res.text).toMatch(/app-case-nav__case app-case-nav__case--here/);
   });

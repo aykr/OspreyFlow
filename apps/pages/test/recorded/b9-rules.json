@@ -19,7 +19,7 @@
     {
       "request": "GET /v1/investigations",
       "status": 200,
-      "body": [{ "id": "case-b9", "name": "Perimeter inquiry" }]
+      "body": [{ "id": "case-b9", "name": "Perimeter inquiry", "level": "author" }]
     },
     {
       "request": "GET /v1/investigations/case-b9/alert-sources",

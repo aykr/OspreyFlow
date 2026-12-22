@@ -4,7 +4,124 @@ Each release of OspreyFlow has a section here, newest first: `## vMAJOR.MINOR.PA
 A release's section is its release notes, and what `ospreyflow update --check` shows before you
 update. Work not yet in a release is listed under *Unreleased*.
 
-## Unreleased
+## v0.7.6 — 2026-12-22
+
+- **A one-marking install can load data.** With markings off, the install now renders the one label as its highest marking (it rendered the profile's top, SECRET, which the one-marking scheme does not list), and the Conduit takes the one label as the ceiling whatever an older install rendered. Every recipe load failed before this, so the demo's alerts and hotlists could not play.
+- **Every table on Admin's pages can be resized.** Admin › Ask safeguards, Audit, Cases, Connections, Dashboards, Datasets, Grading scheme, Maps, Markings, the Admin menu, Models, Operations, People, Roles, System map, System, Units and API reference now draw their tables in the list frame, so each column has the resize handle and a Reset, as the other lists have (the owner's D-239).
+- **Load data can make a new dataset.** "New dataset" appears under the dataset bar for anyone who holds Edit pipelines. Its
+  short form asks for the name and, for someone in more than one unit, which unit the dataset is for. It then opens the new
+  dataset. A refusal, such as an undeclared unit, is said in the service's own words.
+- **The timeline's lanes are drawn to v9's numbers (030).** Each event is a 16px square, not a circle; a kind's name stands alone in a 130px label column (15px bold; its total is in the row's title); the panel is a frame round the rows, with the window's span as a pale box with a 2px blue edge each side, and the date words have no tick marks. The chart is laid out to its box's width when the timeline module draws it, so its words and squares are the size drawn at 1024 too, not scaled down; the shared zoom row is kept. Speed, Play and Save as a trend sit on one row under the views, as v9 puts them, at 1024 as at 1440. No read, route or right changes.
+- **With markings off, the one label is the ceiling (065).** A deployment that runs with markings off and a custom label (say PROTECT) no longer treats that label as above its highest marking: the seed's writes and every load at the label pass, where they were refused when `OSPREY_HIGHEST_MARKING` was below the scheme's top. With markings on nothing changes.
+- **Load data's Data sources is the prototype's table.** It has five columns: Source, with the file under its name;
+  Columns; Marking; Refresh; and State, which holds Register, or a green Registered tag. The separate File column is gone, so
+  the table fits at 1024. The page is headed "Data sources" and opens with "A source is declared once and can feed any number
+  of pipelines."
+- **Promote to live, and evidence on Review submitted data (the owner's review of run 9).**
+  - Releases offers "Promote <release> to live" on the newest release this install exported. It opens the existing export.
+  - A new Promote to live page brings a release in on the live install. It shows "What would change on live" from the existing
+    check, then promotes. A release moves between installs as a file. Both need the same rights as export and import already do.
+  - Review submitted data has the prototype's Evidence column: each item's files, or "None".
+- **A source that is not ready says what is missing (the pen test's U-03).** When Profile, Map or Test is refused because Connect's answers are not all given (409 `recipe_not_ready_for_profile`), the answer now also lists `missing`: where the source is, the handling marking, and the legal basis, whichever are still to give. The code is unchanged.
+- **The graph's labels as they were in 0.6.0 (UX08).**
+  - Item labels are 12 px in the page's ink on a backing of the canvas's ground, and a name over 28 characters is cut in the middle (its
+    first 19 and last 4), so no line runs through the words.
+  - Link labels are 11 px, over the line on the same backing, and shown only zoomed in close, beside a chosen item or beside the item under the pointer.
+  - Crowded graphs keep the existing thinning (the chosen, the route's, their neighbours and the most linked).
+- **Case settings, Screening lists and Rules and alerts, closer to the prototype (the owner's review of run 9).**
+  - Case settings: History's Kind and each question's status are coloured tags, as the prototype draws them, and "Restore" is bold
+    in History's opening sentence.
+  - Screening lists: with none set up, the page shows the prototype's words and a green "Add a screening list" button.
+  - Rules and alerts: the menu has its Reports group again (Figures, Trends, Published and Data feeds), each shown only to
+    people who can open it.
+- **The query builder's results can be shown on the graph, and Metrics names the links between groups.** After running a pattern,
+  Show on the graph opens the graph's Analyse panel on its Query tab: the matches on the case's graph are listed there and lit, with
+  the links among them, and any that are not on the graph are counted. Metrics now lists the items that are the only way between
+  two groups of others. Both are shown only to people whose rights allow those tabs, and need nothing new from the server.
+- **One marking in this release** (D-217, ADR-157 Amendment 5). A new install has a single marking, OFFICIAL unless
+  `ospreyflow install --marking-label` (or `markings.label`) says otherwise, shown on the strip at the top of every page.
+  `--markings off` is the default; `on`, data markings, arrives in a later release and is refused, and the starting markings
+  profile is no longer asked. Admin › System says the mode. An administrator can change the strip's label in Admin › Themes
+  (`administer_system`, audited as every appearance change); until then the install's stands. With one marking the pages make no
+  read of the scheme for the strip, and no form asks for a marking or a clearance: each sends the one marking. Admin no longer offers Markings and grading; Admin ›
+  Grading scheme says the scheme is set at install in this release. The demo packs load at the one marking, and the demo
+  accounts and the first administrator hold it as their clearance. An existing deployment that names no mode keeps its markings as before.
+- **Load data hides what your rights don't allow.** An action needing a right you don't hold is no longer drawn: before, it was a
+  disabled button with "You need …". This covers Deploy, Run, Test, the schedule, Pause and Resume, Read now, Save, Upload,
+  Export and Import, Mark owned externally, and subscribing to lists. An action stopped by the data's state, such as no folder
+  chosen yet or a pipeline with its own schedule, is still drawn, disabled, with its reason. A section whose actions are all
+  hidden still shows what it holds.
+- **The graph's Analyse panel works beside the graph, as the prototype draws it.** The side column is headed "Analyse panel". Its
+  tabs, How are these connected?, Query and Metrics, switch in place with the arrow keys. Find the connection answers in the panel
+  and lights the route on the graph, without loading the page again. Choosing two items on the graph fills From and To; choosing 3
+  to 25 offers How are these connected? for all of them. Query starts a pattern (Ask in words, or a kind of item to find) on the
+  query builder's page, and Metrics' Show on the graph lights the most connected items. Each tab is shown only to people whose
+  rights allow it, and Ask in words only to those who may ask the model. Find connections, Find paths and the query builder stay
+  as pages of their own, and the panel works without scripts.
+- **Initial people on the deployment's own sign-in** (D-222; ADR-159 Amendment 2). On Keycloak, `sign_in.initial_people`,
+  `--admin` and `--person` take usernames: the install makes each account, in place of the single first administrator, and shows
+  each person's one-time code once on its own terminal, written nowhere else. Applied once; Admin › Audit records how many people
+  were added, not who.
+- **What a case reads is changed on its own step, as the prototype's Case settings has it.** The settings page no longer carries
+  the "Change what this case reads" section. Its "Reads dataset" row has Change instead, for the case's Author who can change it.
+  The step has the same choice, words and button, with Cancel back to the settings page, and works without scripts.
+- **Admin › API reference groups every route into areas.** The service's routes carry no tags, so the page had put all of them in one
+  area, "Other". A route with no tag now takes its area from its path ("Admin", "Investigations", "Datasets"); an area of more than
+  60 routes is split by the next word of the path where that word has at least 5 routes ("Investigations: Rules"). A tag, when a
+  route has one, still wins.
+- **Ask AI beside Search on every page** (hand-off 053; ADR-098 Amendment 18, proposed). Outside a case the button reads "Ask AI"
+  and opens a start page that answers questions about using OspreyFlow from the help guides alone: no case data is read, the answer
+  is shown once and kept nowhere, and the same safeguards apply as inside a case. Inside a case it is "Ask AI about this case", as
+  before; on Home it sits beside Home's Search. It is shown only to people who may ask the model (`ask_model`), and no role gains
+  a right. Each question is recorded in Admin › Audit without its words.
+- **A case's settings page follows the prototype's Case settings.** Its History is the case's whole History, with All, Case steps,
+  Dossiers, Data and Case filters. An Editor or Author can restore a case step from it, and data is never undone. "Who can work"
+  names the unit and role only, and the panel on handling codes is gone. The name, the Author and the questions can be changed by
+  the case's Author, as before.
+- **The timeline's Over time is drawn as one panel of lanes** (0.7.6, the frozen v9 prototype): each kind's name and total in a label column at the left, a row for each kind of one height, its periods as bars (or its events as marks) in the kind's colour, and one date axis with a few ticks under all of them. The table of counts is under it in a closed fold, *Show the counts as a table*. Speed is a drop-down before Play; the kinds' boxes are small; the dates are From and To drop-downs (listed by the month for a long case, and said), with the typed dates kept under *Type exact dates*. Zoom and pan are as before.
+- **Probable matches are scored by Splink 5.0.0** (from 3.9.9; ADR-021 Amendment 4). Its GPL graph library stays out:
+  5.0.0 makes it optional, and it is not installed. The screens say "Splink 5.0.0" where they named the library.
+- **The graph store moves to ArcadeDB 26.11.1**, which fixes CVE-2026-119577 (ADR-101 Amendment 3). Its built-in MCP server is
+  switched off on every install by replacing its jar with an empty one (its own setting could be turned back on by the store's
+  administrator account), and its unauthenticated remote JMX on ports 9999 and 9998 is switched off.
+- **No password or token is passed on a command line any more** (any account on a server could read one there). The graph
+  store reads its administrator password, and on Enterprise its cluster token, from a file; backups, restores and the first
+  sign-in pass their passwords another way. `ospreyflow update` brings an existing deployment to the same shape.
+- **A report's definition can be exported and imported as one YAML file** (0.7.6 item 8.2b), as a dataset's release is: its
+  title and blocks only, never a figure, marking, account, id or dossier block. An import, with a preview and a dry run first,
+  always lands as a new draft report and is never published; a file that is not a report definition is refused in words. Both
+  need the rights that change a report, at Editor; each export is recorded in the export ledger, and every step is audited.
+- **The people an install adds, and the way back in** (D-216; ADR-159 Amendment 1): on Entra ID and access-token sign-in an install
+  can add people by user ID before they first sign in (`sign_in.initial_people`, or `ospreyflow install --admin`, `--person` and
+  `--people-file`), at least one an administrator. They are added once, at the first start, and never again, each recorded in
+  Admin › Audit. On the server, `ospreyflow people add-admin` makes someone an administrator if nobody can administer, and
+  `ospreyflow people list-admins` lists them without their IDs. Administration guide, sections 5a.6 and 5a.7.
+- **Sign-in with an access-token provider** (ADR-159): Lite and Small can sign people in with an OAuth 2.0 provider that issues
+  an access token and no ID token (`sign_in.access_token` in the answers file or `osprey.yaml`; the client secret from
+  `OSPREY_ACCESS_TOKEN_CLIENT_SECRET` at install). The token only admits a person: its signature (asymmetric algorithms only),
+  issuer, expiry, client and one required role are checked by the pages and by the Conduit on every request. Roles, clearance,
+  unit and handling codes are set in Admin › People, never read from the token; people are keyed by the provider's user ID; the
+  first administrators are named by user ID. A refused token is told "sign-in refused", and the reason is on Admin › Audit. No
+  refresh: the session ends with the access token. Administration guide, section 5a.5.
+
+**Upgrading from 0.7.5.**
+
+- **Trained probable-match scores may move a little after the upgrade; nothing else does.** Scores on the default weights
+  are unchanged. A trained version published under 0.7.5 is read as it is and scores exactly as before, so nothing is
+  retrained and no probable match appears or disappears on upgrading. A dataset trained again under 0.7.6 may score a few
+  points lower or higher than the same training under 0.7.5 (on the demo data every pair kept its band; the two worked
+  figures went from 89.3% and 97.7% to 84.6% and 95.8%), because Splink 5.0.0 estimates its weights a little
+  differently. Before you publish a new training, read its impact as usual. A link scored before the upgrade says
+  "Splink 3.9.9" until its dataset is scored again. Nothing to do.
+- **A dashboard registered before 0.7.6 that never had a case chosen sees nothing until its cases are chosen.** A
+  dashboard identity now reads only the cases chosen for it in Admin › Dashboards, enforced in the store. Choose its
+  cases there, and it reads them from its next request.
+- **On Keycloak, a registered dashboard loses any access past its chosen cases and its own routes.** Before 0.7.6 a
+  Keycloak dashboard identity was treated as a person; it is now held, as on Entra ID, to the dashboard routes alone
+  (anything else is refused, 403) and to the cases chosen for it. A report or integration that read more through a
+  dashboard's account stops doing so: choose the cases it needs in Admin › Dashboards.
+- **Your cases says whose datasets its cases are on**, in one line across the page: "Every case on <your unit>'s datasets.
+  Every analyst in the unit can work them." The unit is named by its display name.
 
 ## v0.7.5 — 2026-12-16
 

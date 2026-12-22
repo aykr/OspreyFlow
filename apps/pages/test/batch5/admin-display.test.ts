@@ -107,6 +107,10 @@ describe("Admin's display findings", () => {
       [409, "entra_holds_accounts", "The organisation's identity service holds this account: change it there."],
     ] as const) {
       const rec = recording("admin-people");
+      // The unit is offered only to a holder of manage_organisation (hand-off 058, D-225, D-229); this person is one, as the form needs a unit to send.
+      const mine = rec.answers.find((a) => a.request === "GET /v1/me/rights");
+      const held = (mine?.body as { rights: string[] }).rights;
+      if (!held.includes("manage_organisation")) held.push("manage_organisation");
       rec.answers.push({ request: "PUT /v1/admin/people/p-alex/access", status, body: { detail: { error, detail: "refused by the identity store" } } });
       const page = await openPage("/admin?section=people&person=p-alex", { recording: rec });
       const after = await submit(page, { button: "Save access" }, { clearance: "OFFICIAL", org_unit: "unit-north" });

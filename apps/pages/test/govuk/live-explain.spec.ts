@@ -155,7 +155,8 @@ test("RS8: an item in no group is offered no explanation; the group's id comes f
   });
   expect(html).toContain("Dana Whitlock");
   expect(html).not.toContain("p-dana-1");
-  expect(new URL(page.url()).searchParams.toString()).toBe("case=k-harbour");
+  // No id in the address: the world's own (UX09a: opened with the sections under the graph shown).
+  expect(new URL(page.url()).searchParams.toString()).toBe("case=k-harbour&below=shown");
   // A Viewer may ask why: the explanation stands behind the Viewer level.
   await select(page, "Dana Whitlock");
   await expect(group(page)).toContainText("Shown as one with");

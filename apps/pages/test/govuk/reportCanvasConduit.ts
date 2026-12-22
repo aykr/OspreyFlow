@@ -42,6 +42,10 @@ const VIEW_WORDS: Record<string, string> = {
   count: "a count", table: "a table", breakdown: "a breakdown by a property", over_time: "over time", day_hour: "by day and hour", map: "on the map", summary: "a summary",
 };
 const SOURCE_WORDS: Record<string, string> = { event: "A kind of event", item: "A kind of item", dossier: "A dossier" };
+/** The deployment's kinds as `/v1/ontology` names them (synthetic): the report canvas's palette lists them. */
+export const ONTOLOGY = { entity_types: ["Person", "Phone number", "Vehicle"], edge_types: ["CALLED", "VISITED"] } as const;
+/** Each kind of item's properties, as `/v1/ontology` gives them (`EntityTypeDef.properties`): v9's "Property, for a breakdown" (090). */
+export const ONTOLOGY_PROPERTIES: Readonly<Record<string, readonly string[]>> = { Person: ["Wing", "Role"], "Phone number": ["Network"], Vehicle: ["Make"] };
 const MAX_BLOCKS = 24;
 const MAX_TITLE_CHARS = 200;
 const GRID_COLUMNS = 12;
@@ -149,6 +153,13 @@ export interface CanvasWorld {
   calls: { at: string; marking: string }[];
   /** The case's dossiers a block may name, each with the marking a reader must be cleared for to read it. */
   dossiers?: { id: string; marking: string; hypothesis?: string; status?: string }[];
+  /**
+   * Hand-off 090 (v9's palette counts): the case's items, each its kind and the classification of its source. `GET …/explore/counts`
+   * counts those the reader may see (`graph.type_counts` as the case's principal), as an item block's Count does.
+   */
+  items?: { kind: string; marking: string }[];
+  /** Hand-off 090: the two counting reads answer 500, as a store that is down does (the palette then lists its kinds with no count). */
+  countsDown?: boolean;
 }
 
 export function canvasWorld(): CanvasWorld {
@@ -166,6 +177,10 @@ export function canvasWorld(): CanvasWorld {
       { at: "2026-03-09T22:00:00Z", marking: "SECRET" },
     ],
     dossiers: [{ id: "d-open", marking: "OFFICIAL" }, { id: "d-source", marking: "SECRET" }],
+    items: [
+      { kind: "Person", marking: "OFFICIAL" }, { kind: "Person", marking: "OFFICIAL" }, { kind: "Person", marking: "SECRET" },
+      { kind: "Phone number", marking: "OFFICIAL" }, { kind: "Phone number", marking: "OFFICIAL" },
+    ],
   };
 }
 
@@ -193,7 +208,25 @@ export async function reportCanvasConduit(readers: { token: string; key: string 
     return blocks.filter((b) => b.source !== "dossier" || mine.has(b.kind));
   };
   const shownIds = (who: Person, blocks: CanvasBlock[]): Set<string> => new Set(shownOf(who, blocks).map((b) => b.id));
-  const figures = (who: Person, b: CanvasBlock): Record<string, unknown> => {
+  /**
+   * D-204 (hand-off 043), as `GET …/canvas-reports/{r}?page_size=&<block>_page=` answers (`app._table_pages_asked`,
+   * `ReportCanvasService._event_figures`): a table block's page of the calls the reader may see, newest first, the last page when past it,
+   * and `page` and `page_size`; a page or `page_size` that is not a whole number in bounds, or named twice, is 422 `page_refused`. With no
+   * page named, a table's rows are as before (none here).
+   */
+  const pagingOf = (query: URLSearchParams): { pages: Record<string, number>; size: number } | "refused" | null => {
+    const named = [...new Set(query.keys())].filter((k) => k === "page_size" || /^[A-Za-z0-9][A-Za-z0-9._-]*_page$/.test(k));
+    if (named.length === 0) return null;
+    const pages: Record<string, number> = {};
+    for (const k of named) {
+      const given = query.getAll(k);
+      const most = k === "page_size" ? 200 : 1_000_000;
+      if (given.length !== 1 || !/^[0-9]{1,7}$/.test(given[0]!) || Number(given[0]) < 1 || Number(given[0]) > most) return "refused";
+      if (k !== "page_size") pages[k.slice(0, -"_page".length)] = Number(given[0]);
+    }
+    return { pages, size: Number(query.get("page_size") ?? "100") };
+  };
+  const figures = (who: Person, b: CanvasBlock, paging: { pages: Record<string, number>; size: number } | null = null): Record<string, unknown> => {
     if (b.source === "dossier") {
       // As `ReportCanvasService._dossier_figures`: the dossier's hypothesis, its marking, its status in words; no count and no withheld.
       const d = (world.dossiers ?? []).find((x) => x.id === b.kind);
@@ -204,12 +237,19 @@ export async function reportCanvasConduit(readers: { token: string; key: string 
     const marks = seen.map((c) => c.marking);
     const marking = marks.reduce((top, m) => (RANK.indexOf(m) > RANK.indexOf(top) ? m : top), "OFFICIAL");
     const withheld = seen.length < world.calls.length;
-    const title = `${b.kind}: ${VIEW_TITLE[b.view] ?? b.view}`;
+    // `ReportCanvasService._title`: a breakdown names its property (hand-off 090: the double had left it out).
+    const title = b.view === "breakdown" ? b.kind + ": breakdown by " + (b.property ?? "") : b.kind + ": " + (VIEW_TITLE[b.view] ?? b.view);
     const points = b.view === "over_time" ? [{ label: "2 Mar", value: seen.filter((c) => c.at < "2026-03-09").length }, { label: "9 Mar", value: seen.filter((c) => c.at >= "2026-03-09").length }] : [];
+    if (b.view === "table" && paging !== null) {
+      const newest = [...seen].sort((x, y) => y.at.localeCompare(x.at));
+      const page = Math.min(paging.pages[b.id] ?? 1, Math.max(1, Math.ceil(newest.length / paging.size)));
+      const rows = newest.slice((page - 1) * paging.size, page * paging.size).map((c) => [c.at, "An item", "An item"]);
+      return { block: b, title, total: seen.length, points, rows, withheld, marking, note: null, cut: null, page, page_size: paging.size, status: null, confidence: null };
+    }
     return { block: b, title, total: seen.length, points, rows: [], withheld, marking, note: null, status: null, confidence: null };
   };
-  const view = (who: Person, r: CanvasReport, v: CanvasVersion, frozen = false): Record<string, unknown> => {
-    const blocks = shownOf(who, v.blocks).map((b) => figures(who, b));
+  const view = (who: Person, r: CanvasReport, v: CanvasVersion, frozen = false, paging: { pages: Record<string, number>; size: number } | null = null): Record<string, unknown> => {
+    const blocks = shownOf(who, v.blocks).map((b) => figures(who, b, paging));
     const marks = blocks.map((b) => String(b["marking"]));
     return { id: r.id, version: v.version, latest_version: frozen ? v.version : latest(r).version, title: v.title,
       marking: marks.reduce((top, m) => (RANK.indexOf(m) > RANK.indexOf(top) ? m : top), "OFFICIAL"), blocks,
@@ -234,6 +274,27 @@ export async function reportCanvasConduit(readers: { token: string; key: string 
       if (who === undefined) return send(401, { detail: "Not signed in" });
       const path = url.pathname;
       if (path === "/v1/me/rights") return send(200, { rights: who.rights });
+      // `GET /v1/ontology` (`get_ontology_route`): any signed-in person, deployment-wide names only (no count, no case), hidden link
+      // types left out (`public_ontology`). The palette's kinds of item and of event (hand-off 071 item 3).
+      if (path === "/v1/ontology" && method === "GET")
+        return send(200, { version: 1, entity_types: ONTOLOGY.entity_types.map((name) => ({ name, pole_class: "object",
+          properties: (ONTOLOGY_PROPERTIES[name] ?? []).map((p) => ({ name: p, type: "string" })) })),
+          edge_types: ONTOLOGY.edge_types.map((name) => ({ name })), storage_aliases: {} });
+      // `POST /v1/analytics/histogram` (`histogram_route`): `investigate`, then the body's case gated at Viewer exactly as a case in a path
+      // is (404 for a case the account cannot see), its own events only (`_case_event_filter`); `categorical` needs its `field` (the
+      // schema's 422). Modelled for hand-off 090's one ask: the case's events by `edge_type`, those the reader may see, a kind with none
+      // absent (a GROUP BY has no empty group).
+      if (path === "/v1/analytics/histogram" && method === "POST") {
+        if (!who.rights.includes("investigate")) return send(403, { detail: { error: "right_required", right: "investigate" } });
+        const flt = (body?.["filter"] ?? {}) as Record<string, unknown>;
+        if (flt["investigation_scope"] !== CASE || who.level === undefined) return send(404, { error: "investigation_not_found" });
+        if (body?.["bucketing"] === "categorical" && typeof body?.["field"] !== "string") return send(422, { detail: [{ type: "value_error", loc: ["body"], msg: "field is required for categorical bucketing" }] });
+        if (body?.["bucketing"] !== "categorical" || body?.["field"] !== "edge_type" || flt["edge_types"] !== undefined) return send(500, { detail: "not modelled: this histogram" });
+        if (world.countsDown) return send(500, { detail: "Internal Server Error" });
+        const seen = world.calls.filter((c) => sees(who, c.marking)).length;
+        const buckets = seen === 0 ? [] : [{ label: "CALLED", count: seen }];
+        return send(200, { bucketing: "categorical", buckets, total: seen });
+      }
       if (path === "/v1/investigations" && method === "GET")
         return send(200, who.level === undefined ? [] : [{ id: CASE, name: "Fenwick Moor throw-overs", level: who.level, created_at: T(1) }]);
       const m = /^\/v1\/investigations\/([^/]+)(\/.*)?$/.exec(path);
@@ -254,6 +315,8 @@ export async function reportCanvasConduit(readers: { token: string; key: string 
         [/^\/dossiers\/[^/]+\/results$/, "POST", "record_assessment", "editor"],
         [/^\/published\/reports$/, "GET", "read_reports", "viewer"],
         [/^\/published\/reports\/[^/]+$/, "GET", "read_reports", "viewer"],
+        // `explore_counts_route`: `investigate`, the case at Viewer (hand-off 090: v9's palette counts).
+        [/^\/explore\/counts$/, "GET", "investigate", "viewer"],
       ];
       const route = routes.find(([re, verb]) => re.test(rest) && verb === method);
       if (route === undefined) return send(500, { detail: `not modelled: ${method} ${path}` });
@@ -288,6 +351,14 @@ export async function reportCanvasConduit(readers: { token: string; key: string 
         return sentence !== undefined;
       };
 
+      // `GET …/explore/counts` (`TypeCounts`): each kind of item the reader may see, counted (the case's principal: their clearance), a
+      // kind with none absent; the links' counts are not the page's and are left empty here.
+      if (rest === "/explore/counts" && method === "GET") {
+        if (world.countsDown) return send(500, { detail: "Internal Server Error" });
+        const nodes: Record<string, number> = {};
+        for (const i of world.items ?? []) if (sees(who, i.marking)) nodes[i.kind] = (nodes[i.kind] ?? 0) + 1;
+        return send(200, { nodes, edges: {}, computed_at: T(6) });
+      }
       // The case's dossiers as this reader may read them (`GET …/dossiers`, rule 3: a dossier above their clearance is not in the list).
       if (rest === "/dossiers" && method === "GET")
         return send(200, { dossiers: (world.dossiers ?? []).filter((d) => readable(who).has(d.id)).map((d) => ({ id: d.id, hypothesis: d.hypothesis ?? `Dossier ${d.id}`, status: d.status ?? "working",
@@ -351,7 +422,9 @@ export async function reportCanvasConduit(readers: { token: string; key: string 
         const asked = url.searchParams.get("version");
         const v = asked === null ? now : report.versions[Number(asked) - 1];
         if (v === undefined) return send(404, { error: "report_version_not_found", detail: "That report has no such version." });
-        return send(200, view(who, report, v));
+        const paging = pagingOf(url.searchParams);
+        if (paging === "refused") return send(422, { detail: { error: "page_refused", detail: "Each table's page (<table>_page) is a whole number from 1 to 1,000,000, and page_size a whole number from 1 to 200, each named at most once. A page past a table's last answers its last page." } });
+        return send(200, view(who, report, v, false, paging));
       }
       const next = (change: (v: CanvasVersion) => CanvasVersion): void => {
         report.versions.push({ ...change(structuredClone(now)), version: now.version + 1, made_by: who.id, made_at: T(6) });

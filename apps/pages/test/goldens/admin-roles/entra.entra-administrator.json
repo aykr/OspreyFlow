@@ -45,6 +45,7 @@
               "accept_types",
               "add_ingest_files",
               "add_site_plans",
+              "ask_model",
               "create_case",
               "decide_held_rows",
               "deploy_rules",
@@ -76,6 +77,7 @@
             "label": "Admin",
             "rights": [
               "administer_system",
+              "ask_model",
               "load_screening_lists",
               "manage_dashboards",
               "manage_geospatial",

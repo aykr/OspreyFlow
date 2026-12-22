@@ -151,6 +151,8 @@ async function world(options: Omit<Partial<CaseMapConduitOptions>, "readers"> & 
 
 // C-0154, Q3 (a): the case's own map; its graph is the fixture's first view's items (`v-depots`).
 const BASE = `/cases/map?case=${CASE}&graph=now`;
+/** UX11a: where a change of gazetteers comes back to: the map with the sections under the dock shown, where its words are said. */
+const SHOWN = `${BASE}&below=shown`;
 const getAs = (w: World, path: string, who = 0) => request(w.app).get(path).set("Cookie", w.cookies[who] as string);
 function postAs(w: World, pairs: [string, string][], token = true, who = 0) {
   const all: [string, string][] = token ? [["_csrf", w.csrf[who] as string], ...pairs] : pairs;
@@ -162,7 +164,8 @@ const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(
 const unescape = (s: string): string => s.replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">");
 const mainText = (html: string): string => unescape(textOf(mainOf(html)));
 function rowsOf(html: string, id: string): string[][] {
-  const table = new RegExp(`id="${id}"[^>]*>\\s*(?:<div class="app-table-region"[^>]*>\\s*)?<table\\b[^>]*>([\\s\\S]*?)</table>`).exec(strip(html))?.[1];
+  // The first table under the element with this id, through whatever frame holds it (070 item 2: `listTableFrame`, `keep`).
+  const table = new RegExp(`id="${id}"[^>]*>[\\s\\S]*?<table\\b[^>]*>([\\s\\S]*?)</table>`).exec(strip(html))?.[1];
   if (table === undefined) return [];
   const body = /<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(table)?.[1] ?? "";
   return [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((row) => [...(row[1] as string).matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((cell) => unescape(textOf(cell[1] as string)).trim()));
@@ -280,9 +283,9 @@ describe("the case map's place search and gazetteers (scenario MP, GG5d1)", () =
     const w = await world();
     const res = await postAs(w, [["case", CASE], ["graph", "now"], ["action", "add"], ["dataset", SOURCE.id], ["gazetteer", "gazetteer-south"]]);
     expect(res.status).toBe(303);
-    expect(res.headers["location"]).toBe(BASE);
+    expect(res.headers["location"]).toBe(SHOWN);
     expect(calls(w.conduit)).toEqual([`PUT /v1/datasets/${SOURCE.id}/gazetteers/gazetteer-south`]);
-    const after = await getAs(w, BASE);
+    const after = await getAs(w, SHOWN);
     expect(rowsOf(after.text, "case-map-gazetteers").map((r) => r.slice(0, 2))).toEqual([
       ["North region", PLACES_WORDS.added],
       ["South region", PLACES_WORDS.added],
@@ -302,10 +305,35 @@ describe("the case map's place search and gazetteers (scenario MP, GG5d1)", () =
     const res = await postAs(w, [["case", CASE], ["graph", "now"], ["action", "remove"], ["dataset", SOURCE.id], ["gazetteer", "gazetteer-north"]]);
     expect(res.status).toBe(303);
     expect(calls(w.conduit)).toEqual([`DELETE /v1/datasets/${SOURCE.id}/gazetteers/gazetteer-north`]);
-    const after = await getAs(w, BASE);
+    const after = await getAs(w, SHOWN);
     expect(mainText(after.text)).toContain(REMOVED_WORDS);
-    const again = await getAs(w, BASE);
+    const again = await getAs(w, SHOWN);
     expect(mainText(again.text)).not.toContain(REMOVED_WORDS);
+  });
+
+  // 071 (MP48's keyboard walks, red on the head): each gazetteer form keeps the page's own fields (`keep`: the graph, and since UX11a the
+  // sections shown, and the dates, tab and site plan when chosen), and the post refused any field but the graph's, so Add and Remove from
+  // the page as drawn with its sections shown were the 404 page. The form is posted as the page draws it (rule 15), not as a hand-made one.
+  it("MP42b: Add and Remove posted exactly as the page draws their forms, its sections shown, each make their one change and come back", async () => {
+    for (const act of ["add", "remove"] as const) {
+      const w = await world();
+      const page = strip((await getAs(w, SHOWN)).text);
+      const form = [...page.matchAll(/<form\b[^>]*action="\/cases\/map"[^>]*>([\s\S]*?)<\/form>/g)].map((m) => m[1] ?? "").find((f) => f.includes(`data-gazetteer="${act}"`));
+      expect(form, act).toBeDefined();
+      const pairs = [...(form ?? "").matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1] as string, unescape(m[2] as string)] as [string, string]).filter(([name]) => name !== "_csrf");
+      expect(pairs.map(([name]) => name), act).toContain("below");
+      w.conduit.calls.splice(0);
+      const res = await postAs(w, pairs);
+      expect(res.status, act).toBe(303);
+      expect(res.headers["location"], act).toBe(SHOWN);
+      expect(calls(w.conduit, "/gazetteers/"), act).toHaveLength(1);
+    }
+    // A field no form of the page sends is still the 404 page, nothing sent.
+    const w = await world();
+    w.conduit.calls.splice(0);
+    const bad = await postAs(w, [["case", CASE], ["graph", "now"], ["below", "shown"], ["note", "x"], ["action", "add"], ["dataset", SOURCE.id], ["gazetteer", "gazetteer-south"]]);
+    expect(bad.status).toBe(404);
+    expect(w.conduit.calls).toEqual([]);
   });
 
   it("MP43: a 403, a 404 and a 409 from the change routes, and no answer, are each in their sentence, never the Conduit's detail", async () => {
@@ -318,7 +346,7 @@ describe("the case map's place search and gazetteers (scenario MP, GG5d1)", () =
       const w = await world(over);
       const res = await postAs(w, [["case", CASE], ["graph", "now"], ["action", "add"], ["dataset", SOURCE.id], ["gazetteer", gazetteer]]);
       expect(res.status, words).toBe(303);
-      const after = await getAs(w, BASE);
+      const after = await getAs(w, SHOWN);
       expect(mainText(after.text), words).toContain(words);
       for (const detail of [NO_SUCH_GAZETTEER, "right_required", "not_found", "a composite or a drawing takes no gazetteer"]) expect(after.text).not.toContain(detail);
     }

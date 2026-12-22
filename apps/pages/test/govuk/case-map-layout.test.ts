@@ -64,7 +64,9 @@ describe("the case map laid out as the prototype's map screen (PV-MAP item 5)", 
     const d = doc(page.html);
     const layout = d.getElementById("case-map-layout");
     expect(layout, "no layout").not.toBeNull();
-    const [map, column] = Array.from(layout?.children ?? []);
+    // 090 (v9's map `.head`): the line above the map comes first, a band over the map and the column.
+    const [line, map, column] = Array.from(layout?.children ?? []);
+    expect(line?.id).toBe("case-map-summary");
     expect(map?.id).toBe("case-map");
     // 0.7.5 N2 (R243, R244): the panel is the side column, `#sidecol`, the prototype's id; its one-row bar is made by the module, so the server
     // writes none: no bar, no Hide, no Show with scripts off (R250). The words the module makes them from are on the column.

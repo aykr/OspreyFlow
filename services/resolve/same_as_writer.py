@@ -31,7 +31,12 @@ from schemas.domain import (
 )
 
 from .conflicts import ResolutionConflict, conflict_properties
-from .resolver import MODEL_VERSION, SameAsCandidate, comparison_vector_json
+from .resolver import (
+    MODEL_VERSION,
+    SameAsCandidate,
+    comparison_vector_json,
+    match_provenance_json,
+)
 
 
 async def write_same_as_edges(
@@ -61,8 +66,10 @@ async def write_same_as_edges(
             target=candidate.node_b,
             properties={
                 "score": candidate.score,
-                "model_version": MODEL_VERSION,
+                "model_version": MODEL_VERSION + candidate.rules_tag,
                 "comparison_vector": comparison_vector_json(candidate),
+                # 0.7.6 item P.B: where, how and with what (`MatchProvenance`).
+                "match_provenance": match_provenance_json(candidate),
             },
             provenance=Provenance(
                 state=ProvenanceState.INFERRED,

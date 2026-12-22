@@ -38,6 +38,10 @@ export interface FakeProposal {
   aboveClearance?: boolean;
   /** Of another unit: the real store answers it as one that does not exist. */
   otherUnit?: boolean;
+  /** 0.7.6 item 8.18r: the submitted data it came from, as the list carries it (people by id). */
+  submission?: { state: string; added_by: string; added_at: string | null; verified_by: string | null; verified_at: string | null } | null;
+  /** 0.7.6 item 8.18r: what `GET …/proposals/{id}/impact` answers this person; "fail" answers 500. */
+  impact?: { items: number; pipelines: string[]; words: string } | "fail";
 }
 
 export const PROPOSER_WORDS = "You proposed this type, so another data engineer of the dataset decides it.";
@@ -78,6 +82,7 @@ function view(p: FakeProposal): Record<string, unknown> {
     decision_reason: p.decision_reason ?? null,
     basis: p.basis ?? null,
     in_model: p.in_model ?? null,
+    submission: p.submission ?? null,
     withheld: false,
   };
 }
@@ -86,6 +91,37 @@ function view(p: FakeProposal): Record<string, unknown> {
 export function answerProposals(res: ServerResponse, ask: Ask): boolean {
   const list = /^\/v1\/datasets\/([^/]+)\/model\/proposals$/.exec(ask.path);
   const decide = /^\/v1\/datasets\/([^/]+)\/model\/proposals\/([^/]+)\/(accept|decline)$/.exec(ask.path);
+  // 0.7.6 item 8.18r (`model_proposal_impact`), in the real route's order: the right, the dataset, a proposal of it (else 404); one whose
+  // words are withheld from the reader answers `withheld` and nothing else.
+  const impact = /^\/v1\/datasets\/([^/]+)\/model\/proposals\/([^/]+)\/impact$/.exec(ask.path);
+  if (impact && ask.method === "GET") {
+    if (!ask.has("accept_types")) {
+      ask.json(res, 403, { detail: { error: "right_required", right: "accept_types" } });
+      return true;
+    }
+    const dataset = decodeURIComponent(impact[1] as string);
+    if (!ask.visibleDataset(dataset)) {
+      ask.json(res, 404, { detail: "not_found" });
+      return true;
+    }
+    const id = decodeURIComponent(impact[2] as string);
+    const p = (ask.proposals.get(dataset) ?? []).find((x) => x.id === id && !x.otherUnit);
+    if (p === undefined) {
+      ask.json(res, 404, { detail: "not_found" });
+      return true;
+    }
+    if (p.impact === "fail") {
+      ask.json(res, 500, { detail: "boom" });
+      return true;
+    }
+    if (p.aboveClearance) {
+      ask.json(res, 200, { proposal_id: id, items: null, pipelines: [], words: null, withheld: true });
+      return true;
+    }
+    const said = p.impact ?? { items: 0, pipelines: [], words: "No item would use it; no pipeline changes" };
+    ask.json(res, 200, { proposal_id: id, ...said, withheld: false });
+    return true;
+  }
   if (!(list && ask.method === "GET") && !(decide && ask.method === "POST")) return false;
   const { json } = ask;
   if (!ask.has("accept_types")) {

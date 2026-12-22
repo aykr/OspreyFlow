@@ -190,8 +190,8 @@ describe("a pipeline step's drawer on the GOV.UK tree (Scenario PD)", () => {
         rows: {
           "Left table": "Late deliveries (SQL transform)",
           "Right table": "Suppliers (Source)",
-          Comparisons: "supplier with supplier_name: Name similarity (Jaro-Winkler)",
-          "Blocking keys": "region with region: the same value",
+          Comparisons: "supplier with supplier_name: Is similar (Jaro-Winkler)", // said as Probable-match rules says it (P.A)
+          "Blocking keys": "region with region: Is the same",
           "Threshold (between 0 and 1; part of the version)": "0.85",
           "Columns to bring across": "code",
           "The left row's element": "org",

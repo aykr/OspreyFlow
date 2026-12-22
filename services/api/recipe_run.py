@@ -17,8 +17,8 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
 from dataclasses import fields as dataclass_fields
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,6 +37,7 @@ from ports.graph import GraphPort
 from ports.media import MediaStore
 from schemas.domain import OntologySchema, Principal, TypologyRule
 from schemas.ingest import LoadReport, PipelineRunReport, StudioRecipeDraft
+from schemas.load_rules import upgrade_defaults
 
 from . import resolution_trigger as resolution_trigger_module
 from .alerts import AlertStore
@@ -57,10 +58,11 @@ from .jobs import JobQueue
 from .kyc_expiries import KycExpiryStore
 from .list_connector import ListStore
 from .load_records import LedgerSink
+from .load_rules import ChangeLimitReached, LoadRulesStore, LoadTerms
 from .monitors import MonitorStore
 from .pattern_store import PatternStore
 from .pipeline_run import OnlineGeocode, RecogniserFor, run_published_pipeline
-from .recipe_runs import Counted, External, RecipeRunStore, RunTrigger
+from .recipe_runs import Counted, External, RecipeRunStore, RunTrigger, RunWaitsForUndoError
 from .review import ExtractionCandidateStore
 from .rule_evaluation import RuleGate
 from .run_quotas import QuotaLimit, QuotaRefused, QuotaStore
@@ -141,6 +143,10 @@ class RecipeRunDeps:
     investigations: Any | None = None
     #: ADR-141 decision 6: the run quotas, judged before every run starts. None: no quota.
     run_quotas: QuotaStore | None = None
+    #: ADR-140 Amendment 31 (0.7.6 item 8.13): the datasets' load rules every run applies. None:
+    #: each dataset reads as one from before the rules (refused rows listed, dropped rows kept and
+    #: marked, no change limit), unless its source says otherwise.
+    load_rules: LoadRulesStore | None = None
 
     @classmethod
     def from_state(cls, state: Any) -> RecipeRunDeps:
@@ -199,9 +205,11 @@ async def run_recipe_as(
     source_file: str | None = None,
     refresh: RefreshRead | None = None,
     external: External | None = None,
+    allow_size: bool = False,
 ) -> LoadReport | PipelineRunReport:
     """`refresh`: a source refresh's read of the file (ADR-110 Amendment 6 point 1), its mode and
-    watermark column from the source's policy.
+    watermark column from the source's policy. `allow_size` (ADR-140 Amendment 31): a run started
+    again by a holder of `run_pipelines` after it waited for its size, the change limit not judged.
 
     One run of a published recipe as `principal` (ADR-110 decision 1): the route's *Run now* and
     the scheduler both come here, so a scheduled load is judged, published, watched and resolved
@@ -227,6 +235,7 @@ async def run_recipe_as(
         source_location=source_location,
         trigger=trigger,
         refresh=refresh,
+        allow_size=allow_size,
     )
 
 
@@ -290,6 +299,26 @@ async def begin_run(
             external=external,
             within=limits,
         )
+    except RunWaitsForUndoError as waiting:
+        # ADR-127 Amendment 50: an undo of the dataset holds its lock. Refused, in words, and not
+        # counted toward a schedule's pause: the owner did nothing wrong.
+        await deps.recipe_runs.record_not_run(
+            recipe_id=recipe.recipe_id,
+            recipe_version=recipe.version,
+            investigation_id=investigation_id,
+            trigger=trigger,
+            slot=slot,
+            run_as=principal.id,
+            source=resolve_source_handling(recipe),
+            outcome="refused",
+            failure=str(waiting),
+            now=started_at,
+            counts_toward_pause=False,
+            source_file=source_file,
+            counted=counted,
+            external=external,
+        )
+        raise
     except QuotaRefused as refused:
         # Another run took the quota's last place between the count and the row (item 11).
         await deps.recipe_runs.record_not_run(
@@ -323,8 +352,11 @@ async def continue_run(
     source_location: str | None,
     trigger: RunTrigger,
     refresh: RefreshRead | None = None,
+    allow_size: bool = False,
 ) -> LoadReport | PipelineRunReport:
-    """The run `begin_run` started: read, judged, loaded, metered and finished in the ledger."""
+    """The run `begin_run` started: read, judged, loaded, metered and finished in the ledger. A run
+    past its dataset's change limit (ADR-140 Amendment 31) is recorded *waiting*, in words, with
+    how to start it again, and `ChangeLimitReached` is raised."""
     # ADR-127 decision 6: each load's record is appended to this row as its graph transaction
     # commits, so a run that fails after the commit still leaves it.
     sink = LedgerSink(
@@ -351,7 +383,17 @@ async def continue_run(
             refresh=refresh,
             media=media,
             staging=staging,
+            allow_size=allow_size,
         )
+    except ChangeLimitReached as waiting:
+        await deps.recipe_runs.wait(
+            run_id,
+            words=str(waiting),
+            rerun=rerun_of(source_location, refresh),
+            now=datetime.now(UTC),
+            markings=sink.markings,
+        )
+        raise
     except Exception as error:
         await deps.recipe_runs.fail(
             run_id,
@@ -382,6 +424,7 @@ async def _execute_recipe_run(
     refresh: RefreshRead | None = None,
     media: MediaStore | None = None,
     staging: StagingMeter | None = None,
+    allow_size: bool = False,
 ) -> LoadReport | PipelineRunReport:
     """`media`: the store the run puts to, counted for its metering; `deps.media` when not given.
     `staging`: told what a staged pipeline's steps wrote (ADR-140 Amendment 12).
@@ -402,6 +445,16 @@ async def _execute_recipe_run(
             live_model = await deps.target_models.live(recipe.dataset_id)
             if live_model is not None:
                 await deps.dataset_types.learn(recipe.dataset_id, live_model.extensions)
+    # ADR-140 Amendment 31: the dataset's load rules, as this run applies them. A source that
+    # follows its dataset is given the dataset's rule for its dropped rows.
+    rules_now = (
+        await deps.load_rules.effective(recipe.dataset_id)
+        if deps.load_rules is not None and recipe.dataset_id is not None
+        else upgrade_defaults(recipe.dataset_id or investigation_id)
+    )
+    if refresh is not None and refresh.dropped_rows is None:
+        refresh = replace(refresh, dropped_rows=rules_now.vanished_rows)
+    terms = LoadTerms.of(rules_now, allow_size=allow_size)
     load_id = new_id()
     media = media if media is not None else deps.media
     # ADR-109 ruling 1: the typology rules judge this load, at the point each declares: since a load
@@ -463,6 +516,7 @@ async def _execute_recipe_run(
             source_store=deps.sources,
             # IS4f: a row whose "use it only" item is not found is held here, rules or none.
             held_store=deps.held_rows,
+            terms=terms,
         )
         for branch in report.branches:
             # C249 and L06: the ids are kept, never discarded, so a job that fails or whose worker
@@ -494,6 +548,7 @@ async def _execute_recipe_run(
             sink=sink,
             refresh=refresh,
             held_store=deps.held_rows,
+            terms=terms,
         )
         report.resolution_jobs.extend(
             await resolution_trigger_module.submit_post_ingest_resolution_jobs(
@@ -549,6 +604,21 @@ async def _execute_recipe_run(
         result_cardinality=report.nodes_created + report.edges_created,
     )
     return report
+
+
+def rerun_of(source_location: str | None, refresh: RefreshRead | None) -> dict[str, Any]:
+    """ADR-140 Amendment 31: how a run waiting for its size is started again, for the ledger alone
+    (a location is the server's, never answered: rule 7): the file it read, and its refresh's read
+    as the source's policy gave it."""
+    return {
+        "source_location": source_location,
+        "refresh": None if refresh is None else asdict(refresh),
+    }
+
+
+def refresh_of(rerun: Mapping[str, Any]) -> RefreshRead | None:
+    kept = rerun.get("refresh")
+    return None if not kept else RefreshRead(**kept)
 
 
 def _owner_resolver(
@@ -607,15 +677,16 @@ async def _rule_gate(
     by_dataset: bool = False,
     cases_reading: CasesReading | None = None,
     investigations: Any | None = None,
+    cases: Sequence[str] | None = None,
 ) -> RuleGate | None:
     """The case's active typology rules for one load (ADR-109), or `None` when it has none.
     What the KYC and pattern typologies read is required, never defaulted: a route that left it
     out once held every row it loaded, failing closed on a store the deployment had.
 
-    ADR-133 decision 6, stage (d): when the pipeline's "Checks on load" step has been chosen, its
-    case rules are the ones attached there, each doing what was chosen for a hit; a
-    whole-deployment rule and a rule just for its author judge every load whatever was chosen.
-    Until someone chooses, every case rule judges the load, as before the step existed.
+    ADR-133 decision 6, stage (d), as Amendment 12 has it (the owner's word of 18 December 2026):
+    every rule judges every load, whatever the pipeline's "Checks on load" step chose; the step
+    says what a hit of an attached rule does at this pipeline. A case's rule is switched off only
+    by its own case (its status), never by a pipeline.
 
     ADR-140 Amendment 26 (draft): `by_dataset`, `investigation_id` is the load's dataset, which no
     case is: the rules are every case's that reads it, directly or through a composite
@@ -624,7 +695,11 @@ async def _rule_gate(
     no dataset store cannot say whose rules judge it, so it is refused in words rather than judged
     by none (the defect the amendment closes). Otherwise the one case's, as Verify's dry run still
     asks."""
-    if by_dataset:
+    if cases:
+        # 0.7.6 item 5.12 (ADR-140 Amendment 26 (b), ADR-133 Amendment 12): Verify's dry run, as
+        # the load is judged: by the rules of every case reading the dataset and the deployment's.
+        rules = await typology_rules.list_active_for_cases(cases)
+    elif by_dataset:
         if cases_reading is None:
             raise RuntimeError(
                 "this run has no dataset store, so it cannot tell which cases' rules judge its load"
@@ -637,11 +712,14 @@ async def _rule_gate(
         chosen = await typology_rules.load_checks(recipe_id)
         if chosen is not None:
             on_hit = {c.rule_id: c.on_hit for c in chosen.checks}
-            rules = [r for r in rules if r.id in on_hit or always_judges(r)]
     if not rules:
         return None
+    # 0.7.6 item 5.23 (R208): which of them the loader may be told of, in the store's query.
+    told_of = getattr(typology_rules, "told_rule_ids", None)
+    told_ids = None if told_of is None else frozenset(await told_of([r.id for r in rules], loader))
     return RuleGate(
         rules=rules,
+        told_ids=told_ids,
         investigation_id=investigation_id,
         graph=graph,
         analytics=analytics,
@@ -663,9 +741,18 @@ async def _rule_gate(
         influencers=influencers,
         rule_lists=rule_lists,
         rule_reach=rule_reach,
-        by_rule_case=by_dataset,
-        tells=_tells_loader(loader, investigations) if by_dataset else None,
+        by_rule_case=by_dataset or cases is not None,
+        tells=_tells_loader(loader, investigations) if by_dataset or cases is not None else None,
     )
+
+
+async def cases_judging(dataset_id: str, datasets: Any | None) -> list[str]:
+    """0.7.6 item 5.12 under ADR-133 Amendment 12 (the owner's word of 18 December 2026): the cases
+    whose rules judge `dataset_id`'s loads, every case reading it directly or through a composite
+    (`DatasetStore.cases_reading`), whether or not the person asking may open them. Their rules are
+    shown to the dataset's editor by name and what they check, never by case (rule 3). Without a
+    dataset store, none (fail closed): the deployment's rules alone, as before 0.7.6."""
+    return [] if datasets is None else list(await datasets.cases_reading(dataset_id))
 
 
 def _tells_loader(
@@ -693,14 +780,6 @@ def _tells_loader(
         return True
 
     return tells
-
-
-def always_judges(rule: TypologyRule) -> bool:
-    """A rule no pipeline's checks leave out: a whole-deployment rule (compliance's, the
-    administrator's), and a rule just for its author (their own watch, not a check on the load)."""
-    from .sentence_rules import is_deployment_wide, is_just_me
-
-    return is_deployment_wide(rule) or is_just_me(rule)
 
 
 #: What a loader's own audit entry says when a drawn watch could not run: fixed words, since the

@@ -2,7 +2,7 @@
  * The alert queue as a read-only page of the GOV.UK tree (slice RM1a; ADR-152 decisions 1, 4, 5, 6, 7 and 12; FUNCTIONS row
  * `alerts-rules-watches`; scenario AQ of `spec/08_ACCEPTANCE_SCENARIOS.md`):
  *
- *   GET  /alert-queue?case=<case>   the case's alert queue, one row for each alert the Conduit sends
+ *   GET  /alert-queue?case=<case>[&page=<n>]   the case's alert queue, a page of 100 at a time, one row for each alert the Conduit sends
  *   GET  /alert-queue               the cases the person holds, each a link to its queue
  *
  * One case at a time, because the Conduit's queue is the case's (`GET /v1/investigations/{id}/alert-queue`): there is no queue across
@@ -13,8 +13,10 @@
  * (`conduit.ts`: their bearer and nothing the browser sent), and the Conduit leaves out an alert any of whose evidence the reader may not
  * see and does not count it. So this page:
  *  - draws every row it was sent, in the order sent, and filters, counts, sorts and cuts none (`views/alertQueueWords.ts` reads a row;
- *    a bare slice near a limit is a defect, rule 2);
- *  - states no count of its own, and names no alert it was not sent: there is nothing here that could tell a reader one was left out;
+ *    a bare slice near a limit is a defect, rule 2). D-202 (hand-off 042): it asks for one page (`page`, 100 rows), which the Conduit
+ *    cuts from the queue as the reader may see it, with its `total` counted from the same answer (`views/listPages.ts`);
+ *  - states no count of its own (the "Showing 1 to 100 of N" line is the Conduit's total), and names no alert it was not sent: there
+ *    is nothing here that could tell a reader one was left out;
  *  - draws five things of an alert and never what it rests on (its entities, citations, evidence or ids);
  *  - answers every refusal (a right not held, the rows not offered, a case not held or not there, a level not enough, a token not
  *    known) as a path nothing serves, in the same words and with the same status, and never shows the Conduit's own words;
@@ -36,6 +38,8 @@ import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
 import { identifier } from "./plainName.js";
 import { ALERT_QUEUE_WORDS, QUEUE_PATH, caseLinks, caseList, nameOfCase, queueRows, readFilters } from "./views/alertQueueWords.js";
+import { listPageOf, pageAsked, pageHref, pagerOf } from "./views/listPages.js";
+import type { Pager } from "./views/listPages.js";
 import type { CaseLink, Filters, QueueRow } from "./views/alertQueueWords.js";
 
 /** What the app keeps for the pages that call the Conduit (`app.ts`: the Conduit's address and the log), settings and never a request's own. */
@@ -46,7 +50,7 @@ interface Settings {
 
 /** What the template draws, and the status it is sent with. */
 type View =
-  | { kind: "table"; caption: string; caseName: string; rows: QueueRow[]; filters: FilterForm }
+  | { kind: "table"; caption: string; caseName: string; rows: QueueRow[]; filters: FilterForm; pager: Pager | null }
   | { kind: "cases"; cases: CaseLink[] }
   | { kind: "empty" | "unreadable" | "message"; message: string; filters?: FilterForm; next?: { text: string; href: string } }
   | { kind: "wrong"; filters: FilterForm };
@@ -75,7 +79,8 @@ async function readAs(conduit: Conduit, path: string, query?: Record<string, str
 
 /** A refusal of any kind: the words and the status of a path nothing serves (`app.ts`), the page the same for every reason. */
 function notFound(res: Response): void {
-  res.status(404).render("error", ALERT_QUEUE_WORDS.notFound);
+  // A copy: Express's `render` writes `_locals` into the object it is given, which would carry this response's locals into the shared words.
+  res.status(404).render("error", { ...ALERT_QUEUE_WORDS.notFound });
 }
 
 function draw(res: Response, status: number, view: View): void {
@@ -95,7 +100,9 @@ async function alertQueueGet(req: Request, res: Response): Promise<void> {
   // Conduit is not asked: a slash (the Conduit decodes `%2F` before it routes) or a dot segment would send the read to another route of the
   // Conduit, such as `explain_alert`, which writes an audit row, as the person.
   const caseId = asked === undefined || asked === "" ? null : identifier(asked);
-  if (caseId === undefined) {
+  // D-202: `page`, named once, with a case, is which page of its queue; anything else is a path nothing serves, and nothing is asked.
+  const page = pageAsked(req.query["page"]);
+  if (caseId === undefined || page === undefined || (caseId === null && req.query["page"] !== undefined)) {
     notFound(res);
     return;
   }
@@ -132,17 +139,24 @@ async function alertQueueGet(req: Request, res: Response): Promise<void> {
     return;
   }
   // The queue and the case's name, as the person, at once: the name is for the caption and the Case column and decides nothing.
-  const [queue, cases] = await Promise.all([readAs(conduit, v1("investigations", caseId, "alert-queue"), filters.sent), readAs(conduit, v1("investigations"))]);
+  const [queue, cases] = await Promise.all([readAs(conduit, v1("investigations", caseId, "alert-queue"), { ...filters.sent, page: String(page) }), readAs(conduit, v1("investigations"))]);
   if (queue.status === 401 || cases.status === 401) return ended(req, res, queue.status === 401 ? queue.json : cases.json);
   if (queue.status >= 400 && queue.status < 500) {
     // Batch 4, REQ-044: a refusal about the person is named; any other is the page of a path nothing serves (rule 3).
     answerRefusal(res, queue.status, queue.json, { text: ALERT_QUEUE_WORDS.allCases, href: QUEUE_PATH });
     return;
   }
-  const rows = queue.status === 200 ? queueRows(queue.json) : undefined;
+  const paged = queue.status === 200 ? listPageOf(queue.json) : undefined;
+  const rows = paged === undefined ? undefined : queueRows(paged.items);
   if (rows === undefined) {
     // Batch 4, REQ-041: the filters are offered only where there is something to filter, or a filter to change.
     draw(res, 502, { kind: "unreadable", message: ALERT_QUEUE_WORDS.unreadable, ...(filters.filtered ? { filters: form() } : {}) });
+    return;
+  }
+  // The line and the way between pages; every link keeps the case and each filter sent. A page past the last is not there.
+  const pager = pagerOf(paged as NonNullable<typeof paged>, rows.length, (n) => pageHref(QUEUE_PATH, [["case", caseId], ...Object.entries(filters.sent)], n), ALERT_QUEUE_WORDS.pagesLabel);
+  if (pager === undefined) {
+    notFound(res);
     return;
   }
   if (rows.length === 0) {
@@ -162,6 +176,7 @@ async function alertQueueGet(req: Request, res: Response): Promise<void> {
     caseName: name ?? ALERT_QUEUE_WORDS.thisCase,
     rows,
     filters: form(),
+    pager,
   });
 }
 

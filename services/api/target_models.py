@@ -14,6 +14,14 @@ decision 1).
   the live version is still in the draft, retired or not, and as it was but for its retirement. A
   new one is added in the draft's own version. A revert keeps an extension the reverted-to version
   never had, retired; one it had is in force again, as it was then.
+- **A type is removed only while nothing depends on it** (`_refuse_removing_a_type_in_use`; hand-off
+  079): a type the draft holds that is not live may be left out of a save (one that is live is
+  retired, as above), unless a pipeline of the dataset writes it (the caller's `writers`, asked for
+  the types removed alone, inside the save), a link type of the draft has it as an end, or a
+  property of the draft is on it. Each reason is named, in the refusal's words and its `reasons`.
+  **A live type is removed by retiring it** (080, the owner's p44), on the same terms, and also not
+  while the dataset holds items of it (the caller's `items`, asked for the types retired alone,
+  answering which of them have any as the person can see them: said, never counted, rule 7).
 - **A POLE core type cannot be an extension** (`_refuse_a_core_type`): the core is always on and
   cannot be removed or renamed.
 - **A type's matching rule names a field a reference can find**
@@ -37,7 +45,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -57,6 +65,22 @@ CORE_TYPES_FOR_TESTS = frozenset(
 
 class TargetModelRefused(Exception):
     """A change to a dataset's model refused, in words; nothing is written."""
+
+
+class TypeInUse(TargetModelRefused):
+    """A removal refused while something depends on the type: the words, and each reason alone (the
+    Conduit's answer carries them as `reasons`, for a page to list)."""
+
+    def __init__(self, words: str, reasons: list[str]) -> None:
+        super().__init__(words)
+        self.reasons = reasons
+
+
+#: The dataset's pipelines that write each of the named types, by label: what a removal is checked
+#: against. Asked inside the save, for the types it removes alone.
+TypeWriters = Callable[[frozenset[str]], Awaitable[Mapping[str, Sequence[str]]]]
+#: 080: which of the types asked the dataset holds items (or links) of, as the person can see them.
+TypeItems = Callable[[frozenset[str]], Awaitable[frozenset[str]]]
 
 
 class NoModelYet(TargetModelRefused):
@@ -198,6 +222,68 @@ def _refuse_a_deleted_extension(
             raise TargetModelRefused(f"{name} is retired in this draft, version {version}")
 
 
+def removed_types(draft: TargetModel, extensions: Sequence[ModelExtension]) -> frozenset[str]:
+    """The entity and link types `draft` holds that a save of `extensions` leaves out."""
+    kept = {e.name for e in extensions}
+    return frozenset(
+        e.name
+        for e in draft.extensions
+        if e.kind in ("entity_type", "link_type") and e.name not in kept
+    )
+
+
+def retired_types(draft: TargetModel, extensions: Sequence[ModelExtension]) -> frozenset[str]:
+    """080: the entity and link types in force in `draft` that a save of `extensions` retires in the
+    draft's own version (a live type's removal: ADR-140 decision 4, never deleted)."""
+    before = {e.name: e for e in draft.extensions}
+    return frozenset(
+        e.name
+        for e in extensions
+        if e.kind in ("entity_type", "link_type")
+        and e.retired_in == draft.version
+        and e.name in before
+        and before[e.name].retired_in is None
+    )
+
+
+def _refuse_removing_a_type_in_use(
+    draft: TargetModel,
+    extensions: Sequence[ModelExtension],
+    written: Mapping[str, Sequence[str]],
+    populated: frozenset[str] = frozenset(),
+) -> None:
+    """A type left out of the draft, or retired in it (080), while anything depends on it is
+    refused, each reason named: a pipeline of the dataset that writes it (`written`, the caller's),
+    a link type of the draft in force that goes from or to it, a property of the draft in force that
+    is on it, and for a retired type, items of it in the dataset (`populated`, the caller's)."""
+    kinds = {e.name: e.kind for e in draft.extensions}
+    gone = removed_types(draft, extensions) | retired_types(draft, extensions)
+    said: list[str] = []
+    reasons: list[str] = []
+    for name in sorted(gone):
+        labels = sorted(set(written.get(name, ())))
+        why = [f'The pipeline "{label}" writes {name}.' for label in labels]
+        for e in extensions:
+            if e.retired_in is not None:
+                continue
+            if e.kind == "link_type" and e.from_type == name:
+                why.append(f"The link type {e.name} goes from {name}.")
+            elif e.kind == "link_type" and e.to_type == name:
+                why.append(f"The link type {e.name} goes to {name}.")
+            elif e.kind == "property" and e.on_type == name:
+                why.append(f"The property {e.name} is on {name}.")
+        if name in populated:
+            held = "links" if kinds.get(name) == "link_type" else "items"
+            why.append(f"This dataset holds {held} of {name}.")
+        if why:
+            said.append(
+                f"{name} cannot be removed while anything depends on it. " + " ".join(why)
+            )
+            reasons.extend(why)
+    if said:
+        raise TypeInUse(" ".join(said) + " Remove or change those first.", reasons)
+
+
 def _refuse_a_rule_a_reference_cannot_use(extensions: Sequence[ModelExtension]) -> None:
     """A type's matching rule names a field a reference can find: one of the type's identifiers, or
     one of its indexed properties (the draft's own property records for it), as the recipe rules
@@ -260,11 +346,36 @@ def _checked(
     given: TargetModelDraftInput,
     core: frozenset[str],
     entity_types: frozenset[str] = frozenset(),
+    written: Mapping[str, Sequence[str]] | None = None,
+    populated: frozenset[str] = frozenset(),
 ) -> None:
     _refuse_a_core_type(given.extensions, core)
     _refuse_a_deleted_extension(live, given.extensions, draft.version)
+    _refuse_removing_a_type_in_use(draft, given.extensions, written or {}, populated)
     _refuse_a_rule_a_reference_cannot_use(given.extensions)
     _refuse_a_link_without_known_ends(live, given.extensions, entity_types)
+
+
+async def _populated_by(
+    draft: TargetModel, given: TargetModelDraftInput, items: TypeItems | None
+) -> frozenset[str]:
+    """080: the types the save retires that the dataset holds items of, asked of the caller for
+    those alone (a type only in the draft has none: nothing loads to it until it is live)."""
+    retiring = retired_types(draft, given.extensions)
+    if not retiring or items is None:
+        return frozenset()
+    return await items(retiring)
+
+
+async def _written_by(
+    draft: TargetModel, given: TargetModelDraftInput, writers: TypeWriters | None
+) -> Mapping[str, Sequence[str]]:
+    """The pipelines writing each type the save removes or retires, asked of the caller for those
+    alone."""
+    gone = removed_types(draft, given.extensions) | retired_types(draft, given.extensions)
+    if not gone or writers is None:
+        return {}
+    return await writers(gone)
 
 
 def _reverted(
@@ -299,6 +410,8 @@ class TargetModelStore(Protocol):
         *,
         expected_version: int | None = None,
         expected_revision: str | None = None,
+        writers: TypeWriters | None = None,
+        items: TypeItems | None = None,
     ) -> TargetModel: ...
     async def discard_draft(
         self,
@@ -394,6 +507,8 @@ class InMemoryTargetModelStore:
         *,
         expected_version: int | None = None,
         expected_revision: str | None = None,
+        writers: TypeWriters | None = None,
+        items: TypeItems | None = None,
     ) -> TargetModel:
         draft = await self.draft(dataset_id)
         if draft is None:
@@ -401,12 +516,31 @@ class InMemoryTargetModelStore:
         refuse_a_write_to_a_draft(
             draft, principal, expected_version=expected_version, expected_revision=expected_revision
         )
-        return await self._written(dataset_id, draft, given)
+        return await self._written(
+            dataset_id,
+            draft,
+            given,
+            await _written_by(draft, given, writers),
+            await _populated_by(draft, given, items),
+        )
 
     async def _written(
-        self, dataset_id: str, draft: TargetModel, given: TargetModelDraftInput
+        self,
+        dataset_id: str,
+        draft: TargetModel,
+        given: TargetModelDraftInput,
+        written: Mapping[str, Sequence[str]] | None = None,
+        populated: frozenset[str] = frozenset(),
     ) -> TargetModel:
-        _checked(await self.live(dataset_id), draft, given, self._core, self._entity_types)
+        _checked(
+            await self.live(dataset_id),
+            draft,
+            given,
+            self._core,
+            self._entity_types,
+            written,
+            populated,
+        )
         saved = draft.model_copy(update={**_fields_of(given), "revision": _new_revision()})
         held = self._of(dataset_id)
         held[held.index(draft)] = saved
@@ -620,6 +754,8 @@ class PostgresTargetModelStore:
         *,
         expected_version: int | None = None,
         expected_revision: str | None = None,
+        writers: TypeWriters | None = None,
+        items: TypeItems | None = None,
     ) -> TargetModel:
         revision = _new_revision()
         async with self._pool.acquire() as conn, conn.transaction():
@@ -633,12 +769,16 @@ class PostgresTargetModelStore:
                 expected_version=expected_version,
                 expected_revision=expected_revision,
             )
+            # The pipelines writing what the save removes, asked under the dataset's lock, so the
+            # removal checked is the one written (a read of the recipes' store, not this table).
             _checked(
                 await self._in(conn, dataset_id, "live"),
                 draft,
                 given,
                 self._core,
                 self._entity_types,
+                await _written_by(draft, given, writers),
+                await _populated_by(draft, given, items),
             )
             await conn.execute(
                 "UPDATE target_models SET content = $3::jsonb, revision = $4 "

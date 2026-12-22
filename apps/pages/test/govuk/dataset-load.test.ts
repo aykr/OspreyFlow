@@ -191,13 +191,15 @@ describe("the start", () => {
     expect(answer.status).toBe(409);
     const summary = /<div class="govuk-error-summary"[^>]*>([\s\S]*?)<\/div><\/div>/.exec(answer.text)?.[1] ?? "";
     expect(textOf(summary)).toBe(`There is a problem ${LOAD_REFUSALS.hidden.detail}`);
-    // The map's "Mapped so far" (dfl 001, p59) counts only the pipelines drawn for the person (`dataset-map-first.test.ts` MF3): it is
-    // set aside here and held to the boxes drawn, so the refusal itself is still checked for a count it adds.
-    const soFar = /<dl class="govuk-summary-list"[^>]*id="dataset-map-so-far"[\s\S]*?<\/dl>/.exec(answer.text)?.[0] ?? "";
-    const drawn = (answer.text.match(/data-key="pipeline:/g) ?? []).length;
-    expect(soFar, "the map and its panel are drawn beside the refusal").not.toBe("");
-    expect(textOf(soFar)).toMatch(new RegExp(`Pipelines ${drawn}$`));
-    const place = textOf(placeOf(answer.text.replace(soFar, "")));
+    // The drawn map (draft v9.1, hand-off 080) says its own counts ("Pipelines, in run order N", "feeds N pipelines"), of the pipelines
+    // drawn for the person alone (`dataset-map-drawn.test.ts` DM27): it is set aside here, its pipelines' count held to the boxes drawn,
+    // so the refusal itself is still checked for a count it adds.
+    const at = answer.text.indexOf('<section class="dataset-map-drawn"');
+    const map = at < 0 ? "" : answer.text.slice(at, answer.text.indexOf('<section class="studio-dataset-map"', at));
+    const drawn = (map.match(/data-key="pipeline:/g) ?? []).length;
+    expect(map, "the map is drawn beside the refusal").not.toBe("");
+    expect(textOf(/<p class="dataset-map-col__head">Pipelines, in run order[\s\S]*?<\/p>/.exec(map)?.[0] ?? "")).toBe(`Pipelines, in run order ${drawn}`);
+    const place = textOf(placeOf(answer.text.replace(map, "")));
     expect(place).toContain(`Pipelines loading ${DS_NAME}`);
     expect(place).not.toMatch(/hidden|\b\d+ pipelines?\b/i);
     expect(w.conduit.loads.size).toBe(0);

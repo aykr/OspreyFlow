@@ -41,7 +41,8 @@ test("AC71: Show all on graph under an answer, by Enter, lands on the live graph
     assets,
     async (server) => {
       await page.goto(`${server.base}/session/sign-in`);
-      await page.goto(`${server.base}/cases/ask?case=${CASE}`);
+      // 0.7.6 P1: the answer is on its conversation's own page.
+      await page.goto(`${server.base}/cases/ask?case=${CASE}&conversation=q-graph-in`);
       const button = page.getByRole("button", { name: `Show all on graph for “${QUESTION}”` });
       await button.focus();
       await page.keyboard.press("Enter");

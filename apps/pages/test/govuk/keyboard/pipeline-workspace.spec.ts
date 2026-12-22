@@ -85,7 +85,7 @@ for (const mode of ["guided", "expert"]) {
       await page.goto(`${s.base}${EDITOR(mode)}`);
       // dfl 021: in Expert the list is in the folded forms, opened by keyboard first.
       await openForms(page);
-      const entry = page.locator("#editor .pipeline-editor__steps button", { hasText: "Open orders" }).first();
+      const entry = page.locator("#editor .pipeline-editor__steps button:not([value^='toggle:'])", { hasText: "Open orders" }).first();
       await entry.focus();
       await page.keyboard.press("Enter");
       await expect(page.locator("#drawer")).toBeVisible();

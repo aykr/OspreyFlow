@@ -95,17 +95,20 @@ async def run_daily_purge(
     every_seconds: float = 3600,
     today: date | None = None,
     once: bool = False,
+    claim: str = _CLAIM,
+    what: str = "site plan purge",
 ) -> None:
     """The lifespan task: each hour, claim today (one replica wins) and, if won, purge.
-    `today` and `once` are the tests'."""
+    `today` and `once` are the tests'. `claim` and `what` let another daily purge share the loop
+    under its own claim (the removed cases' purge, `case_purge`)."""
     while True:
         day = today or datetime.now(UTC).date()
         try:
-            if await reply(claims.set(f"{_CLAIM}{day.isoformat()}", "1", nx=True, ex=2 * 86400)):
+            if await reply(claims.set(f"{claim}{day.isoformat()}", "1", nx=True, ex=2 * 86400)):
                 done = await run(day)
-                log.info("site plan purge %s: %s", day, done)
+                log.info("%s %s: %s", what, day, done)
         except Exception:  # noqa: BLE001 - a failed purge is logged and tried again tomorrow
-            log.exception("the site plan purge for %s failed", day)
+            log.exception("the %s for %s failed", what, day)
         if once:
             return
         await asyncio.sleep(every_seconds)

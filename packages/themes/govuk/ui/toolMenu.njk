@@ -1,0 +1,19 @@
+{#- toolMenu (pattern, UX foundations 1.3.0, 0.7.6 F12; ADR-155 decision 2: "menus for the rest"; the frozen v8 prototype's `Tools ▾` in graph.html and
+    `More ▾` in the timeline dock): the one menu on a canvas's toolbar that holds its less-used tools, opened from its own button, next to it.
+    Parameters: id, label (the button's words, also the menu's name), align ("start": the menu begins at the button's left edge; "end": it ends
+    at its right edge, as the prototype's does), items: each { text, href } (a link to a plain page: works with scripts off) or { text, action }
+    (a button the page's own script acts on, `data-action`; drawn hidden, since it needs a script).
+    With scripts off it is a native disclosure (`details`): the links are the list, the actions are not offered, and a menu with no link is not
+    shown at all. `modules/tool-menu.ts` replaces the disclosure with a button (`aria-haspopup="menu"`, `aria-expanded`, `aria-controls`) and the
+    same list as a menu: arrow keys, Home and End move among the items, Esc closes it and returns the focus to the button, Tab out or a press
+    outside closes it, an item chosen closes it. It appears with a short movement (120 ms) and none under `prefers-reduced-motion: reduce`. -#}
+{% macro toolMenu(p) -%}
+{% set links = [] %}{% for i in p["items"] %}{% if i.href %}{% set links = (links.push(i), links) %}{% endif %}{% endfor -%}
+<details class="app-tool-menu{% if p.align == 'end' %} app-tool-menu--end{% endif %}" id="{{ p.id }}" data-tool-menu{% if links | length == 0 %} hidden{% endif %}>
+<summary class="govuk-button govuk-button--secondary app-tool-menu__button" id="{{ p.id }}-button">{{ p.label }}</summary>
+<ul class="app-tool-menu__list" id="{{ p.id }}-list" aria-label="{{ p.label }}">
+{% for i in p["items"] %}{% if i.href %}<li><a href="{{ i.href }}" class="app-tool-menu__item">{{ i.text }}</a></li>
+{% else %}<li hidden><button type="button" class="app-tool-menu__item" data-action="{{ i.action }}">{{ i.text }}</button></li>
+{% endif %}{% endfor %}</ul>
+</details>
+{%- endmacro %}

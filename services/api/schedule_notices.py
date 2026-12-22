@@ -15,7 +15,8 @@ NOTICE_RULE_PREFIX = "schedule:"
 #: carry a host, a table or a source row's key (rule 7), and it stays in the ledger and the log.
 NoticeKind = Literal[
     "failed", "timed_out", "refused_reach", "refused_rights", "sign_in_unavailable",
-    "in_progress", "keyless_refresh", "refused_quota", "owner_out_of_date",
+    "in_progress", "keyless_refresh", "refused_quota", "owner_out_of_date", "undo_under_way",
+    "waiting_for_size",
 ]  # fmt: skip
 
 _NOTICE_ENDINGS: dict[str, str] = {
@@ -40,6 +41,17 @@ _NOTICE_ENDINGS: dict[str, str] = {
     "refused_quota": (
         "was refused: today's run quota is used. The next may start after midnight, or an "
         "administrator may raise the quota in Admin › Running › Operations."
+    ),
+    # ADR-127 Amendment 50: an undo of the dataset held its lock when the run was due.
+    "undo_under_way": (
+        "did not run: a run of its dataset was being undone. It runs at its next time, or may be "
+        "run by hand now."
+    ),
+    # ADR-140 Amendment 31: past the dataset's change limit, stopped before it committed.
+    "waiting_for_size": (
+        "stopped before it saved anything: it would change more rows than its dataset's load "
+        "rules allow one run. Someone who may run pipelines can start it again from its Runs, "
+        "allowing its size."
     ),
 }  # fmt: skip
 

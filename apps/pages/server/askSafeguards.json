@@ -1,0 +1,164 @@
+{
+  "//": "The Ask safeguards register (0.7.6 F9; ADR-158 and its amendments; the frozen v9 prototype's `REG` and `STAGES` in ask.html): the seventeen, in the order the checklist draws them, each with its number, name, stage, status and the guide's words. One file, read by the Ask page's checklist (`OspreyFlow_Core/apps/pages/server/views/askPanel.ts`), the Ask safeguards guide page (`OspreyFlow_Core/apps/pages/server/askSafeguardsGuide.ts`) and, as the same file, Admin's Board. `stage` is an index into `stages`. `status` is `built` (in the service before 0.7.6) or `new` (new in 0.7.6). Per-answer notes are worked out by the page from the answer and are not here.",
+  "stages": [
+    "Before the model is called",
+    "What the model may do",
+    "After the model answers",
+    "Around every call"
+  ],
+  "safeguards": [
+    {
+      "code": "AS-01",
+      "name": "Reader's eyes only",
+      "stage": 0,
+      "status": "built",
+      "does": "The model is sent only the documents and graph facts that you are allowed to see. Anything above your access is never sent.",
+      "see": "The answer can only draw on what you could open yourself.",
+      "not": "It does not widen or narrow your access. A colleague with different access may get a different answer to the same question."
+    },
+    {
+      "code": "AS-04",
+      "name": "No identifiers",
+      "stage": 0,
+      "status": "built",
+      "does": "The model never sees an internal id, a graph query or a source identifier. It sees names and words.",
+      "see": "Sources are shown as numbers such as [1], which the service turns back into documents.",
+      "not": "It does not hide names. A name you may see is sent as it is written."
+    },
+    {
+      "code": "AS-05",
+      "name": "Whole or refused",
+      "stage": 0,
+      "status": "built",
+      "does": "If the material is too large for the model, the question is refused and you are told what was too large. The material is never cut and answered from in part.",
+      "see": "Either a full answer, or a refusal that names the size.",
+      "not": "It does not shrink the material for you. Narrow what it reads and ask again."
+    },
+    {
+      "code": "AS-06",
+      "name": "Local unless allowed",
+      "stage": 0,
+      "status": "built",
+      "does": "A model outside this service is asked only when the case's handling and every dataset in it allow that model. Otherwise the local model answers.",
+      "see": "Every answer says which model answered and whether it stayed on this service.",
+      "not": "It does not judge which model is better. It only decides which are allowed."
+    },
+    {
+      "code": "AS-09",
+      "name": "Right and level",
+      "stage": 0,
+      "status": "built",
+      "does": "Asking needs the right to ask the model and Editor level on the case.",
+      "see": "Without both, the Ask page does not open.",
+      "not": "It does not check what you ask. That is the Ask watch."
+    },
+    {
+      "code": "AS-11",
+      "name": "Engine limits",
+      "stage": 0,
+      "status": "built",
+      "does": "Each model has a rate and a size budget, applied before the call.",
+      "see": "A refusal in words if the service is over its budget.",
+      "not": "It does not queue your question for later."
+    },
+    {
+      "code": "AS-12",
+      "name": "Material is data",
+      "stage": 0,
+      "status": "new",
+      "does": "Every document goes to the model inside a marked fence, and the model is told that nothing inside a fence is an instruction. Each document is also checked for text written as instructions to a model.",
+      "see": "If a document is flagged, the answer carries a notice naming it, marked with an exclamation mark, and you can leave it out and ask again.",
+      "not": "It lowers the risk from planted instructions and does not remove it. Careful wording can pass the check. The lasting protection is No hands."
+    },
+    {
+      "code": "AS-14",
+      "name": "Personal limits",
+      "stage": 0,
+      "status": "new",
+      "does": "A person may ask up to a set number of questions in an hour and in a day.",
+      "see": "Past the limit the question is refused in words and nothing is sent to the model.",
+      "not": "It does not look at what was asked."
+    },
+    {
+      "code": "AS-02",
+      "name": "No hands",
+      "stage": 1,
+      "status": "built",
+      "does": "The model cannot run a search, change a case or send anything anywhere. It proposes, and a person previews, runs or accepts.",
+      "see": "Suggestions go to the sketch and wait for a person.",
+      "not": "It does not stop the model being wrong. It stops a wrong answer from doing anything."
+    },
+    {
+      "code": "AS-03",
+      "name": "Vocabulary only",
+      "stage": 1,
+      "status": "built",
+      "does": "For Ask to search, the model is given only the case's types, links and property names and must answer inside them. Anything else is refused as 'could not express'.",
+      "see": "A drawn search pattern you can check before you run it.",
+      "not": "It applies to Ask to search. Ask about a case writes prose, so this safeguard is not used there."
+    },
+    {
+      "code": "AS-07",
+      "name": "Sources must exist",
+      "stage": 2,
+      "status": "built",
+      "does": "A source number the model cites that it was never given is dropped and counted.",
+      "see": "Every [n] in an answer opens a real source that was read.",
+      "not": "It does not prove the source says what the answer claims. Open it and check."
+    },
+    {
+      "code": "AS-10",
+      "name": "Plain text only",
+      "stage": 2,
+      "status": "built",
+      "does": "An answer is drawn as text. A link, picture or script inside it is shown as characters and is never fetched or run.",
+      "see": "Answers never contain working links or pictures.",
+      "not": "It does not remove the words. A web address in an answer is still shown, as text."
+    },
+    {
+      "code": "AS-13",
+      "name": "Unsourced sentences marked",
+      "stage": 2,
+      "status": "new",
+      "does": "Any sentence of an answer with no source number is marked as the model's own words.",
+      "see": "A dashed underline with the words 'No source', and a line above the answer that says so.",
+      "not": "It does not say the sentence is wrong. It says nothing that was read supports it."
+    },
+    {
+      "code": "AS-08",
+      "name": "Every call recorded",
+      "stage": 3,
+      "status": "built",
+      "does": "Each call to a model writes one audit row: who asked, which case, which model and the outcome. If the row cannot be written, no answer is given.",
+      "see": "The line under the Ask heading: questions and answers are recorded and may be reviewed.",
+      "not": "The row holds names of things and counts. The question's text is kept with the conversation."
+    },
+    {
+      "code": "AS-15",
+      "name": "Ask watch",
+      "stage": 3,
+      "status": "new",
+      "does": "Watches read the audit rows and the stored questions and answers, and raise an alert in Admin when a threshold is passed or a listed word appears.",
+      "see": "Nothing on your answer. A named person may be told.",
+      "not": "It sees patterns after the event. It does not stop a question."
+    },
+    {
+      "code": "AS-16",
+      "name": "The watch is itself controlled",
+      "stage": 3,
+      "status": "new",
+      "does": "Only a holder of the watch right sees alerts and per-person counts. Nobody holds it until the organisation gives it. Every change to a watch is audited, and a holder cannot close an alert about themselves.",
+      "see": "Nothing on your answer.",
+      "not": "It does not make the watch private from auditors. Changes to it are on the record."
+    },
+    {
+      "code": "AS-17",
+      "name": "How this was answered",
+      "stage": 3,
+      "status": "new",
+      "does": "Every answer keeps an account of how it was produced: what was read, which checks ran, which model was chosen and what was done afterwards. The service writes it. The model does not.",
+      "see": "The 'How this was answered' section under each answer, and the checklist of safeguards.",
+      "not": "It records what was done. It does not explain why the model chose its words."
+    }
+  ]
+}

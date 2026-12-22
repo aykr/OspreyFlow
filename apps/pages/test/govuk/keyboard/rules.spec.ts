@@ -8,11 +8,12 @@ import { treeStopsWithHide as treeStops } from "../../support/placeTree.js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-import { goldenConduit, goldenReaders } from "../../support/goldenConduit.js";
+import { goldenConduit, goldenOf, goldenReaders } from "../../support/goldenConduit.js";
 import type { GoldenConduit } from "../../support/goldenConduit.js";
 import { startQueueService } from "../alertQueueServer.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets, Govuk } from "../helpServer.js";
+import { chooseByTyping } from "../chooseByTyping.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -23,6 +24,8 @@ test.beforeEach(async ({ context }) => {
 });
 
 const ROUTES = ["rules-routes"];
+/** RUK5's reader's rights as their golden says them: an analyst's, no author_rules, so no One kind of item (0.7.6 item 8.27). */
+const RULE_AUTHOR_RIGHTS = (goldenOf("rule-routes", "rule", "rule-author", "", "/v1/me/rights").body as { rights: string[] }).rights;
 
 /** Each stop Tab reaches, in order, until focus leaves the page: a field by its label (`helpServer.ts`'s `tabOrder` reads only an
  * `aria-label` or the text, which a labelled field has neither of). */
@@ -71,20 +74,22 @@ test.describe("what raises alerts with scripts", () => {
       expect(await stops(page)).toEqual([
         "a: Skip to main content",
         "a: Home",
-        // R223 (P2): the frame's plain Search link (this world draws no pack stylesheet, so it and the box are both stops).
-        "a: Search",
-        "input: Search this case", "button: Search",
         "a: Your account", "button: Sign out",
-        // R223 (P2): the case bar's Ask AI on a page outside /cases with a case chosen.
+        // v9 (adviser 045 item 2): the row under the navigation: the case's Search, then the case bar's Ask AI on a page outside /cases
+        // with a case chosen.
+        "input: Search this case", "button: Search",
         "a: AI Ask AI about this case",
         // Batch 4 (0.7.5): Rules and alerts' places, and the way to a new rule (the F1 look). Batch 9: the places are one tree, All
         // alert rules current.
         // R109: with a case chosen, the tree begins with a plain Change case.
         ...treeStops("case-rules", "rules-all", undefined, undefined, true),
-        "a: Write a new rule",
+        // RR1-F4 (D-225): Write a new rule is the case's Author's holding author_rules; this reader (the goldens' rules-official, a
+        // Viewer of the case, rights unread by the shell) is offered no such button, so it is no stop. Rules' tests hold it (RR1-F4 rules).
         // The final prototype's All alert rules: the filters folded under their summary (gap row 15).
         "summary: Filter the rules",
         "div: Every alert rule of this case",
+        // Hand-off 059 (D-239): the table pattern's resize handle on each column's header, in the columns' order.
+        ...["Rule", "About", "State", "Severity", "Raised"].map((name) => "span: Resize column " + name),
         // RM2a2: each rule's name opens its page.
         "a: Payments just under the limit",
         "a: One alert suppressed until 30 November 2026",
@@ -174,16 +179,14 @@ test.describe("one rule and its changes with scripts (RM2a2)", () => {
           "a: Home",
           "a: Analyse networks",
           "a: Rules and alerts",
-          // R223 (P2): the frame's plain Search link (this world draws no pack stylesheet, so it and the box are both stops).
-          "a: Search",
-          "input: Search this case", "button: Search",
           "a: Your account", "button: Sign out",
-          // R223 (P2): Where you are's place, a parent crumb, and the case bar's Ask AI.
+          // R223 (P2): Where you are's place, a parent crumb; v9 (adviser 045 item 2): About this case, the case's Search, then Ask AI.
           "a: Rules and alerts",
-          "a: AI Ask AI about this case",
           "a: About this case",
+          "input: Search this case", "button: Search",
+          "a: AI Ask AI about this case",
           // Batch 9: Rules and alerts' tree, beside the rule, no leaf current.
-          ...treeStops("case-rulebook", null, undefined, undefined, true),
+          ...treeStops("case-rulebook", null, undefined, RULE_AUTHOR_RIGHTS, true),
           "a: Download as BPMN",
           "a: Download as DMN",
           "a: Show its alerts",
@@ -231,8 +234,7 @@ test.describe("a rule's frame with scripts (RM2b1)", () => {
         await page.getByLabel("On a schedule", { exact: true }).focus();
         await page.keyboard.press("Space");
         await page.getByLabel("At", { exact: true }).focus();
-        for (let i = 0; i < 8; i += 1) await page.keyboard.press("ArrowDown");
-        await expect(page.getByLabel("At", { exact: true })).toHaveValue("7");
+        await chooseByTyping(page, page.getByLabel("At", { exact: true }), "7");
         await page.getByRole("button", { name: "Save as a draft" }).focus();
         await page.keyboard.press("Enter");
         await expect(page).toHaveURL(/draft=rule-drafted-1&done=saved$/);

@@ -27,6 +27,7 @@
 import { suggestedMapping } from "@ospreyflow/glass-shared";
 
 import { ConduitUnreachable, v1 } from "./conduit.js";
+import { unitNamesFor } from "./unitNames.js";
 import type { Conduit } from "./conduit.js";
 import type { Model } from "./pipelineTargets.js";
 
@@ -229,7 +230,7 @@ export interface MapEdit {
 const boundColumns = (b: unknown): string[] => (isObject(b) ? [...(typeof b["field"] === "string" ? [b["field"]] : []), ...(Array.isArray(b["fields"]) ? b["fields"].map(String) : [])] : []);
 
 /** The columns a template reads, each with where (`delivery.delivered_at`, `SUPPLIED_BY's time`). */
-function readers(template: Template): Map<string, string[]> {
+export function readers(template: Template): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const add = (column: string, where: string): void => void out.set(column, [...(out.get(column) ?? []), where]);
   for (const e of template.entities) {
@@ -526,7 +527,10 @@ export async function handlingOf(conduit: Conduit, where: { datasetId: string; p
   const h = isObject(answer.json) && isObject(answer.json["handling"]) ? answer.json["handling"] : null;
   const p = isObject(answer.json) && isObject(answer.json["provenance"]) ? answer.json["provenance"] : null;
   if (answer.status !== 200 || h === null || p === null) return MAP_WORDS.handlingFailed;
-  return MAP_WORDS.handlingIs(state.row, state.target.kind === "item" ? "item" : "link", str(h["classification"]), str(h["handling_code"]), str(h["owning_unit"]), str(p["state"]));
+  // D-208: the owning unit by its display name, read for this one key; unread, the key, as before.
+  const owner = str(h["owning_unit"]);
+  const units = await unitNamesFor(conduit, [owner]);
+  return MAP_WORDS.handlingIs(state.row, state.target.kind === "item" ? "item" : "link", str(h["classification"]), str(h["handling_code"]), units.shown(owner), str(p["state"]));
 }
 
 /** The profile's columns, as read for the person: their names and the adapters tried on each. */

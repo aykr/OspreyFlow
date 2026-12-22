@@ -90,6 +90,12 @@ from harness.keycloak_theme import (
 from harness.preflight.ports import parse_env_line
 from harness.profiles import postgres_connections_up_to_date
 from harness.render import (
+    ARCADEDB_JMX_OFF,
+    ARCADEDB_MCP_JAR,
+    ARCADEDB_MCP_MASK,
+    ARCADEDB_ROOT_PASSWORD_FILE,
+    ARCADEDB_ROOT_PASSWORD_SECRET,
+    COMPOSE_SECRETS,
     GOVUK_IMAGE_TAG_SUFFIX,
     STATE_CONTAINER_PATH,
     STORE_VOLUMES,
@@ -103,6 +109,7 @@ from harness.render import (
     render_ollama_pull_script,
     service_images,
     wants_govuk_identity,
+    write_arcadedb_mcp_mask,
 )
 from harness.site import (
     LOOPBACK,
@@ -794,6 +801,58 @@ def _identity_argument_moved(service: dict[str, Any], wanted: dict[str, Any]) ->
     return True
 
 
+def _graph_store_hardened(directory: Path) -> None:
+    """The graph store as this checkout renders it, whatever version it was moved from (0.7.6 item
+    5.13 and hand-off 003, S-01), its other settings left as they are: the root password read from
+    the compose secret's file (a `-Darcadedb.server.rootPassword=` word replaced, so it is on the
+    server's command line no longer), the secret declared, the MCP server's jar masked by the empty
+    jar written here, and no remote JMX. Without this step a deployment brought to 26.11.1 by
+    `update` (which runs this pass, never a render) kept all three."""
+    compose_path = directory / "compose.yaml"
+    text = compose_path.read_text(encoding="utf-8")
+    header_end = text.find("\nname:") + 1
+    document = yaml.safe_load(text)
+    arcadedb = (document.get("services") or {}).get("arcadedb")
+    if not isinstance(arcadedb, dict):
+        return
+    changed = False
+    environment = arcadedb.setdefault("environment", {})
+    if isinstance(environment, dict):
+        # Only the password's own word is touched: an operator's own options stay as they are.
+        words = str(environment.get("JAVA_OPTS", "")).split()
+        if any(w.startswith("-Darcadedb.server.rootPassword=") for w in words):
+            environment["JAVA_OPTS"] = " ".join(
+                f"-Darcadedb.server.rootPasswordPath={ARCADEDB_ROOT_PASSWORD_FILE}"
+                if w.startswith("-Darcadedb.server.rootPassword=")
+                else w
+                for w in words
+            )
+            changed = True
+        # Absent, the image's unauthenticated JMX runs; an operator's own value is theirs.
+        if "ARCADEDB_JMX" not in environment:
+            environment["ARCADEDB_JMX"] = ARCADEDB_JMX_OFF
+            changed = True
+    if ARCADEDB_ROOT_PASSWORD_SECRET not in (arcadedb.get("secrets") or []):
+        arcadedb["secrets"] = [*(arcadedb.get("secrets") or []), ARCADEDB_ROOT_PASSWORD_SECRET]
+        changed = True
+    declared = document.setdefault("secrets", {})
+    wanted_secret = {"environment": COMPOSE_SECRETS[ARCADEDB_ROOT_PASSWORD_SECRET]}
+    if declared.get(ARCADEDB_ROOT_PASSWORD_SECRET) != wanted_secret:
+        declared[ARCADEDB_ROOT_PASSWORD_SECRET] = wanted_secret
+        changed = True
+    mask = f"./{ARCADEDB_MCP_MASK}:{ARCADEDB_MCP_JAR}:ro"
+    volumes = [str(v) for v in arcadedb.get("volumes") or []]
+    # A mask on another version's path (the next upgrade) is replaced, never left beside.
+    others = [v for v in volumes if v != mask and not v.startswith(f"./{ARCADEDB_MCP_MASK}:")]
+    if [mask, *others] != volumes:
+        arcadedb["volumes"] = [mask, *others]
+        changed = True
+    write_arcadedb_mcp_mask(directory)
+    if changed:
+        body = yaml.safe_dump(document, sort_keys=False, default_flow_style=False)
+        compose_path.write_text(text[:header_end] + body, encoding="utf-8")
+
+
 def _pins_moved(directory: Path) -> None:
     """A service built from no source here whose rendered image differs from the deployment's is
     moved to it, with the rendered values of its settings (a new version's launch options). Secrets
@@ -1125,6 +1184,7 @@ def _files_up_to_date_in(directory: Path, repo_root: Path) -> dict[str, bool]:
     proxy_changed = _models_up_to_date(directory)
     _new_services_added(directory)
     _pins_moved(directory)
+    _graph_store_hardened(directory)
     _published_on_loopback(directory)
     _glass_settings_up_to_date(directory)
     routing_changed = _routing_up_to_date(directory)

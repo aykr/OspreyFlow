@@ -8,7 +8,7 @@ even those: it is listed as pending and its rows are not read (`by_dashboard`). 
 reporting off has no mart, and every dashboard is then simply "never pulled".
 
 The one thing the Conduit writes to the mart is a removal. When an administrator removes a dashboard
-identity, Superset's Admin and Alpha read the whole mart (ADR-148 Amendment 21) and `report-sync`
+identity, the mart's reader login reads the whole mart (ADR-148 Amendment 21) and `report-sync`
 prunes only against its own configured list, which nothing updates, so the removal is made in an
 order in which no step's failure can leave the identity's rows readable:
 

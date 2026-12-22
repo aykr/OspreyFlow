@@ -10,23 +10,28 @@
         deployment's own words (`appearance.banner_text`, the header round of 12 December 2026), as text; nothing else (no service
         name, no section or account link). With the identity switch on and a gov.uk address (`frame.crown`) it is GOV.UK's own header;
      3. the service navigation, light grey: the service's name first (never the product's: REQ-062), then the phase's tag, the places (`framePlaces.links`,
-        the current one bold and black with a black underline), the wider list's links, the Search (FE1, R96: `views/nav-search.njk`,
-        the case's search inside a case, a search of your cases elsewhere, a secondary button), then *Your account* and *Sign out* (a
-        POST with the anti-forgery token, which works with scripts off, drawn as a link);
+        the current one bold and black with a black underline; v9's order, Analyse networks, Load data, Rules and alerts, Admin, each only
+        where the person's rights open it), the wider list's links, then *Your account* and *Sign out* (a POST with the anti-forgery token,
+        which works with scripts off, drawn as a link). No Search: since 0.7.6 it is the row under the navigation's, as the frozen v9
+        prototype draws it (adviser hand-off 045 item 2; from FE1 and R96 to then it stood here);
      4. no separate phase banner line (the header round of 12 December 2026, the binding prototype `…_2026-12-12_timeline.html`): at
         alpha or beta the phase's tag sits next to the service's name in layer 3, and the deployment's own words are layer 2's;
-     5. the context bar (`views/context-bar.njk`): "Where you are" as a breadcrumb line, and Ask AI only inside a case (`caseBar`,
-        `apps/pages/server/caseBar.ts`);
+     5. the context bar, the row under the navigation (`views/context-bar.njk`): "Where you are" as a breadcrumb line, About this case
+        inside a case, then the Search (`views/frame-search.njk`: the case's search inside a case, a search of your cases elsewhere, a
+        secondary button) and, only inside a case, Ask AI (`caseBar`, `apps/pages/server/caseBar.ts`); with a script pinned under the
+        navigation, with Hide (UX-27, the library's `searchAskBar`); with scripts off simply in the page, its Search with it;
 
     The marking strip and the service navigation are pinned (FE1, R96): they stay at the window's top as the page scrolls, the black
-    Generic header going under the strip (`packages/design/primitives.css`, `.app-marking-pin` and `.app-frame-header`).
+    Generic header going under the strip (`packages/design/primitives.css`, `.app-marking-pin` and `.app-frame-header`). The organisation
+    bar's words are the deployment's own (`appearance.organisation`, `appearance.banner_text`): the preview deployment's "Preview
+    organisation" and "Preview: synthetic data only" are drawn only where it sets them, never written here.
      6. the one main landmark, the page;
      7. the footer, light grey with no blue rule: the statements' links and "Run by" the organisation.
 
     `<html>` carries `data-brand="govuk"`, so the design files' tokens resolve to GOV.UK's light palette and Arial. The frame's bars are
-    the window's width, with GOV.UK's 30px gutters. A working page (graph, map, the rules tree, Load data) asks for the same width for
-    its own column with `{% set frameWidth = "full" %}` at the top of its template (or `frameWidth: "full"` in its render); every other
-    page keeps GOV.UK's 960px column.
+    the window's width, with GOV.UK's 30px gutters. Since adviser hand-off 054 a page's body stands in one of
+    three centred columns (narrow 840px, standard 1040px, wide 1260px) or the window's width, picked by its type (`frameColumn`, below);
+    a working page's template may still ask for the window's width with `{% set frameWidth = "full" %}`.
 
     **The signed-out frame** (N9, R242 and R246): a render that sets `frameSignedOut` (the signed-out page, and the help page for a person with no session)
     draws the same layers 1, 2, 4, 6 and 7, and of layer 3 only the service's name; no place, no wider-list link, no Search, no account link
@@ -41,7 +46,7 @@
 {% from "govuk/components/service-navigation/macro.njk" import govukServiceNavigation -%}
 {% from "govuk/components/footer/macro.njk" import govukFooter -%}
 <!doctype html>
-<html lang="en-GB" class="govuk-template" data-tree="govuk" data-brand="govuk">
+<html lang="en-GB" class="govuk-template" data-tree="govuk" data-brand="govuk"{% if singleMarking %} data-single-marking{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -62,9 +67,6 @@
     works with scripts off) whose button is drawn as a link. -#}
 {%- set account -%}{% if csrfToken and not frameSignedOut %}<div class="app-account"><a class="govuk-service-navigation__link app-account__link" href="/account">Your account</a>
 <form class="app-account__sign-out" method="post" action="/session/sign-out"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><button type="submit" class="app-account__button">Sign out</button></form></div>{% endif %}{%- endset -%}
-{#- FE1 (R96): the Search, in the service navigation row before Your account (`views/nav-search.njk`): the case's search inside a case,
-    else a search of your cases. -#}
-{%- set navSearch -%}{% if not frameSignedOut %}{% include "nav-search.njk" %}{% endif %}{%- endset -%}
 {#- The Generic header's words (layer 2): the appearance's logo (slice AD4c: decorative (the name is the text beside it, so its text
     alternative is empty); never with the GOV.UK identity) and the organisation's name. With no organisation set, the service's name, so the home link always has words. -#}
 {%- set homeWords -%}{% if frame.logo and not frame.identity %}<img class="app-header__logo" src="{{ frame.logo }}" alt="">{% elif frame.initials and not frame.identity %}<span class="app-header__initials" aria-hidden="true">{{ frame.initials }}</span>{% endif %}<span class="app-generic-header__name">{{ frame.organisation or frame.headerName or "Home" }}</span>{%- endset -%}
@@ -78,15 +80,19 @@
 {#- The phase's tag beside the service's name: put straight after the name's own `</span>`, the component's first, so that it follows the
     name in the reading order as on the screen (GOV.UK Frontend 6.6's service navigation has no slot between the name and the places). -#}
 {%- set phaseTagHtml -%}{% if frame.phaseTag %}<strong class="govuk-tag app-phase-tag">{{ frame.phaseTag }}</strong>{% endif %}{%- endset -%}
-{%- set serviceNav -%}{{ govukServiceNavigation({ serviceName: frame.headerName, serviceUrl: "/", navigation: navigation, navigationLabel: "Places", collapseNavigationOnMobile: false, classes: "app-service-navigation" ~ (" app-service-navigation--phased" if frame.phaseTag else ""), slots: { end: { html: '<div class="app-nav-end">' ~ navSearch ~ account ~ '</div>', align: "inline" } if (account or navSearch | trim) else none } }) }}{%- endset -%}
+{%- set serviceNav -%}{{ govukServiceNavigation({ serviceName: frame.headerName, serviceUrl: "/", navigation: navigation, navigationLabel: "Places", collapseNavigationOnMobile: false, classes: "app-service-navigation" ~ (" app-service-navigation--phased" if frame.phaseTag else ""), slots: { end: { html: '<div class="app-nav-end">' ~ account ~ '</div>', align: "inline" } if account else none } }) }}{%- endset -%}
 {% if frame.phaseTag and frame.headerName %}{{ serviceNav | replace("</span>", "</span>" ~ phaseTagHtml, 1) | safe }}{% elif frame.phaseTag %}{{ serviceNav | replace('<div class="govuk-service-navigation__container">', '<div class="govuk-service-navigation__container">' ~ phaseTagHtml, 1) | safe }}{% else %}{{ serviceNav | safe }}{% endif %}
 </header>
 {% if not frameSignedOut %}{% include "context-bar.njk" %}{% endif %}
 {#- A page's band, the window's width under the context bar and before the main landmark (FE9: Load data's five-step strip). -#}
 {% block band %}{% endblock %}
-{#- izi 040: a signed-in page's default column starts at the frame's left gutter, under the band and the navigation, with a readable measure for its text
-    (`app-width-container--left`, `plain.css`); the signed-out frame keeps GOV.UK's centred 960px. -#}
-{%- set widthClass = "govuk-width-container app-width-container--full" if frameWidth == "full" else ("govuk-width-container" if frameSignedOut else "govuk-width-container app-width-container--left") %}
+{#- Adviser hand-off 054 (D-215; the frozen v9 prototype): every page's body stands in one centred column picked by the page's type,
+    `frameColumn` (`apps/pages/server/frameColumn.ts`, set on every request): narrow 840px, standard 1040px, wide 1260px, or full, the
+    window less the frame's gutters (the canvases, and the pages with a menu at the page's edge). Below a column's width the body takes the
+    window less the gutters (`plain.css`, `.app-col`). A page's own `frameWidth: "full"` (a canvas's template) asks for the window's width;
+    a frame rendered with no `frameColumn` (the frame's own look tests) is standard. -#}
+{%- set column = "full" if frameWidth == "full" else (frameColumn or "standard") -%}
+{%- set widthClass = "govuk-width-container app-width-container--full app-col--full" if column == "full" else ("govuk-width-container app-col app-col--" ~ column) %}
 {#- P1 (R223): the page's kind, for the heading scale (`plain.css`): a case's view page (one of the five tabs is the current one) is `app-main--view`, every other page the ordinary scale. -#}
 {%- set viewPage = caseBar and caseBar.tabs and (caseBar.tabs.views | selectattr("current") | list).length -%}
 {#- FE2 and item 6 of the last UX round (the binding prototype of 12 December 2026): a case page's own navigation is one band the window's
@@ -132,5 +138,11 @@
 {#- The side menu's Hide and Show (`modules/side-nav.ts`): every menu, one way of hiding. It does nothing on a page that draws no menu column. -#}
 {#- Asked only where the service gives the frame its assets: a frame rendered alone (the frame's own look tests) has none. -#}
 {% if assetIfBuilt %}{% set sideNavModule = assetIfBuilt('modules/side-nav.ts') %}{% if sideNavModule %}<script type="module" src="{{ sideNavModule }}"></script>{% endif %}{% endif %}
+{#- The row under the navigation pinned, with Hide (UX foundations 1.6.0, `searchAskBar`; UX-27): `modules/search-ask-bar.ts`, on every page
+    that draws the row; with scripts off the row is simply in the page. -#}
+{#- The table pattern's column widths (hand-off 059, D-239; `modules/list-table-columns.ts`): every table drawn by `listTable` or inside
+    `listTableFrame` gets its resize handles and Reset; a page with no such table gets nothing. With scripts off the tables are as drawn. -#}
+{% if assetIfBuilt %}{% set columnsModule = assetIfBuilt('modules/list-table-columns.ts') %}{% if columnsModule %}<script type="module" src="{{ columnsModule }}"></script>{% endif %}{% endif %}
+{% if assetIfBuilt and not frameSignedOut %}{% set searchAskModule = assetIfBuilt('modules/search-ask-bar.ts') %}{% if searchAskModule %}<script type="module" src="{{ searchAskModule }}"></script>{% endif %}{% endif %}
 </body>
 </html>

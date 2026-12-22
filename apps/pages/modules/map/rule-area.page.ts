@@ -6,6 +6,9 @@
 // drawn area is checked and sent exactly as a typed one. Every drawing step works by keyboard (rule 13): the same buttons and keys as the
 // case map's. No basemap, no WebGL 2, or a basemap not built: said in words, and the box stays.
 //
+// THE FRAME (0.7.6 item 5.25): the map wears the shared canvas frame and camera (`map-camera.ts`): −, the percentage, +, fit and full
+// screen, Ctrl and the wheel, Alt and an arrow, F and 0. The drawing's buttons are in the region, so full screen keeps them.
+//
 // WHAT IT REPORTS, on the container (`#map`): the map module's `data-map-state`, and `wireDraw`'s `data-drawing` and `data-draw-corners`.
 import { Map as MapLibreMap } from "maplibre-gl";
 import type { StyleSpecification } from "maplibre-gl";
@@ -14,6 +17,8 @@ import { BASEMAP_SOURCE, GLYPH_SOURCE, archiveCentre, basemapLayers } from "./ca
 import type { CaseMapContext, CaseMapData } from "./caseMapContext.js";
 import { wireDraw } from "./caseMapDraw.js";
 import { ERROR_VALUE, READY_ATTRIBUTE, prepareMap, watchReady } from "./index.js";
+import { mountMapCamera } from "./map-camera.js";
+import { mapMotion } from "../reducedMotion.js";
 
 interface AreaData {
   page: "rule-area";
@@ -72,6 +77,9 @@ async function start(): Promise<void> {
   const noMap = (): void => {
     container.hidden = true;
     if (keys) keys.hidden = true;
+    // No map, no row: its buttons would do nothing.
+    const row = region.querySelector<HTMLElement>("[data-canvas-zoom]");
+    if (row) row.hidden = true;
   };
   if (!webgl2Available() || data.basemap === null) {
     noMap();
@@ -95,11 +103,33 @@ async function start(): Promise<void> {
     },
     { workerUrl: data.worker },
   ) as StyleSpecification;
-  const map = new MapLibreMap({ container, style, attributionControl: false });
+  const map = new MapLibreMap({ container, style, attributionControl: false, ...mapMotion() });
   watchReady(container, map);
   const centre = archiveCentre(got);
-  map.on("load", () => {
+  // Fit (the row's, F and 0) goes back to the archive's own centre, where the map opens.
+  const frame = (): void => {
     if (centre) map.jumpTo({ center: [centre.lng, centre.lat], zoom: centre.zoom });
+  };
+  // The shared frame and camera (0.7.6 item 5.25, `map-camera.ts`): the row, full screen, Alt and an arrow, F and 0. Esc in full screen
+  // cancels a drawing in progress first (as Esc on the map does), then leaves.
+  const group = region.querySelector<HTMLElement>("[data-canvas-zoom]");
+  if (group) {
+    mountMapCamera({
+      group,
+      region,
+      map,
+      fit: frame,
+      clearSelection: () => {
+        const cancel = document.querySelector<HTMLButtonElement>('#case-map-draw button[data-draw="cancel"]');
+        if (container.getAttribute("data-drawing") !== "on" || !cancel) return false;
+        cancel.click();
+        map.getCanvas().focus({ preventScroll: true });
+        return true;
+      },
+    });
+  }
+  map.on("load", () => {
+    frame();
     status.textContent = "";
     const context: CaseMapContext = {
       map,

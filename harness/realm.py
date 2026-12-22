@@ -39,10 +39,10 @@ handling codes for a demonstration silently changes what the three-sided verify 
 from __future__ import annotations
 
 import secrets
-from typing import Any
+from typing import Any, cast
 
 from harness import page_addresses
-from schemas.deployment import OspreyConfig
+from schemas.deployment import DEMO_UNIT, OspreyConfig
 
 #: The Conduit's own confidential client.
 CONDUIT_CLIENT_ID = "osprey-conduit"
@@ -71,8 +71,10 @@ DEMO_ANALYST_SUBJECT = "osprey-demo-analyst"
 #: Clients a deployment once registered that nothing uses any more. Keycloak keeps its realm across
 #: restarts (ADR-114 Amendment 5), so `register_sign_in` removes them: `osprey-launcher` was the
 #: launcher's (ADR-051), removed with the launcher in stage B2d; `osprey-harness` was the guided
-#: set-up's and the Admin console's (ADR-051), removed with them in 0.7.5 (the owner's ruling R12).
-RETIRED_CLIENT_IDS = ("osprey-launcher", "osprey-harness")
+#: set-up's and the Admin console's (ADR-051), removed with them in 0.7.5 (the owner's ruling R12);
+#: `osprey-superset` was Superset's (ADR-111 Amendment 2), a confidential client with a secret,
+#: removed with Superset in 0.7.6 (ADR-156).
+RETIRED_CLIENT_IDS = ("osprey-launcher", "osprey-harness", "osprey-superset")
 
 #: The harness's own port — where `python -m harness` served the setup screens and, in console
 #: mode, `/admin` (`05_DEPLOYMENT.md` §2 and §2.5), both removed in 0.7.5 (R12) with their sign-in
@@ -156,7 +158,7 @@ SUBJECT_ROLES: tuple[str, ...] = ("analyst", "right:edit_pipelines")
 
 _SUBJECT_ATTRIBUTES = {
     "clearance": ["OFFICIAL"],
-    "org_unit": ["verify"],
+    "org_unit": [DEMO_UNIT],
     "receivable_handling_codes": ["R"],
     # C2 (R101): the seed makes its case's dataset first, which is Load data's right alone, so the
     # verify subject holds `edit_pipelines` beside the Analyst's role.
@@ -175,7 +177,8 @@ _SUBJECT_ATTRIBUTES = {
 #: `SECRET`): `fixture_corp.py`'s own single `SECRET` shortcut node stays correctly invisible to
 #: this subject, which is the access-control floor demonstrating itself rather than a gap.
 #:
-#: **`org_unit` stays `"verify"`, and this is not a copy-paste leftover.** Also measured directly:
+#: **`org_unit` is the demo unit (`DEMO_UNIT`, whose key is `"verify"`: 0.7.6 item 8.10, D-211), and
+#: every account below shares it; this is not a copy-paste leftover.** Also measured directly:
 #: changing it to anything else made the seeded investigation itself invisible — a 403 on the
 #: delta WebSocket handshake and a 404 on every investigation-scoped route, both from
 #: `services/api/investigations.py`'s own `principal.org_unit == investigation.owning_unit`
@@ -200,7 +203,7 @@ _SUBJECT_ATTRIBUTES = {
 #: can walk the whole product in front of an audience.
 _DEMO_ANALYST_ATTRIBUTES = {
     "clearance": ["OFFICIAL"],
-    "org_unit": ["verify"],
+    "org_unit": [DEMO_UNIT],
     "receivable_handling_codes": ["P"],
     # ADR-113 decision 8: the Analyst role only — the Studio is the demo engineer's seat now.
     "roles": ["analyst"],
@@ -340,32 +343,6 @@ def glass_client(config: OspreyConfig) -> dict[str, Any]:
     return _glass_client(config)
 
 
-#: ADR-111 Amendment 2: Superset's sign-in client.
-SUPERSET_CLIENT_ID = "osprey-superset"
-
-
-def superset_client(origin: str) -> dict[str, Any]:
-    """Superset signs people in through this realm (ADR-111 Amendment 2): a confidential client —
-    its secret set at registration from the env file, never in the realm document — whose only
-    redirect is Superset's own sign-in callback, carrying the principal claims (`roles` among them)
-    so Superset maps OspreyFlow's roles onto its own."""
-    origin = origin.rstrip("/")
-    return {
-        "clientId": SUPERSET_CLIENT_ID,
-        "name": "Superset (reference dashboard)",
-        "enabled": True,
-        "protocol": "openid-connect",
-        "publicClient": False,
-        "standardFlowEnabled": True,
-        "directAccessGrantsEnabled": False,
-        "serviceAccountsEnabled": False,
-        "redirectUris": [f"{origin}/oauth-authorized/keycloak"],
-        "webOrigins": [origin],
-        "attributes": {"post.logout.redirect.uris": f"{origin}/"},
-        "protocolMappers": _claim_mappers(),
-    }
-
-
 #: ADR-152 decision 4 and ADR-050 Amendment 4: the page service's own client.
 PAGES_CLIENT_ID = "osprey-pages"
 #: The names `apps/pages` reads (`server/config.ts`) and `deployment.env` holds. Minted once by
@@ -418,8 +395,7 @@ def pages_client(config: OspreyConfig) -> dict[str, Any]:
     Deliberately **not** in `render_realm`: the realm every deployment imports is mounted into
     Keycloak's container, so a new client there would change a file an existing deployment holds
     and restart its identity provider. It is registered through the admin API instead
-    (`register_sign_in.ensure_identity`), as Superset's is, when `deployment.env` holds its
-    secret.
+    (`register_sign_in.ensure_identity`), when `deployment.env` holds its secret.
 
     **The origin is `harness.page_addresses`'s**: `derive`'s `public_origin` where the page service
     is on (the string the service builds its callback from and sends the provider, matched
@@ -512,7 +488,7 @@ ORGANISATION_ARRIVAL_ATTRIBUTES: dict[str, str] = {
 #: opens its unit's data from the first start. Never the arrivals' unit
 #: (`ORGANISATION_ARRIVAL_ATTRIBUTES`): a person arriving opens nothing until given a unit.
 #: `tests/harness/test_starting_units_render.py` holds this to those accounts.
-STARTING_UNITS: tuple[str, ...] = ("administration", "verify")
+STARTING_UNITS: tuple[str, ...] = ("administration", DEMO_UNIT)
 
 #: The realm every deployment's people sign in to (`harness.site.REALM`, held here too: that
 #: module imports the renderer).
@@ -811,6 +787,13 @@ def render_realm(
                 "lastName": "Admin",
             }
         )
+    # D-219 question 2 (a): a single-marking deployment's accounts are at its one marking, so none
+    # holds a clearance the one-marking list does not have.
+    if config.markings.mode == "off":
+        label = (config.markings.label or "OFFICIAL").strip()
+        for user in users:
+            attributes = cast("dict[str, list[str]]", user["attributes"])
+            user["attributes"] = {**attributes, "clearance": [label]}
     return {
         "realm": realm_name,
         "displayName": realm_display_name(config),

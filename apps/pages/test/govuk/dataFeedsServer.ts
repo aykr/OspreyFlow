@@ -16,9 +16,10 @@ export const FEEDS_CASE = "case-wing";
 /** The page's own stops, in its own order: the skip link, the layout's sign-out, Rules and alerts' tree (batch 9; Data feeds current, the
  * Reports leaves the reader's rights hold), the way back. */
 /** With the frame's stops (FRM1): the reader's place (HM2), the account link (SI1) and the footer. */
-/** Each feed with counts has a "full count" fold (hand-off 030): one stop each, before the way back. */
-export const FULL_COUNT_STOPS = ["summary: The full count", "summary: The full count"];
-export const FEEDS_TAB_ORDER = ["a: Skip to main content", "a: Home", "a: Analyse networks", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out", "a: Analyse networks", ...reportTabStops(FEEDS_CASE, "feeds", ["canvas", "published", "dashboards"]), "div: Data feeds table", ...FULL_COUNT_STOPS, "a: Back to Home", ...FOOTER_TAB_STOPS];
+/** Hand-off 086 (v9's Data feeds): no fold in a row (hand-off 030's "The full count" is gone with v9's columns); the table's frame is one stop
+ * (RT1, the list-table frame), and with scripts on its columns' resize handles follow it (`FEEDS_COLUMNS`, D-239). */
+export const FEEDS_COLUMNS = ["Pipeline", "Runs", "Last run", "Items added or changed", "State"];
+export const FEEDS_TAB_ORDER = ["a: Skip to main content", "a: Home", "a: Analyse networks", "a: Your account", "button: Sign out", "a: Analyse networks", "input: ", "button: Search", ...reportTabStops(FEEDS_CASE, "feeds", ["canvas", "published", "dashboards"]), "div: Data feeds table", "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 const READERS = ["secret-editor", "official-viewer", "colleague", "no-right", "outsider", "analyst", "data-engineer"];
 

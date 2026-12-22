@@ -296,7 +296,7 @@ function draw(root: HTMLElement, state: PanelFrameState): void {
   if (focused && focused.hidden && root.contains(focused)) {
     const other = COUNTERPART[focused.getAttribute("data-action") ?? ""];
     if (other) {
-      // Below 1200px a closed column on a page with *Details* is not drawn, nor its *Show*: *Details* undoes *Hide* there.
+      // Below 1024px (079 step 4) a closed column on a page with *Details* is not drawn, nor its *Show*: *Details* undoes *Hide* there.
       focusUndo(focused, find(root, `[data-action="${other}"]`), find(root, '[data-action="toggle-details"]'));
     }
   }
@@ -319,7 +319,9 @@ function openAsked(root: HTMLElement, store: ReturnType<typeof createPanelFrameS
   }
   // F10 (the owner's R208): a panel asked for with nothing marked `autofocus` (Analyse on `&analyse=…`) is landed on by its heading,
   // its own fold control, scrolled into view, so the page opens on the panel the address names and not as the plain graph.
-  const marked = asked.map((panel) => panel.querySelector<HTMLElement>("[autofocus]")).find((el) => el !== null);
+  // 0.7.6 item 3b.1: a question not drawn (Ask beside the graph giving way to the full page at a narrow width or a high zoom) cannot take
+  // focus: the panel is then landed on by its heading, as one with nothing marked, so its link to the full page is the next stop.
+  const marked = asked.map((panel) => panel.querySelector<HTMLElement>("[autofocus]")).find((el) => el !== null && el.getClientRects().length > 0);
   if (marked) {
     marked.focus();
     return;
@@ -349,7 +351,11 @@ function mount(): void {
     if (root) roots.add(root);
   }
   if (roots.size === 0) return;
-  const store = createPanelFrameStore();
+  // 073 (v9's live graph): the panels a page draws open in a new browser (`data-default-open`, the frame's `side.open`); a fold kept stands.
+  const defaultOpen = Array.from(roots)
+    .flatMap((root) => (root.querySelector(SIDE)?.getAttribute("data-default-open") ?? "").split(/\s+/))
+    .filter((id): id is SidePanelId => (SIDE_PANEL_IDS as readonly string[]).includes(id));
+  const store = createPanelFrameStore({ defaultOpen });
   for (const root of Array.from(roots)) {
     addControls(root);
     const busy = { on: false };

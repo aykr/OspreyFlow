@@ -67,10 +67,21 @@ const json = (res: ServerResponse, status: number, body: unknown): true => {
 };
 const pydantic = (res: ServerResponse, loc: (string | number)[], msg: string): true => json(res, 422, { detail: [{ type: "value_error", loc, msg }] });
 
-/** `marking_problems`, word for word (also the registration's own check: `sourceRegisterConduit.ts`). */
-export function markingProblems(marking: string, own: unknown, clearance: string, subject: string, lowering: string, ownName: string): string[] {
+/** UX21 M8: each marking's label on the managed list, every one unlike its code ("OFFICIAL-SENSITIVE" is "Official sensitive"). */
+export const labelOf = (code: string): string => code.charAt(0) + code.slice(1).toLowerCase().replace(/-/g, " ");
+
+/** `GET /v1/markings` (`MarkingsView.choices_for`): the list's markings not retired, at or below the clearance, lowest first, by label. */
+export function markingChoicesFor(clearance: string, retired: readonly string[]): { code: string; label: string }[] {
+  const top = SCHEME.classification.indexOf(clearance);
+  return SCHEME.classification.slice(0, top + 1).filter((m) => !retired.includes(m)).map((code) => ({ code, label: labelOf(code) }));
+}
+
+/** `marking_problems`, word for word (also the registration's own check: `sourceRegisterConduit.ts`); a retired marking refused after the
+ * list's own check, alone (UX21 M8). */
+export function markingProblems(marking: string, own: unknown, clearance: string, subject: string, lowering: string, ownName: string, retired: readonly string[] = []): string[] {
   const levels = SCHEME.classification;
   if (!levels.includes(marking)) return [`'${marking}' is not a classification of the ${SCHEME.name} handling scheme: use one of ${levels.join(", ")}`];
+  if (retired.includes(marking)) return [`${subject} ${marking} is retired: choose another marking`];
   const problems: string[] = [];
   if (!levels.includes(clearance) || levels.indexOf(marking) > levels.indexOf(clearance)) {
     problems.push(`${subject} is above your clearance: a source's rows are never marked higher than the person declaring it may read`);
@@ -91,6 +102,8 @@ export interface GovernanceAsked {
   body: string;
   person: Person;
   clearance: string;
+  /** UX21 M8: the list's retired markings. */
+  retired?: readonly string[];
   has: (...rights: string[]) => boolean;
   visibleDataset: (id: string) => boolean;
   compositeWords: string;
@@ -142,7 +155,7 @@ export function answerGovernance(res: ServerResponse, asked: GovernanceAsked): b
           ? [`the marking is left out, which is below the source's current marking, ${String(current)}: an edit never lowers a marking`]
           : typeof marking !== "string"
             ? [`the marking must be one of the ${SCHEME.name} handling scheme's classifications`]
-            : markingProblems(marking, current, asked.clearance, "the marking", "an edit never lowers a marking", "current");
+            : markingProblems(marking, current, asked.clearance, "the marking", "an edit never lowers a marking", "current", asked.retired);
     }
     // ADR-140 Amendment 28, word for word (`handling_code_problems`): a code the edit changes, or whose units it changes, judged as reading judges it.
     const code = handling["handling_code"];
@@ -165,7 +178,7 @@ export function answerGovernance(res: ServerResponse, asked: GovernanceAsked): b
   } else {
     const marking = typeof sent["default_marking"] === "string" ? (sent["default_marking"] as string).trim() : null;
     if (marking !== null) {
-      const problems = markingProblems(marking, current, asked.clearance, "the default marking", "a default never lowers a marking", "own");
+      const problems = markingProblems(marking, current, asked.clearance, "the default marking", "a default never lowers a marking", "own", asked.retired);
       if (problems.length > 0) return json(res, 422, { error: "default_marking_refused", problems });
     }
     if (marking === found["default_marking"]) return json(res, 200, { source: found, needs_attention: [] });

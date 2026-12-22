@@ -59,6 +59,27 @@ BannerText = Annotated[
         ),
     ),
 ]
+#: D-214 (hand-off 057; D-217): the strip's label, one line of 1 to 40 characters.
+MARKING_LABEL_WORDS = "The marking's label is one line of 1 to 40 characters"
+
+
+def one_line_label(value: str | None) -> str | None:
+    two_lines = value is not None and ("\n" in value or "\r" in value)
+    if value is not None and (not value.strip() or len(value) > 40 or two_lines):
+        raise ValueError(MARKING_LABEL_WORDS)
+    return value.strip() if value is not None else None
+
+
+MarkingLabel = Annotated[
+    str | None,
+    AfterValidator(one_line_label),
+    Field(
+        description=(
+            "Default: none (the install's, `markings.label`). The single marking's label, on the "
+            "strip at the top of every page."
+        ),
+    ),
+]
 Brand = Literal["ospreyflow", "govuk"]
 
 # --- the wider list (slice AD4e; Amendment 6 point 6, Amendment 1 decision 4) ---------------------
@@ -242,6 +263,7 @@ class ThemesSettings(BaseModel):
     organisation: Organisation = None
     phase: Phase = "none"
     banner_text: BannerText = None
+    marking_label: MarkingLabel = None
     # The wider list (slice AD4e).
     header_links: HeaderLinks = None
     footer_links: FooterLinks = None
@@ -299,6 +321,8 @@ class AppearanceTold(BaseModel):
     organisation: str | None
     phase: Literal["alpha", "beta", "live", "none"]
     banner_text: str | None = Field(default=None, exclude_if=lambda unset: unset is None)
+    #: D-214: the strip's label, left out when unset (the install's then stands).
+    marking_label: str | None = Field(default=None, exclude_if=lambda unset: unset is None)
     #: Slice AD4e: the wider list, each left out when unset (the fixed list grows by exactly these
     #: seven).
     header_links: list[ThemeLink] | None = Field(

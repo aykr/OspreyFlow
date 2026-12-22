@@ -25,10 +25,10 @@ test.describe("Releases on the GOV.UK tree by keyboard", () => {
   test("SK1: a release is exported by keyboard, its files listed, and a file downloaded", async ({ page }) => {
     await withStudio(assets, async (base, conduit) => {
       await openReleases(page, base);
-      await page.getByLabel("Release version").focus();
+      await page.getByLabel("Release", { exact: true }).focus();
       await page.keyboard.press("ControlOrMeta+a");
-      await page.keyboard.type("2");
-      await press(page.getByRole("button", { name: "Export", exact: true }));
+      await page.keyboard.type("wing-release 2");
+      await press(page.getByRole("button", { name: "Export it", exact: true }));
       await expect(page.getByText(/The release has 3 files\./)).toBeVisible();
       await expect(page.getByRole("table", { name: "The release's files" })).toBeVisible();
       expect(conduit.calls.find((c) => c.path === `/v1/datasets/${DATASET}/release`)?.query.get("version")).toBe("2");

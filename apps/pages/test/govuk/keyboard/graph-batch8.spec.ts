@@ -81,29 +81,34 @@ test("B8K1: Draw your graph by Tab and Enter opens the case's whiteboards", run(
   await expect(page).toHaveURL(new RegExp(`/cases/boards\\?case=${CASE}$`));
 }));
 
-test("B8K2: Hide these 2 sections by Tab and Enter folds the sections under the graph in place, the address says so, and Enter brings them back", run(GRAPH, async (page, _writes, streams) => {
+test("B8K2: shown (UX09a: they open hidden), Hide these 2 sections by Tab and Enter folds the sections in place, the address says so, and Enter brings them back", run(`${GRAPH}&below=shown`, async (page, _writes, streams) => {
   const hide = page.getByRole("button", { name: "Hide these 2 sections" });
   await tabTo(page, hide);
   await page.keyboard.press("Enter");
   await expect(page.locator("#graph-below-matrix")).toBeHidden();
   await expect(page.locator("#graph-below-strictness")).toBeHidden();
-  await expect(page).toHaveURL(/[?&]below=hidden/);
-  // In place: the same page, its one stream still open, the focus kept on the control, which now brings them back.
+  // UX09a: hidden is the page as it opens, so the address drops `below`.
+  await expect(page).not.toHaveURL(/below=/);
+  // In place: the same page, its one stream still open, the focus kept on the control, which now brings them back in v9's words.
   expect(streams).toHaveLength(1);
-  const show = page.getByRole("button", { name: "Show the sections under the graph" });
+  const show = page.getByRole("button", { name: /^Show 2 more sections: Matrix view, Match strictness/ });
   await expect(show).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("#graph-below-matrix")).toBeVisible();
-  await expect(page).not.toHaveURL(/below=hidden/);
+  await expect(page).toHaveURL(/[?&]below=shown/);
 }));
 
 test("B8K3: the timeline's fold, Choose dates and its form by keyboard; the typed span lights the graph's items in it", run(GRAPH, async (page, writes) => {
-  await tabTo(page, page.locator("#graph-timeline-fold > summary"));
+  // D-296 (hand-off 101): the fold's opener is a real button, "Timeline", with aria-expanded; the summary around it leaves the tab order.
+  const opener = page.locator("#graph-timeline").getByRole("button", { name: "Timeline", exact: true });
+  await tabTo(page, opener);
+  await expect(opener).toHaveAttribute("aria-expanded", "false");
   await expect(page.locator("#graph-timeline-fold > summary")).toContainText("Timeline 12 dated events · 1 to 30 March 2026");
   // ADR-155: folded to one line as drawn; Enter opens it, folds it and opens it again.
   await expect(page.locator("#graph-timeline-fold")).not.toHaveAttribute("open", "");
   await page.keyboard.press("Enter");
   await expect(page.locator("#graph-timeline-fold")).toHaveAttribute("open", "");
+  await expect(opener).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Enter");
   await expect(page.locator("#graph-timeline-fold")).not.toHaveAttribute("open", "");
   await page.keyboard.press("Enter");
@@ -121,7 +126,7 @@ test("B8K3: the timeline's fold, Choose dates and its form by keyboard; the type
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/from=2026-03-03&to=2026-03-06/);
   await expect(page.locator(READY)).toHaveCount(1);
-  await expect(page.locator("#graph-timeline-shown")).toHaveText("Shown: 3 to 6 March 2026. Clear");
+  await expect(page.locator("#graph-timeline-shown")).toHaveText("Shown: 3 to 6 March 2026."); // 090: the one Clear is the Shown line's (v9)
   await expect(canvas(page)).toHaveAttribute("data-lit-items", "2");
   expect(firstSeenSent(writes).some((f) => (f["window"] as { valid_from?: string } | undefined)?.valid_from === "2026-03-03T00:00:00Z")).toBe(true);
 }, true));
@@ -160,7 +165,7 @@ test("B8P1: a drag across the strip chooses the days under it; the page opens at
   await page.mouse.up();
   await expect(page).toHaveURL(/timeline=time&from=2026-03-\d\d&to=2026-03-\d\d/);
   await expect(page.locator(READY)).toHaveCount(1);
-  await expect(page.locator("#graph-timeline-shown")).toHaveText(/^Shown: \d+ to \d+ March 2026\. Clear$/);
+  await expect(page.locator("#graph-timeline-shown")).toHaveText(/^Shown: \d+ to \d+ March 2026\.$/); // 090: the one Clear is the Shown line's (v9)
 }));
 
 // The last UX round (items 1 and 2; rule 13, WCAG 2.2 2.1.1 and 2.5.7): the dock's own keyboard routes. The zoom strip's handles are sliders:
@@ -238,7 +243,8 @@ test("B8K5: Ask beside the graph by keyboard: the bar's Ask opens it in the side
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(/ask=open/);
       await expect(page.locator('[data-panel-frame="side"] #graph-ask')).toBeVisible();
-      await expect(page.locator("#graph-ask [data-ai-label]")).toContainText("Suggested by AI");
+      // 0.7.6 item 3b.1: the answer is the askPanel's, labelled on its quiet line (`askAnswer`), as on the Ask page.
+      await expect(page.locator("#graph-ask [data-ask-quiet]")).toContainText("Suggested by AI");
       await tabTo(page, page.getByLabel("Your question"));
       await page.keyboard.type("Where is the Kestrel mentioned?");
       await tabTo(page, page.locator("#graph-ask").getByRole("button", { name: "Ask", exact: true }));

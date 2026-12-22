@@ -22,9 +22,11 @@ const draw = (tabs: unknown): string => new nunjucks.Environment(new nunjucks.Fi
 const caseIsHere = (html: string): boolean => /app-case-nav__case--here/.test(html);
 
 describe("the Case tab is here on the case's own pages (uxf 024)", () => {
+  // 0.7.6 P1 (item 7.7, as the frozen v9 prototype draws it): on Ask no tab is current, Case included; the context bar's "Ask AI about this
+  // case" is the current page there (`ask-page.test.ts`, P1h). Case history still marks Case.
   it("CH1: Case history and Ask and chat mark Case; a view's page and the case's graph do not", () => {
-    for (const path of ["/cases/case-history", "/cases/ask"]) expect(caseTabsFor(path, "c1", SERVED).caseHere, path).toBe(true);
-    for (const path of ["/cases/graph", "/cases/timeline", "/cases/dossiers", "/reports/canvas"]) expect(caseTabsFor(path, "c1", SERVED).caseHere, path).toBeFalsy();
+    for (const path of ["/cases/case-history"]) expect(caseTabsFor(path, "c1", SERVED).caseHere, path).toBe(true);
+    for (const path of ["/cases/ask", "/cases/graph", "/cases/timeline", "/cases/dossiers", "/reports/canvas"]) expect(caseTabsFor(path, "c1", SERVED).caseHere, path).toBeFalsy();
     // A menu item that is current already did it (p13, p18): that stays.
     expect(caseIsHere(draw(caseTabsFor("/cases/assessment", "c1", SERVED)))).toBe(true);
   });

@@ -509,7 +509,8 @@ describe("a document's findings are suggestions (scenario DR, GG3f2, FC10)", () 
     // A case whose ceiling is below the person's clearance: the form offers only what the case may hold, so a hand post above it is the board's refusal.
     const w = await signedIn("editor", pending(["f-ada"]), { case_ceiling: "OFFICIAL-SENSITIVE" });
     const form = await getAs(w, placeAt("f-ada"));
-    expect(Array.from(dom(form.text).querySelectorAll("main input[name=marking]")).map((i) => (i as HTMLInputElement).value)).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE"]);
+    // UX21 M8: the shared drop-down, `GET /v1/markings`' choices narrowed to the board's own, after its empty first choice.
+    expect(Array.from(dom(form.text).querySelectorAll("main select[name=marking] option")).map((i) => (i as HTMLOptionElement).value)).toEqual(["", "OFFICIAL", "OFFICIAL-SENSITIVE"]);
     const refused = await postAs(w, chosen("f-ada", { board: "b-second", marking: "SECRET", source: "B", intelligence: "4", handling: "5" }));
     expect(refused.status).toBe(409);
     const doc = dom(refused.text);
@@ -579,7 +580,7 @@ describe("a document's findings are suggestions (scenario DR, GG3f2, FC10)", () 
       expect(posts(w.conduit.calls)).toEqual([]);
       const kept = dom(res.text);
       if (!("board" in over)) expect((kept.querySelector("input[name=board]:checked") as HTMLInputElement).value).toBe("b-mine");
-      if (!("marking" in over)) expect((kept.querySelector("input[name=marking]:checked") as HTMLInputElement).value).toBe("OFFICIAL-SENSITIVE");
+      if (!("marking" in over)) expect((kept.querySelector("select[name=marking]") as HTMLSelectElement).value).toBe("OFFICIAL-SENSITIVE");
       if (!("source" in over)) expect((kept.querySelector("input[name='grade.source']:checked") as HTMLInputElement).value).toBe("A");
     }
     expect(w.conduit.placements).toEqual([]);

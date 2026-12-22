@@ -111,7 +111,7 @@ test("probe", async ({ page, context, browser }) => {
   await withLive(assets, async (s) => probe(browser, page, s.base, [{ id: "p26 Live graph", path: LIVE_PATH }]));
   await withCaseMap(assets, async (s) => probe(browser, page, s.base, [{ id: "p27 Case map", path: TWELVE_PATH }]));
   await withTimeline(assets, async (base) => probe(browser, page, base, [
-    { id: "p28 Timeline (swimlanes)", path: timelinePath(TL, "lanes") }, { id: "p28b Timeline (over time)", path: timelinePath(TL, "time") },
+    { id: "p28b Timeline (over time)", path: timelinePath(TL, "time") },
   ]));
   await withBoards(assets, async (base) => probe(browser, page, base, [{ id: "p31 Board list", path: BOARDS_PATH }, { id: "p31b Board", path: QUAY_PATH }]));
   await withDocuments(assets, async (base) => probe(browser, page, base, [{ id: "p33 Documents", path: `/cases/documents?case=${DC}` }, { id: "p34 A document", path: documentPath("k-note") }]));

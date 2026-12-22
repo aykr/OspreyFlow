@@ -1,0 +1,27 @@
+{#- resizableSidePanel (pattern, UX foundations 1.7.0, 0.7.6 item S.8; owner decision D-112): a page's side column, beside its main content,
+    which the reader can narrow, hide and show again, and resize by its edge, by keyboard as well as by pointer. After the frozen v8 prototype's
+    side column (`map.html` ~242 and `graph.html` ~207: "Side column", Narrow and Hide in one row, `aria-pressed`; "Show the side column" where
+    it was; "remembered for the person").
+
+      {% call resizableSidePanel({ id: "case-side", title: "Side column", keep: "case-map" }) %} …the column's content… {% endcall %}
+
+    Placed as the last child of the row it shares with the page's main content: the stylesheet makes that row a flex row (`:has`), the main
+    content taking what the column leaves, and stacks the two at 900px and under, as the prototype does. With no caller, `text` is drawn.
+    Parameters: id, title (shown, and the column's name), text, width (px, 380 if none: the map's), narrow (px, 300), min (240), max (560),
+    keep (a name: the width and the hidden state kept in this browser under `ospreyflow.side-panel.<keep>`; none, nothing kept), words
+    { width, narrow, narrowName, hide, hideName, show, resize } (the prototype's where it has them).
+    With scripts off the column is simply in the page, open, with no control. `modules/resizable-side-panel.ts` makes its head row a group
+    of Narrow (a toggle) and Hide, puts "Show the side column" after it (hidden until Hide), and puts a `separator` on its left edge
+    (`aria-valuenow` its width in px, the arrow keys, Home and End; a drag). Nothing moves. -#}
+{% macro resizableSidePanel(p) -%}
+{%- set w = p.words or {} -%}
+<section class="app-side-panel" id="{{ p.id }}" aria-labelledby="{{ p.id }}-title" data-resizable-side-panel
+ data-width="{{ p.width or 380 }}" data-narrow="{{ p.narrow or 300 }}" data-min="{{ p.min or 240 }}" data-max="{{ p.max or 560 }}"{% if p.keep %} data-keep="{{ p.keep }}"{% endif %}
+ data-button-class="govuk-button govuk-button--secondary app-side-panel__button"
+ data-name-width="{{ w.width or 'Width' }}" data-label-narrow="{{ w.narrow or 'Narrow' }}" data-name-narrow="{{ w.narrowName or 'Narrow the side column' }}"
+ data-label-hide="{{ w.hide or 'Hide' }}" data-name-hide="{{ w.hideName or 'Hide the side column' }}" data-label-show="{{ w.show or 'Show the side column' }}"
+ data-name-resize="{{ w.resize or 'Resize the side column' }}">
+<div class="app-side-panel__head"><h2 class="app-side-panel__title" id="{{ p.id }}-title">{{ p.title }}</h2></div>
+<div class="app-side-panel__body">{% if caller %}{{ caller() }}{% else %}<p class="govuk-body">{{ p.text }}</p>{% endif %}</div>
+</section>
+{%- endmacro %}

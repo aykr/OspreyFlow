@@ -16,6 +16,8 @@
  * `{"default_marking": …}`, null to clear it. A race (409 `source_changed`) is said, the form read again as stored, and what the person
  * entered listed beside it, never sent again by itself.
  */
+import { MARKING_CHOICE_WORDS, MARKINGS_PATH, markingChoicesOf } from "./views/markingChoiceWords.js";
+import type { MarkingChoice } from "./views/markingChoiceWords.js";
 import type { Request, Response } from "express";
 
 import { ConduitUnreachable, v1 } from "./conduit.js";
@@ -29,16 +31,16 @@ import {
   governanceFormFrom,
   governanceFormOf,
   missingOf,
-  offeredMarkings,
+  keptChoices,
 } from "./views/sourceGovernanceWords.js";
 import type { GovernanceForm } from "./views/sourceGovernanceWords.js";
 import { readSource } from "./views/sourcePageWords.js";
 import type { SourceDetail } from "./views/sourcePageWords.js";
 import { SOURCES_WORDS } from "./views/studioSourcesWords.js";
-import { refusalWords, whyNot } from "./views/studioWords.js";
+import { refusalWords, whyNot, type Why } from "./views/studioWords.js";
 
 export type EditWhat = "governance" | "default-marking";
-const GOVERNANCE_NEEDS = ["edit_pipelines", "add_ingest_files"] as const;
+export const GOVERNANCE_NEEDS = ["edit_pipelines", "add_ingest_files"] as const;
 const DEFAULT_NEEDS = ["publish_pipelines", "add_ingest_files", "edit_pipelines"] as const;
 
 interface EditView {
@@ -48,9 +50,13 @@ interface EditView {
   name: string;
   back: string;
   form: GovernanceForm | null;
-  markings: { value: string; label: string; checked: boolean; id: string }[];
+  /** UX21 M8: the shared drop-down's choices (`GET /v1/markings`', and the one kept). */
+  markings: MarkingChoice[];
+  /** v8's label for the governance edit's marking; the default marking's code kept chosen ("" for none). */
+  markingLabel?: string;
+  chosen?: string;
   codes: { value: string; label: string; selected: boolean }[];
-  why: string | null;
+  why: Why;
   yours: string[];
   /** R125's markings leaf: the page's own title ("Load data · Markings and handling codes"), the source named under it; `null` for the edit page. */
   leafTitle?: string | null;
@@ -110,10 +116,12 @@ export async function showEdit(
 ): Promise<void> {
   const conduit = frame.conduit as Conduit;
   const datasetId = frame.datasetId as string;
-  const [sourceReply, schemeReply, meReply] = await Promise.all([
+  const [sourceReply, schemeReply, meReply, markingsReply] = await Promise.all([
     ask(conduit, { path: v1("datasets", datasetId, "sources", sourceId) }),
     ask(conduit, { path: "/v1/handling-scheme" }),
     ask(conduit, { path: "/v1/me" }),
+    // UX21 M8 (ADR-157 decision 7): the markings the person may choose, read with the rest.
+    ask(conduit, { path: MARKINGS_PATH }),
   ]);
   const refused = sourceReply?.status === 401 || sourceReply?.status === 403 || sourceReply?.status === 404 ? sourceReply.status : null;
   if (refused !== null) {
@@ -126,7 +134,12 @@ export async function showEdit(
     render(req, res, frame, bare(frame, "unreadable", sourceId, [s === undefined ? SOURCES_WORDS.unreadable : GOVERNANCE_WORDS.schemeUnreadable]), 502);
     return;
   }
-  const clearance = meReply?.status === 200 && typeof (meReply.json as { clearance?: unknown })?.clearance === "string" ? ((meReply.json as { clearance: string }).clearance) : null;
+  // UX21 M8: the marking choices are `GET /v1/markings`' alone; unread or not its shape, no form, and said (rule 2).
+  const offered = markingsReply?.status === 200 ? markingChoicesOf(markingsReply.json) : undefined;
+  if (offered === undefined) {
+    render(req, res, frame, bare(frame, "unreadable", sourceId, [MARKING_CHOICE_WORDS.unreadable]), 502);
+    return;
+  }
   const current = typeof s.handling["classification"] === "string" ? (s.handling["classification"] as string) : null;
   // ADR-140 Amendment 28 (C-2237): the codes the reader could read rows given: every open code, the restricted ones they receive
   // (`GET /v1/me`), and the one the source keeps. The route judges the rows' unit as well; this narrows the offer, never what is allowed.
@@ -145,7 +158,9 @@ export async function showEdit(
       {
         ...base,
         form,
-        markings: offeredMarkings(scheme.classification, clearance, current).map((m) => ({ value: m, label: m, checked: m === form.classification, id: `governance-classification-${m.replace(/[^A-Za-z0-9-]/g, "-")}` })),
+        // The shared drop-down: the source's own marking kept chosen; v8's label for the markings leaf (loaddata.html).
+        markings: keptChoices(offered, current),
+        markingLabel: GOVERNANCE_WORDS.markingFor(s.name),
         codes: scheme.codes
           .filter(([code]) => !scheme.restricted.includes(code) || receivable.includes(code) || code === keptCode)
           .map(([code, label]) => ({ value: code, label: `${code}: ${label}`, selected: code === form.handling_code })),
@@ -162,10 +177,9 @@ export async function showEdit(
     frame,
     {
       ...base,
-      markings: [
-        { value: "", label: GOVERNANCE_WORDS.noDefaultOption, checked: chosen === null || chosen === "", id: "default-marking-none" },
-        ...offeredMarkings(scheme.classification, clearance, s.default_marking).map((m) => ({ value: m, label: m, checked: m === chosen, id: `default-marking-${m.replace(/[^A-Za-z0-9-]/g, "-")}` })),
-      ],
+      // The shared drop-down, its empty first choice "no default" (the form's own words and meaning), the default kept chosen.
+      markings: keptChoices(offered, s.default_marking),
+      chosen: chosen ?? "",
       why: whyNot(frame.rights, DEFAULT_NEEDS),
     },
     over.status ?? 200,
@@ -198,9 +212,26 @@ export async function editPost(req: Request, res: Response, frame: Frame, source
   const conduit = frame.conduit as Conduit;
   const datasetId = frame.datasetId as string;
   const base = v1("datasets", datasetId, "sources", sourceId);
-  const form = governanceFormFrom(fields);
+  let form = governanceFormFrom(fields);
   let reply: Reply | undefined;
-  if (what === "governance") {
+  if (what === "governance" && leaf !== null) {
+    // Hand-off 088 (v9's R.gov): the markings leaf sends the marking alone. The source is read first, as the person, and its
+    // governance sent back as stored with that marking: nothing the leaf does not show is changed, and the route judges the marking.
+    const now = await ask(conduit, { path: base });
+    const stored = now?.status === 200 ? readSource(now.json) : undefined;
+    if (stored === undefined) {
+      const gate = now?.status === 401 || now?.status === 403 || now?.status === 404 ? now.status : null;
+      if (gate !== null) render(req, res, frame, bare(frame, "refused", sourceId, [refusalWords(gate, undefined, GOVERNANCE_WORDS.changeWhat)]), gate);
+      else await showEdit(req, res, frame, sourceId, what, { ...asLeaf, problem: [refusalWords(502, undefined, GOVERNANCE_WORDS.changeFailed)], status: 502 });
+      return;
+    }
+    form = { ...governanceFormOf(stored.handling, stored.legal_basis, stored.refresh as unknown as Record<string, unknown>), classification: (fields["classification"] ?? "").trim() };
+    if (form.classification === "") {
+      await showEdit(req, res, frame, sourceId, what, { ...asLeaf, problem: [GOVERNANCE_WORDS.stillToGive(["a classification"])], status: 400, form });
+      return;
+    }
+    reply = await ask(conduit, { method: "PATCH", path: `${base}/governance`, json: governanceBody(form, stored.handling) });
+  } else if (what === "governance") {
     const missing = missingOf(form, { codeRequired: false });
     if (missing.length > 0) {
       await showEdit(req, res, frame, sourceId, what, { ...asLeaf, problem: [GOVERNANCE_WORDS.stillToGive(missing)], status: 400, form });

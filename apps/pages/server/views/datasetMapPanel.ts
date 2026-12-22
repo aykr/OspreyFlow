@@ -15,7 +15,7 @@
 import { actionsView } from "../pipelineActions.js";
 import type { ActionOutcome, ActionsView } from "../pipelineActions.js";
 import { TARGET_WORDS } from "../pipelineTargets.js";
-import type { DrawnPipeline, MapDrawing } from "./datasetMapDrawing.js";
+import type { DrawnPipeline, MapDrawing, MapTableRow } from "./datasetMapDrawing.js";
 import { DRAWING_WORDS, mapTableOf } from "./datasetMapDrawing.js";
 import type { MapRow } from "./datasetMapWords.js";
 
@@ -43,7 +43,8 @@ export const PANEL_WORDS = {
   commandsNotDescribed: "This store does not describe its commands.",
   commandsUnread: "The database commands could not be read just now. Try again in a few minutes.",
   heading: "Detail",
-  close: "Close",
+  // Draft v9.1's word for leaving the chosen item (its script's `pick`; hand-off 088 item 4): back to the empty Detail.
+  clear: "Clear",
   notOnMap: "That is not on this dataset's map.",
   saved: "Uses the saved pipeline: unsaved changes in the editor are not tested or deployed.",
   openEditor: "Open in the pipeline editor",
@@ -76,6 +77,8 @@ export interface PanelView {
   kind: "pipeline" | "source" | "type" | "link";
   key: string;
   heading: string;
+  /** A pipeline's note, the rest of its label after its name (hand-off 072 item 3, D-255): said under the heading; null for none. */
+  note?: string | null;
   facts: { key: string; value: string }[];
   /** The box's own place on the map, which Close goes back to. */
   closeHref: string;
@@ -89,6 +92,9 @@ export interface PanelView {
   outcome: ActionOutcome | null;
   /** For a source: Add a pipeline from this source (slice 3), a new pipeline's Connect form with its file chosen; null when not offered. */
   fromSourceHref?: string | null;
+  /** 0.7.6 item 8.20p: Add a pipeline from this source as one action (8.20's route), for a holder of `edit_pipelines` and a profiled
+   * source whose registered id is known; the Connect link above stays for any other source or reader (Connect profiles it on the way). */
+  addPipeline?: { source: string } | null;
   /** For a source: its own settings page, where the registered source's id is known (hand-off 074); else the Sources place is linked. */
   sourceHref?: string | null;
   /** For a pipeline, its tabs (slice 5): its row template in words, and where its checks and its definition are. */
@@ -134,6 +140,8 @@ export function panelOf(
     here: string;
     /** Each registered source's id by its file, for a reader of the dataset's sources; else null. */
     sourceIds?: ReadonlyMap<string, string> | null;
+    /** 0.7.6 item 8.20p: the profiled sources' files, for a reader of the dataset's sources; else null. */
+    profiled?: ReadonlySet<string> | null;
   },
 ): PanelView | "notOnMap" | null {
   if (chosen === null) return null;
@@ -141,14 +149,15 @@ export function panelOf(
   if (drawn === undefined) return "notOnMap";
   const kind = chosen.slice(0, chosen.indexOf(":"));
   const id = chosen.slice(chosen.indexOf(":") + 1);
-  const table = mapTableOf(at.pipelines);
+  const table = mapTableOf(at.pipelines, at.runs);
+  const rowOf = (p: DrawnPipeline): MapTableRow | undefined => table.find((r) => r.id === text(p.recipe_id));
   const base = { key: chosen, closeHref: `${at.here}#box-${boxSlug(chosen)}`, pipelineId: null, editorHref: null, actions: null, mayOpenSource: false, outcome: null };
-  const names = (pick: (p: DrawnPipeline) => boolean): string[] => at.pipelines.filter(pick).map((p) => text(p.label) || "Unnamed").sort((a, b) => a.localeCompare(b, "en-GB"));
+  const names = (pick: (p: DrawnPipeline) => boolean): string[] => at.pipelines.filter(pick).map((p) => rowOf(p)?.name ?? "Unnamed").sort((a, b) => a.localeCompare(b, "en-GB"));
   if (kind === "pipeline") {
     const p = at.pipelines.find((x) => text(x.recipe_id) === id);
     const row = at.rows.find((r) => r.id === id);
     if (p === undefined || row === undefined) return "notOnMap";
-    const t = table.find((r) => r.name === row.name);
+    const t = rowOf(p);
     const runs = at.runs?.[id];
     const lastRun = !row.deployed
       ? PANEL_WORDS.notDeployed
@@ -164,7 +173,8 @@ export function panelOf(
     return {
       ...base,
       kind: "pipeline",
-      heading: row.name,
+      heading: t?.name ?? row.name,
+      note: t?.note ?? null,
       facts: [
         { key: PANEL_WORDS.status, value: row.status },
         { key: PANEL_WORDS.version, value: row.version },
@@ -191,14 +201,19 @@ export function panelOf(
       ...base,
       kind: "source",
       heading: drawn.title.slice(drawn.title.indexOf(": ") + 2),
-      facts: [{ key: PANEL_WORDS.file, value: id.includes("/") ? DRAWING_WORDS.notRecorded : id }, { key: PANEL_WORDS.readBy, value: joined(names((p) => table.find((r) => r.name === (text(p.label) || "Unnamed"))?.reads.includes(id) === true)) }],
+      // UX07: the file by its name (`shownFile`), never the server's path; the registry's own value (`sourceFile`) is only looked up.
+      facts: [{ key: PANEL_WORDS.file, value: drawn.shownFile ?? DRAWING_WORDS.notRecorded }, { key: PANEL_WORDS.readBy, value: joined(names((p) => rowOf(p)?.readKeys.includes(id) === true)) }],
       mayOpenSource: at.rights?.has("add_ingest_files") === true,
-      sourceHref: at.sourceIds?.get(id) === undefined ? null : `/studio/sources?${new URLSearchParams({ dataset: at.datasetId, view: "settings", source: at.sourceIds.get(id) as string }).toString()}`,
-      // A file a pipeline can be started from: a recorded one, for a holder of Edit pipelines (slice 3).
-      fromSourceHref: at.addHref && !id.includes("/") ? `${at.addHref}&${new URLSearchParams({ source: id }).toString()}` : null,
+      sourceHref: drawn.sourceFile === undefined || at.sourceIds?.get(drawn.sourceFile) === undefined ? null : `/studio/sources?${new URLSearchParams({ dataset: at.datasetId, view: "settings", source: at.sourceIds.get(drawn.sourceFile) as string }).toString()}`,
+      // A file a pipeline can be started from: a recorded one with no folder in it, for a holder of Edit pipelines (slice 3).
+      fromSourceHref: at.addHref && drawn.sourceFile !== undefined && !drawn.sourceFile.includes("/") ? `${at.addHref}&${new URLSearchParams({ source: drawn.sourceFile }).toString()}` : null,
+      addPipeline:
+        at.rights?.has("edit_pipelines") === true && drawn.sourceFile !== undefined && at.sourceIds?.get(drawn.sourceFile) !== undefined && at.profiled?.has(drawn.sourceFile) === true
+          ? { source: at.sourceIds.get(drawn.sourceFile) as string }
+          : null,
     };
   }
-  const writes = (p: DrawnPipeline): boolean => table.find((r) => r.name === (text(p.label) || "Unnamed"))?.writes.includes(id) === true;
+  const writes = (p: DrawnPipeline): boolean => rowOf(p)?.writes.includes(id) === true;
   return {
     ...base,
     kind: kind === "link" ? "link" : "type",

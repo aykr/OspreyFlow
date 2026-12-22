@@ -92,6 +92,7 @@ def register_all(
     judgement_store: JudgementStore | None,
     compute: Any = None,
     batch: BatchExpandBindings,
+    dataset_rules: Any = None,
 ) -> None:
     """Every handler in `registered_job_types` on `worker`, with what each needs bound, as the
     Conduit's own lifespan binds them (`app.py`): the resolution job its ontology, handling scheme,
@@ -117,6 +118,8 @@ def register_all(
             "valkey": valkey,
             "analyst_layers": analyst_layers,
             "alerts": alerts,
+            # 0.7.6 item P.B: each dataset's own probable-match rules (`stored_for_type`).
+            "dataset_rules": dataset_rules,
         },
         "compute_metric": {"compute": compute if compute is not None else _compute_port()},
         "batch_expand": {**batch.as_kwargs(), "valkey": valkey},
@@ -157,6 +160,10 @@ async def run_forever(worker: JobWorker, job_types: list[str], *, stop: asyncio.
 
 async def main() -> int:  # pragma: no cover - exercised as a process, not in-process
     logging.basicConfig(level=os.environ.get("OSPREY_LOG_LEVEL", "INFO"))
+    # 0.7.6 item 0.3 (pen test K-05): a once-committed gateway key refused first, in words.
+    from adapters.model_litellm.client import refuse_a_retired_key
+
+    refuse_a_retired_key(os.environ)
 
     # Imported here, not at module scope: this module is imported by tests that assert on
     # `consumer_name()` and the job-type registry without wanting a Valkey connection or an
@@ -176,6 +183,7 @@ async def main() -> int:  # pragma: no cover - exercised as a process, not in-pr
     from .datasets import PostgresDatasetStore
     from .investigations import InvestigationStore
     from .jobs import JobQueue
+    from .matching_rules import PostgresMatchingRulesStore
     from .target_models import PostgresTargetModelStore, core_types_of
     from .worker import JobWorker, worker_graph
 
@@ -198,6 +206,14 @@ async def main() -> int:  # pragma: no cover - exercised as a process, not in-pr
     graph, learn_live = await worker_graph(
         GraphArcadeDBAdapter(arcadedb, load_uk_le_scheme()), core, target_models
     )
+    # UX17 M4 (ADR-157 decision 3): this process's scheme, which every filter of its jobs holds,
+    # ranks by the managed markings list: now, and within a few seconds of any change.
+    from services.api.markings import MarkingsFollower, MarkingStore
+
+    markings = await MarkingStore.attach(PostgresConfig.from_env().dsn)
+    markings_follower = MarkingsFollower(markings, load_uk_le_scheme())
+    await markings_follower.refresh()
+    markings_task = asyncio.create_task(markings_follower.run())
 
     client = Valkey(**config.valkey.client_kwargs())
     queue = JobQueue(client)
@@ -210,6 +226,8 @@ async def main() -> int:  # pragma: no cover - exercised as a process, not in-pr
     judgements = await JudgementStore.connect(PostgresConfig.from_env().dsn)
     # ADR-151: the batch expansion checks its requester's level and audits its run (R146: no view).
     investigations = await InvestigationStore.connect(PostgresConfig.from_env().dsn)
+    # 0.7.6 item P.B: each dataset's own probable-match rules, read at each run.
+    matching_rules = await PostgresMatchingRulesStore.connect(PostgresConfig.from_env().dsn)
     batch = BatchExpandBindings(
         investigations=lambda: investigations,
         datasets=datasets,
@@ -225,6 +243,7 @@ async def main() -> int:  # pragma: no cover - exercised as a process, not in-pr
         alerts=alerts,
         judgement_store=judgements,
         batch=batch,
+        dataset_rules=matching_rules.stored_for_type,
     )
 
     stop = asyncio.Event()
@@ -262,6 +281,8 @@ async def main() -> int:  # pragma: no cover - exercised as a process, not in-pr
         await judgements.close()
         await datasets.close()
         await target_models.close()
+        markings_task.cancel()
+        await markings.close()
     logger.info("worker %s: stopped", consumer_name())
     return 0
 

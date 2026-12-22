@@ -4,7 +4,7 @@
 //
 // Which test fails if it is broken (rule 12):
 //  - a canvas drawn without the shared control, or a button without its spoken name                                    -> SZ1, SZ2
-//  - the percentage or the drawing's size not following + and −, or Fit not bringing the whole drawing inside its box  -> SZ1, SZ2
+//  - the percentage or the drawing's size not following + and − (the shared steps, 0.7.6 UX01), or Fit not bringing the whole drawing inside its box  -> SZ1, SZ2
 //  - full screen hiding the protective marking, or leaving the header or footer, or not hiding the side panel          -> SZ3, SZ4
 //  - "Show side column" not bringing the panel back, or Esc not leaving                                                 -> SZ3
 //  - any of it unreachable by keyboard alone                                                                            -> SZ5
@@ -17,6 +17,7 @@ import { PIPELINE_ID, startEditorService } from "../support/pipelineEditorCondui
 import { buildPackedAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
 import { openStudio, withStudio } from "./studioServer.js";
+import { V91_PERSON, openV91 } from "./studioDatasetMapV91Walk.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -64,7 +65,8 @@ async function zoomWalk(page: Page, svg: string): Promise<void> {
   expect(await drawingWidth(page, svg)).toBe(Math.round(natural * 1.25));
   await group.getByRole("button", { name: "Zoom out", exact: true }).click();
   await group.getByRole("button", { name: "Zoom out", exact: true }).click();
-  await expect.poll(() => percent(page)).toBe(80);
+  // 0.7.6 UX01: − and + move through the steps every canvas shares (125, 100, 75), where they once multiplied by 1.25 (125, 100, 80).
+  await expect.poll(() => percent(page)).toBe(75);
   await group.getByRole("button", { name: "Fit to view", exact: true }).click();
   const scroll = page.locator(svg).locator("xpath=..");
   const room = await scroll.evaluate((el) => el.clientWidth);
@@ -73,7 +75,37 @@ async function zoomWalk(page: Page, svg: string): Promise<void> {
 }
 
 test("SZ1: the dataset map has the shared zoom: each button named, the percentage and the drawing follow + and −, Fit brings it inside its box", async ({ page }) => {
-  await withMap(page, async () => zoomWalk(page, ".dataset-map-drawing__svg"));
+  // Draft v9.1 (hand-off 080): the map is HTML columns that fill their frame at 100%, so D-193's floor is 100% (the whole map fits) and −
+  // stops there; + scales the columns (and their lines) and the frame scrolls.
+  // The v9.1 walks' data engineer, whose map has lines to draw (`studioDatasetMapV91Walk.ts`).
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await withStudio(assets, async (base, conduit) => {
+    await openV91(page, base, conduit);
+    await expect(page.locator("figure.dataset-map-drawing")).toBeVisible();
+    const group = zoomGroup(page);
+    // At the floor − says so in its name ("Zoom out (already at the smallest size)").
+    await expect(group.getByRole("button", { name: /^Zoom out/ })).toBeVisible();
+    for (const name of ["Zoom in", "Fit to view", "Full screen"]) await expect(group.getByRole("button", { name, exact: true })).toBeVisible();
+    const cols = page.locator(".dataset-map-cols");
+    const width = async (): Promise<number> => ((await cols.boundingBox()) as { width: number }).width;
+    const natural = await width();
+    await expect.poll(() => percent(page)).toBe(100);
+    await group.getByRole("button", { name: "Zoom in", exact: true }).click();
+    await expect.poll(() => percent(page)).toBe(125);
+    expect(Math.abs((await width()) - natural * 1.25)).toBeLessThan(2);
+    const scroll = page.locator(".dataset-map-drawing__scroll");
+    expect(await scroll.evaluate((el) => el.scrollWidth > el.clientWidth), "zoomed in, the frame scrolls").toBe(true);
+    // Every line is drawn again at the zoom.
+    const drawn = await page.locator('svg.dataset-map-wires path:not([d=""])').count();
+    expect(drawn, "the lines are drawn again at the zoom").toBe(await page.locator("svg.dataset-map-wires path").count());
+    expect(drawn).toBeGreaterThan(0);
+    await group.getByRole("button", { name: /^Zoom out/ }).click();
+    await expect.poll(() => percent(page)).toBe(100);
+    await expect(group.getByRole("button", { name: /^Zoom out/ })).toHaveAttribute("aria-disabled", "true");
+    await group.getByRole("button", { name: "Fit to view", exact: true }).click();
+    expect(await scroll.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(await percent(page)).toBeLessThanOrEqual(100);
+  }, V91_PERSON);
 });
 
 test("SZ2: the pipeline canvas has the shared zoom, the same", async ({ page }) => {

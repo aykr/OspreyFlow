@@ -38,18 +38,20 @@ def opens_rules_place(roles: Iterable[str]) -> bool:
     return bool(held & OPENING_RIGHTS) and NEEDS <= held
 
 
-#: The role ADR-145 Amendment 4 decision 10 gives the queue's rows without the place: the Reports
+#: The right ADR-145 Amendment 4 decision 10 gives the queue's rows without the place: the Reports
 #: Viewer's Home lists the alerts on the cases they can read (never their detail, which is the
-#: place's). By the role, not a right: a custom role copied from it is given counts, the narrower.
-ROWS_WITHOUT_THE_PLACE = frozenset({"reports_viewer"})
+#: place's). `read_cases` is that right (RR-1 F3; D-227): held by the Reports viewer and no other
+#: built-in role, so no built-in role's rows change. A custom role that holds it is given the rows
+#: too; one without it has the counts, the narrower.
+ROWS_WITHOUT_THE_PLACE_RIGHT = Right.READ_CASES
 
 
 def reads_queue_rows(roles: Iterable[str]) -> bool:
     """Whether the queue's shared read gives this reader its rows (ADR-146 Amendment 2 point 3):
-    whoever the place is offered to, and the Reports Viewer. Anyone else holding the queue's read
-    reads its counts alone (`…/alert-queue/counts`)."""
+    whoever the place is offered to, and a reader of the cases (the Reports Viewer). Anyone else
+    holding the queue's read reads its counts alone (`…/alert-queue/counts`)."""
     roles = list(roles)
-    return opens_rules_place(roles) or bool(ROWS_WITHOUT_THE_PLACE & set(roles))
+    return opens_rules_place(roles) or ROWS_WITHOUT_THE_PLACE_RIGHT in rights_for(roles)
 
 
 def rows_refusal() -> dict[str, object]:

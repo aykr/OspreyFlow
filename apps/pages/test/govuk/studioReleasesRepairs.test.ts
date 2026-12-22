@@ -149,23 +149,14 @@ describe("Releases: replace my draft, pressed as a browser presses it", () => {
 });
 
 describe("Releases: the rights tip beside every disabled import control", () => {
-  it("a person without Edit pipelines sees the tip, and each of the four controls points at it and is disabled", async () => {
+  it("D-229 (hand-off 053): a person without Edit pipelines is offered none of the four import controls, and no tip; the export, theirs, is drawn", async () => {
     const w = await make(person({ rights: ["edit_target_model", "publish_pipelines"] }));
     const res = await w.get(PAGE);
-    expect(res.text).toMatch(/<p id="why-import"[^>]*data-why-not[^>]*>You need Edit pipelines\. Ask an administrator to give it to you\.<\/p>/);
-    const controls = [
-      /<input\b[^>]*type="file"[^>]*>/.exec(res.text)?.[0],
-      /<button\b[^>]*>\s*Read the folder\s*<\/button>/.exec(res.text)?.[0],
-      /<button\b[^>]*>\s*Check the release\s*<\/button>/.exec(res.text)?.[0],
-      /<button\b[^>]*>\s*Import as drafts\s*<\/button>/.exec(res.text)?.[0],
-    ];
-    for (const control of controls) {
-      expect(control).toBeDefined();
-      expect(control).toMatch(/\bdisabled\b/);
-      expect(control).toContain('aria-describedby="why-import"');
-    }
-    // The export is theirs, so it has no tip.
-    expect(res.text).not.toContain('id="why-export"');
+    expect(res.text).not.toContain('id="why-import"');
+    expect(res.text).not.toContain("data-why-not");
+    expect(res.text).not.toMatch(/<input\b[^>]*type="file"[^>]*>/);
+    for (const label of ["Read the folder", "Check the release", "Import as drafts"]) expect(res.text, label).not.toMatch(new RegExp(`<button\\b[^>]*>\\s*${label}\\s*<\\/button>`));
+    expect(/<button\b[^>]*>Export it<\/button>/.exec(res.text)?.[0]).not.toMatch(/\bdisabled\b/);
     expect(res.text).not.toContain("edit_pipelines");
   });
 
@@ -176,11 +167,12 @@ describe("Releases: the rights tip beside every disabled import control", () => 
     expect(res.text).not.toContain("why-export");
   });
 
-  it("a refused upload's page still carries the tip", async () => {
+  it("a refused upload is said in words (D-229: no import control is drawn for this person)", async () => {
     const w = await make(person({ rights: ["edit_target_model", "publish_pipelines"] }));
     const res = await uploadFiles(w, FOLDER);
     expect(res.status).toBe(403);
-    expect(res.text).toContain('id="why-import"');
+    expect(res.text).toContain("Importing needs Edit domain model and Edit pipelines.");
+    expect(res.text).not.toContain('id="release-folder"');
   });
 });
 

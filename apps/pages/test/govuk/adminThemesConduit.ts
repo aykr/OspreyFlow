@@ -38,6 +38,8 @@ const MAX_LOGO_BYTES = 256 * 1024;
 export const LOGO_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 const THEMES_KEYS = [
   "service_name", "organisation", "phase", "banner_text",
+  // D-214: the strip's label (`schemas.appearance.MarkingLabel`).
+  "marking_label",
   // The wider list (slice AD4e; `packages/schemas/appearance.py`).
   "header_links", "footer_links", "footer_statement", "sign_in_sentence", "accessibility_statement", "privacy_notice", "cookies",
 ] as const;
@@ -135,6 +137,7 @@ export interface Appearance {
   organisation: string | null;
   phase: string;
   banner_text?: string | null;
+  marking_label?: string | null;
   header_links?: { text: string; href: string }[] | null;
   footer_links?: { text: string; href: string }[] | null;
   footer_statement?: string | null;
@@ -213,7 +216,7 @@ export async function themesConduit(options: ThemesConduitOptions): Promise<Them
   if (options.logo) state.logo = { ...options.logo, sha256: createHash("sha256").update(options.logo.data).digest("hex") };
   const told = (): Record<string, unknown> => {
     const a: Record<string, unknown> = { ...state.appearance };
-    for (const key of ["banner_text", ...WIDER_KEYS]) if (a[key] === null || a[key] === undefined) delete a[key];
+    for (const key of ["banner_text", "marking_label", ...WIDER_KEYS]) if (a[key] === null || a[key] === undefined) delete a[key];
     if (state.logo) a["logo"] = { address: "/v1/appearance/logo", sha256: state.logo.sha256 };
     return a;
   };
@@ -273,6 +276,7 @@ export async function themesConduit(options: ThemesConduitOptions): Promise<Them
           organisation: (sent["organisation"] as string | null | undefined) ?? null,
           phase: (sent["phase"] as string | undefined) ?? "none",
           banner_text: (sent["banner_text"] as string | null | undefined) ?? null,
+          marking_label: (sent["marking_label"] as string | null | undefined) ?? null,
           ...Object.fromEntries(WIDER_KEYS.map((key) => [key, sent[key] ?? null])),
         };
         return send(200, told());

@@ -85,6 +85,40 @@ run "the_whole_internet_is_refused_as_an_api_address" {
   expect_failures = [var.api_cidrs]
 }
 
+# 005 B5-6 (pen test 027, P-05, as on AWS): the whole internet is refused whichever way it is written, and so is any
+# range shorter than /8 (a /7 is most of it); a /8 or longer is an operator's network.
+run "ipv6_whole_internet_is_refused_as_an_api_address" {
+  command = plan
+  variables {
+    api_cidrs = ["203.0.113.0/24", "::/0"]
+  }
+  expect_failures = [var.api_cidrs]
+}
+
+run "a_range_shorter_than_a_slash_8_is_refused_as_an_api_address" {
+  command = plan
+  variables {
+    api_cidrs = ["10.0.0.0/7"]
+  }
+  expect_failures = [var.api_cidrs]
+}
+
+run "a_range_shorter_than_a_slash_8_is_refused_beside_a_good_one" {
+  command = plan
+  variables {
+    api_cidrs = ["203.0.113.0/24", "128.0.0.0/1"]
+  }
+  expect_failures = [var.api_cidrs]
+}
+
+run "an_ipv6_range_shorter_than_a_slash_8_is_refused_as_an_api_address" {
+  command = plan
+  variables {
+    api_cidrs = ["2000::/3"]
+  }
+  expect_failures = [var.api_cidrs]
+}
+
 run "every_sign_in_to_the_cluster_is_an_entra_id_one" {
   command = plan
   assert {

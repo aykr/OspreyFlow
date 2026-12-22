@@ -51,6 +51,14 @@ export const STATUS_WORDS: Record<string, string> = {
 };
 
 export const DATASET_MAP_WORDS = {
+  /** 0.7.6 item 8.20p: Add a pipeline from this source refused, each in the page's own words (nothing of the route's drawn). */
+  addPipeline: {
+    notProfiled: "Open the source and read its profile, then add a pipeline from it.",
+    right: "You need Edit pipelines to add a pipeline. Ask an administrator to give it to you.",
+    gone: "That source is no longer in this dataset for you, so no pipeline was added.",
+    offered: "This source's file is no longer offered by the dataset, so no pipeline was added. Register it again in Data sources.",
+    failed: "The pipeline could not be added just now. Nothing was made. Try again in a few minutes.",
+  },
   title: "Load data · Dataset map",
   heading: "Dataset map",
   intro: "Every pipeline that loads this dataset maps into its domain model, which is on The model: draft and make live.",
@@ -65,7 +73,7 @@ export const DATASET_MAP_WORDS = {
   /** What a pipeline that is not deployed is called wherever the order names it. */
   notDeployed: "not deployed",
   runsAfterNothing: "Nothing",
-  orderHeading: "Run order",
+  orderHeading: "Change the run order",
   orderIntro:
     "Choose, for each pipeline, the pipelines it runs after. The order is stored with the dataset, and saving it runs nothing. A pipeline that is not deployed can be in the order; it is not run until it is deployed.",
   orderLine: (version: number, by: string | null, when: string | null) =>
@@ -237,6 +245,51 @@ export function withOrder(rows: readonly MapRow[], order: StoredOrder): MapRow[]
 export function orderLine(order: StoredOrder | undefined): string {
   if (order === undefined || order.version < 1) return "";
   return DATASET_MAP_WORDS.orderLine(order.version, order.savedBy, order.savedAt === null ? null : whenWords(order.savedAt));
+}
+
+// ------------------------------------------------------------------------------------------------ the stages
+
+/** A stage of the run order (hand-off 080, the owner's D-263): its number, and its pipelines in the order they are numbered. */
+export interface RunStage {
+  number: number;
+  pipelines: { id: string; order: number; waitsFor: string[] }[];
+}
+
+/**
+ * The run order in stages (hand-off 080, draft v9.1, D-263): the one place the stages are worked out, from the stored order alone.
+ * **Each pipeline is in exactly one stage**: the stage after the latest stage of anything it runs after (the longest wait decides it),
+ * so a pipeline that waits for two stages is drawn once, under the later. Stage 1 is every pipeline that runs after nothing. Within a
+ * stage, by name with case ignored, then by identifier; numbered 1 to N down the stages. A link to a pipeline not given (one the reader
+ * may not see, or one gone) is not followed and never named. A cycle (refused at save, so never stored) does not hang the page.
+ * No order is made up here (rule 5): with no order stored every pipeline is in stage 1.
+ */
+export function runStages(pipelines: readonly { id: string; name: string }[], links: ReadonlyMap<string, readonly string[]>): RunStage[] {
+  const ids = new Set(pipelines.map((p) => p.id));
+  const after = new Map(pipelines.map((p) => [p.id, [...new Set((links.get(p.id) ?? []).filter((q) => ids.has(q) && q !== p.id))].sort()]));
+  const depth = new Map<string, number>();
+  const visiting = new Set<string>();
+  const depthOf = (id: string): number => {
+    const known = depth.get(id);
+    if (known !== undefined) return known;
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    const above = (after.get(id) ?? []).map(depthOf);
+    visiting.delete(id);
+    const found = above.length === 0 ? 0 : Math.max(...above) + 1;
+    depth.set(id, found);
+    return found;
+  };
+  const byName = (a: { id: string; name: string }, b: { id: string; name: string }): number =>
+    a.name.toLocaleLowerCase("en-GB").localeCompare(b.name.toLocaleLowerCase("en-GB"), "en-GB", { numeric: true }) || a.id.localeCompare(b.id, "en");
+  const stages: RunStage[] = [];
+  let order = 0;
+  const deepest = pipelines.length === 0 ? -1 : Math.max(...pipelines.map((p) => depthOf(p.id)));
+  for (let level = 0; level <= deepest; level += 1) {
+    const here = pipelines.filter((p) => depthOf(p.id) === level).sort(byName);
+    if (here.length === 0) continue;
+    stages.push({ number: stages.length + 1, pipelines: here.map((p) => ({ id: p.id, order: (order += 1), waitsFor: after.get(p.id) ?? [] })) });
+  }
+  return stages;
 }
 
 // ------------------------------------------------------------------------------------------------ the form

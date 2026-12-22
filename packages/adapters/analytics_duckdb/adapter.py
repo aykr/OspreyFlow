@@ -25,6 +25,9 @@ from ports.analytics import (
     AnalyticsFieldRefused,
     TrendLimitExceeded,
     refuse_an_amount_total_out_of_range,
+    refuse_too_many_time_steps,
+    time_step_origin,
+    time_steps_answer,
 )
 from schemas.analytics import (
     ActivityRequest,
@@ -37,6 +40,9 @@ from schemas.analytics import (
     CrossFilterRequest,
     EndHandlingPass,
     EventFilter,
+    EventItemCount,
+    EventItemsRequest,
+    EventItemsResult,
     EventListRequest,
     EventListResult,
     EventRecord,
@@ -62,6 +68,8 @@ from schemas.analytics import (
     SeenTogetherResult,
     Sighting,
     SightingRequest,
+    TimeStepsRequest,
+    TimeStepsResult,
     TrendInterval,
     TrendMeasure,
     TrendPoint,
@@ -191,6 +199,21 @@ def _decimal_amount(field: str | None) -> str:
         return "CAST(NULL AS DECIMAL(38, 9))"
     return f"TRY_CAST(TRY_CAST({_field_expression(field)} AS DOUBLE) AS DECIMAL(38, 9))"
 
+
+
+#: 0.7.6 item 5.3: every table holding a unit's name, and its unit columns (`rename_unit`).
+_UNIT_TABLES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("events", ("owning_unit", "originator", "source_owning_unit", "source_originator",
+                "target_owning_unit", "target_originator")),
+    ("withdrawn_events", ("owning_unit", "originator", "source_owning_unit", "source_originator",
+                          "target_owning_unit", "target_originator")),
+    ("geometries", ("owning_unit", "originator")),
+    ("alert_fact_handlings", ("owning_unit", "originator")),
+    ("end_handling_requests", ("owning_unit", "originator")),
+    ("node_end_handlings", ("owning_unit", "originator")),
+)
+#: The tables whose changed rows `rename_unit` counts.
+_EVENT_TABLES = ("events", "withdrawn_events")
 
 class AnalyticsDuckDBAdapter:
     def __init__(self, con: duckdb.DuckDBPyConnection, handling_scheme: HandlingScheme) -> None:
@@ -832,6 +855,37 @@ class AnalyticsDuckDBAdapter:
         ).fetchall()
         return EventListResult(total=total, events=[_row_to_event(row) for row in rows])
 
+    # --- list_event_items (UX10 point 4; the owner's D-210 point 4) ------------------------------
+
+    async def list_event_items(
+        self, req: EventItemsRequest, principal: Principal
+    ) -> EventItemsResult:
+        """The port's docstring. Each end's select carries the filter and the access step in its one
+        `WHERE` (`_predicate`), so an event the reader may not see, or with an end they may not see,
+        gives no item before anything is joined, grouped, counted, ordered or limited (rule 3). The
+        target of an event from an item to itself is left out, so that event counts once."""
+        predicate = self._predicate(req.filter, principal)
+        ends = (
+            f"SELECT source_id AS node_id FROM events WHERE {predicate.where} "
+            "UNION ALL "
+            f"SELECT target_id AS node_id FROM events WHERE {predicate.where} "
+            "AND target_id <> source_id"
+        )
+        params = [*predicate.params, *predicate.params]
+        row = self._con.execute(
+            f"SELECT COUNT(DISTINCT node_id) FROM ({ends}) AS ends", params
+        ).fetchone()
+        total = int(row[0]) if row else 0
+        rows = self._con.execute(
+            f"SELECT node_id, COUNT(*) AS n FROM ({ends}) AS ends "
+            "GROUP BY node_id ORDER BY n DESC, node_id LIMIT ? OFFSET ?",
+            [*params, req.limit, req.offset],
+        ).fetchall()
+        return EventItemsResult(
+            total=total,
+            items=[EventItemCount(node_id=str(node), count=int(n)) for node, n in rows],
+        )
+
     # --- first_seen (ADR-087) --------------------------------------------------
 
     async def first_seen(self, req: FirstSeenRequest, principal: Principal) -> FirstSeenResult:
@@ -853,6 +907,25 @@ class AnalyticsDuckDBAdapter:
             nodes={node_id: _as_utc(first) for node_id, first in node_rows},
             edges={edge_id: _as_utc(first) for edge_id, first in edge_rows},
         )
+
+    # --- time_steps (0.7.6 item 6.2r; ADR-087 Amendment 1) -------------------------------------
+
+    async def time_steps(self, req: TimeStepsRequest, principal: Principal) -> TimeStepsResult:
+        """The port's docstring. One query: each event the reader may see (the access step in its
+        `WHERE`, with the filter, before anything is counted: rule 3) whose target is one of the
+        ids, numbered by its step from the span's start, counted by step and target."""
+        count = refuse_too_many_time_steps(req)
+        start_us, step_us = time_step_origin(req)
+        predicate = self._predicate(req.filter, principal)
+        ids = req.filter.node_ids
+        marks = ",".join("?" for _ in ids)
+        rows = self._con.execute(
+            "SELECT least((epoch_us(occurred_at) - ?) // ?, ?) AS k, target_id, COUNT(*) "
+            f"FROM events WHERE {predicate.where} AND target_id IN ({marks}) "
+            "GROUP BY k, target_id ORDER BY k, target_id",
+            [start_us, step_us, count - 1, *predicate.params, *ids],
+        ).fetchall()
+        return time_steps_answer(req, count, rows)
 
     # --- event_frequency (ADR-133 decision 1, stage (b)) -------------------------------------
 
@@ -1135,6 +1208,84 @@ class AnalyticsDuckDBAdapter:
             self._con.execute("ROLLBACK")
             raise
         self._con.execute("COMMIT")
+
+    async def move_events_unit(self, scopes: Sequence[str], from_unit: str, to_unit: str) -> int:
+        """`AnalyticsPort.move_events_unit` (0.7.6 item 5.2): in one transaction, over the events
+        and those set aside, each unit column (the link's, each end's) holding the old unit is
+        rewritten; an event counts once however many of its columns changed."""
+        wanted = list(dict.fromkeys(scopes))
+        if not wanted:
+            return 0
+        columns = ("owning_unit", "source_owning_unit", "target_owning_unit")
+        held = " OR ".join(f"{c} = ?" for c in columns)
+        moved = 0
+        self._con.execute("BEGIN TRANSACTION")
+        try:
+            for table in ("events", "withdrawn_events"):
+                ids = self._con.execute(
+                    f"SELECT event_id FROM {table} WHERE investigation_scope IN "
+                    f"({', '.join('?' for _ in wanted)}) AND ({held})",
+                    [*wanted, *([from_unit] * len(columns))],
+                ).fetchall()
+                moved += len(ids)
+                for column in columns:
+                    self._con.execute(
+                        f"UPDATE {table} SET {column} = ? WHERE {column} = ? "
+                        f"AND investigation_scope IN ({', '.join('?' for _ in wanted)})",
+                        [to_unit, from_unit, *wanted],
+                    )
+            self._con.execute("COMMIT")
+        except BaseException:
+            self._con.execute("ROLLBACK")
+            raise
+        return moved
+
+    async def move_geometries_unit(
+        self, geometry_refs: Sequence[str], from_unit: str, to_unit: str
+    ) -> int:
+        """`AnalyticsPort.move_geometries_unit` (0.7.6 item 5.2)."""
+        wanted = list(dict.fromkeys(geometry_refs))
+        if not wanted:
+            return 0
+        marks = ", ".join("?" for _ in wanted)
+        (count,) = self._con.execute(
+            f"SELECT count(*) FROM geometries WHERE owning_unit = ? AND geometry_ref IN ({marks})",
+            [from_unit, *wanted],
+        ).fetchone() or (0,)
+        self._con.execute(
+            "UPDATE geometries SET owning_unit = ? "
+            f"WHERE owning_unit = ? AND geometry_ref IN ({marks})",
+            [to_unit, from_unit, *wanted],
+        )
+        return int(count)
+    async def rename_unit(self, old: str, new: str) -> int:
+        """`AnalyticsPort.rename_unit` (0.7.6 item 5.3): in one transaction, each unit column of
+        each table holding `old` rewritten; an event counts once however many of its columns
+        changed. A table this store has not made is passed over."""
+        present = {str(r[0]) for r in self._con.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()"
+        ).fetchall()}  # fmt: skip
+        changed = 0
+        self._con.execute("BEGIN TRANSACTION")
+        try:
+            for table, columns in _UNIT_TABLES:
+                if table not in present:
+                    continue
+                if table in _EVENT_TABLES:
+                    held = " OR ".join(f"{c} = ?" for c in columns)
+                    (count,) = self._con.execute(
+                        f"SELECT count(*) FROM {table} WHERE {held}", [old] * len(columns)
+                    ).fetchone() or (0,)
+                    changed += int(count)
+                for column in columns:
+                    self._con.execute(
+                        f"UPDATE {table} SET {column} = ? WHERE {column} = ?", [new, old]
+                    )
+            self._con.execute("COMMIT")
+        except BaseException:
+            self._con.execute("ROLLBACK")
+            raise
+        return changed
 
     async def retract_load(self, load_id: str) -> int:
         """`AnalyticsPort.retract_load`: the rows this load wrote, by its id alone, those a refresh

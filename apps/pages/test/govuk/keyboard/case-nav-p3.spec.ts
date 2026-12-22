@@ -121,16 +121,18 @@ test("CK4: the toolbar's Tools by Tab and Enter opens; each of its pages is foll
   }
 }));
 
-test("CK5: Grid, on the toolbar's row (ADR-155), acts on Enter and keeps the focus; Tools opens by Enter and closes by Escape with the focus on its summary", run(async (page) => {
+test("CK5: Grid, in Tools (083 step 5, v9's toolbar), acts on Enter and Tools closes with the focus on its summary; Tools opens by Enter and closes by Escape the same way", run(async (page) => {
   const menu = tools(page);
-  const grid = page.locator('.live-graph__toolbar button[data-action="grid"]');
+  const grid = menu.locator('button[data-action="grid"]');
+  await tabTo(page, menu.locator("summary"));
+  await page.keyboard.press("Enter");
   await tabTo(page, grid);
   // izi 005 (728454070): the grid is off when the graph opens, as the frozen prototype draws it; Enter turns it on.
   await expect(grid).toHaveAttribute("aria-pressed", "false");
   await page.keyboard.press("Enter");
   await expect(grid).toHaveAttribute("aria-pressed", "true");
-  await expect(grid).toBeFocused();
-  await tabTo(page, menu.locator("summary"));
+  await expect(menu).not.toHaveAttribute("open", "");
+  await expect(menu.locator("summary")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(menu).toHaveAttribute("open", "");
   await page.keyboard.press("Escape");

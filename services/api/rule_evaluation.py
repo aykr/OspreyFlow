@@ -72,6 +72,7 @@ from schemas.domain import (
     TxId,
     TypologyRule,
 )
+from schemas.units import unit_among
 
 from .alerts import AlertStore, CitedHandlings
 from .audit import AuditWriter
@@ -209,8 +210,8 @@ def hit_signature(rule_id: str, hit: TypologyHit) -> str:
 def handling_readable(scheme: HandlingScheme, principal: Principal, handling: Handling) -> bool:
     """The adapters' access predicate in Python (`adapters/analytics_duckdb/access_filter.py`):
     the classification within the clearance, and the handling code either not restricted or one the
-    principal may receive from their own unit (as owner or originator). Used where there is no query
-    to inject it into — events a pre-commit rule judges before they reach any store."""
+    principal may receive from one of their units (as owner or originator). Used where there is no
+    query to inject it into — events a pre-commit rule judges before they reach any store."""
     try:
         if not scheme.clears(principal.clearance, handling.classification):
             return False
@@ -221,8 +222,9 @@ def handling_readable(scheme: HandlingScheme, principal: Principal, handling: Ha
         return False
     if code.dissemination != "restricted":
         return True
+    # R92 (ADR-145 Amendment 26): from any of the principal's units, by the one helper.
     return handling.handling_code in principal.receivable_handling_codes and (
-        principal.org_unit in (handling.owning_unit, handling.originator)
+        unit_among(handling.owning_unit, principal) or unit_among(handling.originator, principal)
     )
 
 
@@ -868,10 +870,18 @@ class PreCommitVerdict:
     writes: RuleWrites = field(default_factory=RuleWrites)
 
 
+#: 0.7.6 item 5.23 (R208): a private rule's hold, in fixed words: its name is its owner's alone.
+PRIVATE_RULE_HELD = "it matched a rule its owner keeps private"
+
+
 def held_because(rule: TypologyRule) -> str:
     """Why a row a rule matched is held, in words a reviewer of the row may read: the rule and its
     typology, never the finding's own words, which name what its deployer read (ADR-146 decision
-    10; L2.8b's Q2)."""
+    10; L2.8b's Q2). A private rule is not named (5.23)."""
+    from .typology_rules import kept_just_for_its_owner
+
+    if kept_just_for_its_owner(rule):
+        return PRIVATE_RULE_HELD
     return f"it matched “{rule.name}” ({rule.params.typology.replace('_', ' ')})"
 
 
@@ -929,6 +939,10 @@ class RuleGate:
     #: Whether the run may name `rule` to its loader in its report (`notes`). None: always, as
     #: when the loader held the one case whose rules judged the load.
     tells: Callable[[TypologyRule], Awaitable[bool]] | None = None
+    #: 0.7.6 item 5.23 (R208): the rules the loader may be told of, as the store's query answers
+    #: (`TypologyRuleStore.told_rule_ids`); None where the gate was built without it, when a private
+    #: rule is told to its owner alone all the same.
+    told_ids: frozenset[str] | None = None
 
     def case_of(self, rule: TypologyRule) -> str:
         """The case `rule` judges, is audited and raises in: its own at a dataset's load, else the
@@ -947,6 +961,13 @@ class RuleGate:
         return self.investigation_id
 
     async def _told(self, rule: TypologyRule) -> bool:
+        from .typology_rules import kept_just_for_its_owner
+
+        # 0.7.6 item 5.23 (R208): another person's private rule is never named or counted.
+        if self.told_ids is not None and rule.id not in self.told_ids:
+            return False
+        if kept_just_for_its_owner(rule) and rule.owner_id != self.loader.id:
+            return False
         return True if self.tells is None else await self.tells(rule)
 
     def holds(self, rule: TypologyRule) -> bool:

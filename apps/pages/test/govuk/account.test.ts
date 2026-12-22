@@ -10,9 +10,18 @@
  *  - the person's id (the identity provider's subject) drawn                     -> SG5
  *  - the header's link missing from a page, or not before the sign-out              -> SG6
  *  - a control needing a script                                                  -> SG7
+ *  - the unit shown by its key where it has a display name, a unit not the person's asked, or the page failing when the names
+ *    cannot be read (D-208)                                                      -> SG8
+ *  - (0.7.6, the frozen v9 prototype, adviser 045 item 3) an account field the Conduit did not send drawn (v9's Sign-in name, a Unit
+ *    the principal names none of), or the rows not in v9's order and words                                                   -> AV1
+ *  - a Signing in row, Sign out everywhere else or a Settings row drawn with no Conduit route behind it                       -> AV2
+ *  - Alerts you have claimed offered to a person whose rights do not open Rules and alerts                                     -> AV3 (access control)
+ *  - the page not v9's centred column                                                                                         -> AV4
  *
  * The fixture Conduit models the real `GET /v1/me` (`services/api/app.py`'s `me_route`, `MeResponse`): any signed-in person, no right;
  * no bearer, or one it does not know, is 401; another path is 404; another method 405 (rule 15: it refuses what the real one refuses).
+ * D-208: `GET /v1/units/display-names` too, as `unit_display_names_route` answers it: only the keys asked, each by its display name
+ * (`unitNames` below) or by itself.
  */
 import { createServer } from "node:http";
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
@@ -44,6 +53,20 @@ interface MeConduit {
 const listing = (id: string): Record<string, unknown> => ({ id, name: `Case ${id}`, level: "editor", created_at: "2026-08-01T09:05:00Z", created_by: "acct-x", created_by_name: null, domains: [], tab_hidden: false, datasets: [], dataset_ids: [] });
 type Said = { status: number; body: unknown } | "hang";
 let listAnswer: () => Said = () => ({ status: 200, body: [listing("c-1"), listing("c-2")] });
+/** D-208: the display names the fixture's units read holds; none by default, so every key answers as itself. */
+let unitNames: Record<string, string> = {};
+let namesAnswer: (() => Said) | undefined;
+/** 082: the deployment's handling scheme (`GET /v1/handling-scheme`, as `HandlingScheme` sends it), the codes' names the page shows. */
+const SCHEME = {
+  name: "uk-le", classification: ["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"],
+  handling_codes: { P: { label: "Lawful sharing permitted", dissemination: "permitted" }, C: { label: "Conditions apply", dissemination: "conditional" } },
+  action_codes: {}, sanitisation_codes: {},
+};
+let schemeAnswer: () => Said = () => ({ status: 200, body: SCHEME });
+const NAMES_PATH = "/v1/units/display-names";
+/** The person's rights, the frame's own read (`GET /v1/me/rights`, `server/places.ts`): Rules and alerts opens with read_alert_queue. */
+const RULES_RIGHTS = ["investigate", "read_alert_queue", "triage_alerts"];
+let rightsAnswer: () => Said = () => ({ status: 200, body: { rights: RULES_RIGHTS } });
 
 async function meConduit(token: string, answer: () => { status: number; body: unknown } | "hang"): Promise<MeConduit> {
   const calls: MeConduit["calls"] = [];
@@ -53,10 +76,18 @@ async function meConduit(token: string, answer: () => { status: number; body: un
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
-    if (req.url !== "/v1/me" && req.url !== "/v1/investigations") return send(404, { detail: "Not Found" });
+    const path = (req.url ?? "").split("?")[0];
+    if (path !== "/v1/me" && path !== "/v1/investigations" && path !== NAMES_PATH && path !== "/v1/me/rights" && path !== "/v1/handling-scheme") return send(404, { detail: "Not Found" });
     if (req.method !== "GET") return send(405, { detail: "Method Not Allowed" });
     if (req.headers.authorization !== `Bearer ${token}`) return send(401, { detail: "Not authenticated" });
-    const said = req.url === "/v1/me" ? answer() : listAnswer();
+    if (path === NAMES_PATH) {
+      const said = namesAnswer?.();
+      if (said === "hang") return void req.socket.destroy();
+      if (said !== undefined) return send(said.status, said.body);
+      const asked = new URL(req.url ?? "", "http://x").searchParams.getAll("unit");
+      return send(200, { names: Object.fromEntries(asked.map((k) => [k, unitNames[k] ?? k])) });
+    }
+    const said = req.url === "/v1/me" ? answer() : req.url === "/v1/me/rights" ? rightsAnswer() : req.url === "/v1/handling-scheme" ? schemeAnswer() : listAnswer();
     if (said === "hang") return void req.socket.destroy();
     send(said.status, said.body);
   });
@@ -76,6 +107,9 @@ const ME = {
 const conduits: MeConduit[] = [];
 afterEach(async () => {
   listAnswer = () => ({ status: 200, body: [listing("c-1"), listing("c-2")] });
+  unitNames = {};
+  namesAnswer = undefined;
+  rightsAnswer = () => ({ status: 200, body: { rights: RULES_RIGHTS } });
   while (conduits.length > 0) await conduits.pop()?.stop();
 });
 
@@ -112,24 +146,64 @@ const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(
 const rowsOf = (html: string): [string, string][] =>
   // 0.7.5 batch 5: the pack's summary list puts white space between a row's key and its value.
   [...mainOf(html).matchAll(/<dt class="govuk-summary-list__key">([\s\S]*?)<\/dt>\s*<dd class="govuk-summary-list__value">([\s\S]*?)<\/dd>/g)].map((m) => [textOf(m[1] as string), textOf(m[2] as string)]);
+/** Your work's list, v9's: each item's link and its words. */
+const workOf = (html: string): [string, string, string][] => {
+  const list = /<h2[^>]*>Your work<\/h2>\s*<ul[^>]*>([\s\S]*?)<\/ul>/.exec(mainOf(html))?.[1] ?? "";
+  return [...list.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => [/href="([^"]*)"/.exec(m[1] as string)?.[1] ?? "", textOf(/<a [^>]*>([\s\S]*?)<\/a>/.exec(m[1] as string)?.[1] ?? ""), textOf(m[1] as string)]);
+};
 function stops(html: string): string[] {
   return [...strip(html).matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/g)].filter((m) => m[1] !== "a" || /\shref=/.test(m[2] as string)).map((m) => `${m[1]}: ${textOf(m[3] ?? "")}`);
 }
+
+describe("Your account as the frozen v9 prototype draws it (adviser 045 item 3)", () => {
+  it("AV1: the rows are the Conduit's own, in v9's order and words; a field it does not send is not drawn (no Sign-in name; no Unit when it names none)", async () => {
+    const res = await get(await world(() => ({ status: 200, body: { ...ME, org_unit: "" } })));
+    expect(rowsOf(res.text).map((r) => r[0])).toEqual(["Name", "Clearance", "Handling codes", "Roles"]);
+    expect(textOf(mainOf(res.text))).not.toMatch(/Sign-in name/);
+    // v9's note under the list: what an administrator changes.
+    expect(textOf(mainOf(res.text))).toContain("To change your unit, clearance, codes or roles, ask an administrator.");
+    expect(textOf(mainOf(res.text))).not.toMatch(/Changing your account|What each role lets you do/);
+  });
+
+  it("AV2: nothing v9 draws that has no Conduit route behind it: no Password, Authenticator app or Signed in on row, no Sign out everywhere else, no Settings", async () => {
+    const res = await get(await world(undefined, undefined, "https://id.example.test/realms/osprey/account"));
+    const main = mainOf(res.text);
+    expect(textOf(main)).not.toMatch(/Password|Authenticator app|Signed in on|Sign out everywhere else|Settings|Email when an alert|Start page|saved views/);
+    expect(main).not.toMatch(/<form|<button/);
+  });
+
+  it("AV3: access control: Alerts you have claimed is offered only to a person whose rights open Rules and alerts; rights unread offer it to no one", async () => {
+    rightsAnswer = () => ({ status: 200, body: { rights: ["investigate"] } });
+    const analyst = await get(await world());
+    expect(workOf(analyst.text).map((w) => w[1])).toEqual(["Your cases"]);
+    expect(mainOf(analyst.text)).not.toContain("/alert-queue");
+    rightsAnswer = () => ({ status: 500, body: { detail: "boom" } });
+    expect(mainOf((await get(await world())).text)).not.toContain("/alert-queue");
+    rightsAnswer = () => ({ status: 200, body: { rights: RULES_RIGHTS } });
+    expect(workOf((await get(await world())).text).map((w) => w[1])).toEqual(["Your cases", "Alerts you have claimed"]);
+  });
+
+  // Adviser hand-off 054 (D-215) changed this: the page is drawn in the frame's standard column (1040px, centred), its type's, as every
+  // standard page; it no longer asks for the window's width and centres itself.
+  it("AV4: v9's centred column: the page stands in the frame's standard column (1040px, centred)", async () => {
+    const res = await get(await world());
+    expect(res.text).toMatch(/<div class="govuk-width-container app-col app-col--standard">\s*<main class="govuk-main-wrapper" data-page="account"/);
+  });
+});
 
 describe("the account page", () => {
   it("SG1: the summary list: name, clearance, unit, the codes and the roles, a custom role said as A custom role", async () => {
     const w = await world();
     const res = await get(w);
     expect(res.status).toBe(200);
+    // v9's order and words (adviser 045 item 3); Your work is v9's list, not rows (`workOf`).
     expect(rowsOf(res.text)).toEqual([
       ["Name", "Alex Example"],
-      ["Clearance", "OFFICIAL-SENSITIVE"],
       ["Unit", "unit-harbour"],
-      ["Handling codes you may receive", "P, C"],
+      ["Clearance", "OFFICIAL-SENSITIVE"],
+      // 082 (p07, as v9 and the rest of the Glass): each code by its name in the deployment's scheme, never its letter.
+      ["Handling codes", "Lawful sharing permitted, Conditions apply"],
       ["Roles", `${roleSaid("analyst")}, A custom role`],
-      // 0.7.5 group 7: Your work, the cases open to the person.
-      ["Your cases", "2 cases open to you"],
-      ["Alerts you have claimed", ""],
     ]);
     expect(roleSaid("analyst")).not.toBe("analyst");
     expect(res.text).not.toContain("role:01J9ZX3K-synthetic");
@@ -140,11 +214,29 @@ describe("the account page", () => {
     expect(roleSaid("not-a-role")).toBe(ACCOUNT_WORDS.otherRole);
   });
 
+  it("SG24 (082): each code by its name in the scheme; a code it does not name, or a scheme not read, as itself, never left out", async () => {
+    expect(rowsOf((await get(await world())).text)).toContainEqual(["Handling codes", "Lawful sharing permitted, Conditions apply"]);
+    const saved = schemeAnswer;
+    try {
+      schemeAnswer = () => ({ status: 200, body: { ...SCHEME, handling_codes: { P: SCHEME.handling_codes.P } } });
+      const partly = await world();
+      expect(rowsOf((await get(partly)).text)).toContainEqual(["Handling codes", "Lawful sharing permitted, C"]);
+      schemeAnswer = () => ({ status: 500, body: { detail: "down" } });
+      const unread = await world();
+      expect(rowsOf((await get(unread)).text)).toContainEqual(["Handling codes", "P, C"]);
+    } finally {
+      schemeAnswer = saved;
+    }
+  });
+
   it("SG2: access control: one GET /v1/me with the person's bearer, and nothing of the browser's", async () => {
     const w = await world();
     await get(w).set("Origin", "https://browser.example.test").set("Referer", "https://browser.example.test/x").set("X-CSRF-Token", w.csrf).set("X-Forwarded-For", "203.0.113.7");
-    // The page's one read, then the frame's two (the places' rights, HM2; the marking scheme, SB2), each as the person.
-    expect(w.conduit.calls.map((c) => `${c.method} ${c.url}`)).toEqual(["GET /v1/me", "GET /v1/investigations", ...FRAME_READS]);
+    // The page's reads (082: the scheme with the unit's name, for the codes' names), then the frame's rights (HM2); the marking strip
+    // (SB2) uses the scheme the page read, so it is read once in the render.
+    expect(w.conduit.calls.map((c) => `${c.method} ${c.url}`).sort()).toEqual(
+      ["GET /v1/me", "GET /v1/investigations", `GET ${NAMES_PATH}?unit=unit-harbour`, ...FRAME_READS].sort(),
+    );
     const allowed = new Set(["authorization", "accept", "host", "connection", "user-agent", "accept-language", "accept-encoding", "sec-fetch-mode"]);
     for (const call of w.conduit.calls) {
       for (const header of Object.keys(call.headers)) expect(allowed.has(header), header).toBe(true);
@@ -180,20 +272,18 @@ describe("the account page", () => {
     }
   });
 
-  it("SG8: Your work says how many cases are open to the person, one case in the singular, and links to them; a list the page cannot read is said, never shown as none", async () => {
+  it("SG8: Your work says how many cases are open to the person and links to them; a list the page cannot read is said, never shown as none", async () => {
     listAnswer = () => ({ status: 200, body: [listing("c-1")] });
     const one = await get(await world());
-    expect(textOf(mainOf(one.text))).toContain("Your work");
-    expect(rowsOf(one.text).find((r) => r[0] === "Your cases")).toEqual(["Your cases", "1 case open to you"]);
-    expect(mainOf(one.text)).toContain('href="/cases"');
+    expect(workOf(one.text)[0]).toEqual(["/cases", "Your cases", "Your cases (1)"]);
     listAnswer = () => ({ status: 200, body: [] });
-    expect(rowsOf((await get(await world())).text).find((r) => r[0] === "Your cases")).toEqual(["Your cases", "0 cases open to you"]);
+    expect(workOf((await get(await world())).text)[0]).toEqual(["/cases", "Your cases", "Your cases (0)"]);
     for (const bad of [{ status: 500, body: { detail: "boom" } }, { status: 200, body: [{ id: "c-1" }] }, "hang" as const]) {
       listAnswer = () => bad;
       const res = await get(await world());
       expect(res.status).toBe(200);
-      expect(textOf(mainOf(res.text))).toContain("Your cases could not be counted just now.");
-      expect(textOf(mainOf(res.text))).not.toMatch(/\b0 cases/);
+      expect(workOf(res.text)[0]).toEqual(["/cases", "Your cases", "Your cases (could not be counted just now)"]);
+      expect(textOf(mainOf(res.text))).not.toMatch(/\(0\)/);
       // The person's own details are still there.
       expect(rowsOf(res.text)[0]).toEqual(["Name", "Alex Example"]);
     }
@@ -203,19 +293,21 @@ describe("the account page", () => {
     expect(ended.status).toBe(401);
   });
 
-  it("SG8b: Signing in links to the sign-in service's own account page, Alerts you have claimed to the queue filtered to the person with no count, and no Settings", async () => {
+  it("SG8b: Signing in is the sign-in service's own account page, linked, as v9 says it for an organisation's sign-in; Alerts you have claimed links the queue filtered to the person, with no count", async () => {
     const ACCOUNT = "https://id.example.test/realms/osprey/account";
     const res = await get(await world(undefined, undefined, ACCOUNT));
-    const rows = rowsOf(res.text);
-    expect(rows.map((r) => r[0]).slice(-3)).toEqual(["Your cases", "Alerts you have claimed", "Signing in"]);
-    expect(mainOf(res.text)).toContain('href="' + ACCOUNT + '"');
-    expect(mainOf(res.text)).toContain('href="/alert-queue?show=mine"');
-    expect(rows.find((r) => r[0] === "Alerts you have claimed")?.[1]).toBe("");
-    expect(textOf(mainOf(res.text))).not.toMatch(/Settings/);
-    // Without a sign-in service set, the row is left out rather than linked to nothing.
+    const main = mainOf(res.text);
+    expect(/<h2[^>]*>Signing in<\/h2>/.test(main)).toBe(true);
+    expect(rowsOf(res.text).slice(-1)).toEqual([["How you sign in", "With your organisation's account"]]);
+    expect(main).toContain('href="' + ACCOUNT + '"');
+    expect(workOf(res.text)).toEqual([
+      ["/cases", "Your cases", "Your cases (2)"],
+      ["/alert-queue?show=mine", "Alerts you have claimed", "Alerts you have claimed"],
+    ]);
+    // Without a sign-in service set, the section is left out rather than linked to nothing.
     const none = await get(await world());
-    expect(rowsOf(none.text).map((r) => r[0])).not.toContain("Signing in");
-    expect(mainOf(none.text)).toContain('href="/alert-queue?show=mine"');
+    expect(mainOf(none.text)).not.toMatch(/Signing in/);
+    expect(rowsOf(none.text).map((r) => r[0])).not.toContain("How you sign in");
   });
 
   it("SG5: the person's id, the identity provider's subject, is nowhere in the page", async () => {
@@ -243,6 +335,24 @@ describe("the account page", () => {
     for (const method of ["post", "put", "patch", "delete"] as const) {
       const sent = await request(w.app)[method]("/account").set("Cookie", w.cookie).type("form").send({ _csrf: w.csrf });
       expect(sent.status, method).toBe(404);
+    }
+  });
+
+  it("SG8: the unit by its display name, read for the person's own unit alone; unread, by its key, and the page still drawn (D-208)", async () => {
+    unitNames = { "unit-harbour": "Harbour Intelligence Unit", "unit-other": "Another Unit" };
+    const w = await world();
+    const res = await get(w);
+    expect(res.status).toBe(200);
+    expect(rowsOf(res.text)).toContainEqual(["Unit", "Harbour Intelligence Unit"]);
+    expect(res.text).not.toContain("Another Unit");
+    const asked = w.conduit.calls.filter((c) => c.url.startsWith(NAMES_PATH)).map((c) => c.url);
+    expect(asked).toEqual([`${NAMES_PATH}?unit=unit-harbour`]);
+    // A refused read, a failed one, and a Conduit that drops it: the key, as before D-191, and the page drawn.
+    for (const answer of [(): Said => ({ status: 403, body: { detail: "no" } }), (): Said => ({ status: 500, body: null }), (): Said => "hang"]) {
+      namesAnswer = answer;
+      const again = await get(w);
+      expect(again.status).toBe(200);
+      expect(rowsOf(again.text)).toContainEqual(["Unit", "unit-harbour"]);
     }
   });
 });

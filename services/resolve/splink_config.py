@@ -25,11 +25,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from splink.duckdb.comparison_library import (
-    exact_match,
-    jaro_winkler_at_thresholds,
-    levenshtein_at_thresholds,
-)
+import splink.comparison_library as cl
+from splink import SettingsCreator
+from splink.blocking_rule_library import CustomRule
 
 from ontology.resolution_functions import blocking_rule_sql, parse_resolution_function
 from schemas.domain import EntityTypeDef
@@ -38,9 +36,9 @@ from schemas.domain import EntityTypeDef
 #: (`packages/ontology/resolution_functions.py`'s `COMPARISON_FUNCTIONS`) — kept here, not there,
 #: so ontology loading and validation never need `splink` importable at all.
 _COMPARISON_BUILDERS = {
-    "exact": exact_match,
-    "jaro_winkler": jaro_winkler_at_thresholds,
-    "levenshtein": levenshtein_at_thresholds,
+    "exact": cl.ExactMatch,
+    "jaro_winkler": cl.JaroWinklerAtThresholds,
+    "levenshtein": cl.LevenshteinAtThresholds,
 }
 
 #: Bumped whenever this module's config-building logic changes meaningfully — carried onto every
@@ -61,13 +59,16 @@ def build_settings(entity_type: EntityTypeDef) -> dict[str, Any]:
     blocking_calls = [parse_resolution_function(e) for e in entity_type.resolution.blocking]
     comparison_calls = [parse_resolution_function(e) for e in entity_type.resolution.comparisons]
 
-    return {
-        "link_type": "dedupe_only",
-        "blocking_rules_to_generate_predictions": [blocking_rule_sql(c) for c in blocking_calls],
-        "comparisons": [_COMPARISON_BUILDERS[c.name](c.args[0]) for c in comparison_calls],
-        "retain_matching_columns": True,
-        "retain_intermediate_calculation_columns": True,
-    }
+    return SettingsCreator(
+        link_type="dedupe_only",
+        # CustomRule(sql) is what Splink makes of a bare SQL string: same settings, typed.
+        blocking_rules_to_generate_predictions=[
+            CustomRule(blocking_rule_sql(c)) for c in blocking_calls
+        ],
+        comparisons=[_COMPARISON_BUILDERS[c.name](c.args[0]) for c in comparison_calls],
+        retain_matching_columns=True,
+        retain_intermediate_calculation_columns=True,
+    ).create_settings_dict(sql_dialect_str="duckdb")
 
 
 def comparison_columns(entity_type: EntityTypeDef) -> list[str]:

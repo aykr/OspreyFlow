@@ -81,6 +81,7 @@ from schemas.model_catalogue import load_catalogue
 from . import model_catalogue
 from .config import DeploymentModels
 from .gateway_tokens import NOT_SET_UP_WORDS, UNCONFIRMED_WORDS, EngineToken, TokensUnreadable
+from .model_ready import AskState
 from .model_routing import LOCAL, ROUTED_ROLES, SHOWN_ROLES, Engine, ModelRoutes, Role
 
 log = logging.getLogger(__name__)
@@ -1089,7 +1090,12 @@ class ModelAdmin:
         retry_seconds: float = 30.0,
         sweep_seconds: float = 60.0,
         gateway_tokens: GatewayTokenReader | None = None,
+        ask_state: Callable[[str], AskState] = lambda _name: "not_known",
     ) -> None:
+        #: D-157 (ADR-135 Amendment 20): whether each installed model is ready for Ask, read from
+        #: what `model_ready.ModelReadiness` already knows (never a call). With none given nothing
+        #: is known, so nothing is offered for Ask: a check not made is never "ready".
+        self._ask_state = ask_state
         #: ADR-135 Amendment 15: the read-only reader of the gateway's engine tokens, which only
         #: `clear_orphaned_tokens` uses. `None` where this Conduit holds no password for the role.
         self._gateway_tokens = gateway_tokens
@@ -2261,6 +2267,9 @@ class ModelAdmin:
             model = catalogue.get(name)
             if model is None:
                 continue
+            # D-157: a model for Ask is offered only once it is ready; a helper has no Ask state.
+            for_ask = "ask" in model.jobs and name in self.installed_models()
+            state = self._ask_state(name) if for_ask else None
             used = [
                 job
                 for job, here in (
@@ -2281,11 +2290,13 @@ class ModelAdmin:
                     publisher=model.publisher,
                     origin=model.origin,
                     licence=model.licence,
+                    description=model.description,
                     context_tokens=model.context_tokens,
                     needs_gpu_gb=model.needs_gpu_gb,
                     jobs=list(model.jobs),
                     used_for=used,
-                    may_answer_ask="ask" in model.jobs and name in self.installed_models(),
+                    may_answer_ask=state == "ready",
+                    ask_state=state,
                     ask_runs_on=name == runs_on,
                     ask_default=name == default,
                 )
@@ -2307,6 +2318,17 @@ class ModelAdmin:
                     "That model is not installed on this deployment, so Ask cannot run on it. "
                     f"The installed models are {', '.join(self.installed_models())}; one is "
                     "added with ospreyflow models add. Nothing was changed.",
+                    status=409,
+                )
+            if (
+                model is not None
+                and model != self._ask_runs_on(current)
+                and (self._ask_state(model) != "ready")
+            ):
+                # D-157 (ADR-135 Amendment 20): a model not ready is not offered, so not taken.
+                raise ModelAdminRefused(
+                    f"{model} is not ready yet: a model is offered for Ask only once its whole "
+                    "download has finished and it answers. Nothing was changed.",
                     status=409,
                 )
             if model is not None and (refused := load_catalogue().refusal(model, "ask")):

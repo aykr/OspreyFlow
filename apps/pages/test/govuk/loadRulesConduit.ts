@@ -163,3 +163,98 @@ export function answerLoadRules(res: ServerResponse, asked: LoadRulesAsked): boo
   HELD.set(person, all);
   return json(res, 200, viewOf(asked.recipeId, held));
 }
+
+// --- The dataset's own load rules (0.7.6 item 8.13; ADR-140 Amendment 31), `GET` and `PUT /v1/datasets/{id}/load-rules` as `read_load_rules`
+// and `set_load_rules` (`services/api/app.py`) answer them, in the real routes' order: the right (403 `Missing right: edit_pipelines`), the
+// dataset's gate (404 `not_found`; a PUT to a composite 409 `composite_read_only`, to a drawn dataset 409 `drawn_not_loaded`), then the body,
+// `DatasetLoadRulesInput` (`extra="forbid"`; `unfit_rows` refuse|hold; `match_strictness` strict|balanced|broad; `vanished_rows`
+// keep_and_mark|withdraw; `change_limit` a whole number from 1 to 10 000 000, or null; `reason` at most 500 characters): FastAPI's own 422.
+
+export interface FakeDatasetRules {
+  unfit_rows: "refuse" | "hold";
+  match_strictness: "strict" | "balanced" | "broad";
+  vanished_rows: "keep_and_mark" | "withdraw";
+  change_limit: number | null;
+  version: number;
+  set_by: string | null;
+  set_at: string | null;
+  reason: string | null;
+}
+
+const DATASET_RULES = new WeakMap<Person, FakeDatasetRules>();
+/** What the person's dataset starts from: a dataset made since the rules, the page's 500. */
+export const NEW_DATASET_RULES: FakeDatasetRules = {
+  unfit_rows: "refuse",
+  match_strictness: "balanced",
+  vanished_rows: "keep_and_mark",
+  change_limit: 500,
+  version: 1,
+  set_by: "engineer-1",
+  set_at: "2026-12-18T09:00:00Z",
+  reason: null,
+};
+
+/** Seeds the dataset's load rules for the person the fake answers; unseeded, a dataset from before the rules (version 0, no limit). */
+export function seedDatasetRules(person: Person, rules: Partial<FakeDatasetRules>): void {
+  DATASET_RULES.set(person, { ...NEW_DATASET_RULES, ...rules });
+}
+
+export interface DatasetLoadRulesAsked {
+  method: string;
+  caseId: string;
+  body: string;
+  person: Person;
+  has: (...rights: string[]) => boolean;
+  visibleCase: (id: string) => CaseRow | undefined;
+}
+
+export function answerDatasetLoadRules(res: ServerResponse, asked: DatasetLoadRulesAsked): boolean {
+  const { method, person } = asked;
+  if (method !== "GET" && method !== "PUT") return false;
+  if (!asked.has("edit_pipelines")) return json(res, 403, { detail: "Missing right: edit_pipelines" });
+  const opened = asked.visibleCase(asked.caseId);
+  if (opened === undefined || (person.casesDenied ?? []).includes(opened.id)) return json(res, 404, { detail: "not_found" });
+  const held = DATASET_RULES.get(person) ?? { ...NEW_DATASET_RULES, change_limit: null, version: 0, set_by: null, set_at: null };
+  const read = (r: FakeDatasetRules): unknown => ({ dataset_id: asked.caseId, ...r });
+  if (method === "GET") return json(res, 200, read(held));
+  if (person.datasetKind === "composite") return json(res, 409, { error: "composite_read_only", detail: COMPOSITE_CASE_WORDS });
+  if (person.datasetKind === "drawn") return json(res, 409, { error: "drawn_not_loaded", detail: "a drawn dataset is drawn on its board, not loaded" });
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(asked.body);
+  } catch {
+    return json(res, 422, invalid(["body"], "json_invalid", "JSON decode error"));
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return json(res, 422, invalid(["body"], "model_attributes_type", "Input should be a valid dictionary"));
+  const body = parsed as Record<string, unknown>;
+  for (const key of Object.keys(body)) {
+    if (!["unfit_rows", "match_strictness", "vanished_rows", "change_limit", "reason"].includes(key)) return json(res, 422, invalid(["body", key], "extra_forbidden", "Extra inputs are not permitted"));
+  }
+  const oneOf = (key: string, allowed: string[], fallback: string): string | undefined => {
+    const v = body[key] ?? fallback;
+    return typeof v === "string" && allowed.includes(v) ? v : undefined;
+  };
+  const unfit = oneOf("unfit_rows", ["refuse", "hold"], "refuse");
+  const strict = oneOf("match_strictness", ["strict", "balanced", "broad"], "balanced");
+  const vanished = oneOf("vanished_rows", ["keep_and_mark", "withdraw"], "keep_and_mark");
+  if (unfit === undefined) return json(res, 422, invalid(["body", "unfit_rows"], "literal_error", "Input should be 'refuse' or 'hold'"));
+  if (strict === undefined) return json(res, 422, invalid(["body", "match_strictness"], "literal_error", "Input should be 'strict', 'balanced' or 'broad'"));
+  if (vanished === undefined) return json(res, 422, invalid(["body", "vanished_rows"], "literal_error", "Input should be 'keep_and_mark' or 'withdraw'"));
+  const limit = body["change_limit"] ?? null;
+  if (limit !== null && (typeof limit !== "number" || !Number.isInteger(limit))) return json(res, 422, invalid(["body", "change_limit"], "int_type", "Input should be a valid integer"));
+  if (limit !== null && (limit < 1 || limit > 10_000_000)) return json(res, 422, invalid(["body", "change_limit"], limit < 1 ? "greater_than_equal" : "less_than_equal", "Input should be between 1 and 10000000"));
+  const reason = body["reason"] ?? null;
+  if (reason !== null && (typeof reason !== "string" || reason.length > 500)) return json(res, 422, invalid(["body", "reason"], "string_too_long", "String should have at most 500 characters"));
+  const next: FakeDatasetRules = {
+    unfit_rows: unfit as FakeDatasetRules["unfit_rows"],
+    match_strictness: strict as FakeDatasetRules["match_strictness"],
+    vanished_rows: vanished as FakeDatasetRules["vanished_rows"],
+    change_limit: limit as number | null,
+    version: held.version + 1,
+    set_by: person.id ?? "engineer-1",
+    set_at: "2026-12-20T12:00:00Z",
+    reason: reason as string | null,
+  };
+  DATASET_RULES.set(person, next);
+  return json(res, 200, read(next));
+}

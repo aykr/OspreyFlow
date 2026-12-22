@@ -3,7 +3,7 @@
 export type Trigger = "manual" | "watch";
 export type Pattern = string | null;
 export type Mode = "snapshot" | "incremental";
-export type DroppedRows = "keep" | "withdraw";
+export type DroppedRows = ("keep" | "withdraw") | null;
 export type WatermarkColumn = string | null;
 export type Owner = string | null;
 export type SetAt = string | null;

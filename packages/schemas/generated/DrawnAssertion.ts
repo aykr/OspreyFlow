@@ -27,7 +27,7 @@ export interface DrawnAssertion {
   board_id: DrawnBoardId;
   case_id: DrawnCaseId;
   label: DrawnLabel;
-  grading: Grading;
+  grading?: Grading | null;
   original_grading?: DrawnOriginalGrading;
   source_note?: DrawnSourceNote;
   source_document?: DocumentId | null;

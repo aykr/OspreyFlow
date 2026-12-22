@@ -81,17 +81,25 @@ describe("EU1: a step's name is said once, its kind only when it differs", () =>
   });
 });
 
-describe("EU2: Expert's form below the canvas is folded into one closed details; Guided's stays whole", () => {
-  const forms = (html: string): string => /<details class="govuk-details pipeline-editor__forms"[^>]*>[\s\S]*?<\/details>/.exec(html)?.[0] ?? "";
-  it("Expert: Steps, What this pipeline makes, Add to the pipeline and Join two boxes are inside it, closed", async () => {
+describe("EU2: Expert's forms are folded into one \"Change the pipeline by form\" details, open until a script closes it; Guided's stay whole", () => {
+  /** UX06: the fold runs from its details to the page's last link (it holds the steps' grid, what the pipeline makes, Test and deploy, the save gate and the forms). */
+  const forms = (html: string): string => {
+    const at = html.indexOf('<details class="govuk-details pipeline-editor__forms"');
+    return at < 0 ? "" : html.slice(at, html.indexOf("All pipelines of this dataset", at));
+  };
+  it("Expert: the grid, What this pipeline makes, Test and deploy, the save gate, Steps, Add and Join are inside it; it is drawn open", async () => {
     const w = await make();
     const html = (await w.get(EXPERT)).text;
     const fold = forms(html);
-    expect(fold).toMatch(/^<details class="govuk-details pipeline-editor__forms"(?![^>]*\bopen\b)[^>]*>/);
-    expect(fold).toContain("Change the pipeline by form instead");
-    for (const inside of ['class="govuk-list pipeline-editor__steps"', 'value="add"', 'value="line"', 'name="side"', "pipeline-editor__targets"]) expect(fold).toContain(inside);
-    // Nothing of it is left outside.
+    expect(fold).toMatch(/^<details class="govuk-details pipeline-editor__forms" id="pipeline-forms" open[ >]/);
+    expect(fold).toContain(">Change the pipeline by form</span>");
+    expect(fold).not.toContain("by form instead");
+    for (const inside of ['class="pipeline-flow', "What this pipeline makes", "Test and deploy", "What the save gate refuses", 'class="govuk-list pipeline-editor__steps"', 'value="add"', 'value="line"', 'name="side"', "pipeline-editor__targets"]) expect(fold).toContain(inside);
+    // Nothing of it is left outside, and there is one such disclosure.
     expect(html.split('value="add"').length - 1).toBe(1);
+    expect(html.split('id="pipeline-forms"').length - 1).toBe(1);
+    // The mode switch stays above it, in view.
+    expect(html.indexOf('class="pipeline-mode"')).toBeLessThan(html.indexOf('id="pipeline-forms"'));
   });
 
   it("Guided: no fold; the forms are on the page as they were", async () => {

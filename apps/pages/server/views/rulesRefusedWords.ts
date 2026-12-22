@@ -7,8 +7,9 @@
  *  - `403 {"detail": {"error": "place_required", "rights": […]}}`: Rules and alerts is not offered to the person; any one of
  *    `rights` opens it (`services/api/rules_place.py`'s `refusal`);
  *  - `403 {"detail": {"error": "queue_rows_not_offered"}}`: the person's role reads the alerts' counts, not the alerts.
- * Saying any of them reveals nothing about a case or an item (rule 3). Every other refusal (a case's level, a case not there or not
- * the person's) is `undefined` here, and the page answers it as a path nothing serves.
+ * Saying any of them reveals nothing about a case or an item (rule 3). Every other refusal is `undefined` here: a case's level is
+ * `rightNeededWords.ts`'s `levelRequired` (said by `server/rulesRefused.ts`, 0.7.6 item 8.27), and a case not there or not the person's
+ * the page answers as a path nothing serves.
  */
 import { rightName } from "./helpWords.js";
 import { RIGHT_NEEDED_WORDS, rightRequired } from "./rightNeededWords.js";
@@ -42,7 +43,7 @@ export const RULES_REFUSED_WORDS = {
   title: RIGHT_NEEDED_WORDS.title,
   // The final prototype's words for a missing right (Rules and alerts, step 12), and its link to the rights' explanations in Help.
   todo: "Ask an administrator to give you this right.",
-  help: { text: "What each right lets you do", href: "/help#help-rights" },
+  help: { text: "What each right lets you do", href: "/help/roles#help-rights" },
   /** What the person was doing, for each read of Rules and alerts, by the right a refusal names. */
   doing: {
     author_rules: "write a rule",

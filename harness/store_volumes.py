@@ -53,19 +53,21 @@ deployment runs from names the stores' volumes only once their data is in them a
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from harness.backup import arcadedb_request
+from harness.backup import ARCADEDB_ASK_VARIABLE, arcadedb_request
 from harness.render import STORE_VOLUMES, StoreVolume
 
 #: `(exit code, what it said)` for a command, as `harness.update` and `harness.ingest_uploads` run.
@@ -326,16 +328,39 @@ def plan(compose_file: Path, *, run: Run) -> list[_Pending]:
     return pending
 
 
+@contextlib.contextmanager
+def _in_environment(name: str, value: str | None) -> Iterator[None]:
+    """`name` set to `value` in this process's environment for the block (nothing when `None`),
+    and as it was after it."""
+    if value is None:
+        yield
+        return
+    before = os.environ.get(name)
+    os.environ[name] = value
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = before
+
+
 def _figure(
     run: Run, service: str, container: str, password: str, sleep: Callable[[float], None]
 ) -> str:
+    # S-01: ArcadeDB's password reaches the container by the variable's name alone (`Run` gives
+    # a command no stdin), from this process's environment for the length of the call.
+    passed: list[str] = []
     if service == "arcadedb":
-        command = arcadedb_request(password, "/api/v1/databases")
+        command = arcadedb_request("/api/v1/databases")
+        passed = ["-e", ARCADEDB_ASK_VARIABLE]
     else:
         command = _FIGURES[service]
     said = ""
     for attempt in range(ATTEMPTS):
-        code, said = run(["docker", "exec", container, "sh", "-c", command])
+        with _in_environment(ARCADEDB_ASK_VARIABLE, password if passed else None):
+            code, said = run(["docker", "exec", *passed, container, "sh", "-c", command])
         if code == 0:
             return _read_figure(service, said)
         if attempt + 1 < ATTEMPTS:

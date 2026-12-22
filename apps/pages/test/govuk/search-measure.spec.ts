@@ -1,5 +1,6 @@
-// izi 048 (p24 Search results): the intro lines above the results stop at the 640px measure every other page's text keeps (040), at the frame's
-// left gutter; the results, the filters and the pager stay as wide as before. Packed assets, so the theme's rules are on the page.
+// izi 048 (p24 Search results): the intro lines above the results, then the results, the filters and the pager. Packed assets, so the theme's
+// rules are on the page. Adviser hand-off 054 (D-215) changed this: the page stands in the wide column (v9's 1260px, centred; the window less
+// the frame's 30px gutters below that) and its intro lines run the column's width, as v9's (no 640px measure).
 import { expect, test } from "@playwright/test";
 
 import { buildPackedAssets, viaProxy } from "./helpServer.js";
@@ -15,7 +16,7 @@ test.beforeEach(async ({ context }) => {
 });
 
 for (const width of [1440, 1024]) {
-  test("SM1: at " + width + " the search's intro lines are at most 640px wide and start at the frame's gutter; the results are not narrowed", async ({ page }) => {
+  test("SM1: at " + width + " the search's intro lines run the wide column's width from its left edge; the results are not narrowed", async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await withSearch(assets, async (base) => {
       await openSearch(page, base, "/cases/search?case=k-harbour&q=berth");
@@ -33,14 +34,13 @@ for (const width of [1440, 1024]) {
           side: box(document.querySelector(".search-layout__side")),
         };
       });
-      expect(m.again?.width).toBeLessThanOrEqual(640);
-      expect(m.summary?.width).toBeLessThanOrEqual(640);
-      expect(m.again?.left).toBe(30);
-      expect(m.summary?.left).toBe(30);
-      // The results are not capped: the column holding them is wider than the measure at 1440, as it was, and the table is wider than the intro.
-      if (width === 1440) expect(m.results?.width).toBeGreaterThan(640);
-      expect(m.table?.width).toBeGreaterThan(m.summary?.width ?? 0);
-      expect(m.side?.left).toBe(30);
+      const column = Math.min(1260, width - 60);
+      const left = Math.round((width - column) / 2);
+      expect(m.again).toEqual({ left, width: column });
+      expect(m.summary).toEqual({ left, width: column });
+      // The results are not capped: the column holding them is wider than 640, and the filters start at the column's left.
+      expect(m.results?.width).toBeGreaterThan(640);
+      expect(m.side?.left).toBe(left);
     });
   });
 }

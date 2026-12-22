@@ -40,6 +40,9 @@ export const CANVAS_WORDS = {
   itemKind: "Item",
   linkKind: "Link",
   loadsInto: (dataset: string) => `Loads into ${dataset}`,
+  /** UX-4 (the owner, 16 December): a target names what it writes, the entity and link types, not the dataset's (cut-off) name. The dataset is in the tooltip. */
+  loads: (types: string[]) => `Loads ${types.join(", ")}`,
+  loadsIntoTitle: (types: string[], dataset: string) => `Loads ${types.join(", ")} into ${dataset}`,
   // The rows of the prototype's boxes (izi 069).
   matchOn: (column: string) => `match on ${column}`,
   noMatch: "always created",
@@ -52,6 +55,17 @@ export const CANVAS_WORDS = {
   // An item whose choice is not made yet (slice IS4g2c): the drawing says so, in its box and its title.
   chooseShort: "Choose its match",
   choose: "Choose: use it, or create; use it only; create",
+  // v9.2 (hand-off 097 point 3; D-288): a box folds to its title and one line, by the button in its title.
+  foldBox: "Fold this box",
+  unfoldBox: "Unfold this box",
+  /** A folded source: its columns and the lines out of it ("5 columns · 3 joined"). */
+  columnsJoined: (columns: number, joined: number) => `${columns} columns · ${joined} joined`,
+  /** A folded source whose columns the person's reads did not give: the lines out of it alone, no count it does not know. */
+  joinedOnly: (joined: number) => `${joined} joined`,
+  /** A folded transformation ("in → out") or link ("from → to"). */
+  flow: (from: string, to: string) => `${from} → ${to}`,
+  notJoined: "not joined",
+  unknownEnd: "?",
 } as const;
 
 /** "a Filter", "an Order total": the noun with its article, for the words that name what is added. */
@@ -116,6 +130,8 @@ export const LINK_TIP = "A link between two items, of a type the domain model al
 /** The editor's mode of the canvas: whether the person may change expert steps (the drawer offers Remove to a holder alone). */
 export interface CanvasEditing {
   expertRight: boolean;
+  /** The boxes folded to their title row (D-254, p50), by key; open unless named here. */
+  collapsed?: ReadonlySet<string>;
   /** The noun with its article for each value of the Add form (`step:filter` -> "a Filter"), for the palette's words. */
   named: Record<string, string>;
   /** The box to give the focus once the page is drawn, after a change. */
@@ -131,18 +147,24 @@ export interface CanvasEditing {
 }
 
 /** A box's size and the space between columns and rows, in the drawing's own units (one unit a CSS pixel). */
-// izi 069: the prototype's box: 182 wide, a title row, then rows of 24 (a column, a note), each box as tall as its rows need.
-const BOX_W = 182;
-const COL_W = 222;
+// izi 069: the prototype's box: a title row, then rows (a column, a note), each box as tall as its rows need. v9.2 (hand-off 097 point 3;
+// D-288) made it tighter: a box 170 wide, rows of 20, gaps of 8 between the boxes of a column (the space between columns stays 40, room
+// for a line and its arrowhead).
+const BOX_W = 170;
+const COL_W = 210;
 const PAD = 12;
 /** The title row's height; an input or output dot sits at its middle (`modules/pipeline-canvas.ts` reads the same two numbers). */
 const HEAD_H_ONE = 30;
 /** sol2 017: a title that needs two lines (14 px bold, about 20 characters to a line inside the box) makes that box's title row this tall. */
 const HEAD_H_TWO = 46;
+// 17 in the editor, where the title row keeps room at its right for the box's fold button (v9.2); 20 elsewhere.
 const TITLE_CHARS = 20;
-const ROW = 24;
+const TITLE_CHARS_FOLDING = 17;
+const ROW = 20;
 const BOTTOM = 8;
-const GAP_Y = 24;
+const GAP_Y = 8;
+/** v9.2's fold button, square, at the right of the title row. */
+const FOLD_SIZE = 20;
 
 export interface DrawnBox {
   key: string;
@@ -162,6 +184,12 @@ export interface DrawnBox {
   remove: string | null;
   /** In the editor, a step that reads two boxes, each on its own side (a Join, a fuzzy match): its input dots are two. */
   sides: boolean;
+  /** Folded to its title row (D-254, p50): no notes or columns are drawn, and its lines meet the title. */
+  collapsed: boolean;
+  /** v9.2 (hand-off 097): a folded box's one line under its title, in v9.2's words for its kind; `null` when open. */
+  summary: { text: string; y: number } | null;
+  /** v9.2: in the editor, the button in the title row that folds or unfolds the box (posting `toggle:<key>`); none on the load. */
+  fold: { x: number; y: number; size: number; expanded: boolean; label: string } | null;
   /** The title row: the box's name (an item's "ref: Type"), its baseline, and the rule under it (izi 069). */
   head: string;
   /** This box's title row: 30, or 46 when its title is two lines (an input or output dot sits at its middle). */
@@ -246,11 +274,13 @@ export function canvasOf(body: Record<string, unknown>, at: { here: string; data
   if (layout.boxes.length > MAX_BOXES) return "tooLarge";
   const byId = new Map(nodes.map((n) => [text(n["id"]), n]));
   const typeOf = new Map(entities.map((e) => [text(e["ref"]), text(e["type"])]));
+  // What the pipeline writes: each entity type once, then each link type once, in the template's order (UX-4).
+  const writes = [...new Set([...entities.map((e) => text(e["type"])), ...links.map((l) => text(l["type"]))].filter((x) => x !== ""))];
   const name = (key: string): string => {
     const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
     if (kind === "item") return typeOf.get(text(entities[Number(id) - 1]?.["ref"])) ?? "";
     if (kind === "link") return text(links[Number(id) - 1]?.["type"]);
-    if (kind === "end") return CANVAS_WORDS.loadsInto(at.datasetName);
+    if (kind === "end") return writes.length > 0 ? CANVAS_WORDS.loads(writes) : CANVAS_WORDS.loadsInto(at.datasetName);
     return text(byId.get(id)?.["label"]) || id;
   };
   // dfl 028 (trial 99): a name two boxes share is numbered in the drawing's order ("Loads into Wing visits (1)", "(2)"), so each
@@ -282,7 +312,10 @@ export function canvasOf(body: Record<string, unknown>, at: { here: string; data
   };
   /** The rows under the title: notes first (what it is; an item's match; a link's ends), then the columns. */
   const noteCount = (b: { kind: string; id: string }): number => (b.kind === "end" ? 0 : b.kind === "step" && nodeKindOf(b) === "source" ? (shownColumns(b) === 0 ? 1 : 0) : sidesOf(b) ? 2 : 1);
+  const keyOf = (b: { kind: string; id: string; key: string }): string => (b.kind === "item" ? `item:${entities.findIndex((e) => text(e["ref"]) === b.id) + 1}` : b.key);
+  const foldedOf = (b: { kind: string; id: string; key: string }): boolean => at.edit?.collapsed?.has(keyOf(b)) === true;
   const heightOf = (b: { kind: string; id: string; key: string }): number => {
+    if (foldedOf(b)) return headHOf(b) + ROW;
     const rows = noteCount(b) + shownColumns(b);
     return headHOf(b) + (rows > 0 ? rows * ROW + BOTTOM : 12);
   };
@@ -290,7 +323,8 @@ export function canvasOf(body: Record<string, unknown>, at: { here: string; data
     const item = b.kind === "item" ? entities.find((e) => text(e["ref"]) === b.id) : undefined;
     return b.kind === "item" && item !== undefined ? `${text(item["ref"])}: ${name(b.key)}` : name(b.key);
   };
-  const headHOf = (b: { kind: string; id: string; key: string }): number => (wrapTwo(headTextOf(b), TITLE_CHARS).length > 1 ? HEAD_H_TWO : HEAD_H_ONE);
+  const titleChars = at.edit === undefined ? TITLE_CHARS : TITLE_CHARS_FOLDING;
+  const headHOf = (b: { kind: string; id: string; key: string }): number => (wrapTwo(headTextOf(b), titleChars).length > 1 ? HEAD_H_TWO : HEAD_H_ONE);
   const rowHeight = new Map<number, number>();
   for (const b of layout.boxes) rowHeight.set(b.row, Math.max(rowHeight.get(b.row) ?? 0, heightOf(b)));
   const rowTop = (row: number): number => {
@@ -301,6 +335,23 @@ export function canvasOf(body: Record<string, unknown>, at: { here: string; data
   const extra = writesNothing ? 1 : 0;
   const columns = layout.columns + extra;
   const shift = (column: number, kind: string): number => (writesNothing && kind === "end" ? column + 1 : column);
+  // v9.2's one line for a folded box, from the drawing's own lines (no read of its own): what feeds it and what it feeds.
+  const linesInto = (key: string): string[] => layout.lines.filter((l: { to: string }) => l.to === key).map((l: { from: string }) => ownName.get(l.from) ?? name(l.from));
+  const linesOutOf = (key: string): string[] => layout.lines.filter((l: { from: string }) => l.from === key).map((l: { to: string }) => ownName.get(l.to) ?? name(l.to));
+  const orNot = (names: string[]): string => (names.length > 0 ? names.join(" + ") : CANVAS_WORDS.notJoined);
+  const summaryOf = (b: { kind: string; id: string; key: string }, notes: string[]): string => {
+    if (b.kind === "item") return notes[0] ?? "";
+    if (b.kind === "link") {
+      const l = links[Number(b.id) - 1];
+      const end = (ref: string): string => (ref === "" ? CANVAS_WORDS.unknownEnd : (typeOf.get(ref) ?? ref));
+      return CANVAS_WORDS.flow(end(l === undefined ? "" : ends(l).head), end(l === undefined ? "" : ends(l).to));
+    }
+    if (nodeKindOf(b) === "source") {
+      const read = at.edit?.columns?.[b.id];
+      return read === undefined ? CANVAS_WORDS.joinedOnly(linesOutOf(b.key).length) : CANVAS_WORDS.columnsJoined(read.length, linesOutOf(b.key).length);
+    }
+    return CANVAS_WORDS.flow(orNot(linesInto(b.key)), orNot(linesOutOf(b.key)));
+  };
   const boxes: DrawnBox[] = layout.boxes.map((b) => {
     const nodeKind = nodeKindOf(b);
     const kindName = kindNameOf(b);
@@ -313,7 +364,9 @@ export function canvasOf(body: Record<string, unknown>, at: { here: string; data
       b.kind === "link" && linkAt !== undefined
         ? `${kindName}: ${label}, ${typeOf.get(ends(linkAt).head) ?? ends(linkAt).head} to ${typeOf.get(ends(linkAt).to) ?? ends(linkAt).to}`
         : b.kind === "end"
-          ? `${kindName}: ${label}`
+          ? writes.length > 0
+            ? `${kindName}: ${CANVAS_WORDS.loadsIntoTitle(writes, at.datasetName)}${/ \(\d+\)$/.exec(label)?.[0] ?? ""}`
+            : `${kindName}: ${label}`
           : b.expert
             ? `${CANVAS_WORDS.expert}, ${kindName}: ${label}`
             : `${kindName}: ${label}${item !== undefined ? ` (${text(item["ref"])})` : ""}${unchosen ? `, ${CANVAS_WORDS.choose}` : ""}`;
@@ -352,35 +405,45 @@ export function canvasOf(body: Record<string, unknown>, at: { here: string; data
                   : []
                 : [kindName];
     const headH = headHOf(b);
+    const folded = foldedOf(b);
     const rowY = (i: number): number => top + headH + i * ROW;
+    const summary = folded && b.kind !== "end" ? summaryOf(b, noteTexts) : null;
     return {
       key,
       slug,
       href,
-      title,
+      // A summary cut to the box's width is whole in the box's title (rule 2).
+      title: summary === null ? title : `${title}. ${summary}`,
       lines: [clip(unchosen ? CANVAS_WORDS.chooseShort : kindName, 22), clip(label, 22)],
-      head: wrapTwo(headTextOf(b), TITLE_CHARS).join(" "),
-      headLines: wrapTwo(headTextOf(b), TITLE_CHARS),
+      head: wrapTwo(headTextOf(b), titleChars).join(" "),
+      headLines: wrapTwo(headTextOf(b), titleChars),
       headH,
       headY: top + (headH === HEAD_H_TWO ? 19 : 20),
       ruleY: top + headH,
-      notes: noteTexts.map((t, i) => ({ text: clip(t, 26), y: rowY(i) + 16 })),
+      notes: folded ? [] : noteTexts.map((t, i) => ({ text: clip(t, 26), y: rowY(i) + 14 })),
+      collapsed: folded,
+      summary: summary === null ? null : { text: clip(summary, 26), y: rowY(0) + 14 },
+      fold:
+        at.edit === undefined || b.kind === "end"
+          ? null
+          : { x: PAD + shift(b.column, b.kind) * COL_W + BOX_W - FOLD_SIZE - 4, y: top + (headH - FOLD_SIZE) / 2, size: FOLD_SIZE, expanded: !folded, label: folded ? CANVAS_WORDS.unfoldBox : CANVAS_WORDS.foldBox },
       x: PAD + shift(b.column, b.kind) * COL_W,
       y: top,
       w: BOX_W,
       h: height,
       columns: (() => {
+        if (folded) return [];
         const all = columnsOf(b);
         const shown = all.length > MAX_COLUMNS ? all.slice(0, MAX_COLUMNS) : all;
         const isSource = nodeKind === "source";
         const rows = shown.map((c) => ({ text: clip(c, 21), dot: isSource }));
         if (all.length > MAX_COLUMNS) rows.push({ text: CANVAS_WORDS.moreColumns(all.length - MAX_COLUMNS), dot: false });
-        return rows.map((r, i) => ({ ...r, y: rowY(noteTexts.length + i) + 16, cy: rowY(noteTexts.length + i) + 12 }));
+        return rows.map((r, i) => ({ ...r, y: rowY(noteTexts.length + i) + 14, cy: rowY(noteTexts.length + i) + ROW / 2 }));
       })(),
       classes: ["pipeline-canvas__box", `pipeline-canvas__box--${b.kind}`, b.expert ? "pipeline-canvas__box--expert" : "", unchosen ? "pipeline-canvas__box--unchosen" : "", chosen ? "pipeline-canvas__box--chosen" : ""].filter(Boolean).join(" "),
       open,
       remove,
-      sides: at.edit !== undefined && b.kind === "step" && (nodeKind === "join" || nodeKind === "fuzzy_match"),
+      sides: !folded && at.edit !== undefined && b.kind === "step" && (nodeKind === "join" || nodeKind === "fuzzy_match"),
     };
   });
   const placed = new Map(boxes.map((b) => [b.key, b]));
@@ -398,7 +461,7 @@ export function canvasOf(body: Record<string, unknown>, at: { here: string; data
     // Into a box that reads two (a Join): the first line to its left row, the second to its right (izi 069); else into the title row.
     const seen = (arrivals.get(b.key) ?? 0) + 1;
     arrivals.set(b.key, seen);
-    const y2 = b.sides ? b.y + b.headH + (seen === 1 ? 12 : 36) : b.y + b.headH / 2;
+    const y2 = b.sides ? b.y + b.headH + (seen === 1 ? ROW / 2 : ROW * 1.5) : b.y + b.headH / 2;
     const mid = Math.round((x1 + x2) / 2);
     const [fromId, toId] = [a.key.slice(a.key.indexOf(":") + 1), b.key.slice(b.key.indexOf(":") + 1)];
     const unline = at.edit !== undefined && b.key.startsWith("step:") && a.key.startsWith("step:") && (at.edit.inputs[toId] ?? []).includes(fromId) ? `unline:${toId}:${fromId}` : null;

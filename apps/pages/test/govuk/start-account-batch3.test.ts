@@ -1,7 +1,8 @@
 /**
  * uxf 013, batch 3 (the runner's page observations on the start and account pages): template checks.
  *   p04  the empty "Nothing needs you just now." offered no way on to where work is (REQ-040)          -> SA1 (a `next` link on to Home)
- *   p07  the "set by an administrator" note was plain text, not the prototype's grey-barred callout     -> SA2 (an inset holds it and the ask line)
+ *   p07  the "set by an administrator" note was plain text, not the prototype's grey-barred callout     -> SA2 (an inset holds it and the ask line;
+ *        since 0.7.6 v9's one sentence, adviser 045 item 3)
  * Red first: both fail on the views as they stood.
  */
 import { readFileSync } from "node:fs";
@@ -19,10 +20,10 @@ describe("Start and account pages, batch 3 (uxf 013)", () => {
     expect(source).toMatch(/emptyState\(\{\s*text:\s*words\.nothing,\s*next:\s*\{\s*text:\s*words\.goHome,\s*href:\s*"\/"\s*\}\s*\}\)/);
   });
 
-  it("SA2: Your account says who changes the details in an inset, the note and the ask line together", () => {
+  it("SA2: Your account says who changes the details in an inset, the note and the ask line together (v9's one sentence and its link)", () => {
     const source = read("views", "account.njk");
     expect(source).toMatch(/\{% from "ui\/inset\.njk" import inset %\}/);
-    expect(source).toMatch(/set changeHtml %\}[\s\S]*words\.setByAdministrator[\s\S]*\{% endset %\}\s*\{\{ inset\(\{ html: changeHtml \}\) \}\}/);
-    expect(source).not.toMatch(/^<p>\{\{ words\.setByAdministrator \}\}<\/p>/m);
+    expect(source).toMatch(/set askHtml %\}[\s\S]*words\.askAdministrator[\s\S]*words\.helpLink[\s\S]*\{% endset %\}\s*\{\{ inset\(\{ html: askHtml \}\) \}\}/);
+    expect(source).not.toMatch(/^<p>\{\{ words\.askAdministrator \}\}<\/p>/m);
   });
 });

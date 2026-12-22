@@ -13,7 +13,6 @@ import { ALL_RIGHTS, CASE_ID, DATASET, caseRow } from "../support/studioWorld.js
 import { draft, seedPublish } from "./publishConduit.js";
 import { focusedName } from "./studioDatasetMapWalk.js";
 import { openStudio } from "./studioServer.js";
-import { whenInWords } from "../../server/views/runsWords.js";
 
 export const PATH = `/studio/runs?dataset=${DATASET}`;
 
@@ -31,6 +30,10 @@ export function runsPerson(): Partial<Person> {
       r2: [
         {
           run_id: "w1",
+          run_number: 1,
+          items_added: 40,
+          items_changed: 12,
+          items_removed: 0,
           trigger: "schedule",
           started_at: yesterday().toISOString(),
           outcome: "succeeded",
@@ -78,12 +81,14 @@ export async function openADaysRuns(page: Page, base: string, conduit: FakeCondu
 /** The list's run opened by Enter (0.7.5 group 1; scenario RL8, RL9): its page says what it did, and its held rows are one Enter away. */
 export async function openARun(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   await openStudio(page, base, PATH);
-  // sol2 007, 011: the list names a run by its short time (the walk's one run started yesterday).
-  // sol2 012: the link's name carries the hint too, for a screen reader.
-  await tabTo(page, `a: ${whenInWords(yesterday().toISOString())}. Open a run to see what it did and how to undo it.`);
+  // 0.7.6 item 8.12 (v8; 023 point 3): the list names a run by its pipeline's number, and the pipeline for a screen reader.
+  // sol2 012: the link's name carries the hint too.
+  await tabTo(page, "a: Run 1, Subscribers. Open a run to see what it did and how to undo it.");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`${base}/studio/runs?dataset=${DATASET}&pipeline=r2&run=w1`);
-  await expect(page.getByRole("heading", { level: 2, name: "Run w1" })).toBeVisible();
+  // 088 (D-314; v9 screen 25): the run is the page's h1.
+  await expect(page.getByRole("heading", { level: 1, name: "Run 1: Subscribers" })).toBeVisible();
+  await expect(page.locator("main")).toContainText("Added 40");
   await expect(page.locator("main")).toContainText("Items added 40");
   await expect(page.locator("main")).toContainText("Undo this run");
   // Its held rows are one more stop: Enter on it leaves for them.
@@ -105,4 +110,29 @@ export async function runNowFromRuns(page: Page, base: string, conduit: FakeCond
   await page.keyboard.press("Enter");
   await expect(page.locator("main .govuk-notification-banner__content")).toContainText("Ran: load load-7.");
   expect(conduit.calls.filter((c) => c.method === "POST" && c.path.endsWith("/r2/run"))).toHaveLength(1);
+}
+
+/** The walk's person with Revert loads, and the run having made a load: what Undo this run needs (0.7.6 item 8.14p). */
+export function undoPerson(): Partial<Person> {
+  const base = runsPerson();
+  const runs = base.runs as Record<string, Record<string, unknown>[]>;
+  return { ...base, rights: [...(base.rights ?? []), "revert_loads"], runs: { r2: (runs["r2"] ?? []).map((r) => ({ ...r, edges_created: 55, load_id: "load-w1" })) } };
+}
+
+/** A run opened, and undone by its button (0.7.6 item 8.14p; scenario RL11): one Enter, one post, and the page says it was done. */
+export async function undoARun(page: Page, base: string, conduit: FakeConduit): Promise<void> {
+  await openStudio(page, base, `${PATH}&pipeline=r2&run=w1`);
+  // 077 (D-284; v9): why, typed in the box above the red button, then the button by Tab.
+  await tabTo(page, "textarea: Why are you undoing it?");
+  await page.keyboard.type("Loaded the wrong week's file.");
+  await page.keyboard.press("Tab");
+  await expect(page.locator(":focus")).toHaveText("Undo this run");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(`${base}/studio/runs?dataset=${DATASET}&pipeline=r2&run=w1&done=undone`);
+  await expect(page.locator("main .govuk-notification-banner__content")).toContainText("The run was undone");
+  await expect(page.locator("main")).toContainText("This run has been undone.");
+  const posts = conduit.calls.filter((c) => c.method === "POST");
+  expect(posts.map((c) => c.path)).toEqual([`/v1/datasets/${DATASET}/runs/w1/undo`]);
+  expect(JSON.parse(posts[0]?.body ?? "{}")).toEqual({ reason: "Loaded the wrong week's file." });
+  await expect(page.locator("main")).toContainText(": Loaded the wrong week's file.");
 }

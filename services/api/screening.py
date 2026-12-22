@@ -28,10 +28,10 @@ removed — the changed entries are all a re-screening reads.
 **A refresh's re-screening is counted per unit (the owner's answer of 1 November 2026; rules 3 and
 7).** Each screening rule re-screens as its own deployer, so what it re-screened, raised and failed
 belongs to the deployer's organisational unit (`screening_list_update_units`). An administrator
-reads a refresh through `updates(org_unit=...)` and `update_for(...)`: the query joins their own
-unit's row and nothing else, so another unit's customers, alerts and rule names never leave the
-store. The whole-deployment totals stay on `screening_list_updates` for the operator's command and
-the audit; no route selects them.
+reads a refresh through `updates(units=...)` and `update_for(...)`: the query sums their own
+units' rows (every unit of theirs: R92) and nothing else, so another unit's customers, alerts and
+rule names never leave the store. The whole-deployment totals stay on `screening_list_updates`
+for the operator's command and the audit; no route selects them.
 
 **A list is read only by whom its marking clears (ADR-146 Amendment 7, the orchestrator's review of
 12 November 2026; rule 3 in the adapter).** A list's marking is kept in `screening_list_markings`
@@ -54,6 +54,7 @@ from typing import Literal
 import asyncpg
 import duckdb
 
+from ontology.errors import HandlingSchemeError
 from ontology.handling import HandlingScheme
 from schemas.domain import Principal
 from schemas.monitoring import ListSchedule
@@ -670,42 +671,49 @@ class ScreeningListStore:
         return not done.endswith(" 0")
 
     async def updates(
-        self, *, org_unit: str, cleared: ListClearance, limit: int = 20
+        self, *, units: list[str], cleared: ListClearance, limit: int = 20
     ) -> list[ScreeningListUpdate]:
         """The latest refreshes of the lists `cleared` admits, newest first, each counted for
-        `org_unit` alone: the query joins that unit's own counts and nothing else (rules 3, 7)."""
+        `units` alone (the reader's): the query sums those units' own counts and nothing else
+        (rules 3, 7)."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"{_UPDATE_SELECT}{_markings_join('u')} WHERE {_admitted_sql('l', 3)} "
                 "ORDER BY u.at DESC, u.id DESC LIMIT $2",
-                org_unit, limit, list(cleared.classifications), list(cleared.codes),
+                units, limit, list(cleared.classifications), list(cleared.codes),
             )  # fmt: skip
         return [_update(r) for r in rows]
 
     async def update_for(
-        self, update_id: str, *, org_unit: str, cleared: ListClearance
+        self, update_id: str, *, units: list[str], cleared: ListClearance
     ) -> ScreeningListUpdate | None:
-        """One refresh counted for `org_unit` alone, as `updates` counts it; none for a list
+        """One refresh counted for `units` alone, as `updates` counts it; none for a list
         `cleared` does not admit."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"{_UPDATE_SELECT}{_markings_join('u')} "
                 f"WHERE u.id = $2 AND {_admitted_sql('l', 3)}",
-                org_unit, update_id, list(cleared.classifications), list(cleared.codes),
+                units, update_id, list(cleared.classifications), list(cleared.codes),
             )  # fmt: skip
         return _update(row) if row is not None else None
 
 
-#: A refresh as one unit reads it. The whole-deployment `rescreened`, `alerts` and `words` of an
-#: updated refresh are never selected; the unit's own row is joined by `$1` in the query.
+#: A refresh as the reader's units read it. The whole-deployment `rescreened`, `alerts` and `words`
+#: of an updated refresh are never selected; the counts of the reader's own units alone (`$1`, every
+#: unit of theirs: R92) are summed in the query, and their failures listed.
+_OWN_UNITS = (
+    "FROM screening_list_update_units n WHERE n.update_id = u.id AND n.org_unit = ANY($1::text[])"
+)
 _UPDATE_SELECT = (
     "SELECT u.id, u.list_name, u.at, u.outcome, u.version, u.previous_version, u.added, "
     "u.changed, u.removed AS delisted, u.trigger, u.list_words, "
     "CASE WHEN u.outcome = 'updated' THEN NULL ELSE u.words END AS words, "
-    "COALESCE(n.rescreened, 0) AS rescreened, COALESCE(n.alerts, 0) AS alerts, "
-    "COALESCE(n.failures, '{}') AS failures "
-    "FROM screening_list_updates u "
-    "LEFT JOIN screening_list_update_units n ON n.update_id = u.id AND n.org_unit = $1"
+    f"COALESCE((SELECT sum(n.rescreened) {_OWN_UNITS}), 0)::int AS rescreened, "
+    f"COALESCE((SELECT sum(n.alerts) {_OWN_UNITS}), 0)::int AS alerts, "
+    "COALESCE((SELECT array_agg(f ORDER BY n.org_unit, o) FROM screening_list_update_units n, "
+    "unnest(n.failures) WITH ORDINALITY AS t(f, o) "
+    "WHERE n.update_id = u.id AND n.org_unit = ANY($1::text[])), '{}') AS failures "
+    "FROM screening_list_updates u"
 )
 
 
@@ -779,9 +787,10 @@ def _lowers(scheme: HandlingScheme, kept: tuple[str, str], new: tuple[str, str])
     """A new marking below the kept one, or another handling code at the same classification
     (a code is not ranked, so changing it is treated as lowering it: strict)."""
     try:
-        old_rank = scheme.classification.index(kept[0])
-        new_rank = scheme.classification.index(new[0])
-    except ValueError:
+        # `rank` reads a stored marking as the one label with markings off (038, D-253).
+        old_rank = scheme.rank(kept[0])
+        new_rank = scheme.rank(new[0])
+    except HandlingSchemeError:
         return True
     return new_rank < old_rank or (new_rank == old_rank and new[1] != kept[1])
 

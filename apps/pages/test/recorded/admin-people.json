@@ -353,6 +353,22 @@
           "read_export_ledger"
         ]
       }
+    },
+    {
+      "request": "GET /v1/markings",
+      "status": 200,
+      "body": {
+        "markings": [
+          {
+            "code": "OFFICIAL",
+            "label": "OFFICIAL"
+          },
+          {
+            "code": "OFFICIAL-SENSITIVE",
+            "label": "OFFICIAL-SENSITIVE"
+          }
+        ]
+      }
     }
   ]
 }

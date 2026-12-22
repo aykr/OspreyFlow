@@ -549,7 +549,7 @@ class NotTheHomeCasesAuthor(CloseRefused):
 async def _refuse_a_dataset_alert_closer(alert: Alert, closer: CloserCheck | None) -> None:
     if alert.rule_id.startswith("analyst:dataset:") and (closer is None or not await closer(alert)):
         raise NotTheHomeCasesAuthor(
-            "Only the Authors of the dataset's home case close a dataset alert."
+            "Only the Authors of the dataset's case close a dataset alert."
         )
 
 

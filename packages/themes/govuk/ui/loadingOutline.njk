@@ -1,0 +1,20 @@
+{#- loadingOutline (UX foundations 1.2.0; 0.7.6 build plan F10, owner D-048): a static outline where a canvas or a panel will be while its
+    content loads: the graph, the map, the timeline, the Ask panel, the Load data canvases and Field intelligence. Parameters: id, for (the
+    id of the region it stands for, the one that gets `aria-busy`), words (what is loading, shown in it), shape (`canvas`, the default: a
+    framed area with a few grey blocks; `rows`: lines of text, for a panel or a list).
+    Drawn `hidden`: with scripts off it never shows, and the page's own scripts-off view (its table or list) is what the reader has.
+    `modules/loading-outline.ts` shows it and marks the region busy (`startLoading`), and takes it out of the page and clears the mark when
+    the content has come or failed (`endLoading`, `loadingWhile`). It holds no control and no live region: the page's own status line, where
+    it has one (the graph's "Opening the live graph…"), says what is happening. Nothing in it moves, with or without reduced motion.
+    A canvas can also have it drawn by `canvasFrame`'s optional `loading` parameter.
+
+      {% from "ui/loadingOutline.njk" import loadingOutline %}
+      {{ loadingOutline({ id: "live-graph-loading", for: "live-graph", words: "Opening the live graph" }) }}
+    -#}
+{% macro loadingOutline(p) -%}
+{%- set shape = "rows" if p.shape == "rows" else "canvas" -%}
+<div class="app-loading-outline app-loading-outline--{{ shape }}" id="{{ p.id }}" data-loading-outline="{{ p.for }}" hidden>
+<p class="app-loading-outline__words">{{ p.words }}</p>
+<div class="app-loading-outline__shape" aria-hidden="true">{% for n in range(0, 3) %}<span class="app-loading-outline__block app-loading-outline__block--{{ n + 1 }}"></span>{% endfor %}</div>
+</div>
+{%- endmacro %}

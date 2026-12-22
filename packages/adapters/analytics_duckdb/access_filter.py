@@ -40,7 +40,6 @@ def _in_clause(column: str, values: list[str]) -> tuple[str, list[object]]:
 class AccessFilter:
     def __init__(self, scheme: HandlingScheme) -> None:
         self._scheme = scheme
-        self._rank = {c: i for i, c in enumerate(scheme.classification)}
         self._restricted_codes = {
             code
             for code, defn in scheme.handling_codes.items()
@@ -50,8 +49,20 @@ class AccessFilter:
             code for code in scheme.handling_codes if code not in self._restricted_codes
         ]
 
+    @property
+    def _rank(self) -> dict[str, int]:
+        """The order as the scheme now stands (UX17: the managed markings list's)."""
+        return {c: i for i, c in enumerate(self._scheme.classification)}
+
+    def reads_any_classification(self, principal: Principal) -> bool:
+        """With markings off every stored classification reads as the one label (038, D-237,
+        D-258): a cleared reader reads any stored
+        value (the column still has to be known, `IS NOT NULL`), a reader with no clearance
+        nothing; with markings on, False."""
+        return self._scheme.single is not None and bool(self.allowed_classifications(principal))
+
     def allowed_classifications(self, principal: Principal) -> list[str]:
-        principal_rank = self._rank.get(principal.clearance)
+        principal_rank = self._rank.get(self._scheme.fold(principal.clearance))
         if principal_rank is None:
             return []
         return [c for c, rank in self._rank.items() if rank <= principal_rank]
@@ -70,8 +81,12 @@ class AccessFilter:
         even under a `NOT`, in DuckDB and ClickHouse alike."""
         if prefix not in _END_PREFIXES:
             raise ValueError("not a handling's column prefix")
-        classification_sql, classification_params = _in_clause(
-            f"{prefix}handling_classification", self.allowed_classifications(principal)
+        classification_sql, classification_params = (
+            ("TRUE", [])
+            if self.reads_any_classification(principal)
+            else _in_clause(
+                f"{prefix}handling_classification", self.allowed_classifications(principal)
+            )
         )
         non_restricted_sql, non_restricted_params = _in_clause(
             f"{prefix}handling_code", self._non_restricted_codes

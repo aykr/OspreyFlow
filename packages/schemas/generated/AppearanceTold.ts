@@ -6,6 +6,7 @@ export type ServiceName = string | null;
 export type Organisation = string | null;
 export type Phase = "alpha" | "beta" | "live" | "none";
 export type BannerText = string | null;
+export type MarkingLabel = string | null;
 export type HeaderLinks = ThemeLink[] | null;
 export type Text = string;
 export type Href = string;
@@ -32,6 +33,7 @@ export interface AppearanceTold {
   organisation: Organisation;
   phase: Phase;
   banner_text?: BannerText;
+  marking_label?: MarkingLabel;
   header_links?: HeaderLinks;
   footer_links?: FooterLinks;
   footer_statement?: FooterStatement;

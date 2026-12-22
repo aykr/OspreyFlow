@@ -30,7 +30,7 @@
 import type { Express } from "express";
 import { afterEach, describe, expect, it } from "vitest";
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
-import { CASE_FRAME_READS, FRAME_READS, GLASS_PLACE_HREFS, GLASS_PLACE_STOPS } from "../support/frameRead.js";
+import { CASE_FRAME_READS, CASE_LIST_READ, FRAME_READS, GLASS_PLACE_HREFS, GLASS_PLACE_STOPS } from "../support/frameRead.js";
 
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
@@ -46,13 +46,13 @@ import { ZOOM_TOOLS, withoutCaseBar } from "../support/caseBar.js";
 
 // ------------------------------------------------------------------------------------------------ the owner's words
 
-const CANNOT = "You cannot make boards in this case";
-const DELETED = "The board was deleted. What was drawn on it stays in the case.";
-const ASK_DELETE = "Delete this board?";
+const CANNOT = "You cannot make sketches in this case";
+const DELETED = "The sketch was deleted. What was drawn on it stays in the case.";
+const ASK_DELETE = "Delete this sketch?";
 const STAYS = "What was drawn on it stays in the case.";
 const SHARE = "Share with the case";
 const NOT_UNDONE = "cannot be undone";
-const NEW_BOARD = "New whiteboard";
+const NEW_BOARD = "New sketch";
 const PROBLEM = "There is a problem";
 
 // ------------------------------------------------------------------------------------------------ the world
@@ -300,9 +300,12 @@ function formProblems(html: string, csrf: string): string[] {
   const page = strip(html);
   const found: string[] = [];
   for (const form of formsOf(html)) {
-    if (form.method !== "post") found.push(`a form with the method ${form.method}`);
-    if (!form.action.startsWith(`${PATH}?case=`)) found.push(`a form to ${form.action}`);
-    if (form.hidden["_csrf"] !== csrf) found.push("a form without this session's anti-forgery token");
+    // D-322 (hand-off 107): the one GET, Add to this sketch's search, to the sketch's own page with its case and board, never the token
+    // (a GET changes nothing; the token is never in an address).
+    const search = form.method === "get" && form.action === PATH && Object.keys(form.hidden).sort().join() === "board,case";
+    if (form.method !== "post" && !search) found.push(`a form with the method ${form.method}`);
+    if (!search && !form.action.startsWith(`${PATH}?case=`)) found.push(`a form to ${form.action}`);
+    if (!search && form.hidden["_csrf"] !== csrf) found.push("a form without this session's anti-forgery token");
     if (!/<button type="submit"[^>]*>[^<]+<\/button>/.test(form.inner)) found.push("a form with no submit button");
     for (const field of form.inner.matchAll(/<input\b([^>]*)>/g)) {
       const attrs = field[1] as string;
@@ -326,24 +329,24 @@ function formProblems(html: string, csrf: string): string[] {
 // ------------------------------------------------------------------------------------------------ the cases
 
 describe("making, sharing and deleting a drawing board on the GOV.UK tree (scenario BD)", () => {
-  it("BD18: New whiteboard is offered when the person's rights hold both, from one more read; without submit_data it is not", async () => {
+  it("BD18: New sketch is offered when the person's rights hold both, from one more read; without submit_data it is not", async () => {
     const w = await world();
     const res = await getAs(w, listOf());
     expect(res.status).toBe(200);
     // No saved view is read for the form: a board starts blank (FC1, C-0154 Q1 (a); REQ-071's choice went with the views).
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base()}`, RIGHTS_READ, ...CASE_FRAME_READS]);
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base()}`, RIGHTS_READ, CASE_LIST_READ, ...FRAME_READS]);
     const form = formFor(res.text, "make");
     expect(form).toBeDefined();
     expect(form?.method).toBe("post");
     expect(form?.action).toBe(listOf());
     expect(form?.hidden).toEqual({ _csrf: w.csrf, action: "make" });
-    expect(form?.inner).toMatch(/<label\b[^>]*for="board-name"[^>]*>\s*Board name\s*<\/label>/);
+    expect(form?.inner).toMatch(/<label\b[^>]*for="board-name"[^>]*>\s*Sketch name\s*<\/label>/);
     expect(form?.inner).toMatch(/<input\b[^>]*id="board-name"[^>]*name="name"/);
     expect(mainText(res.text)).toContain(NEW_BOARD);
     // A case with no board offers it too, beside the sentence.
     const empty = await world({ boards: [] });
     const emptyPage = (await getAs(empty, listOf())).text;
-    expect(mainText(emptyPage)).toContain("No boards in this case yet.");
+    expect(mainText(emptyPage)).toContain("No sketches in this case yet.");
     expect(formFor(emptyPage, "make")).toBeDefined();
     // Without the right to draw, no form, whatever the case level (case 3). A Viewer who holds the right is offered it (Q2 a): the
     // route refuses, and the refusal is said (BD21).
@@ -352,7 +355,9 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     expect(withoutPage.status).toBe(200);
     expect(formsOf(withoutPage.text)).toEqual([]);
     expect(mainText(withoutPage.text)).not.toContain(NEW_BOARD);
-    expect(formFor((await getAs(await world({ viewerCases: [CASE] }), listOf())).text, "make")).toBeDefined();
+    // RR1-F4 (D-225, which replaces Q2 (a) above for the form): a Viewer who holds the right is offered no form either (hidden, not
+    // disabled); a make posted by hand is still the route's refusal, said (BD21).
+    expect(formFor((await getAs(await world({ viewerCases: [CASE] }), listOf())).text, "make")).toBeUndefined();
     // A rights read that fails offers nothing and says so; one that says the session ended says to sign in again.
     for (const options of [{ rights_answer: { status: 500, body: {} } }, { rights_answer: { status: 200, body: { rights: "all" } } }, { rights_no_answer: true }] as WorldOptions[]) {
       const failed = await world(options);
@@ -360,7 +365,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
       expect(page.status, JSON.stringify(options)).toBe(200);
       expect(listed(page.text)).toEqual(["Quay sketch", "Night shift"]);
       expect(formsOf(page.text)).toEqual([]);
-      expect(mainText(page.text)).toContain("Whether you can make a board here could not be checked just now.");
+      expect(mainText(page.text)).toContain("Whether you can make a sketch here could not be checked just now.");
     }
     const ended = await world({ rights_answer: { status: 401, body: { detail: "Not authenticated" } } });
     const endedPage = await getAs(ended, listOf());
@@ -461,7 +466,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     expect(form?.inner).toMatch(new RegExp(`<button type="submit"[^>]*>\\s*${SHARE}\\s*</button>`));
     expect(mainText(before.text)).toContain(NOT_UNDONE);
     // The board, then (since GG4f1) its matches, the case's drawn watches and the person's own id.
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base()}/b-quay`, `GET ${base()}/b-quay/matches`, `GET /v1/investigations/${CASE}/drawn-watches`, "GET /v1/me", `GET ${base()}/b-quay/pictures`, `GET ${base()}/b-quay/promotions`, `GET /v1/investigations/${CASE}/submissions`, `GET /v1/investigations/${CASE}/documents`, ...CASE_FRAME_READS]);
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base()}/b-quay`, CASE_LIST_READ, `GET ${base()}/b-quay/matches`, `GET /v1/investigations/${CASE}/drawn-watches`, "GET /v1/me", `GET ${base()}/b-quay/pictures`, `GET ${base()}/b-quay/promotions`, `GET /v1/investigations/${CASE}/submissions`, "GET /v1/markings", `GET /v1/investigations/${CASE}/documents`, ...FRAME_READS]);
     w.conduit.calls.splice(0);
     const res = await share(w, "b-quay");
     expect(redirectProblems(res, boardOfPath("b-quay"))).toEqual([]);
@@ -535,7 +540,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     // No form deletes from the board's own page: its link goes to the confirmation.
     expect(formFor(board.text, "delete")).toBeUndefined();
     const link = linksOf(board.text).find((l) => l.href === confirmOf("b-quay"));
-    expect(link?.text).toBe("Delete this board");
+    expect(link?.text).toBe("Delete this sketch");
     w.conduit.calls.splice(0);
     const asked = await getAs(w, confirmOf("b-quay"));
     expect(asked.status).toBe(200);
@@ -546,7 +551,7 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     expect(form?.action).toBe(boardOfPath("b-quay"));
     expect(form?.hidden).toEqual({ _csrf: w.csrf, action: "delete" });
     expect(linksOf(asked.text).map((l) => l.href)).toContain(boardOfPath("b-quay"));
-    expect(lines(w.conduit.calls)).toEqual([`GET ${base()}/b-quay`, ...CASE_FRAME_READS]);
+    expect(lines(w.conduit.calls)).toEqual([`GET ${base()}/b-quay`, CASE_LIST_READ, ...FRAME_READS]);
     expect(w.conduit.audits).toEqual([]);
     w.conduit.calls.splice(0);
     const res = await remove(w, "b-quay");
@@ -647,17 +652,18 @@ describe("making, sharing and deleting a drawing board on the GOV.UK tree (scena
     const w = await world();
     const list = await getAs(w, listOf());
     expect(formProblems(list.text, w.csrf)).toEqual([]);
-    expect(stops(list.text)).toEqual(["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "a: Quay sketch", "a: Night shift", "input: name", "button: Make the board", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(stops(list.text)).toEqual(["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "a: Quay sketch", "a: Night shift", "input: name", "button: Make the sketch", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS]);
     const board = await getAs(w, boardOfPath("b-quay"));
     expect(formProblems(board.text, w.csrf)).toEqual([]);
-    // Drawing's links (slice GG4d) come before the board's own writes: one item shown, so no link is offered.
-    expect(stops(board.text)).toEqual(["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "a: Add an item", "a: All the case's documents", "a: Open Submitted data", "a: Change Tall man", "a: Picture Tall man", "a: Withdraw Tall man", `button: ${SHARE}`, "a: Delete this board", "a: Back to this case's boards", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    // Drawing's links (slice GG4d) come before the board's own writes: one item shown, so no link is offered. Add to this sketch's
+    // search (D-322) follows the tool row.
+    expect(stops(board.text)).toEqual(["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "a: Add an item", "input: find", "button: Search", "a: All the case's documents", "a: Open Submitted data", "a: Change Tall man", "a: Picture Tall man", "a: Withdraw Tall man", `button: ${SHARE}`, "a: Delete this sketch", "a: Back to this case's sketches", "a: Back to Home", ...FOOTER_TAB_STOPS]);
     const asked = await getAs(w, confirmOf("b-quay"));
     expect(formProblems(asked.text, w.csrf)).toEqual([]);
-    expect(stops(asked.text)).toEqual(["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "button: Delete board", "a: Cancel and go back to the board", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(stops(asked.text)).toEqual(["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "button: Delete sketch", "a: Cancel and go back to the sketch", "a: Back to Home", ...FOOTER_TAB_STOPS]);
     const wrong = await make(w, "");
     expect(formProblems(wrong.text, w.csrf)).toEqual([]);
-    expect(stops(wrong.text).slice(4)).toEqual([expect.stringMatching(/^a: /), "input: name", "button: Make the board", "a: Back to this case's boards", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+    expect(stops(wrong.text).slice(4)).toEqual([expect.stringMatching(/^a: /), "input: name", "button: Make the sketch", "a: Back to this case's sketches", "a: Back to Home", ...FOOTER_TAB_STOPS]);
   });
 
   it("BD29: with scripts off every write completes by form: no script but the data block, no handler, no inline style on any page", async () => {

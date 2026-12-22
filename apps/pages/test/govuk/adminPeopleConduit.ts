@@ -26,8 +26,9 @@
  * each built-in role with its rights (`list_roles_route` always sends them: the invite form's offer reads them).
  *
  * Slice AD3d taught it the invite and the reads its form is drawn from:
- *  - `GET /v1/me` (`MeResponse`: the reader's own clearance, unit, roles and codes) and `GET /v1/handling-scheme` take the principal
- *    alone; `GET /v1/admin/sign-in` (`SignInKind`) is behind `manage_people`;
+ *  - `GET /v1/me` (`MeResponse`: the reader's own clearance, unit, roles and codes), `GET /v1/handling-scheme` and `GET /v1/markings`
+ *    (UX19 M6, `markings_route`: the markings list's codes and labels not retired, at or below the reader's own by the list's order;
+ *    none for a clearance on no list) take the principal alone; `GET /v1/admin/sign-in` (`SignInKind`) is behind `manage_people`;
  *  - `POST /v1/admin/people` (`InviteInput`, which does NOT forbid an unknown field: pydantic's default ignores it, so a test that a form
  *    field is not passed on reads the call's body, not a refusal), checked in the route's order: the right; the body (`clearance`,
  *    `org_unit`, `username` required, the sign-in name's and the email's patterns, at most 16 codes and 64 roles), 422 in FastAPI's
@@ -93,6 +94,8 @@ export interface Account {
   roles: string[];
   clearance?: string | null;
   org_unit?: string | null;
+  /** R92 (0.7.6 item 5.1): every unit, `org_unit` first (`PersonAccount.org_units`). */
+  org_units?: string[];
   must_set_password?: boolean;
   system_account?: boolean;
   organisation_linked?: boolean;
@@ -103,6 +106,8 @@ export interface Account {
   /** On Entra ID, a guest (B2B) account (`PersonAccount.guest`). */
   guest?: boolean;
   access_read_at?: string | null;
+  /** 8.17 (D-165): when they last signed in, by the product's record; null with none (`PersonAccount.last_signed_in`). */
+  last_signed_in?: string | null;
   /** Where each value came from, on Entra ID (dfl 025): `entra`, `administrator`, `default` or `none`. */
   clearance_source?: string;
   org_unit_source?: string;
@@ -130,6 +135,10 @@ export interface AdminConduitOptions {
   people: Account[];
   /** The organisation's units (R89); left out, every unit the world's people hold. Changed by an add or a removal. */
   units?: string[];
+  /** D-191: each unit's display name, by key; a unit not named here shows its key. Changed by `PUT …/display-name`. */
+  unit_names?: Record<string, string>;
+  /** 0.7.6 item 5.2: an access save not sent with `move_confirmed` is answered 409 `move_needs_confirming` with this preview. */
+  move_preview?: Record<string, unknown>;
   /** Admin › Cases' cases (R90), as `GET /v1/admin/cases` sends them; `home` marks a dataset's home case. Changed by Change Author. */
   cases?: { id: string; name: string; unit: string; dataset: { id: string; name: string } | null; authors: { id: string; name: string | null }[]; no_author: boolean; home?: boolean }[];
   units_answer?: Canned;
@@ -149,6 +158,11 @@ export interface AdminConduitOptions {
   me_answer?: Canned;
   scheme_answer?: Canned;
   sign_in_answer?: Canned;
+  /** The deployment's markings list (ADR-157), in order, retired ones too: the scheme's classifications, each its own label, by
+   * default. A clearance given is refused, as `MarkingsView.given_refusal`, when on no list (422) or retired (422). */
+  markings?: { code: string; label: string; retired?: boolean }[];
+  /** A failing or odd answer for `GET /v1/markings`. */
+  markings_answer?: Canned;
   /**
    * The reader's right is withdrawn between the page's reads and its write (the security batch's S8, AD3d): every read is answered,
    * and `PUT …/roles` and `…/access` are refused by the right, as the real route checks it first on each request. The one way a test
@@ -184,6 +198,9 @@ export interface AdminConduitOptions {
   /** The arrivals' and the guests' reads answer 500 (a failed read, said and not left out). */
   sign_in_reads_fail?: boolean;
   /** The reset's delivery on Keycloak: by email when the person has an address and there is a mail server, else a code. */
+  /** ADR-052 Amendment 15: the cases removed, each with its unit and when (`GET /v1/admin/cases/removed`). Changed by a removal
+   *  (`DELETE /v1/investigations/{id}`) and a restore (`POST /v1/admin/cases/{id}/restore`). */
+  removed?: (NonNullable<AdminConduitOptions["cases"]>[number] & { removed_at: string })[];
 }
 
 export interface AdminConduit {
@@ -246,6 +263,7 @@ export function account(over: Partial<Account> & Pick<Account, "id" | "username"
     signed_in: true,
     guest: false,
     access_read_at: null,
+    last_signed_in: null,
     ...over,
   };
 }
@@ -374,6 +392,9 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
       } catch {
         return send(422, { detail: [{ type: "json_invalid", loc: ["body", 0] }] });
       }
+      if (personWrite[2] === "access" && options.move_preview !== undefined && sent["move_confirmed"] !== true) {
+        return send(409, { detail: { error: "move_needs_confirming", message: "Check what it touches, then confirm.", preview: options.move_preview } });
+      }
       return personWrite[2] === "roles" ? setRoles(decodeURIComponent(personWrite[1] as string), sent, reader, send) : setAccess(decodeURIComponent(personWrite[1] as string), sent, reader, send);
     }
     const get: Record<string, (reader: Reader) => void> = {
@@ -385,6 +406,13 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
         options.scheme_answer
           ? send(options.scheme_answer.status, options.scheme_answer.body)
           : send(200, { name: "synthetic-scheme", classification: SCHEME.classification, handling_codes: Object.fromEntries(SCHEME.handling_codes.map((c) => [c, {}])), action_codes: {}, sanitisation_codes: {} }),
+      "/v1/markings": (reader) => {
+        if (options.markings_answer) return send(options.markings_answer.status, options.markings_answer.body);
+        const own = reader.clearance ?? "OFFICIAL-SENSITIVE";
+        const top = markingOrder().indexOf(own);
+        const offered = top < 0 ? [] : markingList().slice(0, top + 1).filter((m) => m.retired !== true);
+        return send(200, { markings: offered.map((m) => ({ code: m.code, label: m.label })) });
+      },
       "/v1/admin/sign-in": () =>
         options.sign_in_answer ? send(options.sign_in_answer.status, options.sign_in_answer.body) : send(200, { kind: options.sign_in_kind ?? "keycloak", administrator_sets: options.administrator_sets ?? [] }),
       "/v1/me/rights": (reader) =>
@@ -398,7 +426,12 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
         const tooLong = [...query.values()].some((v) => v.length > 200);
         if ((status !== null && !["active", "invited", "disabled"].includes(status)) || (order !== null && !["username", "name"].includes(order)) || tooLong)
           return send(422, { detail: [{ type: "literal_error", loc: ["query", status !== null ? "status" : "order"], msg: "Input should be valid" }] });
-        return send(options.people_answer?.status ?? 200, options.people_answer?.body ?? options.people);
+        // D-192: each person's clearance said retired, with its label, where the markings list has retired it (the route fills it).
+        const withRetired = options.people.map((person) => {
+          const marking = markingList().find((m) => m.code === person.clearance);
+          return marking?.retired === true ? { ...person, clearance_retired: true, clearance_label: marking.label } : person;
+        });
+        return send(options.people_answer?.status ?? 200, options.people_answer?.body ?? withRetired);
       },
       "/v1/admin/people/rows": () => send(200, { rows: [], without_author: options.without_author ?? [] }),
       "/v1/admin/roles": () =>
@@ -417,6 +450,7 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
       "/v1/me/rights": ["GET"],
       "/v1/me": ["GET"],
       "/v1/handling-scheme": ["GET"],
+      "/v1/markings": ["GET"],
       "/v1/admin/sign-in": ["GET"],
     };
     // In pydantic's order: the parent model's fields first (`AccessInput`: clearance, org_unit), then `InviteInput`'s own (username).
@@ -428,11 +462,82 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
     // with cases, their clearance and codes. A person the world does not hold is the route's 404.
     const reachOf = /^\/v1\/admin\/people\/([^/]+)\/reach$/.exec(path);
     const oneUnit = /^\/v1\/admin\/units\/([^/]+)$/.exec(path);
+    // D-191: `name_unit_route`, behind Manage the organisation then Manage people; 404 a unit not listed; 422 too long; 409 another unit's
+    // key or display name (ignoring case and spacing); blank clears it.
+    const unitName = /^\/v1\/admin\/units\/([^/]+)\/display-name$/.exec(path);
+    if (unitName) {
+      if (req.method !== "PUT") return send(405, { detail: "Method Not Allowed" });
+      const header = req.headers["authorization"];
+      const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
+      const reader = options.readers.find((r) => r.token === token);
+      if (!reader) return send(401, { detail: "Not authenticated" });
+      if (!reader.rights.includes(MANAGE_ORGANISATION)) return send(403, { detail: { error: "right_required", right: MANAGE_ORGANISATION } });
+      if (!reader.rights.includes(MANAGE_PEOPLE)) return send(403, REFUSAL);
+      const listed = options.units ?? [...new Set(options.people.map((p) => p.org_unit).filter((u): u is string => typeof u === "string" && u !== ""))].sort();
+      const name = decodeURIComponent(unitName[1] as string);
+      let given: unknown;
+      try {
+        given = JSON.parse(text);
+      } catch {
+        return send(422, { detail: [{ type: "json_invalid", loc: ["body", 0] }] });
+      }
+      const typed = typeof given === "object" && given !== null ? (given as Record<string, unknown>)["display_name"] : undefined;
+      if (typeof typed !== "string") return send(422, { detail: [{ type: "missing", loc: ["body", "display_name"] }] });
+      if (!listed.includes(name)) return send(404, { detail: { error: "unit_not_found", message: `${name} is not on the list` } });
+      const clean = typed.split(/\s+/).filter(Boolean).join(" ");
+      if (clean.length > 80) return send(422, { detail: { error: "unit_name", message: "A unit's display name must be 80 characters or fewer" } });
+      const key = (n: string): string => n.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+      const names = options.unit_names ?? {};
+      const taken = clean === "" ? undefined : listed.find((u) => u !== name && (key(u) === key(clean) || key(names[u] ?? "") === key(clean)));
+      if (taken !== undefined) return send(409, { detail: { error: "unit_taken", message: `${taken} is already called ${clean}` } });
+      const next = { ...names };
+      if (clean === "") delete next[name];
+      else next[name] = clean;
+      options.unit_names = next;
+      return send(200, { name, display_name: clean === "" ? null : clean, added_at: "2026-12-05T12:00:00Z", added_by: "admin" });
+    }
     const changeAuthor = /^\/v1\/admin\/cases\/([^/]+)\/authors\/([^/]+)$/.exec(path);
     const candidatesOf = /^\/v1\/admin\/cases\/([^/]+)\/author-candidates$/.exec(path);
     // R90: Admin › Cases (`administer_system`): every case of the administrator's unit, its Change Author choice (the people of the
     // case's unit who may be its Author, by id and name, besides its Author) and Change Author, with the routes' refusals in their order;
     // another unit's case is the missing case's 404 (the access pages review M1 and M3).
+    // ADR-052 Amendment 15 (D-151): a case removed (`admin_remove_case_route`: the bearer, `remove_case`, then the store's own who, an
+    // Author or the unit's administrator, else the missing case's 404; a home case 409), the unit's removed cases (`administer_system`,
+    // then none to anyone but the unit's administrator) and a restore (`administer_system`, then the store's one 404 for anything but a
+    // case of the administrator's unit removed in the last 30 days).
+    const removeCase = path === "/v1/admin/cases/removed" ? null : /^\/v1\/admin\/cases\/([^/]+)$/.exec(path);
+    const restoreCase = /^\/v1\/admin\/cases\/([^/]+)\/restore$/.exec(path);
+    if (path === "/v1/admin/cases/removed" || removeCase || restoreCase) {
+      const wanted = removeCase ? "DELETE" : restoreCase ? "POST" : "GET";
+      if (req.method !== wanted) return send(405, { detail: "Method Not Allowed" });
+      const header = req.headers["authorization"];
+      const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
+      const reader = options.readers.find((r) => r.token === token);
+      if (!reader) return send(401, { detail: "Not authenticated" });
+      const right = removeCase ? "remove_case" : "administer_system";
+      if (!reader.rights.includes(right)) return send(403, { detail: { error: "right_required", right } });
+      const unitAdmin = (reader.roles ?? []).includes("osprey-admin");
+      const unit = unitOfReader(reader);
+      options.removed = options.removed ?? [];
+      const restorable = options.removed.filter((c) => unitAdmin && c.unit === unit && Date.now() - Date.parse(c.removed_at) <= 30 * 86400000);
+      if (path === "/v1/admin/cases/removed")
+        return send(200, restorable.map((c) => ({ id: c.id, name: c.name, removed_at: c.removed_at, restorable_until: new Date(Date.parse(c.removed_at) + 30 * 86400000).toISOString() })));
+      const id = decodeURIComponent(((removeCase ?? restoreCase) as RegExpExecArray)[1] as string);
+      if (restoreCase) {
+        const back = restorable.find((c) => c.id === id);
+        if (back === undefined) return send(404, { detail: { error: "case_not_found" } });
+        options.removed = options.removed.filter((c) => c.id !== id);
+        const { removed_at: _gone, ...row } = back;
+        (options.cases = options.cases ?? []).push(row);
+        return send(204, "");
+      }
+      const found = (options.cases ?? []).find((c) => c.id === id && c.unit === unit && (unitAdmin || c.authors.some((a) => a.id === `id-${reader.token.slice(0, 6)}`)));
+      if (found === undefined) return send(404, { detail: { error: "case_not_found" } });
+      if (found.home) return send(409, { detail: { error: "home_case_kept", message: "this is its dataset's home case" } });
+      options.cases = (options.cases ?? []).filter((c) => c.id !== id);
+      options.removed.push({ ...found, removed_at: new Date().toISOString() });
+      return send(204, "");
+    }
     if (path === "/v1/admin/cases" || changeAuthor || candidatesOf) {
       if (req.method !== (changeAuthor ? "PUT" : "GET")) return send(405, { detail: "Method Not Allowed" });
       const header = req.headers["authorization"];
@@ -454,7 +559,7 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
           .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)));
       }
       if (!changeAuthor) return send(405, { detail: "Method Not Allowed" });
-      if (found.home) return send(409, { detail: { error: "home_case_kept", message: "this is its dataset's home case" } });
+      if (found.home) return send(409, { detail: { error: "home_case_kept", message: "this is the case for its dataset" } });
       const account = decodeURIComponent(changeAuthor[2] as string);
       const who = options.people.find((p) => p.id === account);
       const works = who !== undefined && mayBeAuthor(who, found.unit);
@@ -513,8 +618,8 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
           // Review S1: only the administrator's own unit is counted; another unit is named, its counts null. A holder of Manage the
           // organisation sees every unit counted (C3, R101).
           units: listed.map((name) => name === unitOfReader(reader) || reader.rights.includes(MANAGE_ORGANISATION)
-            ? { name, people: options.people.filter((p) => p.org_unit === name).length, datasets: 0, cases: (options.cases ?? []).filter((c) => c.unit === name).length }
-            : { name, people: null, datasets: null, cases: null }),
+            ? { name, display_name: options.unit_names?.[name] ?? name, people: options.people.filter((p) => p.org_unit === name).length, datasets: 0, cases: (options.cases ?? []).filter((c) => c.unit === name).length }
+            : { name, display_name: options.unit_names?.[name] ?? name, people: null, datasets: null, cases: null }),
           not_on_the_list: options.people.filter((p) => !listed.includes(p.org_unit ?? "")).map((p) => ({ id: p.id, name: p.name, unit: p.org_unit ?? null })),
         });
       }
@@ -543,7 +648,7 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
     const reader = options.readers.find((r) => r.token === token);
     if (!reader) return send(401, { detail: "Not authenticated" });
     // The rights, the person and the scheme take the principal alone; every admin route asks for the right to manage people first.
-    if (!["/v1/me/rights", "/v1/me", "/v1/handling-scheme"].includes(path) && !reader.rights.includes(MANAGE_PEOPLE)) return send(403, REFUSAL);
+    if (!["/v1/me/rights", "/v1/me", "/v1/handling-scheme", "/v1/markings"].includes(path) && !reader.rights.includes(MANAGE_PEOPLE)) return send(403, REFUSAL);
     if (removal) {
       const id = decodeURIComponent((person as RegExpExecArray)[1] as string);
       if (!options.people.some((p) => p.id === id)) return send(502, { error: "identity_provider_refused", detail: "no such person" });
@@ -676,8 +781,15 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
     } else if (clearance === null || unit === null) {
       return send(422, { error: "not_allowed", detail: "Access sets a clearance and a unit together here" });
     }
-    const order = SCHEME.classification;
-    if (clearance !== null && !order.includes(clearance as string)) return send(422, { error: "not_allowed", detail: `${String(clearance)} is not a classification of this deployment` });
+    const order = markingOrder();
+    // D-192 (`_kept_retired`): the choice to keep is the person's own clearance, retired, unchanged; anything else is refused in words.
+    const keep = sent["keep_retired_clearance"] === true;
+    const whose = options.people.find((person) => person.id === id);
+    const heldRetired = markingList().find((m) => m.code === whose?.clearance)?.retired === true;
+    if (keep && (clearance === null || clearance !== whose?.clearance || !heldRetired))
+      return send(422, { error: "not_allowed", detail: "Keep as it is applies only to the person's own clearance when it is a retired marking" });
+    const refusedClearance = clearance === null || keep ? undefined : givenRefusal(clearance as string);
+    if (refusedClearance !== undefined) return send(422, { error: "not_allowed", detail: refusedClearance });
     const given = (codes ?? []) as string[];
     const unknown = given.filter((c) => !SCHEME.handling_codes.includes(c));
     if (unknown.length > 0) return send(422, { error: "not_allowed", detail: `not a handling code of this deployment: ${unknown.join(", ")}` });
@@ -692,6 +804,15 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
     if (codes !== null) person.receivable_handling_codes = given;
     return send(200, person);
   };
+  /** The markings list (UX19 M6): the option's, else the scheme's classifications as they were seeded (each its own label). */
+  const markingList = (): { code: string; label: string; retired?: boolean }[] => options.markings ?? SCHEME.classification.map((c) => ({ code: c, label: c }));
+  const markingOrder = (): string[] => markingList().map((m) => m.code);
+  /** `MarkingsView.given_refusal`'s words: a clearance on no list, or a retired one, is not newly given. */
+  const givenRefusal = (clearance: string): string | undefined => {
+    const marking = markingList().find((m) => m.code === clearance);
+    if (marking === undefined) return `${clearance} is not a classification of this deployment`;
+    return marking.retired === true ? `${clearance} is retired: it is no longer given to anyone` : undefined;
+  };
   /** `invite_person_route`, after the right and the required fields: the rest of the body, the reach, the giver rule, the provider. */
   const invite = (sent: Record<string, unknown>, reader: Reader, send: (status: number, body: unknown) => void): void => {
     const bad = (field: string, type: string, msg: string): void => send(422, { detail: [{ type, loc: ["body", field], msg, input: sent[field] }] });
@@ -705,8 +826,9 @@ export async function adminConduit(options: AdminConduitOptions): Promise<AdminC
     const roles = (sent["roles"] ?? []) as unknown;
     if (!Array.isArray(codes) || !codes.every(str) || codes.length > 16) return bad("receivable_handling_codes", "list_type", "Input should be a valid list");
     if (!Array.isArray(roles) || !roles.every(str) || roles.length > 64) return bad("roles", "list_type", "Input should be a valid list");
-    const order = SCHEME.classification;
-    if (!order.includes(sent["clearance"])) return send(422, { error: "not_allowed", detail: `${sent["clearance"]} is not a classification of this deployment` });
+    const order = markingOrder();
+    const refusedClearance = givenRefusal(sent["clearance"]);
+    if (refusedClearance !== undefined) return send(422, { error: "not_allowed", detail: refusedClearance });
     const unknown = codes.filter((c) => !SCHEME.handling_codes.includes(c));
     if (unknown.length > 0) return send(422, { error: "not_allowed", detail: `not a handling code of this deployment: ${unknown.join(", ")}` });
     const own = reader.clearance ?? "OFFICIAL-SENSITIVE";

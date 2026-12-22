@@ -2,12 +2,14 @@
     links as two tables, each with a caption, column headers (th, scope col) and a row header for each row, in the order the route sent them,
     each a page of the route's rows with a caption saying which, and links to the page before and after (GOV.UK pagination): the Matrix
     (slice GG2d), which took the place of GG2b's plain tables. With scripts on, the graph module (`modules/graph/saved-view.page.ts`) shows
-    the canvas region, which stays hidden without it, and draws the view at its saved places above the Matrix. No form; nothing writes.
+    the canvas region, which stays hidden without it, and draws the view at its saved places above the Matrix, in the shared canvas frame
+    (0.7.6 item 5.25: −, the percentage, +, fit and full screen). No form; nothing writes.
     The words are `server/views/savedViewWords.ts`'s. -#}
 {% extends "layout.njk" %}
 {% from "ui/listTable.njk" import listTableFrame %}
 {% from "ui/emptyState.njk" import emptyState %}
 {% from "ui/problem.njk" import problem %}
+{% from "ui/canvasFrame.njk" import canvasFrame %}
 {#- One of the Matrix's two tables (slice GG2d): a caption saying how it is sorted and which rows are shown, each column's header a link
     that sorts the whole set by it (`aria-sort` on the sorted one), a row header for each row, and the row's place in the route's answer as
     `data-id` (never an id of the store's), then the page links. With scripts on, `modules/matrix.ts` makes it an ARIA grid. -#}
@@ -37,11 +39,7 @@
 {% if view.missing %}<p class="govuk-inset-text">{{ view.missing }}</p>{% endif %}
 <div class="saved-view__graph" id="saved-view-graph" hidden>
 <p id="saved-view-help" class="govuk-hint">{{ words.canvasHelp }}</p>
-<div class="saved-view__zoom" role="group" aria-label="Zoom">
-<button type="button" class="govuk-button govuk-button--secondary" data-action="zoom-in">{{ words.zoomIn }}</button>
-<button type="button" class="govuk-button govuk-button--secondary" data-action="zoom-out">{{ words.zoomOut }}</button>
-<button type="button" class="govuk-button govuk-button--secondary" data-action="fit">{{ words.fit }}</button>
-</div>
+{{ canvasFrame({ classes: "saved-view__zoom" }) }}
 <p class="saved-view__status" id="saved-view-status">{{ words.drawing }}</p>
 <div class="saved-view__canvas" id="graph" role="application" tabindex="0" aria-label="{{ words.canvasLabel }}" aria-describedby="saved-view-help"></div>
 <p class="saved-view__announce" id="saved-view-announce" role="status" aria-live="polite"></p>

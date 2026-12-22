@@ -101,6 +101,24 @@ def manifest_of(store: fs.S3FileSystem, *, buckets: Sequence[str] | None = None)
     return {"format": FORMAT, "buckets": present, "objects": objects}
 
 
+def object_path(root: Path, bucket: str, key: str) -> Path:
+    """Where an object's file is under `root/objects/<bucket>/<key>`.
+
+    Refuses a bucket or key that could leave `objects/` (pen test 027, S-06): a `..` or `.`
+    segment, an empty segment, an absolute path or a backslash. Dots inside a name (`a..b`) are
+    ordinary.
+    """
+    if not bucket or "/" in bucket or "\\" in bucket or bucket in {".", ".."}:
+        raise TransferRefused(f"{bucket!r} is not one bucket name")
+    parts = key.split("/")
+    if not key or key.startswith("/") or "\\" in key or any(p in {"", ".", ".."} for p in parts):
+        raise TransferRefused(f"{bucket}/{key} is not a plain object key (no '..' or empty parts)")
+    base = (root / "objects" / bucket).resolve()
+    if base not in (base / key).resolve().parents:
+        raise TransferRefused(f"{bucket}/{key} would leave the export folder")
+    return root / "objects" / bucket / key
+
+
 def export_objects(
     store: fs.S3FileSystem, out: Path, *, buckets: Sequence[str] | None = None
 ) -> dict[str, Any]:
@@ -110,7 +128,7 @@ def export_objects(
     for bucket in names:
         for info in _files(store, bucket):
             key = info.path[len(bucket) + 1 :]
-            target = out / "objects" / bucket / key
+            target = object_path(out, bucket, key)
             target.parent.mkdir(parents=True, exist_ok=True)
             digest, size = hashlib.sha256(), 0
             with store.open_input_stream(info.path) as stream, target.open("wb") as file:
@@ -134,10 +152,12 @@ def import_objects(store: fs.S3FileSystem, src: Path) -> int:
         raise TransferRefused(f"{src} holds no readable manifest.json ({unreadable})") from None
     if manifest.get("format") != FORMAT:
         raise TransferRefused(f"{src} is an export of another format ({manifest.get('format')})")
+    for bucket in manifest["buckets"]:
+        object_path(src, bucket, "x")  # the name alone: one plain bucket name
     for item in manifest["objects"]:
-        path = src / "objects" / item["bucket"] / item["key"]
+        file_path = object_path(src, item["bucket"], item["key"])
         try:
-            with path.open("rb") as file:
+            with file_path.open("rb") as file:
                 sha, size = _sha256(file)
         except OSError:
             raise TransferRefused(f"{item['bucket']}/{item['key']} is missing from {src}") from None
@@ -151,7 +171,7 @@ def import_objects(store: fs.S3FileSystem, src: Path) -> int:
             store.create_dir(bucket)
         for item in manifest["objects"]:
             path = f"{item['bucket']}/{item['key']}"
-            with (src / "objects" / item["bucket"] / item["key"]).open("rb") as file, \
+            with object_path(src, item["bucket"], item["key"]).open("rb") as file, \
                     store.open_output_stream(path) as out:  # fmt: skip
                 while chunk := file.read(_CHUNK):
                     out.write(chunk)

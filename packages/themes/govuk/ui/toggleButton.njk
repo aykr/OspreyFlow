@@ -1,0 +1,16 @@
+{#- toggleButton (UX foundations 1.1.0, 0.7.6 F2; the frozen v8 prototype's Revise toggles, `ask.html`): one thing on or off, such as a name
+    or a source an answer read. Parameters: name, value, text, pressed (on), id (optional), form (optional, 1.9.0: the id of the form it is
+    sent with, when it is not inside it), words { on, off } (the state said in words beside the text, "Read" and "Left out", so it is never
+    colour alone).
+    With scripts off it is a native checkbox, ticked when on: the tick is the state, and the form sends name=value when it is ticked.
+    `modules/toggle-button.ts` replaces it with a button whose `aria-pressed` is the state, its words shown to the eye (and hidden from a
+    screen reader, which says "pressed"; the button's name stays the text), and a hidden field that the form sends only when on (pattern 2). -#}
+{% macro toggleButton(p) -%}
+{%- set id = p.id or (p.name + "-" + p.value) -%}
+<div class="govuk-checkboxes govuk-checkboxes--small app-toggle" data-toggle-button data-word-on="{{ p.words.on }}" data-word-off="{{ p.words.off }}">
+<div class="govuk-checkboxes__item">
+<input class="govuk-checkboxes__input" id="{{ id }}" name="{{ p.name }}" type="checkbox" value="{{ p.value }}"{% if p.form %} form="{{ p.form }}"{% endif %}{% if p.pressed %} checked{% endif %}>
+<label class="govuk-label govuk-checkboxes__label" for="{{ id }}">{{ p.text }}</label>
+</div>
+</div>
+{%- endmacro %}

@@ -30,7 +30,7 @@ import { choiceRows } from "./views/pipelineChoice.js";
 import type { ChoiceRow } from "./views/pipelineChoice.js";
 import { VERIFY_GRAPH_WORDS, VERIFY_WORDS, graphOf, readReport, refusalOfTest } from "./views/verifyWords.js";
 import type { Report, SampleGraph } from "./views/verifyWords.js";
-import { refusalWords, whyNot } from "./views/studioWords.js";
+import { refusalWords, whyNot, type Why } from "./views/studioWords.js";
 
 const PATH = "/studio/verify";
 const MAX_ID_CHARS = 200;
@@ -44,7 +44,7 @@ interface View {
   choiceProblem: string | null;
   pipelineId: string | null;
   label: string;
-  why: string | null;
+  why: Why;
   report: Report | null;
   /** The sample's graph for the module (slice IS5g2): `too-large` past the gate, `null` with nothing to draw or no report. */
   graph: SampleGraph | "too-large" | null;

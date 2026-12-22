@@ -3,11 +3,24 @@
     keep the marking, hide the side column behind "Show side column", and let Escape clear a selection before it leaves; the canvas's own
     module fits the picture on open and keeps the legend off it. A page gives only its class (where the control lies) and `hidden: true`
     for a server-drawn picture whose module shows the control. `fit` names what Fit brings back, where the canvas says it differently (the map's "Fit to the places"); `words` overrides all and is for a test.
+    `loading` (UX foundations 1.2.0, 0.7.6 F10), optional: a `loadingOutline`'s parameters, drawn after the control, for a canvas whose
+    control sits inside the region it loads (not in a strip drawn hidden, where the outline could never show). With no `loading` the
+    frame draws the control alone, exactly as before (`test/kit/loading-outline.test.ts` LO8).
+    The keys' words (0.7.6 UX01): `keysPan` and `keysAlt` say what the wheel, a drag and the keys do (`modules/canvas-camera.ts`), one for a
+    canvas whose arrow keys move the view and one for a canvas whose arrows choose items; the module adds the right one to the canvas's
+    description. They are said once, here.
+    The wheel's words (UX-12a, 1.13.0): `hint` is v9's "To zoom, pinch, or hold Ctrl (⌘ on a Mac) and scroll." and `hintMac` the same for a
+    Mac, with ⌘ only; the module draws one status for the canvas's region, writes `hint` into it the first time a plain wheel passes over the
+    canvas and shows it for 1.5 s (`.app-canvas-wheel-hint`). `outLeast` is what the zoom row's − says when the canvas can go no lower
+    (D-193; only a canvas that gives its drawing's bounds ever says it). All said once, here.
 
       {% from "ui/canvasFrame.njk" import canvasFrame %}
       {{ canvasFrame({ classes: "live-graph__zoom" }) }}
     -#}
 {% from "ui/canvasZoom.njk" import canvasZoom %}
+{% from "ui/loadingOutline.njk" import loadingOutline %}
 {% macro canvasFrame(p) -%}
-{{ canvasZoom({ classes: p.classes, hidden: p.hidden, words: p.words or { group: "Zoom", out: "Zoom out", in: "Zoom in", fit: p.fit or "Fit to view", full: "Full screen", exit: "Exit full screen", exitEsc: "Exit full screen (Esc)", showSide: "Show side column", hideSide: "Hide side column" } }) }}
+{{ canvasZoom({ classes: p.classes, hidden: p.hidden, words: p.words or { group: "Zoom", out: "Zoom out", in: "Zoom in", fit: p.fit or "Fit to view", full: "Full screen", exit: "Exit full screen", exitEsc: "Exit full screen (Esc)", showSide: "Show side column", hideSide: "Hide side column", keysPan: "Arrow keys move the view; plus and minus zoom; F or 0 fits. Hold Ctrl (⌘ on a Mac) and scroll, or pinch, to zoom at the pointer; dragging an empty part moves the view.", keysAlt: "Alt (Option on a Mac) and an arrow key move the view; plus and minus zoom; F or 0 fits. Hold Ctrl (⌘ on a Mac) and scroll, or pinch, to zoom at the pointer; dragging an empty part moves the view.", hint: "To zoom, pinch, or hold Ctrl (⌘ on a Mac) and scroll.", hintMac: "To zoom, pinch, or hold ⌘ and scroll.", outLeast: "Zoom out (already at the smallest size)" } }) }}
+{%- if p.loading %}
+{{ loadingOutline(p.loading) }}{% endif %}
 {%- endmacro %}

@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 
 import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
-import { BUSY_ID, CASE_ID, CHOSEN_TAB_ORDER, ELSEWHERE_TAB_ORDER, EMPTY_ID, LIST_TAB_ORDER, THIS_WEEK_TAB_ORDER, TIME_TAB_ORDER, WEEK_TAB_ORDER, openTimeline, withTimeline } from "../timelineServer.js";
+import { openFold, BUSY_ID, CASE_ID, CHOSEN_TAB_ORDER, ELSEWHERE_TAB_ORDER, EMPTY_ID, LIST_TAB_ORDER, THIS_WEEK_TAB_ORDER, TIME_TAB_ORDER, WEEK_TAB_ORDER, openTimeline, withTimeline } from "../timelineServer.js";
 import { focusThenEnter } from "../focusThenEnter.js";
 
 let assets: Assets;
@@ -22,7 +22,10 @@ test.describe("the timeline page with scripts switched off", () => {
     await withTimeline(assets, async (base) => {
       await openTimeline(page, base, CASE_ID);
       await expect(page.locator("svg.timeline-chart rect.timeline-chart__bar")).toHaveCount(4);
+      await openFold(page, "Show the counts as a table");
       await expect(page.getByRole("table", { name: "Events in each period" }).getByRole("row")).toHaveCount(5);
+      // The table was read with its fold open; the walk is of the page as it opens.
+      await openTimeline(page, base, CASE_ID);
       expect(await tabOrder(page)).toEqual(TIME_TAB_ORDER);
       await openTimeline(page, base, CASE_ID, "week");
       await expect(page.locator("svg.timeline-grid rect.timeline-grid__cell")).toHaveCount(168);
@@ -36,7 +39,7 @@ test.describe("the timeline page with scripts switched off", () => {
   test("TO2: the other view, a holding case, the way back and Home all work by Enter with no script", async ({ page }) => {
     await withTimeline(assets, async (base) => {
       await openTimeline(page, base, CASE_ID);
-      await focusThenEnter(page, page.getByRole("link", { name: "By weekday and hour" }));
+      await focusThenEnter(page, page.getByRole("link", { name: "By day and hour" }));
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=week$`));
       await focusThenEnter(page, page.getByRole("link", { name: "Back to the case" }));
       // The case's page is About this case, its name the caption above the heading (R54).
@@ -48,7 +51,7 @@ test.describe("the timeline page with scripts switched off", () => {
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/graph\\?case=${CASE_ID}$`));
       await page.goBack();
       await focusThenEnter(page, page.getByRole("link", { name: "Back to Home" }));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
     });
   });
 
@@ -81,10 +84,25 @@ test.describe("the timeline page with scripts switched off", () => {
       await focusThenEnter(page, page.getByRole("button", { name: "Show these kinds" }));
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=time&from=2026-03-02&to=2026-03-20&choose=kinds&kind=MET$`));
       // The meeting of the 7th alone: one event on one day, so counted by the hour (TL2).
+      await openFold(page, "Show the counts as a table");
       await expect(page.getByRole("table", { name: "Events in each period" }).getByRole("rowheader")).toHaveText(["Saturday 7 March 2026, 22:00 to 23:00"]);
       await focusThenEnter(page, page.getByRole("link", { name: "Show one week at a time" }));
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=time&from=2026-03-02&to=2026-03-08&kind=MET$`));
       await expect(page.getByRole("heading", { level: 2, name: "1 event this week" })).toBeVisible();
+    });
+  });
+
+  test("TO7: with no script the item's form narrows to one item's events and keeps the window; Any item undoes it (UX10 point 4)", async ({ page }) => {
+    await withTimeline(assets, async (base) => {
+      await openTimeline(page, base, CASE_ID, "time", "&from=2026-03-02&to=2026-03-20");
+      await page.getByRole("combobox", { name: "Item" }).selectOption({ label: "Caller 2" });
+      await focusThenEnter(page, page.getByRole("button", { name: "Show these events" }));
+      await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=time&from=2026-03-02&to=2026-03-20&item=n-from-2$`));
+      await expect(page.getByText("Only events with Caller 2", { exact: true })).toBeVisible();
+      await expect(page.getByRole("combobox", { name: "Item" })).toHaveValue("n-from-2");
+      await page.getByRole("combobox", { name: "Item" }).selectOption({ label: "Any item" });
+      await focusThenEnter(page, page.getByRole("button", { name: "Show these events" }));
+      await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=time&from=2026-03-02&to=2026-03-20$`));
     });
   });
 

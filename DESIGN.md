@@ -293,7 +293,7 @@ These are fixed sizes for the shell, overlays and canvas. They count as part of 
 
 These are viewport widths.
 
-- At 1200px and above, the right panel is docked with a hairline. Below 1200px it becomes an overlay with a shadow, no hairline, and starts closed.
+- At 1024px and above, the right panel is docked with a hairline (079 step 4, 21 December 2026, as v9: it was 1200px). Below 1024px it becomes an overlay with a shadow, no hairline, and starts closed.
 - Below 1100px, the username text and the toolbar's "Last change" note are hidden, and the welcome panel narrows to 280px.
 
 ### Overlays and cards

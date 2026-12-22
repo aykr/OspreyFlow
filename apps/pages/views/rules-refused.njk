@@ -1,5 +1,6 @@
-{#- Rules and alerts, refused for something about the person (0.7.5 batch 4, REQ-044; `server/rulesRefused.ts`): what is missing,
-    what to do, and a way on, in the pack's `problem` component. Never drawn for a refusal about a case (rule 3). -#}
+{#- Rules and alerts, refused for something about the person (0.7.5 batch 4, REQ-044; `server/rulesRefused.ts`), or for the case's level
+    on a case the person can open (0.7.6 item 8.27): what is missing, what to do, and a way on, in the pack's `problem` component. Never
+    drawn for a case not there or one the person holds no level on: that is the unknown path's page (rule 3). -#}
 {% extends "layout.njk" %}
 {% from "ui/problem.njk" import problem %}
 {% block content %}

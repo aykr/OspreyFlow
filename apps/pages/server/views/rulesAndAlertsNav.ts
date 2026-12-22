@@ -12,6 +12,11 @@
  *    and each other leaf where its page is served and the rights hold its right; rights that cannot be read are no rights (Figures alone);
  *  - on any other page of the place, which reads no rights (batch 4's reading 3), every served Reports leaf: the page it leads to names
  *    the right a person lacks rather than failing silently.
+ *
+ * An Alert rules leaf may name a right too (0.7.6 item 8.27; cowork 124b): **One kind of item** (writing a rule) asks `author_rules`. The
+ * tree carries it on the leaf's item, and the frame, which reads the person's rights (`places.ts`, `navSections.ts`'s `treeFor`), leaves
+ * the leaf out for a reader known not to hold it; with the rights unread it stays, and the page names the right a person lacks. Still
+ * never a gate: the new-rule page's own reads are refused by the Conduit whatever the menu offered.
  */
 
 import { pageOpens } from "../navSections.js";
@@ -40,8 +45,12 @@ export interface Leaf {
   path: string;
   /** What follows the case in the leaf's address (`&new=1`), or nothing. */
   tail: string;
-  /** For a Reports leaf, the right it needs to be drawn on a Reports page; `null` for one drawn for whoever reads the page. */
+  /** The right the leaf needs to be drawn where the person's rights are read (a Reports leaf on a Reports page; One kind of item, by the
+   * frame: 0.7.6 item 8.27); `null` for one drawn for whoever can open its page. */
   right: string | null;
+  /** The level on the case the leaf needs as well, for the frame (`places.ts`, `navSections.ts`'s `treeFor`): One kind of item is the
+   * Author's (the draft route's `InvestigationAuthorDep`; hand-off 060). Absent for none. */
+  level?: "author";
 }
 
 export interface LeafGroup {
@@ -61,11 +70,20 @@ export const REPORTS_LEAVES: readonly Leaf[] = [
   leaf("feeds", "Data feeds", "/reports/data-feeds", "", "read_data_feeds"),
 ];
 
+/** Hand-off 055 item 3 (D-233; v9 rules.html): the tree's third group, v9's Reports (Figures, Trends, Packs, Published, Data feeds,
+ * Dashboards), each leaf linking to the case's own Reports page. Those with a page here: Packs has none, and Dashboards left in 0.7.5
+ * (ADR-156). The Reports pages themselves stay Analyse networks', with their tab row (`reportsNav.ts`). */
+export const TREE_REPORTS: readonly Leaf[] = REPORTS_LEAVES.filter((l) => l.id !== "canvas").map((l) =>
+  // Figures is always a tab on a Reports page (which says the right a reader lacks); in the tree it carries its page's right, so the
+  // frame leaves it out for a reader known not to hold Read reports (D-225), as each other Reports leaf.
+  l.id === "figures" ? { ...l, right: "read_reports" } : l,
+);
+
 export const TREE: readonly LeafGroup[] = [
   {
     heading: "Alert rules",
     leaves: [
-      leaf("rules-one", "One kind of item", "/rules", "&new=1"),
+      { ...leaf("rules-one", "One kind of item", "/rules", "&new=1", "author_rules"), level: "author" },
       leaf("rules-several", "Several items", "/watches", "&part=several"),
       leaf("hotlists", "Hotlists", "/watches", "&part=hotlists"),
       leaf("screening", "Screening lists", "/rules", "&part=screening"),
@@ -76,8 +94,9 @@ export const TREE: readonly LeafGroup[] = [
     heading: "Alerts",
     leaves: [leaf("alerts-open", "Open alerts", "/alert-queue"), leaf("alerts-closed", "Closed alerts", "/alert-queue", "&status=closed")],
   },
-  // Reports was the tree's third group (R52) until the owner's word of 5 December 2026, 14:55: Reports belongs to a case, under Analyse
-  // networks (the final prototype's `reports` screen), drawn as its own tab row (`reportsNav.ts`).
+  // Reports left the tree on the owner's word of 5 December 2026, 14:55 (it belongs to a case, under Analyse networks), and is back as
+  // v9 draws it on the owner's review of run 9 (D-233): a way to the case's Reports pages, which keep their own place and tab row.
+  { heading: "Reports", leaves: TREE_REPORTS },
 ];
 
 export interface TreeItem {
@@ -85,6 +104,10 @@ export interface TreeItem {
   /** The leaf's address with the case; `null` for the current leaf, which is said and not linked. */
   href: string | null;
   current: boolean;
+  /** The right the leaf asks (`Leaf.right`), for the frame's own check (`navSections.ts`'s `treeFor`); absent for none. Never drawn. */
+  right?: string;
+  /** The level the leaf needs as well (`Leaf.level`), for the frame's own check; absent for none. Never drawn. */
+  level?: "author";
 }
 
 /** What the pack's side navigation draws (`ui/sideNav.njk`): its name and its groups, each with a heading and its leaves. */
@@ -128,7 +151,8 @@ export function placeTree(served: ReadonlySet<string>, caseId: string | null, cu
     if (caseId === null && caselessHref(l) === null) return false;
     // On a page that read the rights (the Reports pages), Alert rules' and Alerts' leaves too only where the reader can open the page,
     // by the navigation's own table (the frame answers review, should-fix 2); the frame does the same for a page that reads none.
-    if (!inReports && reports !== "every-served" && reports.rights !== undefined) return served.has(l.path) && pageOpens(reports.rights, l.path) !== false;
+    if (!inReports && reports !== "every-served" && reports.rights !== undefined)
+      return served.has(l.path) && pageOpens(reports.rights, l.path) !== false && (l.right === null || reports.rights.has(l.right));
     if (!inReports || reports === "every-served") return served.has(l.path);
     if (l.right === null) return true;
     return served.has(l.path) && reports.rights?.has(l.right) === true;
@@ -136,8 +160,15 @@ export function placeTree(served: ReadonlySet<string>, caseId: string | null, cu
   const groups = TREE.map((group) => ({
     heading: group.heading,
     items: group.leaves
-      .filter((l) => drawn(l, group.leaves === REPORTS_LEAVES))
-      .map((l) => ({ text: l.text, href: l.id === current ? null : caseId === null ? caselessHref(l) : leafHref(l, caseId), current: l.id === current })),
+      .filter((l) => drawn(l, group.leaves === TREE_REPORTS))
+      .map((l) => ({
+        text: l.text,
+        href: l.id === current ? null : caseId === null ? caselessHref(l) : leafHref(l, caseId),
+        current: l.id === current,
+        // D-225: every leaf with a right carries it, so the frame leaves it out for a reader known not to hold it.
+        ...(l.right !== null ? { right: l.right } : {}),
+        ...(l.level !== undefined ? { level: l.level } : {}),
+      })),
   })).filter((group) => group.items.length > 0);
   // The caption over the heading is the queue's alone, as the final prototype draws it (step 1; the G4-RA review's S-a).
   const queue = current === "alerts-open" || current === "alerts-closed";

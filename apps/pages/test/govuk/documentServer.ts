@@ -81,13 +81,14 @@ export const KEYBOARD_DOCUMENTS: Doc[] = [
 
 /** The stops of a document's page: the skip link, the layout's sign-out, the way back to the case, the way back to Home. */
 // A document with text links to the page that marks words in it (slice GG3f1), before the way back.
-export const DOCUMENT_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "a: Findings from this document", "div: Words marked in the document's text", "a: Mark words as an entity", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+// 071: each reader page's intro links How this works (0.7.6 5.4: from the screens v9 links it from), before its findings.
+export const DOCUMENT_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "a: How this works", "a: Findings from this document", "div: Words marked in the document's text", "a: Mark words as an entity", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 /** A picture with no text: nothing to mark, so no link to mark words (slice GG3f1). */
-export const PHOTO_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "a: Findings from this document", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const PHOTO_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "a: How this works", "a: Findings from this document", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 /** A kept text's page has the file's link before the ways back. */
-export const KEPT_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "a: Findings from this document", "a: Mark words as an entity", "a: Open the document's file", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const KEPT_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "a: How this works", "a: Findings from this document", "a: Mark words as an entity", "a: Open the document's file", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 /** A film's page has one stop more, the film's own controls, before the ways back. */
-export const FILM_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "a: Findings from this document", "video: A film from the document", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const FILM_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true }), "a: How this works", "a: Findings from this document", "video: A film from the document", "a: Back to the case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 export async function withDocuments(assets: Assets, run: (base: string) => Promise<void>): Promise<void> {
   const token = bearer();
@@ -104,7 +105,8 @@ export async function withDocuments(assets: Assets, run: (base: string) => Promi
   const front: Server = createServer((req, res) => {
     // (A document's findings, slice GG3f2, are the reader's fixture's too.)
     // (And the boards the place form reads, FC10: the person's own board and what it may be marked and graded.)
-    const ours = /^\/v1\/(?:investigations\/[^/]+\/(?:documents(?:[/?]|$)|ingest\/candidates(?:\?|$)|boards(?:\/[^/?]+)?(?:\?|$))|handling-scheme$)/.test(req.url ?? "");
+    // (071: and the markings a form offers, `GET /v1/markings`, UX18 M5 and UX21 M8: unrouted, the cases fixture's 404 left the add and place forms unread.)
+    const ours = /^\/v1\/(?:investigations\/[^/]+\/(?:documents(?:[/?]|$)|ingest\/candidates(?:\?|$)|boards(?:\/[^/?]+)?(?:\?|$))|handling-scheme$|markings$)/.test(req.url ?? "");
     const target = new URL(ours ? documents.url : cases.url);
     const upstream = httpRequest({ host: target.hostname, port: target.port, path: req.url, method: req.method, headers: req.headers }, (answer) => {
       res.writeHead(answer.statusCode ?? 502, answer.headers);
@@ -194,7 +196,9 @@ export const ADD_TAB_ORDER = [
   ...GLASS_PLACE_STOPS,
   ...NAV_SEARCH_STOPS_BY_ID_ONLY, "a: Your account",
   "button: Sign out", ...CASE_BAR_STOPS_BY_ID_ONLY, ...caseNavStops(null, { submitted: true }), // Add a file: its gate is a right other than investigate (R54 review M1)
-  "input#marking",
+  // The shared marking drop-down (UX18 M5): one stop, named by its text, its choices in order: the empty first one, so no marking is
+  // chosen for the person (proposed, seat 5), then the reader's one marking (071: `GET /v1/markings`, now routed to the reader's fixture).
+  "select: Choose a marking Official",
   "input#legal-basis",
   "input#file-to-add",
   "button: Add the file",
@@ -297,6 +301,12 @@ export async function placeByKeyboard(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Place Ada Quill on the board");
   for (const field of ["#place-board", "#place-marking", "#place-grade-source", "#place-grade-intelligence", "#place-grade-handling"]) {
     await tabUntil(page, page.locator(field));
+    if (field === "#place-marking") {
+      // 071: the marking is the drop-down (UX21 M8): its empty first choice, then the arrow key to the lowest, OFFICIAL.
+      await page.keyboard.press("ArrowDown");
+      await expect(page.locator(field)).toHaveValue("OFFICIAL");
+      continue;
+    }
     await page.keyboard.press("Space");
     await expect(page.locator(field)).toBeChecked();
   }

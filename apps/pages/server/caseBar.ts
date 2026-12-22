@@ -52,6 +52,8 @@ export interface CaseBar {
   /** The case's own page, About this case (R54), and whether this is it. */
   aboutHref: string;
   aboutHere: boolean;
+  /** 0.7.6 P1 (item 7.7): the person is on the case's Ask page, so the bar's Ask AI is the current page (v9: `aria-current`). */
+  askHere: boolean;
   /** Whether About this case is linked: only where the reader is known to hold the right to investigate (M1). */
   aboutOffered: boolean;
   /** In the link's place, why About this case is not offered: the right needed, or rights that could not be read (M1). */
@@ -87,7 +89,7 @@ export function caseBarFor(path: string, query: Record<string, unknown>): CaseBa
   const q = searchHere && typeof query["q"] === "string" ? query["q"] : "";
   const aboutHere = path === "/cases" && Object.keys(query).length === 1;
   const aboutOffered = holderOnly(path, query);
-  return { caseId, words: CASE_BAR_WORDS, searchHref: `${SEARCH_PATH}?case=${id}`, askHref: `/cases/ask?case=${id}`, aboutHref: `/cases?case=${id}`, aboutHere, aboutOffered, q, searchHere };
+  return { caseId, words: CASE_BAR_WORDS, searchHref: `${SEARCH_PATH}?case=${id}`, askHref: `/cases/ask?case=${id}`, aboutHref: `/cases?case=${id}`, aboutHere, askHere: path === "/cases/ask", aboutOffered, q, searchHere };
 }
 
 /** Why About this case is not offered, when a page read the rights (M1): the right needed, or that they could not be read. */

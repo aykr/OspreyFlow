@@ -83,23 +83,23 @@ const PIN = (label: string): string => `input: Version of the ${label} pack (lea
 
 /** The page's stops in its own order. The tables are not among them: reading a table is not an action. */
 /** What only a script adds to the diagram's stops. */
-export const DIAGRAM_SCRIPT_STOPS = ["button: Zoom out", "button: Zoom in", "button: Fit to view", "button: Full screen", "div: The diagram: the arrow keys move it, and so does dragging"];
+// The diagram opens fitted, at the least size, so its Zoom out says so (the shared zoom control's label when it can go no smaller).
+export const DIAGRAM_SCRIPT_STOPS = ["button: Zoom out (already at the smallest size)", "button: Zoom in", "button: Fit to view", "button: Full screen", "div: The diagram: the arrow keys move it, and so does dragging"];
 
 export const MODEL_TAB_ORDER: string[] = [
   "a: Skip to main content",
   "a: Home",
   // The frame (FRM1): the reader's place, the Ingest Studio (HM2), and the account link (SI1); the footer last.
   "a: Load data",
-  "a: Search", "input: Search your cases", "button: Search",
-  "a: Your account",
-  "button: Sign out", "a: Load data",
+  "a: Your account", "button: Sign out", "a: Load data", "input: Search your cases", "button: Search",
   // The strip (FE9), first in the main landmark.
   ...STRIP_STOPS,
   // The step guide under the strip (sol 017): this dataset has a live model, so step 1 says Done and the way on is a link.
   "a: Go to Data sources",
   // One dataset: named in the heading, no switch (batch 1, slice 14).
-  // "Who can work on it", in the dataset line (option B).
+  // "Who can work on it", in the dataset line (option B), and New dataset under it (061 U-01).
   "a: Who can work on it",
+  "a: New dataset",
   // The side navigation (FE9), this page its open leaf.
   ...leafStopsBut("The model"),
   // 0.7.5 (the prototype's Domain model screen): the actions at the top, then the boxes in order.
@@ -109,26 +109,24 @@ export const MODEL_TAB_ORDER: string[] = [
   "summary: Show YAML",
   // The draft changes the model (the Vessel type): the line under the actions offers Inspect, a button (0.7.5).
   "button: Inspect the changes in the diagram",
-  // Starting point: the packs as tick boxes and their save; the pins' versions folded away.
+  // Built on (v9's row, izi 074): the core is ticked and disabled, so not a stop; the packs as tick boxes and their save; the pins' versions folded away.
   "input: Financial fraud and AML (FIBO)",
   "input: Crime case analysis (NIEM)",
   "input: Cyber threat analytics (STIX 2.1)",
   "button: Save the starting point",
   "summary: Pin the packs' versions",
-  // Entity and link types: the three ways to add, then the two forms (each radio group is one stop, at its first choice).
-  "a: Add an entity type",
-  "a: Add a property or identifier",
-  "a: Add a link type",
-  "input: Name of the entity type",
-  "input: Person",
-  "input: Identifiers (optional)",
-  "input: Find a record already held by (optional)",
-  "input: Use the record already held",
-  "button: Add the entity type",
-  "input: Name of the link type",
-  "input: Location",
-  "input: Location",
-  "button: Add the link type",
+  // Entity types: the draft's own new type (Vessel) has its Remove link, the draft's holder's alone (hand-off 079; not live, so removable).
+  "a: Remove Vessel",
+  // Then v9's line (name, Sits under, Add), then the full form folded behind its summary (its fields are not stops until it is opened).
+  "input: New entity type",
+  "select: Sits under",
+  "button: Add entity type",
+  "summary: Add an entity type",
+  // Link types: v9's line (name, From, To, Add).
+  "input: New link type",
+  "select: From",
+  "select: To",
+  "button: Add link type",
   // Reference lists: the way to the lists' page; then the types in detail, folded away; then the Versions box's history.
   "a: Add a list from CSV",
   // The diagram's Organise (a button of a GET form), before the types' detail (0.7.5).
@@ -179,7 +177,7 @@ export async function saveThenDiscard(page: Page, conduit: FakeConduit): Promise
   await page.keyboard.press("Tab"); // Save draft
   expect(await focusedName(page)).toBe("button: Save draft");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("status").filter({ hasNotText: /%$/ })).toHaveText("Draft saved as version 2. Nothing that runs has changed.");
+  await expect(page.getByRole("status").filter({ hasNotText: /%$/ }).filter({ hasText: /\S/ })).toHaveText("Draft saved as version 2. Nothing that runs has changed.");
   expect(conduit.models.get(DATASET)?.draft?.packs).toEqual({ niem: 7 });
   expect(conduit.models.get(DATASET)?.draft?.extensions).toEqual([VESSEL]);
   await proveTheTables(page);
@@ -188,7 +186,7 @@ export async function saveThenDiscard(page: Page, conduit: FakeConduit): Promise
   await page.keyboard.press("Tab");
   expect(await focusedName(page)).toBe("button: Discard draft");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("status").filter({ hasNotText: /%$/ })).toHaveText("Draft discarded. Nothing that runs has changed.");
+  await expect(page.getByRole("status").filter({ hasNotText: /%$/ }).filter({ hasText: /\S/ })).toHaveText("Draft discarded. Nothing that runs has changed.");
   expect(conduit.models.get(DATASET)?.draft).toBeNull();
   await expect(page.getByRole("button", { name: "Open a draft" })).toBeVisible();
   // Open, by keyboard too (rule 13; the brief's case 9 names open, edit, save and discard; catch-up, 29 November 2026): Tab on
@@ -197,7 +195,7 @@ export async function saveThenDiscard(page: Page, conduit: FakeConduit): Promise
   for (let i = 0; i < 30 && (await focusedName(page)) !== "button: Open a draft"; i += 1) await page.keyboard.press("Tab");
   expect(await focusedName(page)).toBe("button: Open a draft");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("status").filter({ hasNotText: /%$/ })).toHaveText(/^Draft opened as version \d+\.$/);
+  await expect(page.getByRole("status").filter({ hasNotText: /%$/ }).filter({ hasText: /\S/ })).toHaveText(/^Draft opened as version \d+\.$/);
   expect(conduit.models.get(DATASET)?.draft).not.toBeNull();
 }
 
@@ -260,4 +258,24 @@ export async function inspectWalk(page: Page, scripts: boolean): Promise<void> {
   await expect(page.locator("#model-diagram")).toBeFocused();
   if (scripts) await expect(page.locator(".model-diagram__mark")).toHaveCount(0, { timeout: 8000 });
   else await expect(page).toHaveURL(/inspect=1.*#model-diagram$/);
+}
+
+/**
+ * Removing a type by keyboard alone (hand-off 079; rule 13): Tab to Remove Vessel and press Enter; the confirm step says nothing depends on
+ * it; Tab to its Remove Vessel button and press Enter; the Conduit holds the draft without it and the page says so. The same walk with
+ * scripts on or off: a link and a form's button.
+ */
+export async function removeWalk(page: Page, conduit: FakeConduit): Promise<void> {
+  await tabToName(page, "a: Remove Vessel");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/remove=Vessel#remove-type$/);
+  await expect(page.getByRole("heading", { name: "Remove Vessel from the draft?" })).toBeVisible();
+  await expect(page.locator("#remove-type")).toContainText("Nothing depends on Vessel");
+  await page.locator("a.app-dataset-bar__access").focus();
+  await tabToName(page, "button: Remove Vessel");
+  await page.keyboard.press("Enter");
+  // The notice by its words: with a script the diagram's empty wheel hint is a status too.
+  await expect(page.getByRole("status").filter({ hasText: "removed from the draft" })).toHaveText("Vessel is removed from the draft, version 2. Nothing that runs changes until the draft is made live.");
+  expect(conduit.models.get(DATASET)?.draft?.extensions).toEqual([]);
+  await expect(page.getByRole("link", { name: "Remove Vessel" })).toHaveCount(0);
 }

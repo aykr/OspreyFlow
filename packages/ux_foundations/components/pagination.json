@@ -1,14 +1,50 @@
 {
   "params": {
     "previous": {
-      "href": "?page=1"
+      "href": "?page=4"
     },
     "next": {
-      "href": "?page=3"
-    }
+      "href": "?page=6"
+    },
+    "items": [
+      {
+        "number": 1,
+        "href": "?page=1",
+        "current": false
+      },
+      {
+        "ellipsis": true
+      },
+      {
+        "number": 4,
+        "href": "?page=4",
+        "current": false
+      },
+      {
+        "number": 5,
+        "href": "?page=5",
+        "current": true
+      },
+      {
+        "number": 6,
+        "href": "?page=6",
+        "current": false
+      },
+      {
+        "ellipsis": true
+      },
+      {
+        "number": 44,
+        "href": "?page=44",
+        "current": false
+      }
+    ],
+    "landmarkLabel": "Pages of the list",
+    "showing": "Showing 401 to 500 of 4,320"
   },
   "shows": [
     "Previous",
-    "Next"
+    "Next",
+    "Showing 401 to 500 of 4,320"
   ]
 }

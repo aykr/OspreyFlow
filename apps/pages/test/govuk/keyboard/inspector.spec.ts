@@ -11,9 +11,10 @@ import { assertAllCovered, registerCovered } from "../../../../provedActions.js"
 import { OFFERED_INSPECTOR_ACTIONS, OFFERED_LINK_CHANGE_ACTIONS, OFFERED_LINK_EVENTS_ACTIONS, OFFERED_LINK_NOTES_ACTIONS } from "../../../modules/graph/liveInspector.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
-import { LIVE_PATH, READY, openLive, withLive } from "../liveGraphServer.js";
+import { LIVE_OPEN_PATH, LIVE_PATH, READY, openLive, withLive } from "../liveGraphServer.js";
 import { DEPOT, DEPOT_WORLD, DEPOT_WRITE, SAID, writeWorld } from "../inspectorWorld.js";
 import { riskOf } from "../inspectorConduit.js";
+import { chooseByTyping } from "../chooseByTyping.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -249,8 +250,7 @@ test("IK9 (IN33): a save with no reason is refused and lands on the reason; the 
       await expect(changeForm(page).getByLabel("Type")).toBeFocused();
       await page.keyboard.press("Control+Enter");
       await expect(changeForm(page).getByRole("alert")).toHaveText("Nothing would change, so nothing was saved.");
-      await page.keyboard.press("ArrowDown");
-      await expect(changeForm(page).getByLabel("Type")).toHaveValue("DELIVERS_TO");
+      await chooseByTyping(page, changeForm(page).getByLabel("Type"), "DELIVERS_TO");
       await page.keyboard.press("Control+Enter");
       await expect(changeForm(page).getByRole("alert")).toHaveText("Say why the link is being changed.");
       await expect(changeForm(page).getByLabel("Why you are changing it")).toBeFocused();
@@ -301,8 +301,7 @@ test("IK11 (IN33): the Author lowers the marking by keyboard, after its confirma
       await page.keyboard.press("Enter");
       await expect(changeForm(page).getByLabel("Type")).toBeFocused();
       await tabTo(page, changeForm(page).getByLabel("Marking"));
-      await page.keyboard.press("ArrowUp");
-      await expect(changeForm(page).getByLabel("Marking")).toHaveValue("OFFICIAL");
+      await chooseByTyping(page, changeForm(page).getByLabel("Marking"), "OFFICIAL");
       await tabTo(page, changeForm(page).getByLabel("Why you are changing it"));
       await page.keyboard.type("Released to the depot");
       await page.keyboard.press("Control+Enter");
@@ -411,8 +410,8 @@ test("IK15 (PV-GRAPH 5): an item named in Links in this case, by Tab and Enter, 
       await page.keyboard.press("Enter");
       await expect(page.locator("#inspector-heading")).toHaveText("Vehicle: White van");
       await expect(page.locator("#graph")).toHaveAttribute("data-selected-name", "White van");
-      // Chosen in place: no new page was opened.
-      await expect(page).toHaveURL(new RegExp(`${LIVE_PATH.replace("?", "\\?")}$`));
+      // Chosen in place: no new page was opened (the address the page was opened at, since UX09a `&below=shown`: 071).
+      await expect(page).toHaveURL(new RegExp(`${LIVE_OPEN_PATH.replace("?", "\\?")}$`));
       registerCovered("INSPECTOR_ACTIONS", "choose-a-linked-item-from-the-inspector-by-keyboard");
     },
     { snapshots: [DEPOT], inspector: DEPOT_WORLD },

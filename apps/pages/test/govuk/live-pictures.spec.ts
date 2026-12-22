@@ -15,7 +15,7 @@ import { CANVAS_ACTIONS } from "@ospreyflow/glass-shared";
 import { NOT_OFFERED_LIVE_ACTIONS, OFFERED_LIVE_ACTIONS, PICTURE_LIVE_ACTIONS } from "../../modules/graph/liveActions.js";
 import { buildScratchAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
-import { READY, edgeOf, nodeOf, openLive, withLive } from "./liveGraphServer.js";
+import { READY, edgeOf, nodeOf, openLive, withLive, openMore, moreTool } from "./liveGraphServer.js";
 import type { LiveServer } from "./liveGraphServer.js";
 import { CEILING_WORDS, LIMIT_WORDS, TYPE_WORDS } from "./picturesConduit.js";
 import type { PictureWorld } from "./picturesConduit.js";
@@ -124,8 +124,8 @@ async function setPictureFromMenu(page: Page): Promise<void> {
 
 async function sendPicture(page: Page, file: { name: string; mimeType: string; buffer: Buffer }, marking: string, basis: string): Promise<void> {
   await page.getByLabel("Picture file").setInputFiles(file);
-  // Batch 2 (REQ-006): the deployment's four markings are radios.
-  await page.locator(`#live-graph-picture-marking input[value="${marking}"]`).check();
+  // UX21 M8 (ADR-157 decision 7): the shared marking drop-down, `GET /v1/markings`' choices, nothing chosen for the person.
+  await page.locator("#live-graph-picture-marking select").selectOption(marking);
   await page.getByLabel("Legal basis").fill(basis);
   await page.getByRole("button", { name: "Set picture" }).focus();
   await page.keyboard.press("Enter");
@@ -164,7 +164,9 @@ test.describe("an entity's own picture on the live graph", () => {
   test("GW146: an Editor sets a picture: one form through the forwarder, one raw PUT of exactly name, classification and legal basis, drawn", run(async (page, server) => {
     await walkTo(page, "Pier office");
     await setPictureFromMenu(page);
-    await expect(page.locator("#live-graph-picture-marking .govuk-radios__label")).toHaveText(["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET", "TOP SECRET"]);
+    // UX21 M8: `GET /v1/markings`' choices for this reader (cleared for OFFICIAL-SENSITIVE), by label, after the empty first choice.
+    await expect(page.locator("#live-graph-picture-marking select option")).toHaveText(["Choose a marking", "Official", "Official sensitive"]);
+    await expect(page.locator("#live-graph-picture-marking select")).toHaveValue("");
     expect(await pixelsNear(page, MAGENTA)).toBe(0);
     await sendPicture(page, { name: "pier-office.png", mimeType: "image/png", buffer: MAGENTA_PNG }, "OFFICIAL", "Synthetic test");
     await expect(partStatus(page)).toHaveText("The picture was set. Any earlier one is kept in the case.");
@@ -229,7 +231,7 @@ test.describe("an entity's own picture on the live graph", () => {
     expect(puts(server)).toHaveLength(1);
     expect(puts(server)[0]?.status).toBe(422);
     expect(puts(server)[0]?.answeredAt).toBe(0);
-  }));
+  }, { ...EDITOR, clearance: 3 }));
 
   test("GW150: a picture over the upload limit is the 413's words", run(async (page, server) => {
     server.pictureWorld.maxUploadBytes = 100;
@@ -298,7 +300,9 @@ test.describe("an entity's own picture on the live graph", () => {
 
 /** Opens Icons by its button's own key. */
 async function openIcons(page: Page): Promise<void> {
-  const button = page.getByRole("button", { name: "Icons" });
+  // 083 step 5 (v9's toolbar): the display group is in Tools.
+  await openMore(page);
+  const button = moreTool(page, "icons");
   await button.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("#live-graph-icons")).toBeVisible();

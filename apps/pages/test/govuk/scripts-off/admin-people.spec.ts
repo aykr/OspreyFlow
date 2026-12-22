@@ -18,7 +18,7 @@ import { focusThenEnter } from "../focusThenEnter.js";
 
 /** The stops of the People page, in the page's own order: the skip link, the layout's sign-out, the Admin side navigation's one link
  * (slice AD3c), the link to Help, the way back. */
-const PEOPLE_TAB_ORDER = ["a: Skip to main content", "a: Home", "a: Admin", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out", "a: Admin", "a: Admin", "a: Invite people", "summary: Filter", "div: People and their roles", "a: Alex Example", "a: Blake Sample", "a: What each role and right lets a person do", "a: Back to Home", ...FOOTER_TAB_STOPS];
+const PEOPLE_TAB_ORDER = ["a: Skip to main content", "a: Home", "a: Admin", "a: Your account", "button: Sign out", "a: Admin", "input: ", "button: Search", "a: Admin", "a: Invite people", "summary: Filter", "div: People and their roles", "a: Alex Example", "a: Blake Sample", "a: What each role and right lets a person do", "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -32,12 +32,12 @@ test.use({ javaScriptEnabled: false });
 async function withPeople(
   run: (base: string, conduit: AdminConduit) => Promise<void>,
   more: ReturnType<typeof account>[] = [],
-  extra: Partial<AdminConduitOptions> & { readers_rights?: string[] } = {},
+  extra: Partial<AdminConduitOptions> & { readers_rights?: string[]; readers_roles?: string[] } = {},
 ): Promise<void> {
   const token = bearer();
-  const { readers_rights, ...options } = extra;
+  const { readers_rights, readers_roles, ...options } = extra;
   const conduit = await adminConduit({
-    readers: [{ token, rights: readers_rights ?? [MANAGE_PEOPLE] }],
+    readers: [{ token, rights: readers_rights ?? [MANAGE_PEOPLE], ...(readers_roles ? { roles: readers_roles } : {}) }],
     people: [
       account({ id: "k-alex", username: "alex.example", name: "Alex Example", roles: ["analyst"], org_unit: "unit-north" }),
       account({ id: "k-blake", username: "blake.sample", name: "Blake Sample", roles: ["osprey-admin"], enabled: false }),
@@ -106,7 +106,7 @@ test.describe("the Admin People page with scripts switched off", () => {
       await page.goBack();
       await focusThenEnter(page, page.getByRole("link", { name: "Back to Home" }));
       await expect(page).toHaveURL(new RegExp(`^${base}/$`));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
     });
   });
 
@@ -137,7 +137,8 @@ test.describe("the Admin People page with scripts switched off", () => {
       await expect(page.getByRole("banner")).toHaveCount(1);
       await expect(page.getByRole("main")).toHaveCount(1);
       const table = page.getByRole("table", { name: "People and their roles" });
-      await expect(table.getByRole("columnheader")).toHaveText(["Name", "Sign-in name", "Units", "Roles", "Clearance", "Status"]);
+      // 8.17p (D-165): and Last signed in, as v8 draws it.
+      await expect(table.getByRole("columnheader")).toHaveText(["Name", "Sign-in name", "Units", "Roles", "Clearance", "Status", "Last signed in"]);
       await expect(table.getByRole("rowheader")).toHaveText(["Alex Example", "Blake Sample"]);
     });
   });
@@ -198,7 +199,8 @@ test.describe("the Admin People page with scripts switched off", () => {
       await expect(page.getByRole("alert").filter({ hasText: "Saved." })).toHaveCount(1);
       await expect(page.locator("main .govuk-summary-list__value").getByText("unit-south", { exact: true })).toHaveCount(1);
       // An enabled person who manages people, so the Conduit's lock-out rule is not what a role change meets here.
-    }, [account({ id: "k-morgan", username: "morgan.manager", name: "Morgan Manager", roles: ["osprey-admin"] })]);
+    // The unit choice is Manage the organisation's (a move; adviser 058): this reader holds it, so is offered it.
+    }, [account({ id: "k-morgan", username: "morgan.manager", name: "Morgan Manager", roles: ["osprey-admin"] })], { readers_rights: [MANAGE_PEOPLE, "manage_organisation"] });
   });
 
   test("AP50: Disable… by keyboard: the link, the plan's confirmation by Enter, then Enable on the disabled page, each said", async ({ page }) => {
@@ -259,6 +261,33 @@ test.describe("the Admin People page with scripts switched off", () => {
       {
         readers_rights: [MANAGE_PEOPLE, "administer_system"],
         without_author: [{ investigation_id: "case-moorland", name: "Moorland" }],
+        cases: [{ id: "case-moorland", name: "Moorland", unit: "unit-north", dataset: null, authors: [], no_author: true }],
+      },
+    );
+  });
+
+  // ADR-052 Amendment 15 (D-151): with scripts off the removal, its question and Restore are plain forms that work.
+  test("CR1: Remove this case and Restore with scripts off: plain links and forms, each by keyboard", async ({ page }) => {
+    await withPeople(
+      async (base, conduit) => {
+        await page.goto(`${base}/session/sign-in`);
+        await page.goto(`${base}/admin?section=cases&case=case-moorland`);
+        await focusThenEnter(page, page.getByRole("link", { name: "Remove this case" }));
+        await expect(page.getByRole("heading", { name: "Remove Moorland?" })).toHaveCount(1);
+        await focusThenEnter(page, page.getByRole("button", { name: "Remove the case" }));
+        await expect(page).toHaveURL(`${base}/admin?section=cases`);
+        await expect(page.getByRole("alert").filter({ hasText: "Moorland is removed. It is kept for 30 days." })).toHaveCount(1);
+        await focusThenEnter(page, page.getByRole("button", { name: "Restore Moorland" }));
+        await expect(page.getByRole("alert").filter({ hasText: "Moorland is restored." })).toHaveCount(1);
+        expect(conduit.calls.filter((call) => call.method !== "GET" && call.url.startsWith("/v1/admin")).map((call) => `${call.method} ${call.url}`)).toEqual([
+          "DELETE /v1/admin/cases/case-moorland",
+          "POST /v1/admin/cases/case-moorland/restore",
+        ]);
+      },
+      [],
+      {
+        readers_rights: [MANAGE_PEOPLE, "administer_system", "remove_case"],
+        readers_roles: ["osprey-admin"],
         cases: [{ id: "case-moorland", name: "Moorland", unit: "unit-north", dataset: null, authors: [], no_author: true }],
       },
     );

@@ -88,6 +88,10 @@ class ItemProvenance(BaseModel):
     sources_withheld: bool
     #: Always true: sources are stored per item, so each fact comes from the item's own sources.
     sources_per_item: bool
+    #: D-213 (hand-off 049): the marking the item's source row stated, recorded as given ("Marking
+    #: stated by the source"); never its marking or a restriction. `None` where none was stated, and
+    #: where the item's sources are withheld from the reader (the statement is the source's).
+    marking_stated: str | None = None
     facts: list[ProvenanceFact]
     loaded: ProvenanceLoad | None
     cluster: ProvenanceCluster | None
@@ -208,6 +212,7 @@ async def item_provenance(
         drawn=provenance.drawn is not None,
         sources_withheld=withheld,
         sources_per_item=True,
+        marking_stated=None if withheld else provenance.marking_stated,
         facts=[ProvenanceFact(name=k, value=v) for k, v in item.properties.items()],
         loaded=await _loaded(item.audit.load_id, runs, recipes, principal),
         cluster=cluster,

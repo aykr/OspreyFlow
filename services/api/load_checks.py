@@ -1,13 +1,16 @@
 """The Ingest Studio's "Checks on load" step and Verify's would-be alerts (`06_DECISIONS.md` ADR-133
 decision 6, stage (d); `09_INGEST_STUDIO.md` §5a).
 
-**Attaching, never writing (decision 6).** The step lists the load-time rules of the case and of the
-whole deployment — rules analysts wrote — and the data engineer chooses which apply to this pipeline
-and what a hit does here: load with its alert, or hold the rows for a reviewer (before commit only).
-A choice names rules by id (`LoadCheck`); it cannot carry a rule, so the step writes no rule. A rule
-just for its author is their own watch, not a check on a load, and is not offered; a
-whole-deployment rule applies to every pipeline and cannot be left off one
-(`recipe_run.always_judges`).
+**Attaching, never writing (decision 6, as ADR-133 Amendment 12 has it).** The step shows every
+load-time rule that judges the dataset's loads: the whole deployment's, and those of every case
+reading the dataset, whether or not the data engineer may open that case (the owner's word of 18
+December 2026: the right to edit a dataset covers all rules associated with it). Each is shown by
+its name and what it checks, never by the case it comes from or anything of that case's people
+(rule 3). Every rule always judges; the engineer chooses what a hit does at this pipeline: load
+with its alert, or hold the rows for a reviewer (before commit only). Only a rule's own case
+switches it off. A choice names rules by id (`LoadCheck`); it cannot carry a rule, so the step
+writes no rule. A rule just for its author is their own watch, not a check on a load, and is not
+shown.
 
 **Verify (decision 6: "the alerts a sample would raise, beside the rejection report").** The
 pipeline's checks judge the dry run's sample as they would judge the load — each as its own author,
@@ -134,7 +137,8 @@ def checks_view(
             severity=severity_of(r),
             status="pending" if r.status == "pending" else "active",
             can_hold=r.trigger == "pre_commit",
-            always_applies=is_deployment_wide(r),
+            # ADR-133 Amendment 12: every rule shown judges every load of the dataset.
+            always_applies=True,
             authors_on_hit="hold" if holds_on_hit(r) else "alert",
         )
         for r in rules

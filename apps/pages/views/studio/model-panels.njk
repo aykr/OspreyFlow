@@ -1,31 +1,35 @@
 {% from "ui/listTable.njk" import listTableFrame %}
-{#- The Domain model page's three boxes (batch 1, slice 15; the design of 16 November, §5.1 and M1; the prototype's "Domain model" screen,
+{#- The Domain model page's boxes (batch 1, slice 15; the design of 16 November, §5.1 and M1; the prototype's "Domain model" screen,
     13 December 2026): Starting point (the core, always on, and the packs as tick boxes for the draft's holder, in words for anyone
-    else), Entity and link types (grouped under the class each sits in with what is new in the draft said in words, the link types on
-    one line, and the three ways to add) and Reference lists (each of the dataset's own lists with its rows, version and use, linking
+    else), Entity types (grouped under the class each sits in with what is new in the draft said in words, and the ways to add one),
+    Link types (v9's separate box: the links, and the way to add one) and Reference lists (each of the dataset's own lists with its rows, version and use, linking
     to the lists' own page). Included by `studio/model.njk`; the words are `server/views/modelPanels.ts`'s and
     `server/views/modelPageWords.ts`'s. Written against the pack's named components (the seam check). Complete without a script. -#}
 {% from "ui/checkboxes.njk" import checkboxes as panelPacks %}
 {% from "ui/button.njk" import button as panelButton %}
 {% from "ui/fieldGroup.njk" import fieldGroup as panelFieldGroup %}
 {% from "ui/table.njk" import table as panelTable %}
+{% from "ui/select.njk" import select as panelSelect %}
+{% from "ui/details.njk" import details as panelDetails %}
 {% from "ui/textField.njk" import textField as panelTextField %}
 {% set pw = panelWords %}
 {% set pg = pageWords %}
-<div class="studio-model-panels">
-<section class="studio-model-box" aria-labelledby="panel-start-heading">
-<h2 id="panel-start-heading">{{ pw.startHeading }}</h2>
+{#- Hand-off 079: Remove on each type the draft adds, where Add is drawn (the draft's holder) and nowhere else: a plain link to the confirm step. -#}
+{% set mayRemove = mv.draft and mv.draft.mine and addType and removeHref %}
+{% macro removeLink(name) %}<a class="app-link studio-model-remove" href="{{ removeHref }}{{ name | urlencode }}#remove-type">{{ removeWords.action }}<span class="app-visually-hidden"> {{ name }}</span></a>{% endmacro %}
+{#- v9's "Built on:" row (izi 074, p44): the core ticked and disabled, then the packs, one form with its Save for the draft's holder; anyone else has the sentence on the page's face. -#}
 {% if mv.draft and mv.draft.mine %}
-<p>{{ pw.core }}</p>
-<form method="post" action="/studio/model" novalidate>
+{#- Hand-off 079 (the owner still saw gaps): the row and its Save with the pins' disclosure beside it in one block, as tight as v9's one row. -#}
+<div class="studio-model-start">
+<form class="studio-model-built-on" method="post" action="/studio/model" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="action" value="save-starting-point">
 <input type="hidden" name="expected_version" value="{{ mv.draft.version }}">
 <input type="hidden" name="expected_revision" value="{{ mv.draft.revision }}">
-{%- set packItems = [] -%}
-{%- for p in mv.panels.packs -%}{%- set packItems = (packItems.push({ value: p.name, text: p.label, hint: p.hint, checked: p.on }), packItems) -%}{%- endfor -%}
-{{ panelPacks({ name: "packs", id: "panel-packs", legend: pw.packsLegend, hint: pw.packsHint, items: packItems }) }}
+{%- set packItems = [{ value: "core", text: pw.coreShort, checked: true, disabled: true }] -%}
+{%- for p in mv.panels.packs -%}{%- set packItems = (packItems.push({ value: p.name, text: p.label, checked: p.on }), packItems) -%}{%- endfor -%}
+<div class="studio-model-built-on__row">{{ panelPacks({ name: "packs", id: "panel-packs", legend: pw.builtOn, legendSize: "s", hint: pw.packsHint, items: packItems, small: true }) }}</div>
 {{ panelButton({ text: pw.saveStart, kind: "secondary" }) }}
 </form>
 <details class="studio-model-pins">
@@ -42,37 +46,53 @@
 {{ panelButton({ text: modelWords.save, type: "submit", kind: "secondary" }) }}
 </form>
 </details>
-{% else %}
-<ul>
-<li>{{ pw.core }}</li>
-{% for p in mv.panels.packs %}{% if p.line %}<li>{{ p.line }}</li>{% endif %}{% endfor %}
-</ul>
-<p>{{ pw.packsHint }}</p>
+</div>
 {% endif %}
-</section>
+<div class="studio-model-panels">
 <section class="studio-model-box" aria-labelledby="panel-types-heading">
 <h2 id="panel-types-heading">{{ pw.typesHeading }}</h2>
 {% if mv.panels.classes %}
 <div class="studio-model-classes">
 {% for c in mv.panels.classes %}<div class="studio-model-class">
 <h3>{{ c.label }}</h3>
-<ul>{% for t in c.types %}<li>{{ t }}</li>{% endfor %}</ul>
+<ul>{% for t in c.rows %}<li>{{ t.text }}{% if mayRemove and t.removable %} {{ removeLink(t.name) }}{% endif %}</li>{% endfor %}</ul>
 </div>
 {% endfor %}</div>
-{% if mv.panels.linkRows | length %}{%- set linkHead = [] -%}{%- for column in pw.linkColumns -%}{%- set linkHead = (linkHead.push({ text: column }), linkHead) -%}{%- endfor -%}
-{%- set linkBody = [] -%}{%- for l in mv.panels.linkRows -%}{%- set linkBody = (linkBody.push([{ text: l.name + ((" (" + pw.newInDraft + ")") if l.fresh else "") }, { text: l.from or pw.linkNoEnds }, { text: l.to or pw.linkNoEnds }]), linkBody) -%}{%- endfor -%}
-{% call listTableFrame() %}{{ panelTable({ class: "studio-model-links", caption: pg.linkTypesLabel, captionSize: "s", firstCellIsHeader: true, head: linkHead, rows: linkBody }) }}{% endcall %}
-{% else %}<p class="studio-model-links"><strong>{{ pg.linkTypesLabel }}</strong> {% if mv.panels.links | length %}{{ mv.panels.links | join(", ") }}{% else %}{{ pw.noLinks }}{% endif %}</p>{% endif %}
 {% else %}
 <p role="alert">{{ pw.typesUnread }}</p>
 {% endif %}
-{% if mv.draft and mv.draft.mine and addType %}<div class="app-actions studio-model-adds">
-{{ panelButton({ text: pg.addEntity, href: "#entity-add-heading", kind: "secondary" }) }}
-{{ panelButton({ text: pg.addProperty, href: "#identifiers", kind: "secondary" }) }}
-{% if addLink %}{{ panelButton({ text: pg.addLink, href: "#link-add-heading", kind: "secondary" }) }}{% endif %}
-</div>
-{% include "studio/model-add-type.njk" %}
-{% if addLink %}{% include "studio/model-add-link.njk" %}{% endif %}
+{% if mv.draft and mv.draft.mine and addType %}
+<form class="studio-model-add-line" method="post" action="/studio/model" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
+<input type="hidden" name="action" value="add-entity-type">
+<input type="hidden" name="expected_version" value="{{ mv.draft.version }}">
+<input type="hidden" name="expected_revision" value="{{ mv.draft.revision }}">
+{{ panelTextField({ id: "quick-type-name", name: "type_name", label: pg.quickEntity, width: "medium" }) }}
+{%- set quickClasses = [] -%}
+{%- for c in poleClasses -%}{%- set quickClasses = (quickClasses.push({ value: c.value, text: c.text }), quickClasses) -%}{%- endfor -%}
+{{ panelSelect({ id: "quick-pole-class", name: "pole_class", label: pg.sitsUnder, items: quickClasses, filter: true }) }}
+{{ panelButton({ html: pg.quickAddEntity, kind: "secondary" }) }}
+</form>
+{% set entityForm %}{% include "studio/model-add-type.njk" %}{% endset %}
+{{ panelDetails({ summary: pg.addEntity, html: entityForm, open: addType.errorList | length > 0, classes: "studio-model-add-full" }) }}
+{% endif %}
+</section>
+<section class="studio-model-box" aria-labelledby="panel-links-heading">
+<h2 id="panel-links-heading">{{ pw.linksHeading }}</h2>
+{% if mv.panels.classes %}
+{% if mv.panels.linkRows | length %}{%- set linkHead = [] -%}{%- for column in pw.linkColumns -%}{%- set linkHead = (linkHead.push({ text: column }), linkHead) -%}{%- endfor -%}
+{%- if mayRemove -%}{%- set linkHead = (linkHead.push({ text: removeWords.action, hidden: true }), linkHead) -%}{%- endif -%}
+{%- set linkBody = [] -%}{%- for l in mv.panels.linkRows -%}{%- set cells = [{ text: l.name + ((" (" + pw.newInDraft + ")") if l.fresh else "") }, { text: l.from or pw.linkNoEnds }, { text: l.to or pw.linkNoEnds }] -%}
+{%- if mayRemove -%}{%- set cells = (cells.push({ html: removeLink(l.name) if l.removable else "" }), cells) -%}{%- endif -%}
+{%- set linkBody = (linkBody.push(cells), linkBody) -%}{%- endfor -%}
+{% call listTableFrame() %}{{ panelTable({ class: "studio-model-links", caption: pg.linkTypesLabel, captionHidden: true, firstCellIsHeader: true, head: linkHead, rows: linkBody }) }}{% endcall %}
+{% else %}<p class="studio-model-links">{% if mv.panels.links | length %}{{ mv.panels.links | join(", ") }}{% else %}{{ pw.noLinks }}{% endif %}</p>{% endif %}
+{% else %}
+<p role="alert">{{ pw.typesUnread }}</p>
+{% endif %}
+{% if mv.draft and mv.draft.mine and addType and addLink %}
+{% include "studio/model-add-link.njk" %}
 {% endif %}
 </section>
 <section class="studio-model-box" aria-labelledby="panel-lists-heading">

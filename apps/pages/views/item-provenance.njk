@@ -7,6 +7,7 @@
 {% from "ui/problem.njk" import problem %}
 {% from "ui/summaryList.njk" import summaryList %}
 {% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block content %}
 {% if view.kind == "item" %}
 <h1>{{ words.title(view.label) }}</h1>
@@ -14,7 +15,7 @@
 <h2>{{ words.facts }}</h2>
 {% if view.withheld %}<p>{{ words.withheld }}</p>
 {% endif %}{% if view.facts.length %}{% set rows = [] %}{% for fact in view.facts %}{% set rows = (rows.push([{ text: fact.name }, { text: fact.value }, { text: words.ownSources }]), rows) %}{% endfor %}
-{{ table({ head: [{ text: words.fact }, { text: words.value }, { text: words.source }], rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame(none, { keep: "item-provenance" }) %}{{ table({ framed: true, head: [{ text: words.fact }, { text: words.value }, { text: words.source }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% else %}<p>{{ words.noFacts }}</p>
 {% endif %}<p>{{ words.perItem }}</p>
 </section>

@@ -19,8 +19,13 @@ import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { ALL_PAGES } from "../../../server/allPages.js";
 import { partTexts } from "../../support/caseParts.js";
-import { CREATOR_LIST_TAB_ORDER, LIST_TAB_ORDER, SETTINGS_TAB_ORDER, SHARER_SETTINGS_TAB_ORDER, AUTHOR_CASE_TAB_ORDER, BEFORE_CONTENTS, caseTabOrder, focused, openCases, tabFromTop, withCases } from "../casesServer.js";
+import { CREATOR_LIST_TAB_ORDER, KEYBOARD_CASES, LIST_TAB_ORDER, MANY_CASES, SETTINGS_TAB_ORDER, SHARER_SETTINGS_TAB_ORDER, AUTHOR_CASE_TAB_ORDER, BEFORE_CONTENTS, caseTabOrder, focused, openCases, pagerStops, tabFromTop, withCases } from "../casesServer.js";
 import { CASE_BAR_STOPS_BY_LABEL, NAV_SEARCH_STOPS_BY_LABEL, caseNavStops } from "../../support/caseBar.js";
+import { withResizeStops } from "../resizeStops.js";
+
+// 071 (D-239): with scripts on, a table on the pattern puts a resize handle on each column, a stop each, right after its frame.
+const withCaseListHandles = (order: string[]): string[] => withResizeStops(order, "div: Your cases", ["Case", "Reads dataset", "Author"]);
+const withHistoryHandles = (order: string[]): string[] => withResizeStops(order, "div: Changes to this case, in the order the case records them", ["Step", "When", "Restore"]);
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -73,7 +78,7 @@ test.describe("the cases page with scripts", () => {
       await openCases(page, base);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your cases");
       await expect(page.getByRole("table", { name: "Your cases" }).getByRole("row")).toHaveCount(3);
-      expect(await tabOrder(page)).toEqual(LIST_TAB_ORDER);
+      expect(await tabOrder(page)).toEqual(withCaseListHandles(LIST_TAB_ORDER));
     });
   });
 
@@ -92,10 +97,10 @@ test.describe("the cases page with scripts", () => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("About this case");
       await expect(page.locator("[data-case-caption]")).toHaveText("Harbour watch");
       await expect(page.getByText("Which vessels berth after dark?")).toBeVisible();
-      expect(await caseTabOrder(page)).toEqual(AUTHOR_CASE_TAB_ORDER);
+      expect(await caseTabOrder(page)).toEqual(withHistoryHandles(AUTHOR_CASE_TAB_ORDER));
       // The case's drawing boards (slice GG4a): Enter on the link opens the boards page of this case; the boards page's own walk is
       // `boards.spec.ts`. Back by the browser's history.
-      await page.getByRole("link", { name: "Whiteboards in this case" }).focus();
+      await page.getByRole("link", { name: "Sketches in this case" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/boards\\?case=k-harbour$`));
       await page.goBack();
@@ -123,7 +128,7 @@ test.describe("the cases page with scripts", () => {
       await page.getByRole("link", { name: "Back to Home" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/$`));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
       // Opening a case opens its graph (R54); the graph's own walks are `live-graph.spec.ts` and `graph-batch8.spec.ts`. Last, after
       // the case's own page.
       await openCases(page, base);
@@ -158,6 +163,11 @@ test.describe("the cases page with scripts", () => {
       // izi 042 (cowork 060): a table that scrolls is a named group and a Tab stop, so the first Tab lands on its frame and the next on what follows.
       await page.keyboard.press("Tab");
       await expect(page.locator(":focus")).toHaveAttribute("role", "group");
+      // 071 (D-239): then its three resize handles (Step, When, Restore), a stop each, before what follows.
+      for (const column of ["Step", "When", "Restore"]) {
+        await page.keyboard.press("Tab");
+        await expect(page.locator(":focus")).toHaveAccessibleName("Resize column " + column);
+      }
       await page.keyboard.press("Tab");
       await expect(page.getByRole("link", { name: "Back to your cases" })).toBeFocused();
       await expect(page.getByRole("link", { name: "Save a view", exact: true })).toHaveCount(0);
@@ -170,8 +180,9 @@ test.describe("the cases page with scripts", () => {
       await expect(page.getByRole("banner")).toHaveCount(1);
       await expect(page.getByRole("main")).toHaveCount(1);
       const table = page.getByRole("table", { name: "Your cases" });
-      await expect(table.getByRole("columnheader")).toHaveText(["Case", "Reads dataset", "Author", "Your level", "Domains", "Made", "Details"]);
-      await expect(table.getByRole("rowheader")).toHaveText(["Harbour watch", /^Ferry routes\s*You closed this case's tab$/]);
+      await expect(table.getByRole("columnheader")).toHaveText(["Case", "Reads dataset", "Author"]);
+      // 0.7.6 item 7.1 (D-195): About this case sits beside each name, in the row's header.
+      await expect(table.getByRole("rowheader")).toHaveText([/^Harbour watch\s*About this case for Harbour watch$/, /^Ferry routes\s*About this case for Ferry routes\s*You closed this case's tab$/]);
     });
   });
 });
@@ -191,7 +202,7 @@ test.describe("New case by keyboard", () => {
       assets,
       async (base) => {
         await openCases(page, base);
-        expect(await tabOrder(page)).toEqual(CREATOR_LIST_TAB_ORDER);
+        expect(await tabOrder(page)).toEqual(withCaseListHandles(CREATOR_LIST_TAB_ORDER));
         await page.getByRole("button", { name: "New case" }).focus();
         await page.keyboard.press("Enter");
         await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?new=1$`));
@@ -200,13 +211,13 @@ test.describe("New case by keyboard", () => {
         // The Generic header's home link (FRAME_SKETCH_v3), then the frame's places (slice HM2), named by its task since H1.
         await tabTo(page, "a: Home");
         await tabTo(page, "a: Analyse networks");
-        // The frame's search of your cases (the owner's ruling (a)), in the service navigation row before the account (FE1, R96).
-        await tabTo(page, "input: Search your cases");
-        await tabTo(page, "button: Search");
         await tabTo(page, "a: Your account");
         await tabTo(page, "button: Sign out");
-        // Where you are: "Analyse networks › New case" (the final prototype; B7's S4), the place a parent crumb, so a link.
+        // Where you are: "Analyse networks › New case" (the final prototype; B7's S4), the place a parent crumb, so a link; then, in the
+        // row under the navigation since v9 (adviser 045 item 2), the frame's search of your cases (the owner's ruling (a)).
         await tabTo(page, "a: Analyse networks");
+        await tabTo(page, "input: Search your cases");
+        await tabTo(page, "button: Search");
         // The pager link to Start a drawing, then the analyst's explainer (izi 018, p12), before the form.
         await tabTo(page, "a: Start a drawing");
         await tabTo(page, "a: How cases and data work");
@@ -425,6 +436,11 @@ test.describe("a case's page saves no view, with scripts (R146)", () => {
       // izi 042 (cowork 060): a table that scrolls is a named group and a Tab stop, so the first Tab lands on its frame and the next on what follows.
       await page.keyboard.press("Tab");
       await expect(page.locator(":focus")).toHaveAttribute("role", "group");
+      // 071 (D-239): then its three resize handles (Step, When, Restore), a stop each, before what follows.
+      for (const column of ["Step", "When", "Restore"]) {
+        await page.keyboard.press("Tab");
+        await expect(page.locator(":focus")).toHaveAccessibleName("Resize column " + column);
+      }
       await page.keyboard.press("Tab");
       await expect(page.getByRole("link", { name: "Back to your cases" })).toBeFocused();
       await expect(page.getByRole("textbox", { name: "Name" })).toHaveCount(0);
@@ -462,8 +478,12 @@ test.describe("a case's page saves no view, with scripts (R146)", () => {
       assets,
       async (base) => {
         await openCases(page, base, "/cases?case=k-harbour&settings=1");
-        await expect(page.getByRole("group", { name: "Choose the dataset this case reads" })).toBeVisible();
         expect(await caseTabOrder(page)).toEqual(SHARER_SETTINGS_TAB_ORDER);
+        // 071: the change is a step of its own behind Change on Reads dataset (hand-off 052, D-223).
+        await page.getByRole("link", { name: "Change dataset" }).focus();
+        await page.keyboard.press("Enter");
+        await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?case=k-harbour&settings=1&edit=dataset$`));
+        await expect(page.getByRole("group", { name: "Choose the dataset this case reads" })).toBeVisible();
         await page.getByRole("radio", { name: "Quay ledger" }).focus();
         await page.keyboard.press("ArrowUp");
         await expect(page.getByRole("radio", { name: "Gate camera log" })).toBeChecked();
@@ -472,7 +492,7 @@ test.describe("a case's page saves no view, with scripts (R146)", () => {
         await page.keyboard.press("Enter");
         await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?case=k-harbour&settings=1$`));
         await expect(page.getByRole("status")).toHaveText("This case now reads Gate camera log.");
-        await expect(page.getByRole("radio", { name: "Gate camera log" })).toBeChecked();
+        await expect(page.getByRole("main")).toContainText("Gate camera log");
       },
       "sharer",
     );
@@ -528,6 +548,40 @@ test.describe("a case's page saves no view, with scripts (R146)", () => {
         await expect(page.getByRole("status").filter({ hasText: "The case is now called Harbour night watch." })).toHaveCount(1);
       },
       "sharer",
+    );
+  });
+});
+
+test.describe("the list's pages by keyboard (D-202, hand-off 042)", () => {
+  test("CK-P1: the pagination's stops come after the table, in GOV.UK's order, and Enter on Next, a number and Previous each opens that page with the words kept", async ({ page }) => {
+    await withCases(
+      assets,
+      async (base) => {
+        await openCases(page, base, "/cases?q=synthetic");
+        await expect(page.locator("[data-list-showing]")).toHaveText("Showing 1 to 100 of 250");
+        await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+        expect(await pagerStops(page)).toEqual(["a: Page 1 (current)", "a: Page 2", "a: Page 3", "a: Next page"]);
+        // Enter on Next: the second page, the words kept.
+        await page.getByRole("link", { name: "Next page" }).focus();
+        await page.keyboard.press("Enter");
+        await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=synthetic&page=2$`));
+        await expect(page.locator("[data-list-showing]")).toHaveText("Showing 101 to 200 of 250");
+        await expect(page.getByRole("table", { name: "Your cases" }).getByRole("row")).toHaveCount(101);
+        expect(await pagerStops(page)).toEqual(["a: Previous page", "a: Page 1", "a: Page 2 (current)", "a: Page 3", "a: Next page"]);
+        await page.getByRole("link", { name: "Page 3", exact: true }).focus();
+        await page.keyboard.press("Enter");
+        await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=synthetic&page=3$`));
+        await expect(page.locator("[data-list-showing]")).toHaveText("Showing 201 to 250 of 250");
+        await page.getByRole("link", { name: "Previous page" }).focus();
+        await page.keyboard.press("Enter");
+        await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=synthetic&page=2$`));
+        await page.getByRole("link", { name: "Page 1", exact: true }).focus();
+        await page.keyboard.press("Enter");
+        await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=synthetic$`));
+        await expect(page.locator("[data-list-showing]")).toHaveText("Showing 1 to 100 of 250");
+      },
+      "reader",
+      { cases: [...KEYBOARD_CASES, ...MANY_CASES] },
     );
   });
 });

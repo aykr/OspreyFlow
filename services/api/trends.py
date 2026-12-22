@@ -10,7 +10,7 @@ link type's aliases (ADR-090) are read with it, and an alias's series counts und
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 
 import asyncpg
@@ -341,11 +341,19 @@ def name_series(
     )
 
 
-def highest(classifications: Sequence[str], order: Sequence[str]) -> str | None:
+def highest(
+    classifications: Sequence[str],
+    order: Sequence[str],
+    fold: Callable[[str], str] | None = None,
+) -> str | None:
     """The highest of these classifications by the deployment's scheme; an unknown one ranks above
-    every known one, so a snapshot is never marked lower than something it counted."""
+    every known one, so a snapshot is never marked lower than something it counted. `fold` is the
+    scheme's (`HandlingScheme.fold`): with markings off every classification reads as the one
+    label (038, D-253)."""
     if not classifications:
         return None
+    if fold is not None:
+        classifications = [fold(c) for c in classifications]
     rank = {c: i for i, c in enumerate(order)}
     return max(classifications, key=lambda c: rank.get(c, len(order)))
 
@@ -364,18 +372,25 @@ CREATE INDEX IF NOT EXISTS trend_definitions_case ON trend_definitions (investig
 
 
 class TrendStore:
-    def __init__(self, pool: asyncpg.Pool) -> None:
+    def __init__(self, pool: asyncpg.Pool, *, owns_pool: bool = True) -> None:
         self._pool = pool
+        self._owns_pool = owns_pool
 
     @classmethod
-    async def connect(cls, dsn: str) -> TrendStore:
-        pool = await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=4)
+    async def connect(cls, dsn: str, *, pool: asyncpg.Pool | None = None) -> TrendStore:
+        # 027 (INT's batch 1): a Conduit lends its audit pool, as the canvas layouts and the release
+        # ledger do (B5-1): P.B, P.C and 8.13's stores took one Conduit to 238 of
+        # CONDUIT_POOL_CEILING (240), 242 with Entra ID. A command run on its own opens its own.
+        owns = pool is None
+        if pool is None:
+            pool = await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=4)
         async with pool.acquire() as conn:
             await conn.execute(_BOOTSTRAP)
-        return cls(pool)
+        return cls(pool, owns_pool=owns)
 
     async def close(self) -> None:
-        await self._pool.close()
+        if self._owns_pool:
+            await self._pool.close()
 
     @staticmethod
     def _row(row: asyncpg.Record) -> TrendDefinition:

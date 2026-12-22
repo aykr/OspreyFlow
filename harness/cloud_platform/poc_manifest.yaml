@@ -10,10 +10,11 @@
 #
 # Sizes are the profile's proposals (profile.yaml `resources` and `poc.cpu_limits`), not measurements:
 # step 4 (v052-measure) measures them on the client-size load.
-version: v0.7.5
+version: v0.7.6
 shape: poc
 
-# One of each (the poc shape's DEVELOPMENT_REPLICAS); Superset and the report sync too (the owner, 13 Nov).
+# One of each (the poc shape's DEVELOPMENT_REPLICAS); the report sync too (the owner, 13 Nov). Superset left
+# with ADR-156 (0.7.6).
 workloads:
   # The page service: the front end of every install (0.7.5, the owner's ruling F1). The shape's
   # render is refused until it has organisation sign-in; this is what it renders when it has.
@@ -73,13 +74,6 @@ workloads:
     requests: {cpu: "1", memory: 8Gi}
     limits: {cpu: "2", memory: 8Gi}
     readiness: {check: "http://localhost:8123/ping", every_seconds: 5}
-  superset:
-    kind: Deployment
-    count: 1
-    image: ospreyflow/superset
-    requests: {cpu: 250m, memory: 1Gi}
-    limits: {cpu: 500m, memory: 2Gi}
-    readiness: {check: "http://127.0.0.1:8088/health", every_seconds: 15}
   report-sync:
     kind: Deployment
     count: 1
@@ -153,10 +147,9 @@ images:
   ospreyflow/worker: {ours: true, built_from: services/worker/Dockerfile}
   ospreyflow/ner: {ours: true, built_from: services/ner/Dockerfile}
   ospreyflow/laurium: {ours: true, built_from: services/laurium/Dockerfile}
-  ospreyflow/superset: {ours: true, built_from: deploy/superset/Dockerfile}
   ospreyflow/report-sync: {ours: true, built_from: services/report_sync/Dockerfile}
   ospreyflow/litellm: {ours: true, built_from: deploy/litellm/Dockerfile}
-  arcadedata/arcadedb: {ours: false, upstream: "arcadedata/arcadedb:26.10.1"}
+  arcadedata/arcadedb: {ours: false, upstream: "arcadedata/arcadedb:26.11.1"}
   clickhouse/clickhouse-server: {ours: false, upstream: "clickhouse/clickhouse-server:25.8.33.6"}
   postgres: {ours: false, upstream: "postgres:16.4"}
 
@@ -170,7 +163,6 @@ managed:
     databases:
       ospreyflow: {}
       litellm: {}
-      superset: {}
   elasticache:
     engine: redis 7.1
     node_type: cache.t4g.micro
@@ -184,20 +176,18 @@ managed:
     signing: sigv4         # the namespace's IAM role (IRSA); no fine-grained access control
     # Not backed up: the index is rebuilt from the graph (ADR-150), after every restore.
 
-# The client's Entra ID: what its administrator registers (ADR-148 Amendments 8, 9, 10 and 20).
+# The client's Entra ID: what its administrator registers (ADR-148 Amendments 8, 10 and 20).
 entra:
+  # D-117 (ADR-148 Amendment 25): one registration of type Web, its application id `client_id`, whose
+  # client secret the page service sends from the server; no single-page registration, none for pages alone.
   glass:
-    kind: single-page application
-    redirect: "https://<the deployment's name>/"
+    kind: Web, with a client secret
+    redirect: "https://<the deployment's name>/session/callback"
     grants: [the API's access_as_user (delegated)]
   api:
     kind: web API
     exposes: access_as_user
     app_roles: [Dashboard.Read, OspreyFlow.Run]
-  superset:
-    kind: web application, with a client secret
-    redirect: "https://bi.<the deployment's name>/oauth-authorized/<provider>"
-    grants: [the API's access_as_user (delegated)]
   report-sync:
     kind: application (client credentials), with a client secret
     grants: [the API's Dashboard.Read (application)]

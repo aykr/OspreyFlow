@@ -47,7 +47,10 @@ from .screening import (
 #: The seam for L3.4's promotion store: the kinds said in `not_yet_listed` until it is on main.
 PROMOTION_KINDS: tuple[str, ...] = ("promotions waiting for review", "reviews waiting on them")
 
-_CASE = "JOIN investigations i ON i.id = {col} AND i.removed_at IS NULL AND i.owning_unit = $2"
+_CASE = (
+    "JOIN investigations i ON i.id = {col} AND i.removed_at IS NULL "
+    "AND i.owning_unit = ANY($2::text[])"
+)
 #: The marking an item on a dataset is read at; `$4` is the deployment's highest.
 _CLEARED = "COALESCE(d.highest_marking, $4) = ANY($3::text[])"
 
@@ -62,7 +65,7 @@ _PROPOSALS_SQL = f"""
 SELECT p.id, p.investigation_id AS case_id, i.name AS case_name
 FROM link_type_proposals p {_CASE.format(col="p.investigation_id")}
 LEFT JOIN datasets d ON d.id = p.dataset_id
-WHERE p.proposed_by = $1 AND p.status = 'pending' AND p.owning_unit = $2 AND {_CLEARED}
+WHERE p.proposed_by = $1 AND p.status = 'pending' AND p.owning_unit = ANY($2::text[]) AND {_CLEARED}
 ORDER BY i.name, p.investigation_id, p.proposed_at, p.id
 """
 
@@ -81,19 +84,20 @@ _WITHHELD_SQL = f"""
 SELECT EXISTS (
     SELECT 1 FROM case_views v
     JOIN investigations i ON i.id = v.case_id AND i.removed_at IS NULL
-    WHERE v.created_by = $1 AND i.owning_unit IS DISTINCT FROM $2
+    WHERE v.created_by = $1 AND NOT COALESCE(i.owning_unit = ANY($2::text[]), FALSE)
 ) OR EXISTS (
     SELECT 1 FROM link_type_proposals p
     JOIN investigations i ON i.id = p.investigation_id AND i.removed_at IS NULL
     LEFT JOIN datasets d ON d.id = p.dataset_id
     WHERE p.proposed_by = $1 AND p.status = 'pending'
-      AND NOT COALESCE(p.owning_unit = $2 AND i.owning_unit = $2 AND {_CLEARED}, FALSE)
+      AND NOT COALESCE(p.owning_unit = ANY($2::text[]) AND i.owning_unit = ANY($2::text[])
+                   AND {_CLEARED}, FALSE)
 ) OR EXISTS (
     SELECT 1 FROM drawn_watches w
     JOIN investigations i ON i.id = w.case_id AND i.removed_at IS NULL
     LEFT JOIN datasets d ON d.id = w.dataset_id
     WHERE w.owner = $1 AND w.ended_at IS NULL
-      AND NOT COALESCE(i.owning_unit = $2 AND {_CLEARED}, FALSE)
+      AND NOT COALESCE(i.owning_unit = ANY($2::text[]) AND {_CLEARED}, FALSE)
 ) OR EXISTS (
     SELECT 1 FROM screening_lists l{_markings_join("l")}
     WHERE l.schedule_owner = $1 AND NOT (
@@ -107,7 +111,7 @@ async def withheld(
     conn: asyncpg.Connection,
     person: str,
     *,
-    admin_unit: str | None,
+    admin_units: list[str],
     cleared: list[str],
     top: str,
     codes: list[str],
@@ -116,7 +120,7 @@ async def withheld(
     A screening list's refresh schedule is one, where the administrator is not cleared for the
     list's classification (`cleared`) and handling code (`codes`, the ones they may receive): the
     orchestrator's verification of lane/rules-lists at 7a1c760, under the owner's ruling below."""
-    return bool(await conn.fetchval(_WITHHELD_SQL, person, admin_unit, cleared, top, codes))
+    return bool(await conn.fetchval(_WITHHELD_SQL, person, admin_units, cleared, top, codes))
 
 
 def list_codes(admin: Principal, scheme: HandlingScheme) -> list[str]:
@@ -146,14 +150,15 @@ async def refuse_if_withheld(
     route already answers 409 with its code and words: `withheld_items`, naming nothing."""
     unit, cleared, top = reach(admin, scheme)
     codes = list_codes(admin, scheme)
-    if await withheld(conn, person, admin_unit=unit, cleared=cleared, top=top, codes=codes):
+    if await withheld(conn, person, admin_units=unit, cleared=cleared, top=top, codes=codes):
         raise DisableRefused(WITHHELD_ERROR, WITHHELD_WORDS)
 
 
-def reach(admin: Principal, scheme: HandlingScheme) -> tuple[str | None, list[str], str]:
-    """What every read here is asked with, from one place: the administrator's unit, the markings
-    they clear, and the scheme's highest, at which an unmarked dataset (or none) is read."""
-    return admin.org_unit, cleared_markings(admin, scheme), scheme.classification[-1]
+def reach(admin: Principal, scheme: HandlingScheme) -> tuple[list[str], list[str], str]:
+    """What every read here is asked with, from one place: the administrator's units (R92: every
+    one, by the one helper), the markings they clear, and the scheme's highest, at which an
+    unmarked dataset (or none) is read."""
+    return admin.units, cleared_markings(admin, scheme), scheme.classification[-1]
 
 
 def cleared_markings(admin: Principal, scheme: HandlingScheme) -> list[str]:
@@ -162,11 +167,11 @@ def cleared_markings(admin: Principal, scheme: HandlingScheme) -> list[str]:
 
 
 async def promotion_items(
-    conn: asyncpg.Connection, person: str, *, admin_unit: str | None, cleared: list[str], top: str
+    conn: asyncpg.Connection, person: str, *, admin_units: list[str], cleared: list[str], top: str
 ) -> list[OwnershipItem]:
     """The seam for L3.4's promotion store, wired by the case lane once it is on main: promotions
     the person proposed that wait for review, and reviews waiting on them. None until then."""
-    del conn, person, admin_unit, cleared, top
+    del conn, person, admin_units, cleared, top
     return []
 
 
@@ -175,13 +180,13 @@ def _case(row: asyncpg.Record) -> str:
 
 
 async def owned_items(
-    conn: asyncpg.Connection, person: str, *, admin_unit: str | None, cleared: list[str], top: str
+    conn: asyncpg.Connection, person: str, *, admin_units: list[str], cleared: list[str], top: str
 ) -> list[OwnershipItem]:
     """Everything of these kinds the person owns in the administrator's unit, within the markings
     they clear (`cleared`; `top`, the deployment's highest). Takes a connection, so *Transfer and
     disable* can read it again inside its own transaction."""
     items: list[OwnershipItem] = []
-    for row in await conn.fetch(_VIEWS_SQL, person, admin_unit):
+    for row in await conn.fetch(_VIEWS_SQL, person, admin_units):
         what = "board" if row["drawing"] else "view"
         reach = "shared" if row["shared"] else "private"
         items.append(
@@ -192,7 +197,7 @@ async def owned_items(
                 label=f"A {reach} {what} of the case {_case(row)}",
             )
         )
-    for row in await conn.fetch(_PROPOSALS_SQL, person, admin_unit, cleared, top):
+    for row in await conn.fetch(_PROPOSALS_SQL, person, admin_units, cleared, top):
         items.append(
             OwnershipItem(
                 kind="link_type_proposal",
@@ -201,7 +206,7 @@ async def owned_items(
                 label=f"A proposed link type in the case {_case(row)}, waiting for a decision",
             )
         )
-    for row in await conn.fetch(_WATCHES_SQL, person, admin_unit, cleared, top):
+    for row in await conn.fetch(_WATCHES_SQL, person, admin_units, cleared, top):
         items.append(
             OwnershipItem(
                 kind="drawn_watch",
@@ -211,7 +216,7 @@ async def owned_items(
             )
         )
     items.extend(
-        await promotion_items(conn, person, admin_unit=admin_unit, cleared=cleared, top=top)
+        await promotion_items(conn, person, admin_units=admin_units, cleared=cleared, top=top)
     )
     return items
 
@@ -251,9 +256,9 @@ class PostgresOwnershipStore:
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
         ):
-            items = await owned_items(conn, person, admin_unit=unit, cleared=cleared, top=top)
+            items = await owned_items(conn, person, admin_units=unit, cleared=cleared, top=top)
             hidden = await withheld(
-                conn, person, admin_unit=unit, cleared=cleared, top=top,
+                conn, person, admin_units=unit, cleared=cleared, top=top,
                 codes=list_codes(admin, scheme),
             )  # fmt: skip
         return ownership_of(person, items, withheld=hidden)

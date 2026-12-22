@@ -12,6 +12,7 @@ export type Kind =
   | "datasets"
   | "rules"
   | "models"
+  | "ask_safeguards"
   | "reads_and_other";
 export type HeldIn = "case_and_admin" | "rules" | "models";
 export type InvestigationId = string | null;

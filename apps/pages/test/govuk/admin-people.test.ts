@@ -36,7 +36,7 @@ import { rightName } from "@ospreyflow/glass-shared";
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
-import { peopleView } from "../../server/views/adminPeopleWords.js";
+import { lastSignedInWords, peopleView } from "../../server/views/adminPeopleWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
@@ -242,7 +242,7 @@ const headings = (html: string): { level: number; text: string }[] =>
 interface Table {
   caption: string;
   columns: string[];
-  rows: { head: string; username: string; unit: string; roles: string[]; clearance: string; state: string[] }[];
+  rows: { head: string; username: string; unit: string; roles: string[]; clearance: string; state: string[]; lastSignedIn: string }[];
 }
 
 /** The items of a cell: each `li` of a list in it, or the cell's own text. */
@@ -262,7 +262,7 @@ function tableOf(html: string): Table | undefined {
   const body = /<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(inner)?.[1] ?? "";
   const rows = [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((row) => {
     const cells = [...(row[1] as string).matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1] as string);
-    // The 6 December prototype's columns: Name, Sign-in name, Units, Roles, Clearance, Status.
+    // The 6 December prototype's columns: Name, Sign-in name, Units, Roles, Clearance, Status; and Last signed in (8.17).
     return {
       head: textOf(cells[0] ?? ""),
       username: textOf(cells[1] ?? ""),
@@ -270,6 +270,7 @@ function tableOf(html: string): Table | undefined {
       roles: itemsOf(cells[3] ?? ""),
       clearance: textOf(cells[4] ?? ""),
       state: itemsOf(cells[5] ?? ""),
+      lastSignedIn: textOf(cells[6] ?? ""),
     };
   });
   return { caption, columns, rows };
@@ -342,7 +343,13 @@ const withoutAddresses = (html: string): string => strip(html).replace(/\shref="
 const identifierProblems = (html: string): string[] => IDENTIFIERS.filter((id) => withoutAddresses(html).includes(id)).map((id) => `the page shows ${JSON.stringify(id)}`);
 
 /** A number in the main landmark's text: a count of people (the fixture's names, roles and words have no digit). */
-const countProblems = (html: string): string[] => (/\d/.test(textOf(mainOf(html))) ? [`the main landmark's text holds a number: ${textOf(mainOf(html))}`] : []);
+// 8.17 (D-165): a cell that is wholly one of Last signed in's words (`lastSignedInWords`: a time today, a weekday or a date) is a date, not
+// a count; it alone is set aside. A number anywhere else, or in any other shape in that column, is still found.
+const SIGN_IN_DATE = /<td\b[^>]*>\s*(?:Today, \d{2}:\d{2}|\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December)(?: \d{4})?)\s*<\/td>/g;
+const countProblems = (html: string): string[] => {
+  const text = textOf(mainOf(html).replace(SIGN_IN_DATE, "<td></td>"));
+  return /\d/.test(text) ? [`the main landmark's text holds a number: ${text}`] : [];
+};
 
 /** What the refusal must be: the unknown path's page, byte for byte but for the script nonce. */
 const refusalProblems = (refused: { status: number; text: string }, unknown: { status: number; text: string }): string[] =>
@@ -455,6 +462,44 @@ const PUSH = "rows.push({";
 
 // ------------------------------------------------------------------------------------------------ the page
 
+describe("8.17 (D-165): Last signed in, as the frozen v8 draws it", () => {
+  const NOW = new Date("2026-12-18T20:30:00Z");
+  it("LS1: says the latest sign-in in v8's words, by the UTC calendar", () => {
+    expect(lastSignedInWords(null, NOW)).toBe("Not yet");
+    expect(lastSignedInWords(undefined, NOW)).toBe("Not yet");
+    expect(lastSignedInWords("2026-12-18T20:27:00Z", NOW)).toBe("Now");
+    expect(lastSignedInWords("2026-12-18T08:41:00Z", NOW)).toBe("Today, 08:41");
+    expect(lastSignedInWords("2026-12-18T00:00:00+00:00", NOW)).toBe("Today, 00:00");
+    expect(lastSignedInWords("2026-12-17T23:59:00Z", NOW)).toBe("Yesterday");
+    expect(lastSignedInWords("2026-12-17T12:00:00+05:00", NOW)).toBe("Yesterday");
+    expect(lastSignedInWords("2026-12-17T08:00:00+10:00", NOW)).toBe("Wednesday");
+    expect(lastSignedInWords("2026-12-17T08:00:00.123456Z", NOW)).toBe("Yesterday");
+    expect(lastSignedInWords("2026-12-12T09:00:00Z", NOW)).toBe("Saturday");
+    expect(lastSignedInWords("2026-12-11T09:00:00Z", NOW)).toBe("11 December");
+    expect(lastSignedInWords("2026-11-02T09:00:00Z", NOW)).toBe("2 November");
+    expect(lastSignedInWords("2025-11-02T09:00:00Z", NOW)).toBe("2 November 2025");
+  });
+
+  it("LS2: a value that is not an instant is no view: the page draws no table rather than a guess (rule 2)", () => {
+    for (const odd of ["yesterday", "2026-12-18", 1734500000, {}, "2026-13-40T99:99:00Z"]) expect(lastSignedInWords(odd, NOW), String(odd)).toBeUndefined();
+    const roles = { built_in: [{ id: "analyst", label: "Analyst" }], custom: [] };
+    const person = (last: unknown): unknown => ({ id: "p-1", username: "alex.morgan", name: "Alex Morgan", enabled: true, roles: ["analyst"], last_signed_in: last });
+    expect(peopleView([person("2026-12-18T08:41:00Z")], roles, NOW)).toMatchObject({ kind: "table", rows: [{ lastSignedIn: "Today, 08:41" }] });
+    expect(peopleView([person(null)], roles, NOW)).toMatchObject({ kind: "table", rows: [{ lastSignedIn: "Not yet" }] });
+    expect(peopleView([person("soon")], roles, NOW)).toBeUndefined();
+  });
+
+  it("LS3: the list's last column is each person's latest sign-in, from the Conduit's answer", async () => {
+    const listed = [
+      account({ id: "p-alex", username: "alex.morgan", name: "Alex Morgan", roles: ["analyst"], last_signed_in: "2025-11-02T09:00:00Z" }),
+      account({ id: "p-jordan", username: "jordan.hale", name: "Jordan Hale", roles: ["analyst"], signed_in: false }),
+    ];
+    const table = tableOf((await people(await world({ people: listed }))).text);
+    const last = table?.rows.map((r) => r.lastSignedIn);
+    expect(last).toEqual(["2 November 2025", "Not yet"]);
+  });
+});
+
 describe("the People list (the govuk tree)", () => {
   it("AP1: is a table of the people the Conduit sends, with a caption, column headers and a row header, in the order sent", async () => {
     const w = await world();
@@ -463,7 +508,7 @@ describe("the People list (the govuk tree)", () => {
     expect(res.type).toMatch(/html/);
     const table = tableOf(res.text);
     expect(table?.caption).toBe("People and their roles");
-    expect(table?.columns).toEqual(["Name", "Sign-in name", "Units", "Roles", "Clearance", "Status"]);
+    expect(table?.columns).toEqual(["Name", "Sign-in name", "Units", "Roles", "Clearance", "Status", "Last signed in"]);
     expect(table?.rows.map((r) => r.head)).toEqual(PEOPLE.map((p) => p.name));
     expect(headings(mainOf(res.text))[0]).toEqual({ level: 1, text: "People" });
     expect(/<title>Admin: People<\/title>/.test(res.text)).toBe(true);
@@ -709,9 +754,9 @@ describe("the People list (the govuk tree)", () => {
     // The 6 December prototype: Invite people, then the Filter (the name, the unit, the role, the status, and Show), then the table.
     // This world's people hold no unit, so there is no Unit filter; the roles are a select (eight choices), the status four radios
     // (REQ-006: fewer than seven choices are radios).
-    expect(stops.map((s) => s.text)).toEqual(["Skip to main content", "Home", "Admin", "Search", "", "Search", "Your account", "Sign out", "Admin", "Admin", "Invite people", "", "", "", "", "", "", "Show", ...PEOPLE.map((p) => p.name), "What each role and right lets a person do", "Back to Home", ...FOOTER_TEXTS]);
-    expect(stops.map((s) => s.tag).slice(11, 18)).toEqual(["input", "select", "input", "input", "input", "input", "button"]);
-    expect(stops.map((s) => s.href)).toEqual(["#main", "/", "/admin", "/cases", undefined, undefined, "/account", undefined, "/admin", "/admin", "/admin?section=people&amp;invite=1", ...Array(7).fill(undefined), ...PEOPLE.map((p) => `/admin?section=people&amp;person=${p.id}`), "/help", "/", ...FOOTER_HREFS]);
+    expect(stops.map((s) => s.text)).toEqual(["Skip to main content", "Home", "Admin", "Your account", "Sign out", "Admin", "", "Search", "Admin", "Invite people", "", "", "", "", "", "", "Show", ...PEOPLE.map((p) => p.name), "What each role and right lets a person do", "Back to Home", ...FOOTER_TEXTS]);
+    expect(stops.map((s) => s.tag).slice(10, 17)).toEqual(["input", "select", "input", "input", "input", "input", "button"]);
+    expect(stops.map((s) => s.href)).toEqual(["#main", "/", "/admin", "/account", undefined, "/admin", undefined, undefined, "/admin", "/admin?section=people&amp;invite=1", ...Array(7).fill(undefined), ...PEOPLE.map((p) => `/admin?section=people&amp;person=${p.id}`), "/help", "/", ...FOOTER_HREFS]);
     // The same for an empty list and for a failure: no control, in the main landmark, in either.
     for (const options of [{ people: [] }, { people_answer: { status: 503, body: {} } }] as WorldOptions[]) {
       const other = await people(await world(options));
@@ -827,6 +872,10 @@ describe("each check above is red against the real page, file or fixture with on
     expect(identifierProblems(html.replace("Sorted by name.", "right:create_case")).join()).toMatch(/right:/);
     expect(countProblems(html.replace("</main>", "<p>4 people</p></main>"))[0]).toMatch(/holds a number/);
     expect(countProblems(html.replaceAll("People and their roles", "People and their roles (4)"))[0]).toMatch(/holds a number/);
+    // 8.17: a sign-in date is set aside only as a whole cell of Last signed in's words; a count in that column is still found.
+    expect(html).toContain(">2 November 2025</td>");
+    expect(countProblems(html.replace(">2 November 2025</td>", ">4 sign-ins</td>"))[0]).toMatch(/holds a number/);
+    expect(countProblems(html.replace(">2 November 2025</td>", ">2 November 2025 (4)</td>"))[0]).toMatch(/holds a number/);
 
     // 0.7.5 batch 5 (slice A11): a refusal other than the right's is still the page of a path nothing serves; a right's now names it.
     const refused = await world({ people_answer: { status: 404, body: { detail: "Not Found" } } });

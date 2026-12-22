@@ -12,17 +12,45 @@
 {% from "ui/radios.njk" import radios %}
 {% from "ui/tag.njk" import tag %}
 {% from "ui/warning.njk" import warning %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block section %}
 {% if view.kind == "list" %}
 {% if view.said %}{{ notification({ text: view.said, kind: "success" }) }}
-{% endif %}<p>{{ words.lede }}</p>
+{% endif %}<p>{{ words.lede }} <a href="/how-this-works#access">{{ words.howItWorks }}</a></p>
 {% if view.rows.length %}
 {% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for r in view.rows %}{% set rows = (rows.push([{ html: '<a href="' + (r.href | escape) + '">' + (r.name | escape) + '</a>' }, { text: r.dataset }, { text: r.unit }, { html: tag({ text: r.author, kind: "warning" }) if r.noAuthor else (r.author | escape) }]), rows) %}{% endfor %}
-{{ table({ caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% else %}
 <p>{{ words.noCaseYet }}</p>
 {% endif %}
+{#- ADR-052 Amendment 15 (D-151; proposed): the cases removed in the last 30 days, each with Restore, a plain form; shown only when
+    there is one; a failed read said, never as none. -#}
+{% if view.removedUnreadable %}<p>{{ words.removedUnreadable }}</p>
+{% elif view.removed.length %}<h2 id="removed">{{ words.removedHeading }}</h2>
+<p>{{ words.removedLede }}</p>
+{% set head = [] %}{% for column in words.removedColumns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
+{% set rows = [] %}{% for r in view.removed %}{% set restoreCell %}<form method="post" action="{{ sectionHref }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="restore">
+<input type="hidden" name="case" value="{{ r.id }}">
+{{ button({ html: (words.restore | escape) + '<span class="visually-hidden"> ' + (r.name | escape) + '</span>', kind: "secondary", class: "app-table-action" }) }}
+</form>{% endset %}{% set rows = (rows.push([{ text: r.name }, { text: r.removed }, { text: r.until }, { html: restoreCell }]), rows) %}{% endfor %}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.removedCaption, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{% endif %}
+{% elif view.kind == "remove" %}
+{#- ADR-052 Amendment 15 (D-151; the words proposed): the removal's question, as v8's "Remove a site plan": one sentence of what
+    happens, a warning button and Cancel. A plain form. -#}
+{% if view.problem %}{{ errorSummary({ title: words.problem, errors: [{ text: view.problem, href: "#remove" }] }) }}
+{% endif %}<p id="remove">{{ words.removeSaid }}</p>
+<form method="post" action="{{ view.action }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="remove">
+<input type="hidden" name="case" value="{{ view.row.id }}">
+<input type="hidden" name="confirm" value="yes">
+{{ button({ text: words.removeButton, kind: "warning" }) }}
+</form>
+<p><a href="{{ view.back }}">{{ words.cancel }}</a></p>
 {% elif view.kind == "case" %}
 {% if view.problem %}{{ errorSummary({ title: words.problem, errors: [{ text: view.problem, href: "#account" }] }) }}
 {% endif %}<h2 id="case">{{ view.row.name }}</h2>
@@ -45,7 +73,8 @@
 <p>{{ words.noCandidate(view.row.unit) }}</p>
 {% endif %}
 </form>
-<p><a href="{{ sectionHref }}">{{ words.toCases }}</a></p>
+{% if view.removeHref %}<p><a href="{{ view.removeHref }}">{{ words.removeLink }}</a></p>
+{% endif %}<p><a href="{{ sectionHref }}">{{ words.toCases }}</a></p>
 {% elif view.kind == "ended" %}
 <p role="alert">{{ ended }}</p>
 {% else %}

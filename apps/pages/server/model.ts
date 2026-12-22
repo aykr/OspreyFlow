@@ -45,6 +45,16 @@
  * *Open a draft from this version*, sending exactly `{version}` of that row, unless a draft is open, which a sentence says. The
  * Conduit's refusals are said in its words; a draft opened is said once in the Model page's banner.
  *
+ * **Removing a type, the GOV.UK tree's alone too** (hand-off 079; the owner's p44):
+ *
+ *   GET  /studio/model?dataset=<dataset>&remove=<type>   the confirm step: what depends on the type, and Remove where nothing does
+ *   POST /studio/model  action=remove-type        `type_name`, `expected_version`, `expected_revision`: the draft saved without it
+ *
+ * Remove is drawn where Add is (the draft's holder) on each type the draft adds; a type already live is retired, never removed
+ * (ADR-140 decision 4), and is offered nothing here. The confirm step names the dataset's pipelines that write the type (from the
+ * registry the frame read as the person) and the draft's link types that use it, and offers no Remove while any does. The Conduit's
+ * store refuses such a removal regardless, with its reasons, which the page draws.
+ *
  * **The dataset's reference lists, the GOV.UK tree's alone too** (slice IS2c2; scenario ML22 to ML30; ADR-152 X6; O9 (a)):
  *
  *   GET  /studio/model?dataset=<dataset>&view=lists   the dataset's own lists as a GOV.UK table, its subscriptions named
@@ -75,6 +85,7 @@ import type { ModelRead, ModelVersion, TypeRow } from "./views/modelWords.js";
 import { modelYaml } from "./views/modelYaml.js";
 import { LINK_WORDS, POLE_CLASSES, TYPE_WORDS, emptyTypeForm, entityExtension, linkEnds, linkExtension, typeFormView, typedEntity, typedLink } from "./views/modelTypeWords.js";
 import type { TypeFormView } from "./views/modelTypeWords.js";
+import { REMOVE_WORDS, dependants, isLive, removable } from "./views/modelRemoveWords.js";
 
 declare module "express-session" {
   interface SessionData {
@@ -289,7 +300,40 @@ function diagramContext(req: Request, frame: Frame, shown: Shown): Record<string
   };
 }
 
-function render(req: Request, res: Response, frame: Frame, shown: Shown, extra: { problem?: string | null; notice?: string | null; status?: number; madeLive?: string | null; addType?: TypeFormView; addLink?: TypeFormView }): void {
+/** The confirm step for removing a type (hand-off 079), as the template draws it. */
+interface RemoveConfirm {
+  name: string;
+  /** A type of the draft's own in force: anything else is said not to be removable, and offered nothing. */
+  removable: boolean;
+  /** 080: live already, so removing it retires it in the draft. */
+  live: boolean;
+  reasons: string[];
+  pipelinesUnread: boolean;
+  version: number;
+  revision: string;
+  cancelHref: string;
+}
+
+/** The confirm step for `name`, for the draft's holder on the GOV.UK tree; `null` for anyone else or no draft. */
+function removeConfirm(frame: Frame, shown: Shown, name: string): RemoveConfirm | null {
+  if (shown.view.kind !== "model" || shown.view.draft === null || !shown.view.draft.mine || shown.read?.draft == null || frame.datasetId === null) return null;
+  const draft = shown.read.draft;
+  const list = frame.registry?.list;
+  const pipelines = list === undefined || frame.registry === null ? null : list.filter((p) => p.dataset_id === frame.datasetId && p.status !== "superseded");
+  const found = dependants(name, draft.extensions, pipelines);
+  return {
+    name,
+    removable: removable(name, draft.extensions, shown.read.live?.extensions ?? []),
+    live: isLive(name, shown.read.live?.extensions ?? []),
+    reasons: found.reasons,
+    pipelinesUnread: found.pipelinesUnread,
+    version: draft.version,
+    revision: draft.revision ?? "",
+    cancelHref: `/studio/model?${new URLSearchParams({ dataset: frame.datasetId }).toString()}`,
+  };
+}
+
+function render(req: Request, res: Response, frame: Frame, shown: Shown, extra: { problem?: string | null; problemReasons?: string[]; notice?: string | null; status?: number; madeLive?: string | null; addType?: TypeFormView; addLink?: TypeFormView; remove?: RemoveConfirm | null }): void {
   // The frame's own note about a pipelines read that did not work belongs to the pipelines' pages; this page says what it read.
   frame.pipelinesProblem = null;
   res.status(shown.view.kind === "model" ? (extra.status ?? shown.status) : shown.status).render(
@@ -313,7 +357,12 @@ function render(req: Request, res: Response, frame: Frame, shown: Shown, extra: 
       offerMakeLive: onGovuk(req),
       madeLive: extra.madeLive ?? null,
       problem: extra.problem ?? null,
+      problemReasons: extra.problemReasons ?? [],
       notice: extra.notice ?? null,
+      // Removing a type (hand-off 079): the Remove links where Add is drawn, and the confirm step when one was asked for.
+      removeWords: REMOVE_WORDS,
+      removeHref: frame.datasetId === null ? null : `/studio/model?${new URLSearchParams({ dataset: frame.datasetId }).toString()}&remove=`,
+      removeConfirm: onGovuk(req) ? (extra.remove ?? null) : null,
       // Adding a type is the GOV.UK tree's alone (batch 1, slice 1): the Default tree's template draws none of it.
       addType: onGovuk(req) ? (extra.addType ?? emptyTypeForm()) : null,
       typeWords: TYPE_WORDS,
@@ -347,7 +396,11 @@ async function modelGet(req: Request, res: Response): Promise<void> {
   // The banner of a Make live just carried out is the session's, once, and only for the dataset it was made in.
   const held = req.session.modelBanner;
   if (held !== undefined) delete req.session.modelBanner;
-  render(req, res, frame, await showModel(frame), { madeLive: held !== undefined && held.datasetId === frame.datasetId ? held.words : null });
+  const shown = await showModel(frame);
+  // The confirm step for removing a type (hand-off 079): the draft's holder's, on the GOV.UK tree, for the type named.
+  const asked = onGovuk(req) ? (one(req.query["remove"]) ?? "").trim().slice(0, 200) : "";
+  const remove = asked === "" ? null : removeConfirm(frame, shown, asked);
+  render(req, res, frame, shown, { madeLive: held !== undefined && held.datasetId === frame.datasetId ? held.words : null, remove });
 }
 
 // ------------------------------------------------------------------------------------------------------------ Make live
@@ -439,6 +492,10 @@ async function makeLiveView(frame: Frame, over: MakeLiveOver): Promise<{ view: M
 
 async function showMakeLive(req: Request, res: Response, frame: Frame, over: MakeLiveOver = {}): Promise<void> {
   frame.pipelinesProblem = null;
+  // 0.7.6 item 8.18: a proposal just added to the draft on the way here (Proposals' "Make version N live") is said once.
+  const held = req.session.proposalDecided?.live === true ? req.session.proposalDecided : undefined;
+  if (held !== undefined) delete req.session.proposalDecided;
+  const added = held !== undefined && held.datasetId === frame.datasetId ? held.words : null;
   const shown = await makeLiveView(frame, over);
   const status = shown.view.kind === "impact" || shown.view.kind === "nodraft" ? (over.status ?? shown.status) : shown.status;
   const datasetId = frame.datasetId;
@@ -447,6 +504,7 @@ async function showMakeLive(req: Request, res: Response, frame: Frame, over: Mak
     context(req, frame, {
       title: MODEL_WORDS.title,
       lv: shown.view,
+      added,
       liveWords: LIVE_WORDS,
       problem: shown.view.kind === "refused" ? null : (over.problem ?? null),
       back: datasetId === null ? null : `/studio/model?${new URLSearchParams({ dataset: datasetId }).toString()}`,
@@ -940,6 +998,8 @@ function conflictWords(did: "saved" | "discarded", expected: number, revision: s
 interface Finish {
   status?: number;
   problem?: string | ((fresh: ModelRead | undefined) => string | null);
+  /** A removal refused while something depends on the type: the Conduit's reasons, listed under the problem (hand-off 079). */
+  problemReasons?: string[];
   notice?: string;
   typed?: Record<string, string>;
   /** The add-type form as it is drawn again: what was typed and each field's message. */
@@ -952,7 +1012,7 @@ interface Finish {
 async function finish(req: Request, res: Response, frame: Frame, over: Finish): Promise<void> {
   const shown = await showModel(frame, over.typed);
   const problem = typeof over.problem === "function" ? over.problem(shown.read) : (over.problem ?? null);
-  render(req, res, frame, shown, { problem, notice: over.notice ?? null, ...(over.status === undefined ? {} : { status: over.status }), ...(over.addType === undefined ? {} : { addType: over.addType }), ...(over.addLink === undefined ? {} : { addLink: over.addLink }) });
+  render(req, res, frame, shown, { problem, ...(over.problemReasons === undefined ? {} : { problemReasons: over.problemReasons }), notice: over.notice ?? null, ...(over.status === undefined ? {} : { status: over.status }), ...(over.addType === undefined ? {} : { addType: over.addType }), ...(over.addLink === undefined ? {} : { addLink: over.addLink }) });
 }
 
 /** The page for a request the Conduit refused as a right not held or a dataset it does not open: one sentence, no model. */
@@ -996,6 +1056,10 @@ async function modelPost(req: Request, res: Response): Promise<void> {
   }
   if (fields["action"] === "add-entity-type" && onGovuk(req)) {
     await addEntityPost(req, res, frame, fields, conduit, datasetId);
+    return;
+  }
+  if (fields["action"] === "remove-type" && onGovuk(req)) {
+    await removeTypePost(req, res, frame, fields, conduit, datasetId);
     return;
   }
   if (fields["action"] === "add-link-type" && onGovuk(req)) {
@@ -1211,6 +1275,67 @@ async function addLinkPost(req: Request, res: Response, frame: Frame, fields: Re
   else if (outcome === "conflict") await finish(req, res, frame, { status: 409, problem: conflictWords("saved", expected, revision, reply?.json), addLink: kept });
   else if (outcome === "other") await finish(req, res, frame, { status: reply?.status ?? 400, problem: MODEL_WORDS.refusedWith("The draft", reply?.status ?? 400), addLink: kept });
   else await finish(req, res, frame, { status: 502, problem: MODEL_WORDS.saveFailed, addLink: kept });
+}
+
+/**
+ * Removes a type the draft adds (hand-off 079): the draft read again as the person, the type left out of its extensions, and the draft
+ * saved with the version and revision the person's copy was read at and the rest as the Conduit has it. The page checks only that the
+ * type is one the draft adds; whether anything depends on it is the Conduit's store's rule, and its refusal is drawn with its reasons.
+ */
+async function removeTypePost(req: Request, res: Response, frame: Frame, fields: Record<string, string>, conduit: Conduit, datasetId: string): Promise<void> {
+  const name = (fields["type_name"] ?? "").trim().slice(0, 200);
+  const expected = versionOf(fields["expected_version"]);
+  const revision = revisionOf(fields["expected_revision"]);
+  if (name === "" || expected === undefined || revision === undefined) {
+    await finish(req, res, frame, { status: 400, problem: MODEL_WORDS.notUnderstood });
+    return;
+  }
+  const current = await ask(conduit, { path: modelPath(datasetId) });
+  const before = outcomeOf(current);
+  if (before === "refused") {
+    refused(req, res, frame);
+    return;
+  }
+  const read = before === "ok" ? readModel(current?.json) : undefined;
+  if (read === undefined) {
+    await finish(req, res, frame, { status: 502, problem: MODEL_WORDS.saveFailed });
+    return;
+  }
+  if (read.draft === null) {
+    await finish(req, res, frame, { status: 409, problem: conflictWords("saved", expected, revision, undefined) });
+    return;
+  }
+  if (!removable(name, read.draft.extensions, read.live?.extensions ?? [])) {
+    await finish(req, res, frame, { status: 422, problem: REMOVE_WORDS.notRemovable(name) });
+    return;
+  }
+  const retiring = isLive(name, read.live?.extensions ?? []);
+  const reply = await ask(conduit, {
+    method: "PUT",
+    path: draftPath(datasetId),
+    // 080: a live type is retired in the draft's own version (ADR-140 decision 4: never deleted); a type the draft adds is left out.
+    json: {
+      packs: read.draft.packs,
+      extensions: retiring ? read.draft.extensions.map((e) => (e.name === name ? { ...e, retired_in: read.draft?.version ?? expected } : e)) : read.draft.extensions.filter((e) => e.name !== name),
+      reference_lists: read.draft.reference_lists,
+      expected_version: expected,
+      expected_revision: revision,
+    },
+  });
+  const outcome = outcomeOf(reply);
+  const said = reply?.json as { error?: unknown; reasons?: unknown } | undefined;
+  const reasons = Array.isArray(said?.reasons) ? said.reasons.filter((r): r is string => typeof r === "string" && r.trim() !== "").slice(0, 50) : [];
+  if (outcome === "ok") {
+    const saved = (reply?.json as { version?: unknown } | undefined)?.version;
+    const at = typeof saved === "number" ? saved : expected;
+    await finish(req, res, frame, { notice: retiring ? REMOVE_WORDS.retired(name, at) : REMOVE_WORDS.removed(name, at) });
+  } else if (outcome === "refused") refused(req, res, frame);
+  else if (outcome === "ended") await finish(req, res, frame, { status: 401, problem: refusalWords(401, undefined, "") });
+  else if (outcome === "conflict" && said?.error === "model_refused" && reasons.length > 0) {
+    await finish(req, res, frame, { status: 409, problem: REMOVE_WORDS.refused(name), problemReasons: reasons });
+  } else if (outcome === "conflict") await finish(req, res, frame, { status: 409, problem: conflictWords("saved", expected, revision, reply?.json) });
+  else if (outcome === "other") await finish(req, res, frame, { status: reply?.status ?? 400, problem: MODEL_WORDS.refusedWith("The draft", reply?.status ?? 400) });
+  else await finish(req, res, frame, { status: 502, problem: MODEL_WORDS.saveFailed });
 }
 
 export const studioModel: PageModule = {

@@ -3,6 +3,9 @@
 Two shared libraries for every page of the product, so that if a pattern or a component is not liked it is changed **once**.
 Created in stage 1 on 13 December 2026, on the owner's word; owned by the UX foundations builder (`handoff/uxf/`).
 
+**Version 3.8.2** (21 December 2026; 3.8.1, 3.8.0, 3.7.3, 3.7.2, 3.7.1, 3.7.0, 3.6.0, 3.5.0, 3.4.0, 3.3.0, 3.2.0, 3.1.0, 3.0.0, 2.5.0, 2.4.0, 2.3.0, 2.2.0, 2.1.0, 2.0.0, 1.13.0, 1.12.0, 1.11.0, 1.10.0 and 1.9.0 the same day, 1.8.0 to 1.5.0 on seat 1's branches, 1.4.0, 1.3.0, 1.2.0 and 1.1.0 the same day, 1.0.0 on 18 December, ADR-160 decision 8). Every change to a contract or to what a part does is written in
+`CHANGELOG.md`, under a new version, in the same change.
+
 ## The three layers
 
 | Layer | What it is | Where |
@@ -38,7 +41,18 @@ that call). Every pack supplies `ui/<name>.njk` with a macro of the same name fo
 | `sideNav` (pattern 7: the section menu) | `components/sideNav.json`, drawn by `packages/themes/govuk/ui/sideNav.njk` | Load data, Rules and alerts, the Reports pages: one component, fed by `loadDataNav.ts`, `rulesAndAlertsNav.ts`, `reportsNav.ts`; `test/govuk/section-menu.test.ts` SM1 fails on a page's own side menu |
 | `canvasFrame` (5) | `patterns/canvasFrame.json` | the live graph, the case map, the board, the report canvas, the pipeline canvas, the dataset map |
 | `timelineDock` (6) | `patterns/timelineDock.json` | the live graph, the case map |
+| `sendToDossier` (0.7.6 F7: what is sent, which dossier, the marking line; on the `dialog` atom, and the plain page's content with `plain`) | `patterns/sendToDossier.json`, drawn by `packages/themes/govuk/ui/sendToDossier.njk` | none yet (the Ask page's Cite and Send, the graph's Cite and its selection bar, R255) |
+| `selectionBar` (0.7.6 F8: a count, actions, Clear; browser module `modules/selection-bar.ts`, which counts the pressed `toggleButton`s) | `patterns/selectionBar.json`, drawn by `packages/themes/govuk/ui/selectionBar.njk` | none yet (the Ask page's selected answers, the graph's selection bar, R255) |
+| `jobProgress` (0.7.6 F11, D-048: a job's button with its state in words beside it; browser module `modules/job-progress.ts`; the status page with scripts off; `test/kit/job-progress.test.ts`) | `patterns/jobProgress.json`, drawn by `packages/themes/govuk/ui/jobProgress.njk` | none yet (Pipeline runs, Undo a run, report exports, Ask) |
+| `searchAskBar` (S.8, D-112, UX-27: Search and Ask AI, one shared part, and the row's Hide; with `modules/search-ask-bar.ts` the row under the navigation is pinned as the page scrolls, Hide tucks it away until the reader scrolls back up; scripts off, the row is simply in the page) | `patterns/searchAskBar.json`, drawn by `ui/searchAskBar.njk` | The frame on every signed-in page, in the row under the navigation (3.0.0, v9): its Search (`views/frame-search.njk`), the row's Ask (`views/case-bar.njk`) and Hide (`views/context-bar.njk`); `test/kit/search-ask-bar.test.ts` SB1 to SB9 |
 | `segmentedChoice` and `filtersPanel` (pattern 9) | `patterns/segmentedChoice.json`, `patterns/filtersPanel.json`, drawn by `ui/segmentedChoice.njk` and `ui/filtersPanel.njk` | Board Arrange, case map trail, watches audience, alert-queue filters, analyse steps, Admin operations and models (segmented); the dataset map's filter (panel). `segmented-choice.test.ts` SG1 fails on a short choice drawn as inline circles |
+| `toolMenu` (the menu a canvas's toolbar opens from its own button: ADR-155; a `details` with scripts off, a button with `aria-expanded` and a menu with `modules/tool-menu.ts`) | `patterns/toolMenu.json`, drawn by `ui/toolMenu.njk` | none yet (the graph's Tools, the timeline dock's More, the case map's, the pipeline editor's: their owners swap them); `test/kit/tool-menu.test.ts` TM1 to TM10 |
+| `searchAskBar` (S.8, D-112, UX-27: Search and Ask AI, one shared part, and the row's Hide; with `modules/search-ask-bar.ts` the row under the navigation is pinned as the page scrolls, Hide tucks it away until the reader scrolls back up; scripts off, the row is simply in the page. With it in 1.6.0, every canvas's wheel (UX-12a): a plain wheel scrolls the page, Ctrl or ⌘ and the wheel, or a pinch, zooms, with the prototype's hint, `modules/canvas-scroll-zoom.ts`) | `patterns/searchAskBar.json`, drawn by `ui/searchAskBar.njk` | The frame on every signed-in page, in the row under the navigation (3.0.0, v9): its Search (`views/frame-search.njk`), the row's Ask (`views/case-bar.njk`) and Hide (`views/context-bar.njk`); `test/kit/search-ask-bar.test.ts` SB1 to SB9 |
+| `toolsPanel` (S.8, D-112: a canvas's tools in labelled groups, Word-style, one slim row under its button; a `details` with scripts off, a `toolbar` with arrow keys with `modules/tools-panel.ts`) | `patterns/toolsPanel.json`, drawn by `ui/toolsPanel.njk` | none yet (the live graph's toolbar row and its Tools menu, `tree-govuk/live-graph.njk`; the case map's, the board's, the pipeline editor's tools); `test/kit/tools-panel.test.ts` TP1 to TP8 |
+| `resizableSidePanel` (S.8, D-112: a side column the reader narrows, hides and resizes by its edge, by keyboard too; open with no control when scripts are off; `modules/resizable-side-panel.ts`) | `patterns/resizableSidePanel.json`, drawn by `ui/resizableSidePanel.njk` | none yet (the live graph's side column, `tree-govuk/panel-frame.njk` with `modules/panel-frame.ts`; the case map's, `views/case-map.njk` `#sidecol` with `modules/map/map-side-column.ts`); `test/kit/resizable-side-panel.test.ts` RS1 to RS9 |
+| `canvasFind` (S.8, D-112: find on a canvas; a GET search form with scripts off; with `modules/canvas-find.ts` opened from "Find on the graph", the matches said in words, stepped by keyboard, Esc closing it) | `patterns/canvasFind.json`, drawn by `ui/canvasFind.njk` | none yet (the live graph's canvas, `tree-govuk/live-graph.njk`, which has no find today; the case map's place search, `views/case-map.njk` `case-map-find`, a GET form in a fold); `test/kit/canvas-find.test.ts` CF1 to CF8 |
+| `matchExplain` (S.8, D-112: the probable-match "why" view, from P.B's `MatchProvenance` only, never a record's value; no script) | `patterns/matchExplain.json`, drawn by `ui/matchExplain.njk` | none yet (no page reads P.B's `links/{link_id}/match` yet: the item's Provenance page, `views/item-provenance.njk`, and the live graph's Inspector, `modules/graph/liveInspector.ts`, for a probable-match link; the person page's records); `test/kit/match-explain.test.ts` ME1 to ME7 |
+| `askPanel` (0.7.6 F6: one Ask conversation, its turns then the composer, in a named region) and its parts `askComposer` (the chips, each a `chipSelect`; the question; Ask; the recorded line), `askAnswer` (the sentences with their source numbers and the No source mark, the quiet line, Sources closed until opened, versions through `tabs`), `askTrace` (the marks, the steps, the drawing by stage drawn by the server as SVG with its text equivalent; names only as passed) and `askChecklist` (the safeguards on an answer, the shape F9 feeds); browser module `modules/ask-panel.ts` | `patterns/askPanel.json`, `askComposer.json`, `askAnswer.json`, `askTrace.json`, `askChecklist.json`, drawn by `ui/<name>.njk` | none yet (the Ask page, P1; the graph's side panel, 3b.1; Admin's Follow a question reads `askTrace` as counts, round 3); `test/kit/ask-*.test.ts` |
 
 **Rule (pattern 2, one rule, built once):** a control a script hides with the `hidden` attribute is hidden, whatever display a class gives it
 (`.govuk-template [hidden] { display: none !important; }` in `packages/themes/govuk/plain.css`). A scripts-off form or control that a scripted
@@ -61,9 +75,11 @@ The page owners refine it per page as pages start.
 | `canvasZoom` | `components/canvasZoom.json` | `modules/`, `tree-govuk/`, `tree-govuk/studio/`, `views/`, `views/studio/` |
 | `caption` | `components/caption.json` | `modules/graph/`, `views/admin/` |
 | `checkboxes` | `components/checkboxes.json` | `tree-govuk/`, `views/`, `views/admin/`, `views/studio/` |
+| `chipSelect` | `components/chipSelect.json` (browser module `modules/chip-select.ts`) | none yet (askComposer, F6) |
 | `choose` | `components/choose.json` | `modules/`, `tree-govuk/studio/`, `views/`, `views/admin/` |
 | `dateInput` | `components/dateInput.json` | `views/` |
 | `details` | `components/details.json` | `tree-govuk/`, `tree-govuk/studio/`, `views/`, `views/admin/`, `views/studio/` |
+| `dialog` | `components/dialog.json` (browser module `modules/dialog.ts`) | none yet (sendToDossier, Admin) |
 | `emptyState` | `components/emptyState.json` | `tree-govuk/`, `views/` |
 | `errorMessage` | `components/errorMessage.json` | `views/` |
 | `errorSummary` | `components/errorSummary.json` | `tree-govuk/`, `tree-govuk/studio/`, `views/`, `views/admin/`, `views/boards/`, `views/studio/` |
@@ -72,7 +88,7 @@ The page owners refine it per page as pages start.
 | `imageButton` | `components/imageButton.json` | `views/` |
 | `inset` | `components/inset.json` | `views/`, `views/admin/`, `views/studio/` |
 | `notification` | `components/notification.json` | `views/`, `views/admin/`, `views/boards/`, `views/studio/` |
-| `pagination` | `components/pagination.json` | none yet |
+| `pagination` | `components/pagination.json` | `views/` (the case list and the alert queue, D-202) |
 | `panel` | `components/panel.json` | none yet |
 | `passwordField` | `components/passwordField.json` | `views/admin/` |
 | `problem` | `components/problem.json` | `tree-govuk/`, `views/`, `views/admin/`, `views/studio/` |
@@ -87,6 +103,7 @@ The page owners refine it per page as pages start.
 | `textField` | `components/textField.json` | `tree-govuk/`, `tree-govuk/studio/`, `views/`, `views/admin/`, `views/boards/`, `views/studio/` |
 | `textarea` | `components/textarea.json` | `tree-govuk/`, `views/`, `views/admin/`, `views/boards/`, `views/studio/` |
 | `tiles` | `components/tiles.json` | `views/` |
+| `toggleButton` | `components/toggleButton.json` (browser module `modules/toggle-button.ts`) | none yet (Revise, the selection bar) |
 | `warning` | `components/warning.json` | `views/`, `views/admin/` |
 
 ## Where the rest still lives (until stage 2)

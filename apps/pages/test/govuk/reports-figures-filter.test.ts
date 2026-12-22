@@ -69,9 +69,9 @@ const attr = (tag: string, name: string): string | undefined => new RegExp(`\\s$
 const DAYS = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
 
 function sectionOf(html: string, heading: string): string {
-  return [...mainOf(html).matchAll(/<section\b[^>]*>([\s\S]*?)<\/section>/g)].map((s) => s[1] as string).find((s) => textOf(/<h2\b[^>]*>([\s\S]*?)<\/h2>/.exec(s)?.[1] ?? "") === heading) ?? "";
+  return [...mainOf(html).matchAll(/<section\b[^>]*>([\s\S]*?)<\/section>/g)].map((s) => s[1] as string).find((s) => textOf(/<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(s)?.[1] ?? "") === heading) ?? "";
 }
-const headingsOf = (html: string): string[] => [...mainOf(html).matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => textOf(m[1] as string));
+const headingsOf = (html: string): string[] => [...mainOf(html).matchAll(/<h3\b[^>]*>([\s\S]*?)<\/h3>/g)].map((m) => textOf(m[1] as string));
 const rowsOf = (fragment: string): string[][] =>
   [...(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(fragment)?.[1] ?? "").matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((r) => [...(r[1] as string).matchAll(/<(?:th|td)\b[^>]*>([\s\S]*?)<\/(?:th|td)>/g)].map((c) => textOf(c[1] as string)));
 
@@ -122,7 +122,7 @@ function expectedNewest(reader: GoldenReader, group: string | null, now: string)
       return `words ${name}: ${q.summary} · ${age}`;
     });
 }
-const generatedAt = (reader: GoldenReader): string => (goldenOf("report-route", "main", reader, "weeks=12").body as { generated_at: string }).generated_at;
+const generatedAt = (reader: GoldenReader): string => (goldenOf("report-route", "main", reader, "weeks=12&page_size=100").body as { generated_at: string }).generated_at;
 
 // ------------------------------------------------------------------------------------------------ the filter
 
@@ -145,7 +145,7 @@ describe("the rule filter (the govuk tree)", () => {
     expect(optionsOf(html)).toEqual([" Every rule", "typology:rapid_movement Rapid movement", "* typology:structuring Structuring", "hotlists: Hotlists"]);
   });
 
-  it("AM18: the filter is a GET form that works with scripts off, the period is sent with it, and the route is asked with weeks alone, once", async () => {
+  it("AM18: the filter is a GET form that works with scripts off, the period is sent with it, and the route is asked once, with the period, a page of each table and the rule", async () => {
     const v = await visit("official-editor");
     const html = (await v.get(`/reports?case=${MAIN}&weeks=12&rule=${encodeURIComponent(STRUCTURING)}`)).text;
     const form = /<form\b([^>]*)>([\s\S]*?)<\/form>/.exec(mainOf(html));
@@ -155,7 +155,8 @@ describe("the rule filter (the govuk tree)", () => {
     expect(form?.[2]).toMatch(/<button[^>]*>\s*Show\s*<\/button>/);
     // izi 019 (p38): the period is a segmented choice sent with Show (the current one checked), not a link.
     expect([...(form?.[2] ?? "").matchAll(/<input[^>]*name="weeks"[^>]*>/g)].map((m) => [attr(m[0], "value"), /\schecked/.test(m[0])])).toEqual([["4", false], ["12", true], ["26", false], ["52", false]]);
-    expect(v.conduit.calls.filter((c) => c.path.endsWith("/reports")).map((c) => c.query.toString())).toEqual(["weeks=12"]);
+    // D-204 (hand-off 043): the rule is the route's to choose among the reader's own rows, as each table's page is its to cut.
+    expect(v.conduit.calls.filter((c) => c.path.endsWith("/reports")).map((c) => c.query.toString())).toEqual(["weeks=12&page_size=100&rule=typology%3Astructuring"]);
   });
 
   it("AM18: a group the figures do not hold is Every rule: every row, never a 404", async () => {

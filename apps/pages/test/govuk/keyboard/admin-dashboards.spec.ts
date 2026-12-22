@@ -24,7 +24,8 @@ test.beforeEach(async ({ context }) => {
 async function withDashboards(run: (base: string) => Promise<void>): Promise<void> {
   const token = bearer();
   const conduit = await dashboardsConduit({
-    readers: [{ token, rights: [MANAGE_DASHBOARDS], clearance: "SECRET" }],
+    // 071: in a unit, as every person the Conduit answers is; the dashboard's unit is chosen from the person's own (item 5.1).
+    readers: [{ token, rights: [MANAGE_DASHBOARDS], clearance: "SECRET", unit: "North unit" }],
     dashboards: [{ client_id: "osprey-dashboard-orders", account_id: "svc-orders-0001", clearance: "OFFICIAL", org_unit: "North unit" }],
   });
   const io = { log: () => undefined, error: () => undefined, exit: () => undefined };
@@ -76,8 +77,11 @@ test.describe("Admin › Dashboard identities with scripts", () => {
       await group.getByRole("radio", { name: "OFFICIAL", exact: true }).focus();
       await page.keyboard.press("ArrowDown");
       await expect(group.getByRole("radio", { name: "OFFICIAL-SENSITIVE" })).toBeChecked();
-      await page.getByRole("textbox", { name: "Unit" }).focus();
-      await page.keyboard.type("North unit");
+      // 071: the unit is chosen from the person's own (item 5.1, D-208's names): their one unit, checked, is a stop of its own.
+      await page.keyboard.press("Tab");
+      const unit = page.getByRole("group", { name: "Unit" }).getByRole("radio", { name: "North unit" });
+      await expect(unit).toBeFocused();
+      await expect(unit).toBeChecked();
       await page.keyboard.press("Tab");
       await expect(page.getByRole("button", { name: "Register" })).toBeFocused();
       await page.keyboard.press("Enter");

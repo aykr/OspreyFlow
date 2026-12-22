@@ -15,23 +15,67 @@
 {% elif rv.kind == "unreadable" %}
 <div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ rv.problem }}</p></div></div>
 {% elif rv.kind == "one" %}
-{#- One run, opened from the list (0.7.5 group 1; the prototype's "One run, and undoing it"): what it did, its held rows, and how to undo it. -#}
-<p class="govuk-body"><a class="govuk-link" href="{{ rv.one.back }}">{{ rv.one.backText }}</a></p>
-<p class="govuk-body"><a class="govuk-link" href="#undo">{{ ow.howToUndo }}</a></p>
-<h2 class="govuk-heading-l">{{ rv.one.heading }}</h2>
-<dl class="govuk-summary-list">{% for r in rv.one.rows %}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">{{ r.key }}</dt>
+{#- One run (0.7.5 group 1), as v9 draws it (088, D-314; screen 25, "One run, and undoing it"): the run is the frame's h1, All runs the
+    back link above it; then When, What and the Pipeline; then Undo this run, near the top; then the rows it held; then Technical details,
+    folded, where the reference, Ran as (an account id) and the raw result are. No id is shown outside the fold. -#}
+{% if rv.one.said and rv.one.said.done %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="run-undo-done" data-module="govuk-notification-banner">
+<div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="run-undo-done">{{ ow.doneHeading }}</h2></div>
+<div class="govuk-notification-banner__content"><p class="govuk-notification-banner__heading">{{ rv.one.said.done }}</p></div></div>
+{% elif rv.one.said and rv.one.said.reason and rv.one.said.reason.problem %}<div class="govuk-error-summary" data-module="govuk-error-summary"><div role="alert">
+<h2 class="govuk-error-summary__title">{{ ow.problemHeading }}</h2>
+<div class="govuk-error-summary__body"><ul class="govuk-list govuk-error-summary__list"><li><a href="#undo-reason">{{ rv.one.said.reason.problem }}</a></li></ul></div></div></div>
+{% elif rv.one.said and rv.one.said.problem %}<div class="govuk-error-summary" data-module="govuk-error-summary"><div role="alert">
+<h2 class="govuk-error-summary__title">{{ ow.problemHeading }}</h2>
+<div class="govuk-error-summary__body"><p class="govuk-body">{{ rv.one.said.problem }}</p>
+{% if rv.one.said.reasons | length %}<ul class="govuk-list govuk-list--bullet">{% for r in rv.one.said.reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}</div></div></div>
+{% endif %}
+<dl class="govuk-summary-list studio-run-summary">{% for r in rv.one.summary %}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">{{ r.key }}</dt>
 <dd class="govuk-summary-list__value">{{ r.value }}</dd></div>
 {% endfor %}</dl>
-{% if rv.one.held %}<p class="govuk-body"><a class="govuk-link" href="{{ rv.one.held }}">{{ rw.heldRows }}</a></p>{% endif %}
 <section class="studio-run-undo" id="undo" aria-labelledby="run-undo-heading">
 <h3 class="govuk-heading-m" id="run-undo-heading">{{ ow.undoHeading }}</h3>
 {% if rv.one.undo.noLoad %}<p class="govuk-body">{{ rv.one.undo.noLoad }}</p>{% endif %}
+{% if rv.one.undo.undone %}<p class="govuk-body">{{ rv.one.undo.undone }}</p>{% endif %}
 {% if rv.one.undo.who %}<p class="govuk-body">{{ rv.one.undo.who }}</p>{% endif %}
-{% if rv.one.undo.what %}<div class="govuk-warning-text"><span class="govuk-warning-text__icon" aria-hidden="true">!</span><strong class="govuk-warning-text__text"><span class="govuk-visually-hidden">Warning</span>{{ rv.one.undo.what }}</strong></div>{% endif %}
-{% if rv.one.undo.command %}{{ command({ label: rw.revertLabel, text: rv.one.undo.command, id: "revert-one" }) }}{% endif %}
+{% if rv.one.undo.what %}<div class="govuk-inset-text studio-run-warning"><strong>{{ rv.one.undo.what.strong }}</strong> {{ rv.one.undo.what.rest }}</div>{% endif %}
+{% if rv.one.undo.withheld %}<p class="govuk-body">{{ rv.one.undo.withheld }}</p>{% endif %}
+{#- 0.7.6 item 8.14p: Undo this run, a button that posts (ADR-127 Amendment 50); the route decides who may. -#}
+{% if rv.one.undo.form %}<form method="post" action="{{ rv.one.undo.form.action }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="dataset" value="{{ rv.one.undo.form.dataset }}">
+<input type="hidden" name="pipeline" value="{{ rv.one.undo.form.pipeline }}">
+<input type="hidden" name="run" value="{{ rv.one.undo.form.run }}">
+{% if rv.one.undo.form.view %}<input type="hidden" name="view" value="{{ rv.one.undo.form.view }}">{% endif %}
+{#- 077 (D-284; v9): why, above the red button: one textarea, its hint; a problem said on it, the words kept. -#}
+{% set reasonError = rv.one.said.reason.problem if (rv.one.said and rv.one.said.reason) else none %}
+<div class="govuk-form-group{% if reasonError %} govuk-form-group--error{% endif %}">
+<label class="govuk-label govuk-label--s" for="undo-reason">{{ ow.reasonLabel }}</label>
+<div id="undo-reason-hint" class="govuk-hint">{{ ow.reasonHint }}</div>
+{% if reasonError %}<p id="undo-reason-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ reasonError }}</p>
+{% endif %}<textarea class="govuk-textarea{% if reasonError %} govuk-textarea--error{% endif %}" id="undo-reason" name="reason" rows="3" aria-describedby="undo-reason-hint{% if reasonError %} undo-reason-error{% endif %}">{{ rv.one.said.reason.kept if (rv.one.said and rv.one.said.reason) else "" }}</textarea>
+</div>
+<button type="submit" class="govuk-button govuk-button--warning" data-module="govuk-button">{{ ow.undoButton }}</button>
+</form>{% endif %}
+{% if rv.one.undo.command %}<details class="govuk-details"><summary class="govuk-details__summary"><span class="govuk-details__summary-text">{{ ow.operatorCommand }}</span></summary><div class="govuk-details__text">
+{{ command({ label: rw.revertLabel, text: rv.one.undo.command, id: "revert-one" }) }}
 {% if rv.one.undo.sentence %}<p class="govuk-body">{{ rv.one.undo.sentence }}</p>{% endif %}
-{% if rv.one.undo.why %}<p class="govuk-body" data-why-not>{{ rv.one.undo.why }}</p>{% endif %}
+</div></details>{% endif %}
+{% if rv.one.undo.why and not rv.one.undo.why.noRight %}<p class="govuk-body" data-why-not>{{ rv.one.undo.why }}</p>{% endif %}
 </section>
+{% if rv.one.heldRows %}<section class="studio-run-held" aria-labelledby="run-held-heading">
+<h3 class="govuk-heading-m" id="run-held-heading">{{ ow.held.heading }}</h3>
+{% if rv.one.heldRows.lines | length %}{% call listTableFrame() %}<table class="govuk-table">
+<thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">{{ ow.held.columns.row }}</th><th scope="col" class="govuk-table__header">{{ ow.held.columns.file }}</th><th scope="col" class="govuk-table__header">{{ ow.held.columns.why }}</th><th scope="col" class="govuk-table__header">{{ ow.held.columns.now }}</th></tr></thead>
+<tbody class="govuk-table__body">{% for l in rv.one.heldRows.lines %}<tr class="govuk-table__row"><td class="govuk-table__cell">{{ l.row }}</td><td class="govuk-table__cell">{{ l.file }}</td><td class="govuk-table__cell">{{ l.why }}</td><td class="govuk-table__cell">{{ l.now }}</td></tr>{% endfor %}</tbody>
+</table>{% endcall %}{% endif %}
+{% if rv.one.heldRows.said %}<p class="govuk-body">{{ rv.one.heldRows.said }}</p>{% endif %}
+</section>{% endif %}
+{% if rv.one.held %}<p class="govuk-body"><a class="govuk-link" href="{{ rv.one.held }}">{{ rw.heldRows }}</a></p>{% endif %}
+<details class="govuk-details studio-run-technical"><summary class="govuk-details__summary"><span class="govuk-details__summary-text">{{ ow.technical }}</span></summary><div class="govuk-details__text">
+<dl class="govuk-summary-list">{% for r in rv.one.rows %}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">{{ r.key }}</dt>
+<dd class="govuk-summary-list__value">{{ r.value }}</dd></div>
+{% endfor %}</dl>
+</div></details>
 {% else %}
 {#- Runs as a list (0.7.5 group 1; the prototype's `Runs`): every run, newest first, each opened for what it did and how to undo it; the
     by-day table is under it, as it was. -#}
@@ -42,7 +86,7 @@
 <caption class="govuk-table__caption govuk-table__caption--m">{{ lw.caption }}</caption>
 <thead class="govuk-table__head"><tr class="govuk-table__row">{% for h in lw.columns %}<th scope="col" class="govuk-table__header">{{ h }}</th>{% endfor %}</tr></thead>
 <tbody class="govuk-table__body">
-{% for r in rv.list.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header"><a class="govuk-link" href="{{ r.href }}" title="{{ lw.hint }}">{{ r.label }}<span class="govuk-visually-hidden">. {{ lw.hint }}</span></a></th><td class="govuk-table__cell">{{ r.pipeline }}</td><td class="govuk-table__cell">{{ r.when }}</td><td class="govuk-table__cell">{{ r.items }}</td><td class="govuk-table__cell">{{ r.links }}</td><td class="govuk-table__cell">{% if r.held.href %}<a class="govuk-link" href="{{ r.held.href }}">{{ r.held.text }}<span class="govuk-visually-hidden"> of {{ r.pipeline }}, {{ r.label }}: {{ lw.heldRows }}</span></a>{% else %}{{ r.held.text }}{% endif %}</td><td class="govuk-table__cell">{{ r.startedBy }}</td><td class="govuk-table__cell"><strong class="govuk-tag govuk-tag--{{ r.result.tone }}">{{ r.result.text }}</strong></td></tr>
+{% for r in rv.list.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header"><a class="govuk-link{% if r.numbered %} studio-run-number{% endif %}" href="{{ r.href }}" title="{{ lw.hint }}">{{ r.label }}<span class="govuk-visually-hidden">, {{ r.pipeline }}</span><span class="govuk-visually-hidden">. {{ lw.hint }}</span></a></th><td class="govuk-table__cell">{{ r.pipeline }}</td><td class="govuk-table__cell">{{ r.when }}</td><td class="govuk-table__cell">{{ r.added }}</td><td class="govuk-table__cell">{{ r.changed }}</td><td class="govuk-table__cell">{{ r.removed }}</td><td class="govuk-table__cell">{{ r.startedBy }}</td><td class="govuk-table__cell"><strong class="govuk-tag govuk-tag--{{ r.result.tone }}">{{ r.result.text }}</strong></td></tr>
 {% endfor %}</tbody>
 </table>{% endcall %}
 {% elif not rv.list.unread %}<p class="govuk-body">{{ lw.noRuns }}</p>{% endif %}
@@ -66,7 +110,7 @@
 <a class="govuk-link" href="{{ line.held }}">{{ rw.heldRows }}</a>{% endif %}{% if line.command %}
 {{ command({ label: rw.revertLabel, text: line.command, id: "revert-" + loop.index }) }}{% endif %}</li>{% endfor %}</ul>
 {% endif %}{% if rv.chosen.revert.sentence %}<p class="govuk-body">{{ rv.chosen.revert.sentence }}</p>
-{% endif %}{% if rv.chosen.revert.why %}<p class="govuk-body" data-why-not>{{ rv.chosen.revert.why }}</p>
+{% endif %}{% if rv.chosen.revert.why and not rv.chosen.revert.why.noRight %}<p class="govuk-body" data-why-not>{{ rv.chosen.revert.why }}</p>
 {% endif %}</section>
 {% endif %}
 <h3 class="govuk-heading-s">{{ rw.runOrSchedule }}</h3>

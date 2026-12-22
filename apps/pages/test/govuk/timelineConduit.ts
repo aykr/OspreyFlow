@@ -26,9 +26,13 @@
  *  - the events (FC6, `CaseEventPage`): the body as `EventListRequest` reads it (`offset` at least 0, `limit` 1 to 200, default 0 and 50),
  *    else 422; then the case's gate; then the events the count above would count, newest first (`ORDER BY occurred_at DESC, event_id
  *    DESC`), `limit` of them from `offset`, each with its two ends as `{id, label}`, and `total` all of them;
+ *  - the items of the events (UX10 point 4, `case_event_items_route`, `EventItemsRequest` → `CaseEventItemPage`): the body as the events'
+ *    (`offset`, `limit` 1 to 200), else 422; then the case's gate; then each item at either end of the events the count above would count
+ *    (an event from an item to itself counts once), with how many, most first and then by id (`ORDER BY n DESC, id`), `limit` of them
+ *    from `offset`, each `{id, label, count}`, and `total` all of them;
  *  - the holders: `has_events` true when the case has an event the reader may count; otherwise each other case the reader holds a level
  *    on, of their unit, that reads one of this case's datasets and has such an event, in the fixture's order of cases, with its name.
- * A test can make a read fail (`histogram_answer`, `events_answer`, `holders_answer`, `no_answer`).
+ * A test can make a read fail (`histogram_answer`, `events_answer`, `items_answer`, `holders_answer`, `no_answer`).
  */
 import { createServer } from "node:http";
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
@@ -99,11 +103,17 @@ export interface TimelineConduitOptions {
   histogram_answer?: (n: number, asked: Record<string, unknown>) => Canned | undefined;
   /** Answers the nth events call (from 0) with this, in place of the page of events. */
   events_answer?: (n: number) => Canned | undefined;
+  /** UX10 point 4: answers the nth items call (from 0) with this, in place of the page of items. */
+  items_answer?: (n: number) => Canned | undefined;
   holders_answer?: Canned;
   /** That read's call is never answered. */
-  no_answer?: "histogram" | "holders" | "events";
+  no_answer?: "histogram" | "holders" | "events" | "items";
   /** FC6 S1: answers `GET /v1/me/rights` with this (`RightsResponse`: `{"rights": [...]}`); unset, that path is a 404 here. */
   rights_answer?: Canned;
+  /** RR1-F4: answers `GET /v1/investigations` as the route does (the reader's cases, each with their level), for a page that offers by the
+   * level (Save as a trend: the case's Editor); unset, that path is not modelled here, as it always was. Each row its id and level alone:
+   * no name, so the frame names no case from it and this file's pages keep the headings they are held to. */
+  cases_list?: boolean;
 }
 
 export interface TimelineConduit {
@@ -122,6 +132,7 @@ export const FIELD_REQUIRED = "Value error, field is required for categorical bu
 
 export const HISTOGRAM = "/v1/analytics/histogram";
 export const EVENTS = "/v1/analytics/events";
+export const ITEMS = "/v1/analytics/event-items";
 const HOLDERS = /^\/v1\/investigations\/([^/]+)\/events\/holders$/;
 
 const BUCKETINGS = ["fixed_interval", "weekday_hour", "categorical"];
@@ -171,12 +182,27 @@ export function eventPageOf(events: readonly ReturnType<typeof eventOf>[], offse
   };
 }
 
+/** UX10 point 4: the page the items route sends for these events: each item at either end, an event from an item to itself once, with how
+ * many, most first and then by id (a byte order, as both stores' default for these ids), `limit` from `offset`, the total all of them. */
+export function itemPageOf(events: readonly ReturnType<typeof eventOf>[], offset = 0, limit = 50): Record<string, unknown> {
+  const counts = new Map<string, { label: string; count: number }>();
+  for (const e of events) {
+    for (const end of e.source.id === e.target.id ? [e.source] : [e.source, e.target]) {
+      const held = counts.get(end.id);
+      counts.set(end.id, { label: end.label, count: (held?.count ?? 0) + 1 });
+    }
+  }
+  const ordered = [...counts.entries()].sort(([a, x], [b, y]) => y.count - x.count || (a < b ? -1 : a > b ? 1 : 0));
+  return { total: ordered.length, items: ordered.slice(offset, offset + limit).map(([id, v]) => ({ id, label: v.label, count: v.count })) };
+}
+
 const unprocessable = (msg: string, loc: (string | number)[]): Canned => ({ status: 422, body: { detail: [{ type: "value_error", loc, msg, input: null }] } });
 
 export async function timelineConduit(options: TimelineConduitOptions): Promise<TimelineConduit> {
   const calls: Call[] = [];
   let histograms = 0;
   let eventReads = 0;
+  let itemReads = 0;
   const server: Server = createServer((req, res) => {
     const url = req.url ?? "/";
     const parts: Buffer[] = [];
@@ -199,11 +225,17 @@ export async function timelineConduit(options: TimelineConduitOptions): Promise<
     // FC6 S1: `GET /v1/me/rights` is answered only where a test gives its answer; otherwise it is a path this fixture does not serve
     // (a 404), as it always was, so the frame's places stay as every other case of this file pins them.
     if (path === "/v1/me/rights" && method === "GET" && options.rights_answer) return send(options.rights_answer.status, options.rights_answer.body);
-    if (path !== HISTOGRAM && path !== EVENTS && !holders) {
+    if (path === "/v1/investigations" && method === "GET" && options.cases_list) {
+      const bearerOf = req.headers["authorization"];
+      const who = options.readers.find((one) => typeof bearerOf === "string" && bearerOf === "Bearer " + one.token);
+      if (!who) return send(401, { detail: "Not authenticated" });
+      return send(200, options.cases.filter((c) => c.owning_unit === who.unit && who.levels[c.id] !== undefined).map((c) => ({ id: c.id, level: who.levels[c.id] })));
+    }
+    if (path !== HISTOGRAM && path !== EVENTS && path !== ITEMS && !holders) {
       if (/^\/v1\/(?:analytics|investigations)(?:\/.*)?$/.test(path)) return send(500, { detail: "the fixture Conduit does not model this route" });
       return send(404, { detail: "Not Found" });
     }
-    if ((path === HISTOGRAM || path === EVENTS) && method !== "POST") return send(405, { detail: "Method Not Allowed" });
+    if ((path === HISTOGRAM || path === EVENTS || path === ITEMS) && method !== "POST") return send(405, { detail: "Method Not Allowed" });
     if (holders && method !== "GET") return send(405, { detail: "Method Not Allowed" });
     const header = req.headers["authorization"];
     const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
@@ -242,7 +274,8 @@ export async function timelineConduit(options: TimelineConduitOptions): Promise<
       const refused = unprocessable("Field required", ["body", "filter", "investigation_scope"]);
       return send(refused.status, refused.body);
     }
-    const isEvents = path === EVENTS;
+    const isItems = path === ITEMS;
+    const isEvents = path === EVENTS || isItems;
     const bucketing = b.bucketing ?? "fixed_interval";
     const interval = b.interval_seconds ?? null;
     let offset = 0;
@@ -319,6 +352,14 @@ export async function timelineConduit(options: TimelineConduitOptions): Promise<
     // The case's gate, in the handler.
     const found = options.cases.find((c) => c.id === b.filter?.investigation_scope);
     if (!found || !visible(found)) return send(404, NOT_FOUND_CASE);
+    if (isItems) {
+      const n = itemReads;
+      itemReads += 1;
+      if (options.no_answer === "items") return void req.socket.destroy();
+      const canned = options.items_answer?.(n);
+      if (canned) return send(canned.status, canned.body);
+      return send(200, itemPageOf(counted(found).filter(kept), offset, limit));
+    }
     if (isEvents) {
       const n = eventReads;
       eventReads += 1;

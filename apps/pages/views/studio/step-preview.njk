@@ -3,6 +3,7 @@
     person may read it (`server/pipelinePreview.ts`): the rows as a captioned table, or why there are none, in words; never an empty
     table, and never Test. Included in the open step's window of `studio/pipeline-editor.njk`. Pack components only (the seam). -#}
 {% from "ui/table.njk" import table as previewTable %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% set p = o.preview %}
 <h4>{{ ew.previewHeading }}</h4>
 <p>{{ prw.notTest }}</p>
@@ -14,7 +15,7 @@
 {% endif %}{% if p.note %}<p>{{ p.note }}</p>
 {% endif %}{% if p.table %}{%- set head = [{ text: prw.rowHeader }] -%}{%- for c in p.table.columns -%}{%- set head = (head.push({ text: c }), head) -%}{%- endfor -%}
 {%- set rows = [] -%}{%- for r in p.table.rows -%}{%- set cells = [{ text: r.n }] -%}{%- for cell in r.cells -%}{%- set cells = (cells.push({ text: cell }), cells) -%}{%- endfor -%}{%- set rows = (rows.push(cells), rows) -%}{%- endfor -%}
-<div class="pipeline-preview__scroll">{{ previewTable({ caption: p.table.caption, head: head, rows: rows, firstCellIsHeader: true }) }}</div>
+<div class="pipeline-preview__scroll">{% call listTableFrame() %}{{ previewTable({ caption: p.table.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% else %}{{ emptyState({ text: p.empty }) }}
 {% endif %}{% elif p.kind == "graph" %}<p>{{ prw.graphLede }}</p>
 {% endif %}

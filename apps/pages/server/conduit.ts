@@ -45,7 +45,8 @@ export interface Call {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** A path made by `v1`. */
   path: string;
-  query?: Record<string, string | number | boolean>;
+  /** A list is the parameter repeated, once for each value, in order (D-208: `?unit=<key>&unit=<key>`). */
+  query?: Record<string, string | number | boolean | readonly string[]>;
   json?: unknown;
   /** A call that waits for a model (slice GA1b): its own bound, in place of the upstream setting's. When it fires the call is abandoned
    * and `ConduitDeadline` is thrown; the Conduit may still finish. */
@@ -74,9 +75,17 @@ export class ConduitDeadline extends ConduitUnreachable {
   override name = "ConduitDeadline";
 }
 
+/** One segment encoded as one piece. A segment of dots alone (`.`, `..`) is written with each dot as `%252E` (pen-test finding S-05):
+ *  `encodeURIComponent` leaves a dot as it is, and `new URL` (the client below) reads `..`, and `%2E%2E` too, as "the segment above",
+ *  so an id of `..` taken from an address would send the call to another route. `%252E` is no dot to any URL parser; the Conduit
+ *  decodes it once to the literal `%2E`, an id nothing has. */
+function segmentOf(segment: string): string {
+  return /^\.+$/.test(segment) ? segment.replace(/\./g, "%252E") : encodeURIComponent(segment);
+}
+
 /** `/v1/` and each segment encoded as one piece. */
 export function v1(...segments: string[]): string {
-  return `/v1/${segments.map((segment) => encodeURIComponent(segment)).join("/")}`;
+  return `/v1/${segments.map(segmentOf).join("/")}`;
 }
 
 export type Conduit = (call: Call) => Promise<Reply>;
@@ -111,7 +120,10 @@ export async function conduitFor(
   const base = new URL(settings.conduitUrl);
   return async (call) => {
     const url = new URL(call.path, base);
-    for (const [key, value] of Object.entries(call.query ?? {})) url.searchParams.set(key, String(value));
+    for (const [key, value] of Object.entries(call.query ?? {})) {
+      if (Array.isArray(value)) for (const each of value as readonly string[]) url.searchParams.append(key, each);
+      else url.searchParams.set(key, String(value));
+    }
     const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: "application/json" };
     let body: string | FormData | ArrayBuffer | Blob | undefined;
     if (call.json !== undefined) {

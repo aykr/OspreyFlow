@@ -102,6 +102,51 @@ run "the_whole_internet_is_refused_as_an_api_address" {
   expect_failures = [var.api_cidrs]
 }
 
+# Pen test 027 (P-05): the whole internet is refused whichever way it is written, and so is any range
+# shorter than /8 (a /7 is most of it); a /8 or longer is an operator's network.
+run "ipv6_whole_internet_is_refused_as_an_api_address" {
+  command = plan
+  variables {
+    api_cidrs = ["203.0.113.0/24", "::/0"]
+  }
+  expect_failures = [var.api_cidrs]
+}
+
+run "a_range_shorter_than_a_slash_8_is_refused_as_an_api_address" {
+  command = plan
+  variables {
+    api_cidrs = ["10.0.0.0/7"]
+  }
+  expect_failures = [var.api_cidrs]
+}
+
+run "a_range_shorter_than_a_slash_8_is_refused_beside_a_good_one" {
+  command = plan
+  variables {
+    api_cidrs = ["203.0.113.0/24", "128.0.0.0/1"]
+  }
+  expect_failures = [var.api_cidrs]
+}
+
+run "an_ipv6_range_shorter_than_a_slash_8_is_refused_as_an_api_address" {
+  command = plan
+  variables {
+    api_cidrs = ["2000::/3"]
+  }
+  expect_failures = [var.api_cidrs]
+}
+
+run "a_slash_8_is_accepted_as_an_api_address" {
+  command = plan
+  variables {
+    api_cidrs = ["10.0.0.0/8"]
+  }
+  assert {
+    condition     = aws_eks_cluster.main.vpc_config[0].public_access_cidrs == toset(["10.0.0.0/8"])
+    error_message = "a /8 is the widest range the cluster's API may answer"
+  }
+}
+
 run "the_nodes_are_private_and_pods_reach_s3_as_the_node" {
   command = apply
   # The mock provider gives public[i] and private[i] the same generated id, so each set is pinned to

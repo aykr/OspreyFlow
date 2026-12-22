@@ -66,8 +66,8 @@ const CASE = "c-picture";
 const UNIT = "picture-unit";
 const ME = "acct-pat";
 const PATH = `/cases/boards?case=${CASE}&board=b-picture`;
-const PICTURE_NAME = "A picture of the board; the same items and links are in the tables below";
-const TOO_LARGE = "This board is too large to draw here. Its items and links are all in the tables below.";
+const PICTURE_NAME = "A picture of the sketch; the same items and links are in the tables below";
+const TOO_LARGE = "This sketch is too large to draw here. Its items and links are all in the tables below.";
 
 // ------------------------------------------------------------------------------------------------ the world
 
@@ -293,7 +293,7 @@ function styleProblems(html: string): string[] {
  * pages service keeps no stylesheet of its own). A rule of the picture written any other way would be missed, so that is refused. */
 function pictureSheet(): string {
   const css = read(CORE, "packages", "design", "primitives.css").replace(/\/\*[\s\S]*?\*\//g, "");
-  const lines = css.split("\n").filter((l) => /^\.board-picture[\w-]* \{[^{}]*\}$/.test(l));
+  const lines = css.split("\n").filter((l) => /^\.board-picture[\w-]*(?::not\(\[width\]\))? \{[^{}]*\}$/.test(l));
   expect(lines.length, "every rule naming the picture is one line of its own").toBe(css.split(".board-picture").length - 1);
   return lines.join("\n");
 }
@@ -615,7 +615,7 @@ describe("a board drawn as a picture on its GOV.UK page (scenario BD)", () => {
     expect(boardCalls([...made, `PUT /v1/investigations/${CASE}/boards/b-picture/layout`]).join()).toContain("/layout");
     // 7: the first 500 of 501 drawn.
     const past = await page(await world(selection(501)));
-    const cut = past.replace(/<p>This board is too large[^<]*<\/p>/, svgsOf(await page(await world(selection(500))))[0] as string);
+    const cut = past.replace(/<p>This sketch is too large[^<]*<\/p>/, svgsOf(await page(await world(selection(500))))[0] as string);
     expect(cut).not.toBe(past);
     expect(tooLargeProblems(cut, 501)).toEqual(["a picture, or part of one, is drawn", "the sentence is not said"]);
     // 8: the picture drawn only by a module.

@@ -26,13 +26,15 @@ afterEach(async () => {
 
 const PATH = `/studio/dataset-map?dataset=${DATASET}`;
 const panelOf = (html: string): string => /<aside class="dataset-map-panel dataset-map-panel--hint"[\s\S]*?<\/aside>/.exec(html)?.[0] ?? "";
-const soFarOf = (html: string): [string, string][] =>
-  [...panelOf(html).matchAll(/<dt class="govuk-summary-list__key">([\s\S]*?)<\/dt>\s*<dd class="govuk-summary-list__value">([\s\S]*?)<\/dd>/g)].map((m) => [textOf(m[1] as string), textOf(m[2] as string)]);
+const headsOf = (html: string): string[] => [...html.matchAll(/<p class="dataset-map-col__head">([\s\S]*?)<\/p>/g)].map((m) => textOf(m[1] as string));
 
-describe("the Dataset map leads with the map and its Detail panel (dfl 001, p59)", () => {
+// Draft v9.1 (hand-off 080; the owner's D-263) replaces v9's map: the section keeps its name ("The dataset map", now for a screen reader:
+// v9.1 draws no heading over the map), the Detail panel is on the right beside the run order, says v9.1's sentence and no longer holds
+// "Mapped so far"; the counts are v9.1's, in the sentence over the map and at the head of each column, each of what this person may see.
+describe("the Dataset map leads with the map and its Detail panel (dfl 001, p59; draft v9.1, hand-off 080)", () => {
   it("MF1: the section is The dataset map, and the map and its panel come before the folded filter", async () => {
     const html = (await (await make(reader())).get(PATH)).text;
-    expect(html).toMatch(/<h2 class="govuk-heading-m" id="dataset-map-drawn-heading">The dataset map<\/h2>/);
+    expect(html).toMatch(/<h2 class="govuk-visually-hidden" id="dataset-map-drawn-heading">The dataset map<\/h2>/);
     const figure = html.indexOf('<figure class="dataset-map-drawing"');
     const panel = html.indexOf('<aside class="dataset-map-panel');
     const filter = html.indexOf('<details class="app-filters" id="dataset-map-filters"');
@@ -41,27 +43,20 @@ describe("the Dataset map leads with the map and its Detail panel (dfl 001, p59)
     expect(filter, "the filter folds after the map and its panel").toBeGreaterThan(panel);
   });
 
-  it("MF2: with nothing chosen, the panel is Detail, its sentence, and Mapped so far, agreeing with the map's own count", async () => {
+  it("MF2: with nothing chosen, the panel is Detail and v9.1's sentence; the map's own count is in the sentence over it", async () => {
     const html = (await (await make(reader())).get(PATH)).text;
     const panel = panelOf(html);
     expect(panel).toMatch(/<h3 class="govuk-heading-s"[^>]*>Detail<\/h3>/);
-    expect(textOf(panel)).toContain("Select a source, a pipeline or a type to see it here.");
-    expect(panel).toMatch(/<h4 class="govuk-heading-s">Mapped so far<\/h4>/);
-    const counted = /(\d+) of (\d+) types in the domain model are mapped\./.exec(textOf(html));
-    expect(counted, "the map's own count").not.toBeNull();
-    expect(soFarOf(html)).toEqual([
-      ["Types in the domain model", `${counted?.[1]} of ${counted?.[2]}`],
-      ["Sources feeding a pipeline", "3 of 3"],
-      ["Pipelines", "2"],
-    ]);
+    expect(textOf(panel)).toBe("Detail Select a source, a pipeline, a type or a run-order row to see it here. Its links on the map light up and the rest fade.");
+    expect(panel).not.toContain("Mapped so far");
+    expect(textOf(html)).toMatch(/\b\d+ of \d+ types are mapped\. \d+ not mapped yet\b/);
   });
 
   it("MF3: a pipeline the Conduit keeps from the person, and the source only it reads, are not counted", async () => {
     const html = (await (await make(reader())).get(PATH)).text;
     expect(html).not.toContain("Hidden returns");
     expect(html).not.toContain("returns.csv");
-    const rows = Object.fromEntries(soFarOf(html));
-    expect(rows["Pipelines"]).toBe("2");
-    expect(rows["Sources feeding a pipeline"]).toBe("3 of 3");
+    expect(headsOf(html).slice(0, 2)).toEqual(["Sources 3", "Pipelines, in run order 2"]);
+    expect(textOf(html)).toMatch(/Stage 1\s+— runs first — 2 pipelines/);
   });
 });

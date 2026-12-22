@@ -16,7 +16,7 @@ import type { Page } from "@playwright/test";
 import { buildPackedAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
 import { fenwickOf, ONTOLOGY } from "./graphFenwickWorld.js";
-import { READY, openLive, withLive } from "./liveGraphServer.js";
+import { READY, openLive, withLive, moreTool, pressTool } from "./liveGraphServer.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -90,15 +90,16 @@ test("GO14/15: the grid is off at first, a reader who turns it on finds it on ne
     assets,
     async (server) => {
       await opened(page, server.base);
-      const grid = page.getByRole("button", { name: "Grid", exact: true });
+      // 083 step 5 (v9's toolbar): the display group is in Tools.
+      const grid = moreTool(page, "grid");
       await expect(grid).toHaveAttribute("aria-pressed", "false");
-      await grid.click();
+      await pressTool(page, "grid");
       await expect(grid).toHaveAttribute("aria-pressed", "true");
       await opened(page, server.base);
-      await expect(page.getByRole("button", { name: "Grid", exact: true })).toHaveAttribute("aria-pressed", "true");
-      await page.getByRole("button", { name: "Grid", exact: true }).click();
+      await expect(moreTool(page, "grid")).toHaveAttribute("aria-pressed", "true");
+      await pressTool(page, "grid");
       await opened(page, server.base);
-      await expect(page.getByRole("button", { name: "Grid", exact: true })).toHaveAttribute("aria-pressed", "false");
+      await expect(moreTool(page, "grid")).toHaveAttribute("aria-pressed", "false");
     },
     { snapshots: [fenwickOf(12)], level: "editor", world: ONTOLOGY },
   );

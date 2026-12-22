@@ -44,7 +44,12 @@ from services.ingest.release import (
 from services.ingest.staging import ObjectStorageConfig
 
 from ontology.handling import HandlingScheme, principal_may_view
-from schemas.dataset_model import ReferenceList, TargetModel, TargetModelDraftInput
+from schemas.dataset_model import (
+    ModelExtension,
+    ReferenceList,
+    TargetModel,
+    TargetModelDraftInput,
+)
 from schemas.domain import OntologySchema, Principal
 from schemas.ingest import (
     DeduplicateConfig,
@@ -55,6 +60,10 @@ from schemas.ingest import (
     check_source_declarations,
 )
 from schemas.release import (
+    ModelChanges,
+    ModelPackChange,
+    PipelineChange,
+    PipelineHere,
     ReleasedPipeline,
     ReleaseImportItem,
     ReleaseImportPlan,
@@ -661,3 +670,56 @@ async def _write_run_order(
 def bundle_from_text(files: Mapping[str, str]) -> Bundle:
     """The import route's body, its files as text, read and checked."""
     return read_bundle({path: text.encode("utf-8") for path, text in files.items()})
+
+
+def _in_force(extensions: Sequence[ModelExtension]) -> set[str]:
+    """The types and properties a model has in force, each by the name a person reads: a type by
+    its own, a property as `Type.property`."""
+    return {
+        e.name if e.on_type is None else f"{e.on_type}.{e.name}"
+        for e in extensions
+        if e.retired_in is None
+    }
+
+
+def release_changes(
+    bundle: Bundle, live: TargetModel | None, here: Sequence[StudioRecipeDraft]
+) -> tuple[ModelChanges, list[PipelineChange]]:
+    """0.7.6 item 8.16: what importing `bundle` would change. The model against the live one (the
+    import makes a draft of the bundle's packs and types wholesale), and each pipeline as the new
+    draft it lands as, beside the one of its name in `here`, which is what the reader may see of
+    the dataset's pipelines (`StudioRecipeStore.list_for_reader`): nothing else is told of the
+    dataset."""
+    live_packs: dict[str, int] = {str(k): v for k, v in live.packs.items()} if live else {}
+    bundle_packs: dict[str, int] = dict(bundle.model.packs)
+    live_types = _in_force(live.extensions) if live is not None else set()
+    bundle_types = _in_force(bundle.model.extensions)
+    model = ModelChanges(
+        live_version=None if live is None else live.version,
+        exported_version=bundle.model.exported_version,
+        packs_added={k: v for k, v in sorted(bundle_packs.items()) if k not in live_packs},
+        packs_removed=sorted(k for k in live_packs if k not in bundle_packs),
+        packs_changed=[
+            ModelPackChange(pack=k, from_version=live_packs[k], to_version=v)
+            for k, v in sorted(bundle_packs.items())
+            if k in live_packs and live_packs[k] != v
+        ],
+        types_added=sorted(bundle_types - live_types, key=str.casefold),
+        types_gone=sorted(live_types - bundle_types, key=str.casefold),
+    )
+    by_label = {d.label: d for d in here}
+    pipelines = [
+        PipelineChange(
+            label=p.label,
+            exported_version=p.exported_version,
+            already_here=(
+                None
+                if p.label not in by_label
+                else PipelineHere(
+                    version=by_label[p.label].version, status=by_label[p.label].status.value
+                )
+            ),
+        )
+        for p in bundle.pipelines
+    ]
+    return model, pipelines

@@ -17,7 +17,7 @@ test.beforeEach(async ({ context }) => {
 });
 test.use({ javaScriptEnabled: false });
 test.describe("Connect on the GOV.UK tree with scripts switched off", () => {
-  test("CN14: a draft's label, connector, file, marking and legal basis, then Create draft, with scripts switched off", async ({ page }) =>
+  test("CN14: a draft's label, connector, file, marking and legal basis, then Connect and profile it, with scripts switched off", async ({ page }) =>
     withStudio(assets, (base, conduit) => createsADraftByKeyboard(page, base, conduit), connectPerson()));
   test("CN14: a unit added, then the draft saved, with scripts switched off", async ({ page }) =>
     withStudio(assets, (base, conduit) => addsAUnitAndSavesByKeyboard(page, base, conduit), connectPerson()));

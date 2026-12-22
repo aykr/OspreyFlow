@@ -8,7 +8,13 @@ import { expect, test } from "@playwright/test";
 
 import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
-import { BUSY_ID, CASE_ID, CHOSEN_TAB_ORDER, ELSEWHERE_TAB_ORDER, EMPTY_ID, LIST_TAB_ORDER, THIS_WEEK_TAB_ORDER, TIME_SCRIPTED_TAB_ORDER, WEEK_TAB_ORDER, openTimeline, withTimeline } from "../timelineServer.js";
+import { openFold, BUSY_ID, CASE_ID, CHOSEN_TAB_ORDER, ELSEWHERE_TAB_ORDER, EMPTY_ID, LIST_TAB_ORDER, THIS_WEEK_SCRIPTED_TAB_ORDER, TIME_SCRIPTED_TAB_ORDER, WEEK_SCRIPTED_TAB_ORDER, openTimeline, withTimeline } from "../timelineServer.js";
+
+import { withResizeStops } from "../resizeStops.js";
+
+// The grid's and the list's columns: with scripts on a resize handle follows each table's frame (070 item 2, rule 13); the scripts-off walk keeps its lists.
+const GRID_COLUMNS = ["Day", ...Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0") + ":00"), "Total", "Share of all events"];
+const LIST_COLUMNS = ["When (UTC)", "Kind", "What happened"];
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -22,19 +28,22 @@ test.describe("the timeline page with scripts", () => {
   test("TK5: the window of dates typed and sent by keys alone narrows the count, says the window, and links to the graph (GG3h)", async ({ page }) => {
     await withTimeline(assets, async (base) => {
       await openTimeline(page, base, CASE_ID);
+      await openFold(page, "Type exact dates");
       await page.getByRole("textbox", { name: "From" }).focus();
       await page.keyboard.type("2026-03-03");
       await page.keyboard.press("Tab");
       await page.keyboard.type("2026-03-07");
       await page.keyboard.press("Tab");
-      await expect(page.getByRole("button", { name: "Show", exact: true })).toBeFocused();
+      await expect(page.getByRole("form", { name: "Type exact dates" }).getByRole("button", { name: "Show", exact: true })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page.locator("#timeline-window-said")).toHaveText("From 3 March 2026 to 7 March 2026");
+      await openFold(page, "Show the counts as a table");
       // The 4th's and the 7th's events alone.
       await expect(page.getByRole("table", { name: "Events in each period" }).getByRole("rowheader")).toHaveText(["Wednesday 4 March 2026", "Saturday 7 March 2026"]);
       await page.getByRole("link", { name: "Show these dates on the graph" }).focus();
       await expect(page.getByRole("link", { name: "Show these dates on the graph" })).toHaveAttribute("href", `/cases/graph?case=${CASE_ID}&from=2026-03-03&to=2026-03-07`);
       // A wrong window is said in the summary, which has the focus.
+      await openFold(page, "Type exact dates");
       await page.getByRole("textbox", { name: "To" }).focus();
       await page.keyboard.press("ControlOrMeta+A");
       await page.keyboard.type("2026-03-01");
@@ -46,17 +55,20 @@ test.describe("the timeline page with scripts", () => {
     });
   });
 
-  test("TK1: Tab reaches the skip link, the sign-out, the other view and the ways back, in order; the chart and the table add no stop", async ({ page }) => {
+  test("TK1: Tab reaches the skip link, the sign-out, the other view and the ways back, in order; the chart is a canvas in the shared frame (5.25), the table one stop", async ({ page }) => {
     await withTimeline(assets, async (base) => {
       await openTimeline(page, base, CASE_ID);
       await expect(page.getByRole("heading", { level: 2, name: "The case's timeline", exact: true })).toBeVisible();
-      await expect(page.getByRole("img", { name: "Events over time" })).toBeVisible();
+      await expect(page.getByRole("group", { name: "Events over time" }).first()).toBeVisible();
+      await openFold(page, "Show the counts as a table");
       await expect(page.getByRole("table", { name: "Events in each period" }).getByRole("rowheader")).toHaveText([
         "Monday 2 March 2026",
         "Wednesday 4 March 2026",
         "Saturday 7 March 2026",
         "Sunday 8 March 2026",
       ]);
+      // The table was read with its fold open; the walk is of the page as it opens, the fold closed.
+      await openTimeline(page, base, CASE_ID);
       expect(await tabOrder(page)).toEqual(TIME_SCRIPTED_TAB_ORDER);
     });
   });
@@ -64,7 +76,7 @@ test.describe("the timeline page with scripts", () => {
   test("TK2: Enter on the other view opens the grid, whose stops come in order; Enter on its way back opens the count over time", async ({ page }) => {
     await withTimeline(assets, async (base) => {
       await openTimeline(page, base, CASE_ID);
-      await page.getByRole("link", { name: "By weekday and hour" }).focus();
+      await page.getByRole("link", { name: "By day and hour" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=week$`));
       await expect(page.getByRole("img", { name: "Events by weekday and hour" })).toBeVisible();
@@ -77,11 +89,11 @@ test.describe("the timeline page with scripts", () => {
         "Saturday",
         "Sunday",
       ]);
-      expect(await tabOrder(page)).toEqual(WEEK_TAB_ORDER);
+      expect(await tabOrder(page)).toEqual(withResizeStops(WEEK_SCRIPTED_TAB_ORDER, "div: Events by weekday and hour, in UTC", GRID_COLUMNS));
       await page.getByRole("link", { name: "Over time" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=time$`));
-      await expect(page.getByRole("img", { name: "Events over time" })).toBeVisible();
+      await expect(page.getByRole("group", { name: "Events over time" }).first()).toBeVisible();
     });
   });
 
@@ -101,7 +113,7 @@ test.describe("the timeline page with scripts", () => {
       await page.getByRole("link", { name: "Back to Home" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/$`));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
     });
   });
 
@@ -125,13 +137,13 @@ test.describe("the timeline page with scripts", () => {
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=list$`));
       await expect(page.getByRole("table", { name: "Events, newest first" }).getByRole("row")).toHaveCount(6);
       await expect(page.getByText("Showing 1 to 5 of 5 events.")).toBeVisible();
-      expect(await tabOrder(page)).toEqual(LIST_TAB_ORDER);
+      expect(await tabOrder(page)).toEqual(withResizeStops(LIST_TAB_ORDER, "div: Events, newest first", LIST_COLUMNS));
       await page.getByRole("link", { name: "Caller 2 to Number 2" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=list&event=ev-0002$`));
       await expect(page.getByRole("heading", { level: 2, name: "Caller 2 to Number 2" })).toBeVisible();
       await expect(page.getByText("Called · Wednesday 4 March 2026, 14:00")).toBeVisible();
-      expect(await tabOrder(page)).toEqual(CHOSEN_TAB_ORDER);
+      expect(await tabOrder(page)).toEqual(withResizeStops(CHOSEN_TAB_ORDER, "div: Events, newest first", LIST_COLUMNS));
       await page.getByRole("link", { name: "Number 2", exact: true }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/graph\\?case=${CASE_ID}&node=n-to-2$`));
@@ -149,7 +161,7 @@ test.describe("the timeline page with scripts", () => {
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=time&from=2026-03-02&to=2026-03-08$`));
       await expect(page.getByRole("heading", { level: 2, name: "5 events this week" })).toBeVisible();
-      expect(await tabOrder(page)).toEqual(THIS_WEEK_TAB_ORDER);
+      expect(await tabOrder(page)).toEqual(THIS_WEEK_SCRIPTED_TAB_ORDER);
       await page.getByRole("link", { name: "Next week" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=time&from=2026-03-09&to=2026-03-15$`));
@@ -158,7 +170,7 @@ test.describe("the timeline page with scripts", () => {
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=time&from=2026-03-02&to=2026-03-08$`));
       // An event in the week chosen by Enter on its words.
-      await page.getByRole("link", { name: "Caller 4 to Number 4" }).focus();
+      await page.getByRole("link", { name: "Caller 4 to Number 4", exact: true }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=time&from=2026-03-02&to=2026-03-08&event=ev-0004$`));
       await expect(page.getByRole("heading", { level: 2, name: "Caller 4 to Number 4" })).toBeVisible();
@@ -203,13 +215,16 @@ test.describe("the timeline page with scripts", () => {
       const play = page.getByRole("button", { name: "Play" });
       for (let i = 0; i < 60 && !(await play.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
       await expect(play).toBeFocused();
-      await page.keyboard.press("Tab");
-      await expect(page.getByRole("radio", { name: "Normal: a week a second" })).toBeFocused();
-      await page.keyboard.press("ArrowDown");
-      await expect(page.getByRole("radio", { name: "Fast: a week every 0.4 seconds" })).toBeChecked();
-      await expect(player).toHaveAttribute("data-speed", "400");
-      // Shift+Tab from the speed reaches Play; Enter plays.
+      // UX10d (v9): Speed is a drop-down, before Play; Shift+Tab from Play reaches it, and Fast is the arrow from Normal.
       await page.keyboard.press("Shift+Tab");
+      const speed = page.getByRole("combobox", { name: "Speed" });
+      await expect(speed).toBeFocused();
+      await expect(speed).toHaveValue("1000");
+      await page.keyboard.press("ArrowDown");
+      await expect(speed).toHaveValue("400");
+      await expect(player).toHaveAttribute("data-speed", "400");
+      // Tab from the speed reaches Play; Enter plays.
+      await page.keyboard.press("Tab");
       await expect(play).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("button", { name: "Stop" })).toBeFocused();
@@ -230,10 +245,10 @@ test.describe("the timeline page with scripts", () => {
       await expect(page.locator("#timeline-player")).toBeVisible();
       // Again from the start, slowly; Enter on Stop stops on the first week, which stays.
       await openTimeline(page, base, CASE_ID, "time", "&from=2026-03-02&to=2026-03-20");
-      await page.getByRole("radio", { name: "Normal: a week a second" }).focus();
+      await page.getByRole("combobox", { name: "Speed" }).focus();
       await page.keyboard.press("ArrowUp");
-      await expect(page.getByRole("radio", { name: "Slow: a week every 2 seconds" })).toBeChecked();
-      await page.keyboard.press("Shift+Tab");
+      await expect(page.getByRole("combobox", { name: "Speed" })).toHaveValue("2000");
+      await page.keyboard.press("Tab");
       await page.keyboard.press("Enter");
       await expect(player).toHaveAttribute("data-week", "2026-03-02");
       await expect(page.getByRole("heading", { level: 2, name: "5 events this week" })).toBeVisible();
@@ -248,7 +263,7 @@ test.describe("the timeline page with scripts", () => {
       await expect(player).toHaveAttribute("data-week", "2026-03-02");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=time&from=2026-03-02&to=2026-03-08$`));
       // The week shown is the page's own: Enter on an event in it chooses it, as on the week's page.
-      await page.getByRole("link", { name: "Caller 4 to Number 4" }).focus();
+      await page.getByRole("link", { name: "Caller 4 to Number 4", exact: true }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=time&from=2026-03-02&to=2026-03-08&event=ev-0004$`));
       // Review2's S3: playing again, Tab from Stop passes the speed and moves the focus into the week, which stops play there, the
@@ -290,6 +305,7 @@ test.describe("the timeline page with scripts", () => {
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/timeline\\?case=${CASE_ID}&view=time&choose=kinds&kind=MET$`));
       // The meeting of the 7th alone: one event on one day, so counted by the hour (TL2).
+      await openFold(page, "Show the counts as a table");
       await expect(page.getByRole("table", { name: "Events in each period" }).getByRole("rowheader")).toHaveText(["Saturday 7 March 2026, 22:00 to 23:00"]);
       await page.getByRole("link", { name: "List", exact: true }).focus();
       await page.keyboard.press("Enter");

@@ -117,7 +117,7 @@ describe("Admin › Datasets (the govuk tree)", () => {
     expect(mainOf(res.text)).toContain(`<a href="/admin?section=datasets&amp;dataset=ds-suppliers">Suppliers</a>`);
     for (const id of ["ds-suppliers", "ds-orders", "ds-joined", "ds-deliveries"]) expect(textOf(mainOf(res.text)), id).not.toContain(id);
     // The list alone is asked, then the rights for the side navigation; never an Author.
-    expect(asked(w.conduit)).toEqual(["GET /v1/admin/datasets", "GET /v1/me/rights", ...FRAME_READS]);
+    expect(asked(w.conduit)).toEqual(["GET /v1/admin/datasets", "GET /v1/units/display-names?unit=North+unit&unit=South+unit", "GET /v1/me/rights", ...FRAME_READS]);
     expect(navLabels((await getAs(w, "/admin")).text)).toContain("Datasets");
   });
 
@@ -144,7 +144,7 @@ describe("Admin › Datasets (the govuk tree)", () => {
     expect(res.status).toBe(200);
     // The Admin frame's heading: the page's own name, no "Admin: " (the 6 December prototype).
     expect(textOf(/<h1>([\s\S]*?)<\/h1>/.exec(res.text)?.[1] ?? "")).toBe("Suppliers");
-    expect(asked(holder.conduit)).toEqual(["GET /v1/admin/datasets", "GET /v1/admin/datasets/ds-suppliers/authors", "GET /v1/admin/datasets/ds-suppliers/cases", "GET /v1/me/rights", ...FRAME_READS]);
+    expect(asked(holder.conduit)).toEqual(["GET /v1/admin/datasets", "GET /v1/units/display-names?unit=North+unit&unit=South+unit", "GET /v1/admin/datasets/ds-suppliers/authors", "GET /v1/admin/datasets/ds-suppliers/cases", "GET /v1/me/rights", ...FRAME_READS]);
     expect(textOf(mainOf(res.text))).toContain("Can approve: Ash Example, Bo Sample.");
     // Authors that cannot be read are said, never left out (rule 2); the forms stay, since the Conduit decides each write.
     const failing = await world({ authors_fail: true });
@@ -157,7 +157,8 @@ describe("Admin › Datasets (the govuk tree)", () => {
   it("DS4: an id not in the list, or an address the section has not, is the 404 page, and nothing more is asked", async () => {
     const w = await world();
     expect(await isNotFound(w, await getAs(w, `${DATASETS}&dataset=ds-nowhere`))).toBe(true);
-    expect(asked(w.conduit)).toEqual(["GET /v1/admin/datasets"]);
+    // D-208: the list, and the display names of the units it names (nothing the list did not already send but their words).
+    expect(asked(w.conduit)).toEqual(["GET /v1/admin/datasets", "GET /v1/units/display-names?unit=North+unit&unit=South+unit"]);
     w.conduit.calls.splice(0);
     for (const path of [`${DATASETS}&other=1`, `${DATASETS}&dataset=ds-suppliers&dataset=ds-orders`, `${DATASETS}&dataset=`, `${DATASETS}&dataset=a%20b`]) {
       expect(await isNotFound(w, await getAs(w, path)), path).toBe(true);
@@ -234,7 +235,7 @@ describe("Admin › Datasets (the govuk tree)", () => {
     expect(textOf(main)).toContain(ADMIN_DATASETS_WORDS.otherUnit("Deliveries", "South unit"));
     expect(main).not.toMatch(/<form\b/);
     expect(textOf(main)).not.toContain("Cy Other");
-    expect(asked(w.conduit)).toEqual(["GET /v1/admin/datasets", "GET /v1/admin/datasets/ds-deliveries/authors", "GET /v1/me/rights"]);
+    expect(asked(w.conduit)).toEqual(["GET /v1/admin/datasets", "GET /v1/units/display-names?unit=North+unit&unit=South+unit", "GET /v1/admin/datasets/ds-deliveries/authors", "GET /v1/me/rights"]);
     const tries: Record<string, string>[] = [{ action: "egress", dataset: "ds-deliveries", egress: "any" }, { action: "promotion-policy", dataset: "ds-deliveries", promotion_policy: "second_person_reviews" }];
     for (const fields of tries) {
       const refused = await post(w, fields);

@@ -40,9 +40,15 @@ import type { Answer, AskConduit } from "./askConduit.js";
 import { askConduits } from "./askServer.js";
 
 const ASK = "/cases/ask?case=c-harbour";
+/** The marker's own words, as its message on the live graph says it (`MARKER_WORDS.put`). */
 const FACT = "[G-1] VANCE, Callum, associate of, MARCHBANK, Lewis";
-const SOURCE = "[S-1] VANCE, Callum";
 const FACT_HREF = "/cases/ask?case=c-harbour&answer=q-graph-in&marker=g1#marker";
+// 0.7.6 P1: each answer is on its conversation's own page, and a marker that acts is its Sources row's link, v9's "Show on the graph"
+// naming the marker (REQ-004: each link told apart), beside the source's own words.
+const GRAPH_IN = `${ASK}&conversation=q-graph-in`;
+const CASE_PAGE = `${ASK}&conversation=q-case`;
+const FACT_LINK = MARKER_WORDS.showFor("[G-1]");
+const SOURCE_LINK = MARKER_WORDS.showFor("[S-1]");
 const ITEM_IDS = ["n-vance", "n-marchbank", "l-assoc", "n-offview"];
 
 const stops: (() => Promise<void>)[] = [];
@@ -55,20 +61,20 @@ const docOf = (html: string): Document => new JSDOM(html).window.document;
 const words = (el: Element | null | undefined): string => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 const mainText = (html: string): string => words(docOf(html).querySelector("main"));
 
-/** The links of the main landmark whose words begin with a marker, `[G-1]` or `[S-1]`: their words and addresses. */
+/** The links of the main landmark to a marker's own page: their words and addresses. */
 const markerLinks = (html: string): { says: string; href: string }[] =>
   Array.from(docOf(html).querySelectorAll("main a"))
-    .filter((a) => /^\[[GS]-\d+\]/.test(words(a)))
+    .filter((a) => (a.getAttribute("href") ?? "").includes("&marker="))
     .map((a) => ({ says: words(a), href: a.getAttribute("href") ?? "" }));
 
-/** REQ-004 and REQ-070: each marker that acts is a link, its words the marker and the name, never an item's id in its address. */
-function markerLinkProblems(html: string): string[] {
+/** REQ-004 and REQ-070: each marker that acts is a link, its words naming the marker, never an item's id in its address. */
+function markerLinkProblems(html: string, want: string[]): string[] {
   const found: string[] = [];
   const links = markerLinks(html);
-  for (const want of [FACT, SOURCE]) if (!links.some((l) => l.says === want)) found.push(`"${want}" is not a link`);
+  for (const w of want) if (!links.some((l) => l.says === w)) found.push(`"${w}" is not a link`);
   for (const l of links) for (const id of ITEM_IDS) if (l.href.includes(id)) found.push(`the link "${l.says}" holds the item's id ${id}`);
-  // The rest of a record (its type, and why the search found it) is said beside the link, not in it.
-  if (links.some((l) => /Person|Sounds like/.test(l.says))) found.push("a record's type or reason is inside its link");
+  // The rest of a record (its name, its type, and why the search found it) is said beside the link, not in it.
+  if (links.some((l) => /Person|Sounds like|VANCE/.test(l.says))) found.push("a record's name, type or reason is inside its link");
   return found;
 }
 
@@ -77,28 +83,32 @@ const panelOf = (html: string): Element | null => docOf(html).querySelector("mai
 
 describe("the markers in an answer, as links (slice A3)", () => {
   it("A3a (REQ-004, REQ-070): each marker that acts is a link, the marker and the name its words, with no item's id", async () => {
-    const page = await openPage(ASK, { recording: "ask-editor" });
+    const page = await openPage(GRAPH_IN, { recording: "ask-editor" });
     await checkPage(page);
-    expect(markerLinkProblems(page.html)).toEqual([]);
-    expect(markerLinks(page.html).find((l) => l.says === FACT)?.href).toBe(FACT_HREF);
-    expect(mainText(page.html)).toContain("Person · Sounds like 'Kestrel'");
+    expect(markerLinkProblems(page.html, [FACT_LINK])).toEqual([]);
+    expect(markerLinks(page.html).find((l) => l.says === FACT_LINK)?.href).toBe(FACT_HREF);
+    expect(mainText(page.html)).toContain("[G-1] Graph fact: VANCE, Callum, associate of, MARCHBANK, Lewis");
+    const found = await openPage(CASE_PAGE, { recording: "ask-editor" });
+    expect(markerLinkProblems(found.html, [SOURCE_LINK])).toEqual([]);
+    expect(mainText(found.html)).toContain("Person: VANCE, Callum · Sounds like 'Kestrel'");
 
-    // Rule 15: the check is red for the graph fact as the plain text the page drew before.
+    // Rule 15: the check is red for the graph fact's marker as plain text, with no link.
     const doc = docOf(page.html);
-    const link = Array.from(doc.querySelectorAll("main a")).find((a) => words(a) === FACT);
+    const link = Array.from(doc.querySelectorAll("main a")).find((a) => words(a) === FACT_LINK);
     expect(link).toBeDefined();
-    link?.replaceWith(doc.createTextNode(FACT));
-    expect(markerLinkProblems(doc.documentElement.outerHTML)).toContain(`"${FACT}" is not a link`);
+    link?.replaceWith(doc.createTextNode(FACT_LINK));
+    expect(markerLinkProblems(doc.documentElement.outerHTML, [FACT_LINK])).toContain(`"${FACT_LINK}" is not a link`);
 
-    // A Viewer may not put items on the graph: their markers do not act, and are not drawn as links.
-    const viewer = await openPage(ASK, { recording: "ask-viewer" });
+    // A Viewer may not put items on the graph: their markers do not act, and are not drawn as links; the fact is still said.
+    const viewer = await openPage(`${ASK}&conversation=q-graph-in`, { recording: "ask-viewer" });
+    expect(viewer.status).toBe(200);
     expect(markerLinks(viewer.html)).toEqual([]);
-    expect(mainText(viewer.html)).toContain(FACT);
+    expect(mainText(viewer.html)).toContain("VANCE, Callum, associate of, MARCHBANK, Lewis");
   }, 30_000);
 
   it("A3b (REQ-025, REQ-028): choosing a marker says what it stands for and what showing it changes, with Show on the graph and Close", async () => {
-    const page = await openPage(ASK, { recording: "ask-editor" });
-    const chosen = await follow(page, FACT);
+    const page = await openPage(GRAPH_IN, { recording: "ask-editor" });
+    const chosen = await follow(page, FACT_LINK);
     expect(chosen.status).toBe(200);
     await checkPage(chosen);
     // A link changes nothing: no write was made.
@@ -116,12 +126,13 @@ describe("the markers in an answer, as links (slice A3)", () => {
     expect(button?.classList.contains("govuk-button")).toBe(true);
     expect(button?.classList.contains("govuk-button--secondary")).toBe(false);
     const close = Array.from(panel?.querySelectorAll("a") ?? []).find((a) => words(a) === MARKER_WORDS.close);
-    expect(close?.getAttribute("href")).toBe(`${ASK}#answer-3`);
+    // Back to the answer, on its conversation's page.
+    expect(close?.getAttribute("href")).toBe(`${GRAPH_IN}#answer-3`);
   }, 30_000);
 
   it("A3c (REQ-025): Show on the graph lands on the live graph, whose message names the marker and how many items were put on it", async () => {
-    const page = await openPage(ASK, { recording: "ask-editor" });
-    const chosen = await follow(page, FACT);
+    const page = await openPage(GRAPH_IN, { recording: "ask-editor" });
+    const chosen = await follow(page, FACT_LINK);
     const shown = await submit(chosen, { button: MARKER_WORDS.show }, {});
     expect(shown.url).toBe("/cases/graph?case=c-harbour");
     expect(shown.status).toBe(200);
@@ -133,11 +144,11 @@ describe("the markers in an answer, as links (slice A3)", () => {
   it("A3d (REQ-025): Show on the graph sends exactly the chosen marker's items, never the rest of the answer's", async () => {
     const two = askWorld().sent.senior as Answer[];
     const graphIn = two.find((a) => a.id === "q-graph-in") as Answer & { graph_citations: Record<string, unknown>[] };
-    graphIn.graph_citations.push({ number: 2, label: "[G-2]", node_ids: ["n-marchbank"], link_ids: [], about: "MARCHBANK, Lewis" });
+    graphIn.graph_citations.push({ number: 2, label: "[G-2]", node_ids: ["n-marchbank"], link_ids: [], about: "MARCHBANK, Lewis", classification: "OFFICIAL" });
     const add = askWorld().adding.answers[0] as { body: { outcome: unknown } };
     const w = await signedIn({ answer: { status: 200, body: two }, add_answer: { status: 200, body: { outcome: add.body.outcome, not_shown: 0 } } });
-    const page = await request(w.app).get(ASK).set("Cookie", w.cookie);
-    expect(markerLinks(page.text).map((l) => l.says)).toEqual([FACT, "[G-2] MARCHBANK, Lewis", SOURCE]);
+    const page = await request(w.app).get(GRAPH_IN).set("Cookie", w.cookie);
+    expect(markerLinks(page.text).map((l) => l.says)).toEqual([FACT_LINK, MARKER_WORDS.showFor("[G-2]")]);
     const posted = await request(w.app)
       .post(`${ASK}&answer=q-graph-in&marker=g2`)
       .set("Cookie", w.cookie)
@@ -152,18 +163,21 @@ describe("the markers in an answer, as links (slice A3)", () => {
   }, 30_000);
 
   it("A3e (REQ-032): the panel closes itself when the person does anything else, and by Close", async () => {
-    const page = await openPage(ASK, { recording: "ask-editor" });
-    const chosen = await follow(page, FACT);
+    const page = await openPage(GRAPH_IN, { recording: "ask-editor" });
+    const chosen = await follow(page, FACT_LINK);
     expect(panelOf(chosen.html)).not.toBeNull();
     const closed = await follow(chosen, MARKER_WORDS.close);
     expect(panelOf(closed.html)).toBeNull();
-    // Another task from the panel's page: checking a question. Its form posts to the page's own address, without the marker.
-    const checked = await submit(chosen, { button: ASK_FORM_WORDS.check }, { question: "Who rented the unit in March?" });
-    expect(checked.status).toBe(200);
-    expect(panelOf(checked.html)).toBeNull();
-    const asked = await submit(chosen, { button: ASK_FORM_WORDS.ask }, { question: "Who rented the unit in March?" });
-    expect(asked.url).toBe(ASK);
-    expect(panelOf(asked.html)).toBeNull();
+    // Another task from the panel's page: every form there posts to the conversation's own address, without the marker (0.7.6 P1: the
+    // recording's answers are not the reader's own, so no follow-up is offered; Show all on graph is the other form).
+    const actions = Array.from(docOf(chosen.html).querySelectorAll("main form")).map((f) => f.getAttribute("action"));
+    expect(actions.length).toBeGreaterThan(1);
+    for (const action of actions) expect(action).toBe(GRAPH_IN);
+    // And another conversation, from the side column: the panel is not there.
+    const elsewhere = await follow(chosen, "Where is the Kestrel mentioned? 4 Nov 2026 18:20 UTC · 1 question");
+    expect(elsewhere.status).toBe(200);
+    expect(panelOf(elsewhere.html)).toBeNull();
+    void ASK_FORM_WORDS;
   }, 30_000);
 
   it("A3f: a marker not in the reader's answer, or named badly, is the page of a path nothing serves, and nothing is written", async () => {

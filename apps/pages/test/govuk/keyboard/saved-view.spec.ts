@@ -13,6 +13,7 @@ import { OFFERED_ACTIONS } from "../../../server/views/savedViewWords.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { GRAPH_TAB_ORDER, READY, SMALL_PATH, openView, stops, withSavedView } from "../savedViewServer.js";
+import { chooseByTyping } from "../chooseByTyping.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -201,9 +202,9 @@ test.describe("the saved view page's canvas by keyboard", () => {
   });
 });
 
-// The view's Not the same form by keys alone (slice GG2h3; scenario GV43; the brief's case 11; Link as the same is the board's since C-2309): Tab to the first item's choice, an arrow key to
-// choose, Tab to the second and the reason, the reason typed, Tab to the button and Enter; the page comes back saying what was done.
-test("GK12: Mark two items as not the same by Tab, the arrow keys, typing and Enter, and the view says it once", async ({ page }) => {
+// The view's Not the same form by keys alone (slice GG2h3; scenario GV43; the brief's case 11; Link as the same is the board's since C-2309): Tab to the first item's choice, typing to
+// choose (8.29), Tab to the second and the reason, the reason typed, Tab to the button and Enter; the page comes back saying what was done.
+test("GK12: Mark two items as not the same by Tab, typing and Enter, and the view says it once", async ({ page }) => {
   await withSavedView(
     assets,
     async ({ base, manualCalls }) => {
@@ -214,9 +215,7 @@ test("GK12: Mark two items as not the same by Tab, the arrow keys, typing and En
       await expect(first).toHaveValue("k-a");
       const second = page.getByRole("combobox", { name: "Second item" }).first();
       await page.keyboard.press("Tab");
-      await expect(second).toBeFocused();
-      await page.keyboard.press("ArrowDown");
-      await expect(second).toHaveValue("k-c");
+      await chooseByTyping(page, second, "k-c");
       await page.keyboard.press("Tab");
       await page.keyboard.type("Different registrations (synthetic)");
       await page.keyboard.press("Tab");

@@ -1,0 +1,326 @@
+{
+ "dense": {
+  "entities": [
+   {
+    "name": "Visitor",
+    "cls": "Person",
+    "fresh": false
+   },
+   {
+    "name": "Prisoner",
+    "cls": "Person",
+    "fresh": false
+   },
+   {
+    "name": "Officer",
+    "cls": "Person",
+    "fresh": false
+   },
+   {
+    "name": "Solicitor",
+    "cls": "Person",
+    "fresh": false
+   },
+   {
+    "name": "Vehicle",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Parcel",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Phone",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Handset",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Account",
+    "cls": "Object",
+    "fresh": false
+   },
+   {
+    "name": "Yard",
+    "cls": "Location",
+    "fresh": false
+   },
+   {
+    "name": "Wing",
+    "cls": "Location",
+    "fresh": false
+   },
+   {
+    "name": "Cell",
+    "cls": "Location",
+    "fresh": false
+   },
+   {
+    "name": "Visit",
+    "cls": "Event",
+    "fresh": false
+   },
+   {
+    "name": "Search",
+    "cls": "Event",
+    "fresh": false
+   },
+   {
+    "name": "Call",
+    "cls": "Event",
+    "fresh": false
+   },
+   {
+    "name": "Supplier ring",
+    "cls": "Organisation",
+    "fresh": false
+   },
+   {
+    "name": "Watch note",
+    "cls": "Event",
+    "fresh": false
+   },
+   {
+    "name": "Tag",
+    "cls": "Object",
+    "fresh": false
+   }
+  ],
+  "links": [
+   {
+    "name": "ATTENDED",
+    "from": "Visitor",
+    "to": "Visit",
+    "fresh": false
+   },
+   {
+    "name": "ATTENDED",
+    "from": "Prisoner",
+    "to": "Visit",
+    "fresh": false
+   },
+   {
+    "name": "SUPERVISED",
+    "from": "Officer",
+    "to": "Visit",
+    "fresh": false
+   },
+   {
+    "name": "ADVISED",
+    "from": "Solicitor",
+    "to": "Prisoner",
+    "fresh": false
+   },
+   {
+    "name": "DROVE",
+    "from": "Visitor",
+    "to": "Vehicle",
+    "fresh": false
+   },
+   {
+    "name": "SENT",
+    "from": "Visitor",
+    "to": "Parcel",
+    "fresh": false
+   },
+   {
+    "name": "RECEIVED",
+    "from": "Prisoner",
+    "to": "Parcel",
+    "fresh": false
+   },
+   {
+    "name": "FOUND",
+    "from": "Officer",
+    "to": "Parcel",
+    "fresh": false
+   },
+   {
+    "name": "USED",
+    "from": "Prisoner",
+    "to": "Phone",
+    "fresh": false
+   },
+   {
+    "name": "USED",
+    "from": "Prisoner",
+    "to": "Handset",
+    "fresh": false
+   },
+   {
+    "name": "OWNS",
+    "from": "Visitor",
+    "to": "Phone",
+    "fresh": false
+   },
+   {
+    "name": "HOLDS",
+    "from": "Solicitor",
+    "to": "Account",
+    "fresh": false
+   },
+   {
+    "name": "PAID_INTO",
+    "from": "Visitor",
+    "to": "Account",
+    "fresh": false
+   },
+   {
+    "name": "HELD_IN",
+    "from": "Prisoner",
+    "to": "Cell",
+    "fresh": false
+   },
+   {
+    "name": "POSTED_TO",
+    "from": "Officer",
+    "to": "Wing",
+    "fresh": false
+   },
+   {
+    "name": "PART_OF",
+    "from": "Cell",
+    "to": "Wing",
+    "fresh": false
+   },
+   {
+    "name": "PART_OF",
+    "from": "Yard",
+    "to": "Wing",
+    "fresh": false
+   },
+   {
+    "name": "SEARCHED",
+    "from": "Search",
+    "to": "Cell",
+    "fresh": false
+   },
+   {
+    "name": "SEARCHED",
+    "from": "Search",
+    "to": "Yard",
+    "fresh": false
+   },
+   {
+    "name": "CONDUCTED",
+    "from": "Officer",
+    "to": "Search",
+    "fresh": false
+   },
+   {
+    "name": "FOUND_IN",
+    "from": "Phone",
+    "to": "Search",
+    "fresh": false
+   },
+   {
+    "name": "FOUND_IN",
+    "from": "Handset",
+    "to": "Search",
+    "fresh": false
+   },
+   {
+    "name": "MADE_FROM",
+    "from": "Call",
+    "to": "Phone",
+    "fresh": false
+   },
+   {
+    "name": "MADE_FROM",
+    "from": "Call",
+    "to": "Handset",
+    "fresh": false
+   },
+   {
+    "name": "PARTY_TO",
+    "from": "Prisoner",
+    "to": "Call",
+    "fresh": false
+   },
+   {
+    "name": "PARTY_TO",
+    "from": "Visitor",
+    "to": "Call",
+    "fresh": false
+   },
+   {
+    "name": "RUNS",
+    "from": "Supplier ring",
+    "to": "Parcel",
+    "fresh": false
+   },
+   {
+    "name": "MEMBER_OF",
+    "from": "Visitor",
+    "to": "Supplier ring",
+    "fresh": false
+   },
+   {
+    "name": "MEMBER_OF",
+    "from": "Prisoner",
+    "to": "Supplier ring",
+    "fresh": false
+   },
+   {
+    "name": "PAID_INTO",
+    "from": "Supplier ring",
+    "to": "Account",
+    "fresh": false
+   },
+   {
+    "name": "PARKED_AT",
+    "from": "Vehicle",
+    "to": "Yard",
+    "fresh": false
+   },
+   {
+    "name": "DELIVERED_TO",
+    "from": "Parcel",
+    "to": "Wing",
+    "fresh": false
+   },
+   {
+    "name": "ASSOCIATE_OF",
+    "from": "Prisoner",
+    "to": "Prisoner",
+    "fresh": false
+   },
+   {
+    "name": "SHARED_CELL_WITH",
+    "from": "Prisoner",
+    "to": "Prisoner",
+    "fresh": false
+   },
+   {
+    "name": "IN_CONFLICT_WITH",
+    "from": "Prisoner",
+    "to": "Prisoner",
+    "fresh": false
+   },
+   {
+    "name": "ADJOINS",
+    "from": "Cell",
+    "to": "Cell",
+    "fresh": false
+   },
+   {
+    "name": "CALLED",
+    "from": "Phone",
+    "to": "Phone",
+    "fresh": false
+   },
+   {
+    "name": "SAME_DEVICE_AS",
+    "from": "Phone",
+    "to": "Phone",
+    "fresh": false
+   }
+  ]
+ }
+}

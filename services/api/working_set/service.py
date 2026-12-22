@@ -45,7 +45,7 @@ from collections.abc import Awaitable, Callable, Container, Iterable, Mapping, S
 from dataclasses import dataclass
 from typing import Any
 
-from services.api.access import narrow_to_visible
+from services.api.access import VisibilityResult, narrow_to_visible
 from services.api.cache import principal_class
 from services.api.change_stream import ChangeStreamEntry, ChangeStreamWriter
 from services.resolve.projection import DEFAULT_THRESHOLD, compute_clusters, diff_clusters
@@ -413,6 +413,9 @@ class WorkingSetService:
         self._graph = graph
         self._store = store
         self._scheme = handling_scheme
+        #: ADR-140 Amendment 31: a case's starting threshold from its datasets' load rules, set by
+        #: the Conduit's wiring; `None` (a test's service), the session default alone.
+        self.starting_threshold: Callable[[str], Awaitable[float | None]] | None = None
         # Optional, default `None` — every existing test constructing this service directly keeps
         # working unchanged; `app.py`'s own production wiring passes the real client. When given,
         # a manual `SAME_AS`/`NOT_SAME_AS` write publishes to the corpus-wide change stream
@@ -670,7 +673,16 @@ class WorkingSetService:
         `01_DOMAIN_MODEL.md` §4's three detents) is the session's starting point, not a stored
         value that happens to equal it."""
         stored = await self._store.get_threshold(investigation_id)
-        return stored if stored is not None else DEFAULT_THRESHOLD
+        if stored is not None:
+            return stored
+        # ADR-140 Amendment 31 (the owner's Q5): a case that never set its own starts at its
+        # datasets' match strictness, the strictest where they differ. A read of the threshold only:
+        # the stored `SAME_AS` links are never rewritten (rule 6).
+        if self.starting_threshold is not None:
+            starting = await self.starting_threshold(investigation_id)
+            if starting is not None:
+                return starting
+        return DEFAULT_THRESHOLD
 
     async def set_resolution_threshold(
         self, investigation_id: str, tau: float, principal: Principal
@@ -965,22 +977,10 @@ class WorkingSetService:
         pattern as `set_resolution_threshold`; an empty result after narrowing raises
         `ClusterNotFoundError`, indistinguishable from the cluster never having existed, per
         the same existence-leak discipline access control must hold to."""
-        # ADR-124 Amendment 19: the reader's own clusters, as their canvas was given them, not a
-        # value
-        # stored on the shared nodes (none is any more).
-        clusters = await self._reader_clusters(investigation_id, principal)
-        candidate_ids = {node_id for node_id, cluster in clusters.items() if cluster == cluster_id}
-        if not candidate_ids:
-            raise ClusterNotFoundError(cluster_id)
-
         tau = await self.get_resolution_threshold(investigation_id)
-        result = await narrow_to_visible(
-            self._graph, list(candidate_ids), principal, edge_types=[SAME_AS, NOT_SAME_AS]
-        )
+        result = await self.cluster_as_seen(investigation_id, cluster_id, principal)
         resolution_edges = result.edges
         member_ids = set(result.nodes.keys())
-        if not member_ids:
-            raise ClusterNotFoundError(cluster_id)
 
         pairs = [
             PairwiseExplanation(
@@ -1001,6 +1001,29 @@ class WorkingSetService:
         return ClusterExplanation(
             cluster_id=cluster_id, member_node_ids=sorted(member_ids), pairs=pairs
         )
+
+    async def cluster_as_seen(
+        self, investigation_id: str, cluster_id: ClusterId, principal: Principal
+    ) -> VisibilityResult:
+        """A cluster's members and the `SAME_AS`/`NOT_SAME_AS` links among them, as `principal`
+        may see them: the one read `explain_cluster` and *Explain the cluster* (0.7.6 item S.5,
+        ADR-098 Amendment 15) both make.
+
+        The candidates are the reader's own clusters (ADR-124 Amendment 19: as their canvas was
+        given them, never a value stored on the shared nodes), and the store narrows them again as
+        the reader (`narrow_to_visible`, the adapter's access step), with the links between two
+        members they may see. A member they may not see is in neither, so it is never read, named
+        or counted (rule 3); none left is `ClusterNotFoundError`, as a cluster that never was."""
+        clusters = await self._reader_clusters(investigation_id, principal)
+        candidate_ids = {node_id for node_id, cluster in clusters.items() if cluster == cluster_id}
+        if not candidate_ids:
+            raise ClusterNotFoundError(cluster_id)
+        result = await narrow_to_visible(
+            self._graph, sorted(candidate_ids), principal, edge_types=[SAME_AS, NOT_SAME_AS]
+        )
+        if not result.nodes:
+            raise ClusterNotFoundError(cluster_id)
+        return result
 
     async def cluster_of(
         self, investigation_id: str, principal: Principal, node_id: NodeId
@@ -1877,8 +1900,22 @@ class WorkingSetService:
         endpoints intact and would never be excluded by `_project`'s
         endpoint check, so without an explicit `remove_edges` pass it
         would silently survive a restore that is supposed to erase it."""
-        step_node_ids = {n.id for n in nodes}
-        step_edge_ids = {e.id for e in edges}
+        return await self.restore_members(
+            investigation_id, [n.id for n in nodes], [e.id for e in edges], principal
+        )
+
+    async def restore_members(
+        self,
+        investigation_id: str,
+        node_ids: Sequence[str],
+        edge_ids: Sequence[str],
+        principal: Principal,
+    ) -> Restored:
+        """`restore` by the step's members' ids, which is all the history store hands over
+        (`InvestigationHistoryStore.step_members`, 0.7.6 item 0.2 (c2)): each member is read from
+        the Vault as `principal`."""
+        step_node_ids = set(node_ids)
+        step_edge_ids = set(edge_ids)
 
         # The step's members are judged against the Vault as it is now, for this restorer (the
         # case's datasets are in `principal`, ADR-099): what comes back is what is stored, the

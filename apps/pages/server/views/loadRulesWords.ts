@@ -44,7 +44,7 @@ export const LOAD_RULES_WORDS = {
   picker: pickerWords("Set rules"),
   heading: "Load rules",
   intro:
-    "Choose which rules judge this pipeline's loads and what a hit does here. Rules are written by analysts in Monitoring; here you attach them. A rule for the whole deployment applies to every pipeline.",
+    "Choose which rules judge this pipeline's loads and what a hit does here. Rules are written by analysts in Rules and alerts; here you attach them. A rule for the whole deployment applies to every pipeline.",
   notChosen: " Nothing has been chosen yet, so every rule offered here judges these loads.",
   noRules: "No rule of the deployment judges loads yet.",
   caption: "Rules this pipeline may be checked by",
@@ -57,7 +57,8 @@ export const LOAD_RULES_WORDS = {
   ] as { value: OnHit; text: string }[],
   afterCommit: "loads with an alert (it runs after commit)",
   deployment: "Whole deployment · applies to every pipeline",
-  thisCase: "This case",
+  // 0.7.6 item 5.12p (ADR-133 Amendment 12): a case's rule, never which case (rule 3); a dataset's page has no case open.
+  thisCase: "A case reading this dataset",
   severity: (s: string) => ` · ${s} severity`,
   pending: " · waiting for a second person's approval: it does not run yet",
   save: "Save the load rules",
@@ -74,12 +75,40 @@ export const LOAD_RULES_WORDS = {
   back: "Back to the load rules",
   // The frozen prototype's `p:rules` ("Pattern: list with settings"; hand-off dfl 001, p58): one Pipeline choice, then the pipeline's
   // rules as a settings list, each with Change. The prototype's four rules are dataset-wide; the Conduit holds per-pipeline rules only.
-  listIntro: "Which rules judge a pipeline's loads, and what a hit does there. Rules are written by analysts in Monitoring; here you attach them to a pipeline.",
+  listIntro: "Which rules judge a pipeline's loads, and what a hit does there. Rules are written by analysts in Rules and alerts; here you attach them to a pipeline.",
   pipelineLabel: "Pipeline",
   show: "Show its rules",
   listHeading: (name: string) => `This pipeline's rules: ${name}`,
-  // dfl 002 (owner, 14 Dec 20:15): the prototype's first dataset-wide rule, true today as behaviour, said read-only (no setting, no Change).
-  rowsThatDontFit: "Rows that don't fit are refused and listed in the run.",
+  // p58 (hand-off 054, ADR-161): the prototype's four dataset-wide settings, now the dataset's own load rules (item 8.13; the Conduit's
+  // `GET` and `PUT /v1/datasets/{id}/load-rules`). The words are v9's (`loaddata.html`, `p:rules`); those v9 draws no value for are the
+  // build's, marked in the report.
+  datasetIntro: "What happens to rows that don't fit, and when two records are the same thing.",
+  pipelineHeading: "Rules that judge a pipeline's loads",
+  datasetRules: {
+    unfitKey: "Rows that don't fit",
+    unfit: { refuse: "Refuse them and list them in the run", hold: "Hold them for a person to decide, and list them in the run" },
+    strictKey: "Same thing in two records",
+    strict: (level: string) => `Match strictness ${level}`,
+    levels: { strict: "Strict", balanced: "Balanced", broad: "Broad" },
+    vanishedKey: "A row that disappears from the source",
+    vanished: { keep_and_mark: "Keep the item and mark it “no longer in the source”", withdraw: "Withdraw the item from the dataset" },
+    limitKey: "Most rows a run may change",
+    limit: (n: number) => `${n.toLocaleString("en-GB")}. A bigger run stops and asks first.`,
+    noLimit: "No limit. A run of any size goes ahead.",
+    formHeading: "Change the load rules",
+    unfitLegend: "Rows that don't fit",
+    strictLegend: "Same thing in two records",
+    vanishedLegend: "A row that disappears from the source",
+    limitLabel: "Most rows a run may change",
+    limitHint: "Leave it empty for no limit. A bigger run stops and asks first.",
+    reasonLabel: "Why you are changing it (optional)",
+    save: "Save the load rules",
+    saved: (version: number) => `Saved: the load rules are now version ${version}.`,
+    limitRefused: "The most rows a run may change is a whole number from 1 to 10,000,000, or empty for no limit.",
+    reasonRefused: "The reason is at most 500 characters.",
+    unreadable: "The dataset's load rules could not be read just now. Try again in a few minutes.",
+    back: "Back to the load rules",
+  },
   change: "Change",
   settingOff: "Does not judge these loads",
   settingOn: (runs: string, hit: string) => `Judges these loads ${runs}: a hit ${hit}`,

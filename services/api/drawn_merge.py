@@ -50,7 +50,7 @@ from typing import Any, Protocol
 
 from conduit_common.identity import new_edge_id, new_id
 from ontology.errors import OntologyError
-from ontology.handling import merge_handling, sources_in_full, without_legal_basis
+from ontology.handling import HandlingScheme, merge_handling, sources_in_full, without_legal_basis
 from ontology.validation import validate_properties
 from ports.graph import NotPromotable
 from schemas.case_views import ViewAnnotation
@@ -1145,16 +1145,20 @@ async def view_annotations(
     graph: Any,
     items: BoardItemStore,
     names: Callable[[Sequence[str]], Awaitable[dict[str, str]]] | None = None,
+    scheme: HandlingScheme | None = None,
 ) -> list[ViewAnnotation]:
     """What a merged drawing keeps of each drawn item on the view: read now, through `reader`'s
     own principal (the adapter filters each by marking and dataset), so an item they may not see
     has no annotation and is not counted (rule 3)."""
     if view.merged_load is None:
         return []
-    held = [
-        i for i in await items.on_board(view.case_id, view.id)
-        if i.kind in ("node", "link") and i.withdrawn_at is None
-    ]  # fmt: skip
+    # 0.2 (c2): the registry read as the reader in the store, then each element through the graph.
+    listed = (
+        await items.on_board_for(view.case_id, view.id, reader, scheme)
+        if scheme is not None
+        else await items.on_board(view.case_id, view.id)
+    )
+    held = [i for i in listed if i.kind in ("node", "link") and i.withdrawn_at is None]
     node_ids = [i.element_id for i in held if i.kind == "node"]
     edge_ids = [i.element_id for i in held if i.kind == "link"]
     elements: dict[str, Any] = {n.id: n for n in await graph.get_nodes(node_ids, reader)}

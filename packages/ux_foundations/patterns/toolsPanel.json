@@ -1,0 +1,45 @@
+{
+  "params": {
+    "id": "graph-tools-panel",
+    "label": "Tools",
+    "open": false,
+    "groups": [
+      {
+        "label": "Show",
+        "items": [
+          { "text": "Communities", "action": "communities", "pressed": false },
+          { "text": "Ranking", "action": "ranking", "pressed": false },
+          { "text": "Labels", "action": "labels", "pressed": true },
+          { "text": "Icons", "action": "icons", "pressed": true }
+        ]
+      },
+      { "label": "Arrange", "items": [{ "text": "Grid", "action": "grid" }] },
+      { "label": "Links", "items": [{ "text": "Show links among all", "action": "all-links" }] },
+      {
+        "label": "Files",
+        "items": [
+          { "text": "Add files", "href": "/sample/add-files" },
+          { "text": "Export the chart", "action": "export-chart" }
+        ]
+      },
+      { "label": "Graph", "items": [{ "text": "Clear the graph", "action": "clear-graph" }] }
+    ]
+  },
+  "shows": [
+    "Tools",
+    "Show",
+    "Communities",
+    "Ranking",
+    "Labels",
+    "Icons",
+    "Arrange",
+    "Grid",
+    "Links",
+    "Show links among all",
+    "Files",
+    "Add files",
+    "Export the chart",
+    "Graph",
+    "Clear the graph"
+  ]
+}

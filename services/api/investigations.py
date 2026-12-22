@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import cast, get_args
 
@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field, field_validator
 from conduit_common.identity import new_id
 from schemas.domain import DomainPack, Principal
 from schemas.rights import Right, rights_for, teams_of
+from schemas.units import UnitNotDeclaredError, units_of
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +100,12 @@ _DOMAIN_SQL = "ALTER TABLE investigations ADD COLUMN IF NOT EXISTS domains TEXT[
 #: The owner's answer to the access lane's Q2 (ADR-052 Amendment 14): the cases an administrator
 #: chose for each dashboard identity to pull, by its account id. The only way a dashboard reaches a
 #: case: no grant and no role gives it one.
+#:
+#: `dashboard_accounts` (0.7.6, hand-off 002) is the store's own record of which accounts are
+#: dashboard identities': written when one is registered at Admin › Dashboards and whenever its
+#: cases are chosen, filled from `dashboard_cases` at start, and kept when the dashboard is removed
+#: (an account id is never a person's after). Every level query reads it, so an account recorded
+#: there is held to its chosen cases by the query itself, whatever the principal's `routes` say.
 _DASHBOARD_SQL = """
 CREATE TABLE IF NOT EXISTS dashboard_cases (
     account_id TEXT NOT NULL,
@@ -107,7 +114,30 @@ CREATE TABLE IF NOT EXISTS dashboard_cases (
     chosen_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (account_id, investigation_id)
 );
+CREATE TABLE IF NOT EXISTS dashboard_accounts (
+    account_id TEXT PRIMARY KEY,
+    registered_at TIMESTAMPTZ NOT NULL
+);
+INSERT INTO dashboard_accounts (account_id, registered_at)
+    SELECT DISTINCT account_id, now() FROM dashboard_cases ON CONFLICT DO NOTHING;
 """
+
+#: ADR-052 Amendment 15 (D-151): when the purge took what a removed case alone held. The row itself
+#: is kept, a tombstone the audit stream's rows still name; a purged case is never restored.
+_PURGE_SQL = "ALTER TABLE investigations ADD COLUMN IF NOT EXISTS purged_at TIMESTAMPTZ"
+
+#: ADR-052 Amendment 15 (D-151, proposed as a constant): how long a removed case can be restored,
+#: and after which the purge takes what it alone held. The same 30 days as a removed site plan's
+#: file (`sites.KEEP_REMOVED_DAYS`), which is a constant too: no deployment setting holds either.
+KEEP_REMOVED_CASE_DAYS = 30
+
+def is_unit_administrator(principal: Principal) -> bool:
+    """Whether the principal is an administrator of the case's own unit, as ADR-052 §4's safety net
+    asks it: a holder of `administer_system` (RR-1 F3; D-227: a role is only a bundle of rights, so
+    the Administrator is whoever holds the right, by the role or singly). Never a dashboard
+    identity."""
+    return Right.ADMINISTER_SYSTEM in rights_for(principal.roles) and not is_dashboard(principal)
+
 
 _MIGRATE_EXISTING_SQL = """
 UPDATE investigations SET unit_level = 'viewer';
@@ -122,6 +152,20 @@ INSERT INTO investigation_grants (investigation_id, account_id, level)
 TEAM_GRANT_PREFIX = "team:"
 
 
+async def case_name_for_a_dataset(
+    investigations: InvestigationStore, maker: Principal, unit: str, dataset_name: str
+) -> str:
+    """D-154: a dataset's own case is named after the dataset; if a live case of `unit` (the unit
+    the case will be made in) already has that name, "<dataset name> (dataset)". Cases already
+    made keep their names. D-170: only a case the maker may open counts (`has_live_case_named`,
+    through the store's access step), so the name never tells the maker of a case hidden from
+    them."""
+    name = dataset_name.strip()
+    if await investigations.has_live_case_named(maker, unit, name):
+        return f"{name} (dataset)"
+    return name
+
+
 def grant_subjects(principal: Principal) -> list[str]:
     """Whom a case's grants may name for this principal: the account, and each team it is in (a
     team may still be a home case's Author, a dataset's owners: ADR-145 Amendment 4)."""
@@ -130,7 +174,9 @@ def grant_subjects(principal: Principal) -> list[str]:
 
 
 def is_dashboard(principal: Principal) -> bool:
-    """A dashboard identity: admitted to a few routes only (ADR-148 Amendment 10)."""
+    """A dashboard identity as the resolver built it: admitted to a few routes only (ADR-148
+    Amendment 10). Not the only check: every level query also asks `dashboard_accounts` for the
+    account, so the store holds a dashboard to its chosen cases even with no routes named."""
     return principal.routes is not None
 
 
@@ -148,7 +194,8 @@ def role_level(principal: Principal) -> AccessLevel | None:
 
 
 #: Which grants a principal's level reads (every level query below writes it out, so the principal
-#: predicate is visibly in each, ADR-041): an Author grant, anyone's; any level, a dashboard's.
+#: predicate is visibly in each, ADR-041): an Author grant, anyone's; a dashboard's (`$5`, or its
+#: account in `dashboard_accounts`), only a case chosen for it, which the `WHERE` asks itself.
 _LEVEL_SQL = (
     "SELECT i.id, i.name, i.created_at, i.created_by, i.owning_unit, i.domains, "
     "(SELECT g.level FROM investigation_grants g "
@@ -156,9 +203,46 @@ _LEVEL_SQL = (
     "AND g.level = 'author' "
     "ORDER BY CASE g.level WHEN 'author' THEN 3 WHEN 'editor' THEN 2 ELSE 1 END DESC "
     "LIMIT 1) AS grant_level, EXISTS (SELECT 1 FROM dashboard_cases d "
-    "WHERE d.investigation_id = i.id AND d.account_id = $4::text) AS chosen "
+    "WHERE d.investigation_id = i.id AND d.account_id = $4::text) AS chosen, "
+    "($5::boolean OR EXISTS (SELECT 1 FROM dashboard_accounts a "
+    "WHERE a.account_id = $4::text)) AS dashboard "
     "FROM investigations i "
-    "WHERE i.id = $1 AND i.owning_unit = ANY($2::text[]) AND i.removed_at IS NULL"
+    "WHERE i.id = $1 AND i.owning_unit = ANY($2::text[]) AND i.removed_at IS NULL "
+    "AND (NOT ($5::boolean OR EXISTS (SELECT 1 FROM dashboard_accounts a "
+    "WHERE a.account_id = $4::text)) OR EXISTS (SELECT 1 FROM dashboard_cases c "
+    "WHERE c.investigation_id = i.id AND c.account_id = $4::text))"
+)
+
+#: The store's one step for which cases a principal may open (R90; ADR-052 Amendment 14), the
+#: `WHERE` of `list_for` and of every read that lists cases as a person sees them (D-170): a live
+#: case of their units, and then, for a dashboard identity (its routes, `$5`, or its account in
+#: `dashboard_accounts`), only one chosen for it; for anyone else, every one when their role opens
+#: cases (`$4`), else only one they or a team of theirs is Author of. Bound, in this order: `$1`
+#: `principal.units`, `$2` `grant_subjects(principal)`, `$3` `principal.id`, `$4`
+#: `role_level(principal) is not None`, `$5` `is_dashboard(principal)`.
+_OPENS_SQL = (
+    "i.owning_unit = ANY($1::text[]) AND i.removed_at IS NULL "
+    "AND CASE WHEN ($5::boolean OR EXISTS (SELECT 1 FROM dashboard_accounts a "
+    "WHERE a.account_id = $3::text)) "
+    "THEN EXISTS (SELECT 1 FROM dashboard_cases c "
+    "WHERE c.investigation_id = i.id AND c.account_id = $3::text) "
+    "ELSE ($4::boolean OR EXISTS (SELECT 1 FROM investigation_grants o "
+    "WHERE o.investigation_id = i.id AND o.account_id = ANY($2::text[]) "
+    "AND o.level = 'author')) END"
+)
+
+#: D-202: the case list's `q` (`$6`, or NULL for none), in the store's `WHERE` beside `_OPENS_SQL`,
+#: so a page and its counts are narrowed by one predicate. `strpos`, not `LIKE`: the words are
+#: matched as typed, never as a pattern.
+_WORDS_SQL = "($6::text IS NULL OR strpos(lower(i.name), lower($6::text)) > 0)"
+
+#: D-202: the cases the reader is the Author of, as `_parse_level_row` reads a level: a person by
+#: an Author grant to them or one of their teams (`$2`); a dashboard (`$5`, or its account) never.
+_AUTHORED_SQL = (
+    "(NOT ($5::boolean OR EXISTS (SELECT 1 FROM dashboard_accounts a "
+    "WHERE a.account_id = $3::text)) AND EXISTS (SELECT 1 FROM investigation_grants g "
+    "WHERE g.investigation_id = i.id AND g.account_id = ANY($2::text[]) "
+    "AND g.level = 'author'))"
 )
 
 _RANK = {"viewer": 1, "editor": 2, "author": 3}
@@ -194,6 +278,16 @@ class AccessHistoryEntry(BaseModel):
     subject_name: str | None = None
 
 
+class RemovedCase(BaseModel):
+    """A removed case as Admin › Cases offers it back (ADR-052 Amendment 15): its id, its name and
+    when it was removed, and the last moment it can be restored. Nothing inside it."""
+
+    id: str
+    name: str
+    removed_at: datetime
+    restorable_until: datetime
+
+
 class Investigation(BaseModel):
     id: str
     name: str = ""
@@ -219,6 +313,18 @@ class Investigation(BaseModel):
     @classmethod
     def _sorted_without_repeats(cls, value: list[DomainPack]) -> list[DomainPack]:
         return sorted(set(value))
+
+
+class CasePage(BaseModel):
+    """D-202: one page of the reader's cases (`InvestigationStore.page_for`), each with the level
+    they hold, and the store's own counts under the same predicate: `total`, the rows of this
+    listing (all of them, or the Author's alone); `listed`, every case the reader holds a level on
+    under the words; `authored`, those they are the Author of."""
+
+    rows: list[tuple[Investigation, AccessLevel]]
+    total: int = Field(ge=0)
+    listed: int = Field(ge=0)
+    authored: int = Field(ge=0)
 
 
 def _known_domains(stored: Sequence[str] | None, investigation_id: str) -> list[str]:
@@ -295,6 +401,7 @@ class InvestigationStore:
                 await conn.execute(_TAB_SQL)
                 await conn.execute(_DOMAIN_SQL)
                 await conn.execute(_DASHBOARD_SQL)
+                await conn.execute(_PURGE_SQL)
                 if first_time:
                     await conn.execute(_MIGRATE_EXISTING_SQL)
         return cls(pool)
@@ -308,6 +415,7 @@ class InvestigationStore:
         *,
         name: str,
         domains: Sequence[str] | None = None,
+        unit: str | None = None,
     ) -> Investigation:
         """`owning_unit` is always the *acting* principal's own `org_unit`, never another case's.
         The creator is the case's first Author, and every Analyst, Data engineer and Reports viewer
@@ -315,6 +423,9 @@ class InvestigationStore:
 
         `domains` (ADR-126): None leaves the column NULL, "never chosen"; a list, empty included,
         is a choice. An unknown pack is a `ValueError`, before any row is written."""
+        if not units_of(principal):
+            # R89 (pen-test finding S-10): nothing is made under a unit not on the declared list.
+            raise UnitNotDeclaredError(principal.id)
         clean_name = name.strip()
         if not clean_name:
             raise ValueError("a case needs a name")
@@ -324,7 +435,9 @@ class InvestigationStore:
             name=clean_name,
             created_at=datetime.now(UTC),
             created_by=principal.id,
-            owning_unit=principal.org_unit,
+            # R92 (D-130 answer 2): a case belongs to its dataset's unit, which its caller names
+            # (`unit`, a dataset the caller has already reached); else the creator's first unit.
+            owning_unit=unit if unit is not None else principal.org_unit,
             domains=chosen or [],
             domains_chosen=chosen is not None,
         )
@@ -368,15 +481,21 @@ class InvestigationStore:
     def _parse_level_row(
         row: asyncpg.Record | None, principal: Principal
     ) -> tuple[Investigation, AccessLevel | None] | None:
-        """The case and the level held on it, from the row both queries below return. The level is
-        the higher of the grant the query read and the person's role level (`role_level`)."""
+        """The case and the level held on it, from the row both queries below return. A person's
+        level is the higher of the grant the query read and their role level (`role_level`); a
+        dashboard's, as the query itself answered it (`dashboard`), is Viewer on a case chosen for
+        it and nothing else: no grant and no role (ADR-052 Amendment 14)."""
         if row is None:
             return None
-        held = [AccessLevel(row["grant_level"])] if row["grant_level"] is not None else []
-        if dict(row).get("chosen") and is_dashboard(principal):
-            held.append(AccessLevel.VIEWER)
-        if (by_role := role_level(principal)) is not None:
-            held.append(by_role)
+        held: list[AccessLevel] = []
+        if row["dashboard"]:
+            if row["chosen"]:
+                held.append(AccessLevel.VIEWER)
+        else:
+            if row["grant_level"] is not None:
+                held.append(AccessLevel(row["grant_level"]))
+            if (by_role := role_level(principal)) is not None:
+                held.append(by_role)
         level = max(held, key=lambda held_level: held_level.rank) if held else None
         fields = {k: row[k] for k in ("id", "name", "created_at", "created_by", "owning_unit")}
         fields.update(_domain_fields(row))
@@ -397,7 +516,8 @@ class InvestigationStore:
                 investigation_id,
                 principal.units,
                 grant_subjects(principal),
-                principal.id if is_dashboard(principal) else None,
+                principal.id,
+                is_dashboard(principal),
             )
         return self._parse_level_row(row, principal)
 
@@ -423,13 +543,19 @@ class InvestigationStore:
                 "AND g.level = 'author' "
                 "ORDER BY CASE g.level WHEN 'author' THEN 3 WHEN 'editor' THEN 2 ELSE 1 END DESC "
                 "LIMIT 1) AS grant_level, EXISTS (SELECT 1 FROM dashboard_cases d "
-                "WHERE d.investigation_id = i.id AND d.account_id = $4::text) AS chosen "
+                "WHERE d.investigation_id = i.id AND d.account_id = $4::text) AS chosen, "
+                "($5::boolean OR EXISTS (SELECT 1 FROM dashboard_accounts a "
+                "WHERE a.account_id = $4::text)) AS dashboard "
                 "FROM investigations i "
-                "WHERE i.id = $1 AND i.owning_unit = ANY($2::text[]) AND i.removed_at IS NULL",
+                "WHERE i.id = $1 AND i.owning_unit = ANY($2::text[]) AND i.removed_at IS NULL "
+                "AND (NOT ($5::boolean OR EXISTS (SELECT 1 FROM dashboard_accounts a "
+                "WHERE a.account_id = $4::text)) OR EXISTS (SELECT 1 FROM dashboard_cases c "
+                "WHERE c.investigation_id = i.id AND c.account_id = $4::text))",
                 investigation_id,
                 principal.units,
                 grant_subjects(principal),
-                principal.id if is_dashboard(principal) else None,
+                principal.id,
+                is_dashboard(principal),
             )
         found = self._parse_level_row(row, principal)
         if found is None:
@@ -542,8 +668,9 @@ class InvestigationStore:
             }
             if live != set(wanted):
                 raise DashboardCaseRefusedError("a case chosen is not a live case of its unit")
-            await conn.execute("DELETE FROM dashboard_cases WHERE account_id = $1", account_id)
             now = datetime.now(UTC)
+            await self._record_dashboard_account(conn, account_id, now)
+            await conn.execute("DELETE FROM dashboard_cases WHERE account_id = $1", account_id)
             for case_id in wanted:
                 await conn.execute(
                     "INSERT INTO dashboard_cases (account_id, investigation_id, chosen_by, "
@@ -554,6 +681,24 @@ class InvestigationStore:
                     now,
                 )
         return wanted
+
+    @staticmethod
+    async def _record_dashboard_account(
+        conn: asyncpg.Connection, account_id: str, now: datetime
+    ) -> None:
+        await conn.execute(
+            "INSERT INTO dashboard_accounts (account_id, registered_at) VALUES ($1, $2) "
+            "ON CONFLICT (account_id) DO NOTHING",
+            account_id,
+            now,
+        )
+
+    async def register_dashboard_account(self, account_id: str) -> None:
+        """Records `account_id` as a dashboard identity's (Admin › Dashboards' registration), so
+        every level query holds it to its chosen cases, none yet, whatever its principal's routes.
+        Kept when the dashboard is removed."""
+        async with self._pool.acquire() as conn:
+            await self._record_dashboard_account(conn, account_id, datetime.now(UTC))
 
     async def revoke_everywhere(self, account_id: str, *, by: Principal) -> list[str]:
         """Every case grant an account holds, removed and each recorded as a revoke: a dashboard
@@ -568,6 +713,44 @@ class InvestigationStore:
                     "DELETE FROM investigation_grants WHERE account_id = $1 "
                     "RETURNING investigation_id",
                     account_id,
+                )
+            ]
+            for investigation_id in cases:
+                await self._record(conn, investigation_id, by.id, "revoke", account_id, None)
+        return cases
+
+    async def grants_in_units(self, account_id: str, units: Sequence[str]) -> int:
+        """How many cases of `units` an account holds a grant on (5.2's preview of a move, D-130
+        answer 9): a count, never which."""
+        if not units:
+            return 0
+        async with self._pool.acquire() as conn:
+            found = await conn.fetchval(
+                "SELECT count(*) FROM investigation_grants g JOIN investigations i "
+                "ON i.id = g.investigation_id AND i.removed_at IS NULL "
+                "WHERE g.account_id = $1 AND i.owning_unit = ANY($2::text[])",
+                account_id,
+                list(units),
+            )
+        return int(found or 0)
+
+    async def revoke_in_units(
+        self, account_id: str, units: Sequence[str], *, by: Principal
+    ) -> list[str]:
+        """0.7.6 item 5.2 (D-130 answer 7, as R208): a person moved out of `units` loses their own
+        grants on those units' cases, each recorded as a revoke; a team's grant is the team's. The
+        cases, which the caller counts and never shows."""
+        if not units:
+            return []
+        async with self._pool.acquire() as conn, conn.transaction():
+            cases = [
+                str(row["investigation_id"])
+                for row in await conn.fetch(
+                    "DELETE FROM investigation_grants g USING investigations i "
+                    "WHERE i.id = g.investigation_id AND g.account_id = $1 "
+                    "AND i.owning_unit = ANY($2::text[]) RETURNING g.investigation_id",
+                    account_id,
+                    list(units),
                 )
             ]
             for investigation_id in cases:
@@ -633,8 +816,10 @@ class InvestigationStore:
 
     async def list_for(self, principal: Principal) -> list[tuple[Investigation, AccessLevel]]:
         """The cases `principal` holds a level on, newest first, with that level: every live case
-        of their units when their role opens cases (R90), else only those a grant opens. Another
-        unit's cases never appear, whatever grants exist (ADR-052 §7)."""
+        of their units when their role opens cases (R90), else only those a grant opens; a
+        dashboard identity's (its routes, or its account in `dashboard_accounts`), only the cases
+        chosen for it, whatever its role (ADR-052 Amendment 14). Another unit's cases never appear,
+        whatever grants exist (ADR-052 §7)."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT i.id, i.name, i.created_at, i.created_by, i.owning_unit, i.domains, "
@@ -643,18 +828,16 @@ class InvestigationStore:
                 "AND g.level = 'author' "
                 "ORDER BY CASE g.level WHEN 'author' THEN 3 WHEN 'editor' THEN 2 ELSE 1 END DESC "
                 "LIMIT 1) AS grant_level, EXISTS (SELECT 1 FROM dashboard_cases d "
-                "WHERE d.investigation_id = i.id AND d.account_id = $3::text) AS chosen "
-                "FROM investigations i "
-                "WHERE i.owning_unit = ANY($1::text[]) AND i.removed_at IS NULL "
-                "AND ($4::boolean OR EXISTS (SELECT 1 FROM investigation_grants o "
-                "WHERE o.investigation_id = i.id AND o.account_id = ANY($2::text[]) "
-                "AND o.level = 'author') OR EXISTS (SELECT 1 FROM dashboard_cases c "
-                "WHERE c.investigation_id = i.id AND c.account_id = $3::text)) "
+                "WHERE d.investigation_id = i.id AND d.account_id = $3::text) AS chosen, "
+                "($5::boolean OR EXISTS (SELECT 1 FROM dashboard_accounts a "
+                "WHERE a.account_id = $3::text)) AS dashboard "
+                f"FROM investigations i WHERE {_OPENS_SQL} "
                 "ORDER BY i.created_at DESC, i.id DESC",
                 principal.units,
                 grant_subjects(principal),
-                principal.id if is_dashboard(principal) else None,
+                principal.id,
                 role_level(principal) is not None,
+                is_dashboard(principal),
             )
         listed: list[tuple[Investigation, AccessLevel]] = []
         for row in rows:
@@ -662,6 +845,74 @@ class InvestigationStore:
             if found is not None and found[1] is not None:
                 listed.append((found[0], found[1]))
         return listed
+
+    async def page_for(
+        self,
+        principal: Principal,
+        *,
+        words: str | None,
+        authored_only: bool,
+        page: int,
+        page_size: int,
+    ) -> CasePage:
+        """D-202 (hand-off 042): one page of `list_for`, in its order (newest first, then the id,
+        so a page is the same on every read while nothing changes), with the counts the list's
+        tabs show. **Every count is the store's, in the same `WHERE` as the rows** (rule 3): the
+        rows and the counts are two reads of one predicate, `_OPENS_SQL` and the name's words, in
+        one read-only snapshot, so a case the reader holds no level on is neither on a page nor
+        counted, and the counts cannot disagree with the pages. `words` narrows by name, letter
+        case aside (`q`); `authored_only` keeps the cases the reader is the Author of (the list's
+        second tab), which a person holds only by an Author grant and a dashboard never does, as
+        `_parse_level_row` reads it."""
+        where = f"{_OPENS_SQL} AND {_WORDS_SQL}"
+        params = (
+            principal.units,
+            grant_subjects(principal),
+            principal.id,
+            role_level(principal) is not None,
+            is_dashboard(principal),
+            words,
+        )
+        async with (
+            self._pool.acquire() as conn,
+            conn.transaction(isolation="repeatable_read", readonly=True),
+        ):
+            counted = await conn.fetchrow(
+                "SELECT count(*) AS listed, "
+                f"count(*) FILTER (WHERE {_AUTHORED_SQL}) AS authored "
+                f"FROM investigations i WHERE {where}",
+                *params,
+            )
+            rows = await conn.fetch(
+                "SELECT i.id, i.name, i.created_at, i.created_by, i.owning_unit, i.domains, "
+                "(SELECT g.level FROM investigation_grants g "
+                "WHERE g.investigation_id = i.id AND g.account_id = ANY($2::text[]) "
+                "AND g.level = 'author' LIMIT 1) AS grant_level, "
+                "EXISTS (SELECT 1 FROM dashboard_cases d "
+                "WHERE d.investigation_id = i.id AND d.account_id = $3::text) AS chosen, "
+                "($5::boolean OR EXISTS (SELECT 1 FROM dashboard_accounts a "
+                "WHERE a.account_id = $3::text)) AS dashboard "
+                f"FROM investigations i WHERE {where} "
+                f"AND (NOT $7::boolean OR {_AUTHORED_SQL}) "
+                "ORDER BY i.created_at DESC, i.id DESC LIMIT $8 OFFSET $9",
+                *params,
+                authored_only,
+                page_size,
+                (page - 1) * page_size,
+            )
+        listed: list[tuple[Investigation, AccessLevel]] = []
+        for row in rows:
+            found = self._parse_level_row(row, principal)
+            if found is not None and found[1] is not None:
+                listed.append((found[0], found[1]))
+        assert counted is not None  # an aggregate always answers one row
+        everything, authored = int(counted["listed"]), int(counted["authored"])
+        return CasePage(
+            rows=listed,
+            total=authored if authored_only else everything,
+            listed=everything,
+            authored=authored,
+        )
 
     # --- ADR-084: which tabs an account has closed -------------------------------------------
 
@@ -797,19 +1048,145 @@ class InvestigationStore:
     async def remove(self, investigation_id: str, *, by: Principal) -> None:
         """A soft remove (ADR-052 Amendment 7): the case, its grants and its history stay in the
         database and the graph and analytics stores are untouched; every read then treats the case
-        as one that does not exist. Authorisation is the caller's job (an Author, or the
-        administrator safety net); this records who and when."""
+        as one that does not exist.
+
+        Who (Amendment 7, held here in the query's own `WHERE`, rule 3, not only by the route's
+        dependency; ADR-052 Amendment 15): a case of one of `by`'s units, of which `by` is an
+        Author (in their own name or through a team), or which `by` may manage as the unit's
+        administrator (`is_unit_administrator`). Anyone else, a case already removed and one that
+        does not exist are the same `InvestigationNotFoundError`."""
         async with self._pool.acquire() as conn, conn.transaction():
             removed = await conn.fetchval(
-                "UPDATE investigations SET removed_at = $2, removed_by = $3 "
-                "WHERE id = $1 AND removed_at IS NULL RETURNING id",
+                "UPDATE investigations i SET removed_at = $2, removed_by = $3 "
+                "WHERE i.id = $1 AND i.removed_at IS NULL AND i.owning_unit = ANY($4::text[]) "
+                "AND ($5::boolean OR EXISTS (SELECT 1 FROM investigation_grants g "
+                "WHERE g.investigation_id = i.id AND g.account_id = ANY($6::text[]) "
+                "AND g.level = 'author')) RETURNING i.id",
                 investigation_id,
                 datetime.now(UTC),
                 by.id,
+                by.units,
+                is_unit_administrator(by),
+                grant_subjects(by),
             )
             if removed is None:
                 raise InvestigationNotFoundError(investigation_id)
             await self._record(conn, investigation_id, by.id, "remove", investigation_id, None)
+
+    async def removed_cases_of(
+        self, principal: Principal, *, now: datetime, keep_days: int = KEEP_REMOVED_CASE_DAYS
+    ) -> list[RemovedCase]:
+        """Admin › Cases' removed cases (ADR-052 Amendment 15): the cases of the administrator's
+        units removed within `keep_days` of `now` and not purged, newest removal first, by id and
+        name and when, nothing inside them. Only to the unit's administrator
+        (`is_unit_administrator`), asked in the query (rule 3): to anyone else a removed case is
+        one that does not exist, so they are given none."""
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT id, name, removed_at FROM investigations "
+                "WHERE $1::boolean AND owning_unit = ANY($2::text[]) "
+                "AND removed_at IS NOT NULL AND removed_at >= $3 AND purged_at IS NULL "
+                "ORDER BY removed_at DESC, id DESC",
+                is_unit_administrator(principal),
+                principal.units,
+                now - timedelta(days=keep_days),
+            )
+        return [
+            RemovedCase(
+                id=r["id"],
+                name=r["name"] or "",
+                removed_at=r["removed_at"],
+                restorable_until=r["removed_at"] + timedelta(days=keep_days),
+            )
+            for r in rows
+        ]
+
+    async def restore(
+        self,
+        investigation_id: str,
+        *,
+        by: Principal,
+        now: datetime,
+        keep_days: int = KEEP_REMOVED_CASE_DAYS,
+    ) -> Investigation:
+        """Brings a removed case back exactly as it was (ADR-052 Amendment 15, D-151): the soft
+        remove deleted nothing, so clearing `removed_at` returns its grants, history, views and
+        everything else it held; a `restore` line joins its access history.
+
+        Only the administrator of the case's own unit (`is_unit_administrator`), and only within
+        `keep_days` of its removal and before the purge, all asked in the query's own `WHERE`
+        (rule 3). A case of another unit, one removed longer ago, one purged, one not removed and
+        one that does not exist are the same `InvestigationNotFoundError`."""
+        async with self._pool.acquire() as conn, conn.transaction():
+            row = await conn.fetchrow(
+                "UPDATE investigations SET removed_at = NULL, removed_by = NULL "
+                "WHERE id = $1 AND $2::boolean AND owning_unit = ANY($3::text[]) "
+                "AND removed_at IS NOT NULL AND removed_at >= $4 AND purged_at IS NULL "
+                "RETURNING id, name, created_at, created_by, owning_unit, domains",
+                investigation_id,
+                is_unit_administrator(by),
+                by.units,
+                now - timedelta(days=keep_days),
+            )
+            if row is None:
+                raise InvestigationNotFoundError(investigation_id)
+            await self._record(conn, investigation_id, by.id, "restore", investigation_id, None)
+        return Investigation(**{**dict(row), **_domain_fields(row)})
+
+    async def purgeable(
+        self, *, now: datetime, keep_days: int = KEEP_REMOVED_CASE_DAYS
+    ) -> list[str]:
+        """The cases removed more than `keep_days` before `now` and not yet purged, oldest first:
+        the purge's work (`case_purge.purge_removed_cases`)."""
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT id FROM investigations WHERE removed_at IS NOT NULL AND removed_at < $1 "
+                "AND purged_at IS NULL ORDER BY removed_at, id",
+                now - timedelta(days=keep_days),
+            )
+        return [r["id"] for r in rows]
+
+    async def purge(
+        self,
+        investigation_id: str,
+        *,
+        now: datetime,
+        held: Sequence[tuple[str, str]],
+        audit: Callable[[asyncpg.Connection, dict[str, int]], Awaitable[None]],
+        keep_days: int = KEEP_REMOVED_CASE_DAYS,
+    ) -> dict[str, int] | None:
+        """Deletes what a removed case alone held (ADR-052 Amendment 15, D-151), in one
+        transaction: first the case is claimed, `purged_at` set only if it was removed more than
+        `keep_days` before `now` and not purged yet (the condition is this query's own, so no
+        caller can purge a live or a restorable case); then each `(table, where)` of `held`, the
+        `where` naming the case's id as `$1` and nothing else; then `audit` writes its row on the
+        same connection. A failure part-way leaves nothing changed, and the next run tries again.
+        Answers the rows deleted per table, or None when the case is not one to purge (live,
+        restorable, already purged, missing).
+
+        The case's own row stays, a tombstone every read already skips (it is removed)."""
+        async with self._pool.acquire() as conn, conn.transaction():
+            claimed = await conn.fetchval(
+                "UPDATE investigations SET purged_at = $2 WHERE id = $1 "
+                "AND removed_at IS NOT NULL AND removed_at < $3 AND purged_at IS NULL "
+                "RETURNING id",
+                investigation_id,
+                now,
+                now - timedelta(days=keep_days),
+            )
+            if claimed is None:
+                return None
+            deleted: dict[str, int] = {}
+            for table, where in held:
+                if await conn.fetchval("SELECT to_regclass($1)", table) is None:
+                    continue  # a store this deployment never started holds nothing
+                status = await conn.execute(
+                    f"DELETE FROM {table} WHERE {where}",  # noqa: S608 - `case_purge.HELD`, fixed
+                    investigation_id,
+                )
+                deleted[table] = int(status.rsplit(" ", 1)[-1])
+            await audit(conn, deleted)
+        return deleted
 
     async def replace_authors(
         self,
@@ -853,6 +1230,30 @@ class InvestigationStore:
                 await self._record(conn, investigation_id, by.id, "revoke", gone, None)
             await audit(conn, before)
         return before
+
+    async def has_live_case_named(self, principal: Principal, unit: str, name: str) -> bool:
+        """Whether a live (not removed) case of `unit` (the unit the dataset's case will be made
+        in, R92) that `principal` may open already has this name, ignoring case and surrounding
+        spaces. Case names are not unique in the store; this is only what a dataset's own case
+        asks before it is named (D-154, `case_name_for_a_dataset`). D-170 (rule 3): read through
+        the store's one access step (`_OPENS_SQL`, `list_for`'s), in the query's own `WHERE`, so a
+        same-named case the maker cannot open, a case of another of their units and any case of a
+        unit they are not in all answer exactly as no case does."""
+        async with self._pool.acquire() as conn:
+            found = await conn.fetchval(
+                f"SELECT 1 FROM investigations i WHERE {_OPENS_SQL} "
+                # The case's own unit, as a list of one (`schemas.units`: never one unit by hand).
+                "AND i.owning_unit = ANY($6::text[]) "
+                "AND lower(btrim(i.name)) = lower(btrim($7)) LIMIT 1",
+                principal.units,
+                grant_subjects(principal),
+                principal.id,
+                role_level(principal) is not None,
+                is_dashboard(principal),
+                [unit],
+                name,
+            )
+        return found is not None
 
     async def admin_states(self, investigation_ids: Sequence[str]) -> dict[str, tuple[str, bool]]:
         """Admin › Datasets' linked cases (ADR-143 Amendment 2 decision 2): each case's name and

@@ -45,7 +45,8 @@ const SMALL = {
   edges: [edge("domain", "orders"), edge("orders", "filter_open"), edge("filter_open", "map"), edge("map", "load")],
 };
 const smallEditor = () => editor({ pipelines: [supplierOrders({ pipeline: SMALL })] });
-const LEAST = 25;
+// The zoom's least on this canvas: D-193's floor (50%), not the shared 25%: a drawing wider than its column stops at half its size and scrolls (062).
+const LEAST = 50;
 
 const scrollOf = (page: Page) => page.locator("figure.pipeline-canvas .pipeline-canvas__scroll");
 
@@ -60,7 +61,8 @@ for (const width of [1440, 1024]) {
       });
       const atLeast = fit.drawing <= Math.round(fit.natural * (LEAST / 100)) + 1;
       expect(fit.drawing <= fit.column || atLeast, `${width}: the drawing (${fit.drawing}px) fits its column (${fit.column}px), or is at the zoom's least`).toBe(true);
-      if (width === 1440) expect(fit.scrolls, "1440: nothing to scroll sideways").toBe(false);
+      // At the floor the drawing may be wider than its column and then scrolls, by D-193; where it fits, nothing scrolls.
+      if (width === 1440 && !atLeast) expect(fit.scrolls, "1440: nothing to scroll sideways").toBe(false);
       expect(fit.drawing).toBeLessThanOrEqual(fit.natural);
       const said = await page.locator("figure.pipeline-canvas [data-zoom-percent]").first().innerText();
       const percent = Number(/(\d+)\s*%/.exec(said)?.[1]);
@@ -123,10 +125,10 @@ test("CF2 (sol2 015): at 1440, as it opens (no manual zoom, no wide window), a d
   }
 });
 
-test("CF4 (sol2 015): zoomed in so the item is out of view, holding the pointer at the edge scrolls it into reach, and the drop joins them", async ({ page }) => {
+test("CF4 (sol2 015): zoomed in (two steps from the 50% floor, D-193) so the item is out of view, holding the pointer at the edge scrolls it into reach, and the drop joins them", async ({ page }) => {
   const s = await startEditorService(assets, seedPreview(smallEditor(), { profile: PROFILE }));
   try {
-    await joinsAnItem(page, s.base, await open(page, s.base, 1440), 4);
+    await joinsAnItem(page, s.base, await open(page, s.base, 1440), 2);
   } finally {
     await s.stop();
   }

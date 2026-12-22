@@ -60,6 +60,10 @@ export const REFUSAL_REASONS = [
   "nonce_mismatch",
   "no_id_token",
   "no_subject",
+  // Access-token sign-in (0.7.6): the access token failed a check, names another client, or the person lacks the role.
+  "access_token_invalid",
+  "wrong_client",
+  "role_missing",
   "refused",
 ] as const;
 
@@ -121,6 +125,8 @@ export const LOGOUT_REFUSAL_REASONS = [
   "age",
   "jti",
   "replay",
+  // Access-token sign-in (0.7.6) has no provider session to end: every logout token is refused.
+  "not_used",
 ] as const;
 
 export type LogoutRefusalReason = (typeof LOGOUT_REFUSAL_REASONS)[number];

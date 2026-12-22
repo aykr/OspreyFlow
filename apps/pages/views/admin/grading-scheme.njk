@@ -6,12 +6,14 @@
 {% extends "admin/frame.njk" %}
 {% from "ui/table.njk" import table %}
 {% from "ui/command.njk" import command %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block section %}
 {% if view.kind == "scheme" %}
 <p>{{ words.lede(view.scheme) }}</p>
+<p>{{ words.setAtInstall }}</p>
 {% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for row in view.rows %}{% set rows = (rows.push([{ text: row[0] }, { text: row[1] }]), rows) %}{% endfor %}
-{{ table({ caption: words.caption(view.scheme), head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.caption(view.scheme), head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 <h2>{{ words.changing }}</h2>
 <p>{{ words.changeNote }}</p>
 {{ command({ text: words.command, note: words.selectNote, id: "grading-command" }) }}

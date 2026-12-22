@@ -9,15 +9,34 @@ import { focusThenEnter } from "./focusThenEnter.js";
 
 /** The drawing shows, adds no tab stop, the steps' stops come in the drawing's order, and Enter on one opens its drawer. */
 /**
- * dfl 021: in Expert the editor's forms below the canvas are folded into one closed details ("Change the pipeline by form instead"),
+ * dfl 021: in Expert the editor's forms below the canvas are folded into one details ("Change the pipeline by form"; UX06: drawn open, closed by the canvas script),
  * opened here as a keyboard user opens it: its summary focused, then Enter. A page with no fold (Guided) is left as it is.
  */
 export async function openForms(page: Page): Promise<void> {
   const fold = page.locator("details#pipeline-forms");
   if ((await fold.count()) === 0 || (await fold.getAttribute("open")) !== null) return;
-  await fold.locator("summary").focus();
+  await fold.locator(":scope > summary").focus(); // the fold's own summary: each box's entry is a details of its own since PEB5, with a summary (062)
   await page.keyboard.press("Enter");
   await expect(fold).toHaveAttribute("open", "");
+}
+
+/**
+ * The words saying what a posted change did. With the canvas running, the forms under the editor are folded (UX06: closed unless a person opened
+ * them or the page holds the Map step or the words in Guided), and in Expert the words are in that fold: a keyboard user opens it to read them, as
+ * the walks do (062: they once read the words with the fold open, as it was drawn before UX06). With scripts off the fold is open and this opens nothing.
+ */
+export async function editorSays(page: Page) {
+  // Opened without moving the focus (the walk goes on from the box the change gave it): the fold's own `open`, as pressing its summary sets.
+  // A change that posts draws the page again with the fold closed, so the opening is tried until the words are there to read.
+  const says = page.locator("#editor").getByRole("status");
+  for (let i = 0; i < 20; i += 1) {
+    await page.locator("details#pipeline-forms").evaluate((el) => {
+      (el as HTMLDetailsElement).open = true;
+    }).catch(() => undefined);
+    if ((await says.count()) > 0 && (await says.first().isVisible().catch(() => false))) break;
+    await page.waitForTimeout(250);
+  }
+  return says;
 }
 
 export async function canvasWalk(page: Page, base: string): Promise<void> {
@@ -138,13 +157,13 @@ export async function canvasEditWalk(page: Page, base: string, opening: "address
   await page.keyboard.press("Escape");
   await expect(tip).toBeHidden();
   await page.keyboard.press("Enter");
-  await expect(page.locator("#editor").getByRole("status")).toHaveText("Added a Filter reading Orders with suppliers.");
+  await expect(await editorSays(page)).toHaveText("Added a Filter reading Orders with suppliers.");
   const added = (await focusedKey(page)) ?? "";
   expect(added).toMatch(/^step:/);
   expect(added).not.toBe("step:filter_open");
   // Delete removes the chosen box, by the editor's own Remove.
   await page.keyboard.press("Delete");
-  await expect(page.locator("#editor").getByRole("status")).toHaveText(/^Removed Filter\.$/);
+  await expect(await editorSays(page)).toHaveText(/^Removed Filter\.$/);
   expect(await page.locator(`figure.pipeline-canvas [data-key="${added}"]`).count()).toBe(0);
   // Enter on a box opens its drawer.
   key = await tabToCanvas(page);
@@ -172,7 +191,7 @@ export async function canvasEditScriptsOffWalk(page: Page, base: string): Promis
   await page.getByLabel("What to add").selectOption("step:filter");
   await page.getByLabel("Reads", { exact: true }).selectOption("join_suppliers");
   await focusThenEnter(page, page.getByRole("button", { name: "Add", exact: true }));
-  await expect(page.locator("#editor").getByRole("status")).toHaveText("Added a Filter reading Orders with suppliers.");
+  await expect(await editorSays(page)).toHaveText("Added a Filter reading Orders with suppliers.");
 }
 
 /** Tab forward until the focused element's accessible label is `label`. */
@@ -201,16 +220,16 @@ export async function canvasDotsWalk(page: Page, base: string): Promise<void> {
   const tabsToTheCanvas = tabsPressed;
   await arrowTo(page, "open:suppliers");
   await page.keyboard.press("j");
-  await expect(page.locator("figure.pipeline-canvas").getByRole("status").filter({ hasNotText: /%$/ })).toHaveText("Output of Suppliers chosen: now choose an input, or press Escape.");
+  await expect(page.locator("figure.pipeline-canvas").getByRole("status").filter({ hasNotText: /%$/ }).filter({ hasText: /\S/ })).toHaveText("Output of Suppliers chosen: now choose an input, or press Escape.");
   await arrowTo(page, "open:lookup_depot");
   await page.keyboard.press("Enter");
-  await expect(page.locator("#editor").getByRole("status")).toHaveText("Depot names read Open orders; it now reads Suppliers.");
+  await expect(await editorSays(page)).toHaveText("Depot names read Open orders; it now reads Suppliers.");
   // The box the line went into has the focus; L says its line, and Delete removes it.
   expect(await focusedKey(page)).toBe("step:lookup_depot");
   await page.keyboard.press("l");
-  await expect(page.locator("figure.pipeline-canvas").getByRole("status").filter({ hasNotText: /%$/ })).toHaveText("Line 1 of 1 into Depot names, from Suppliers. Press L for the next, Delete to remove it, or Escape.");
+  await expect(page.locator("figure.pipeline-canvas").getByRole("status").filter({ hasNotText: /%$/ }).filter({ hasText: /\S/ })).toHaveText("Line 1 of 1 into Depot names, from Suppliers. Press L for the next, Delete to remove it, or Escape.");
   await page.keyboard.press("Delete");
-  await expect(page.locator("#editor").getByRole("status")).toHaveText("Removed the line from Suppliers to Depot names.");
+  await expect(await editorSays(page)).toHaveText("Removed the line from Suppliers to Depot names.");
   expect(tabsPressed - tabsToTheCanvas, "once on the drawing, one join takes no Tab at all (it took 188)").toBe(0);
   expect(tabsPressed, "and the way to the drawing is not longer than the page above it").toBeLessThanOrEqual(80);
 }
@@ -225,7 +244,7 @@ export async function canvasDotsScriptsOffWalk(page: Page, base: string): Promis
   await page.getByLabel("From", { exact: true }).selectOption("suppliers");
   await page.getByLabel("To", { exact: true }).selectOption("lookup_depot");
   await focusThenEnter(page, page.getByRole("button", { name: "Add the line", exact: true }));
-  await expect(page.locator("#editor").getByRole("status")).toHaveText("Depot names read Open orders; it now reads Suppliers.");
+  await expect(await editorSays(page)).toHaveText("Depot names read Open orders; it now reads Suppliers.");
 }
 
 /** Tab forward until a palette item with these words has the focus. */
@@ -261,10 +280,10 @@ export async function canvasTargetsWalk(page: Page, base: string): Promise<void>
   await tabToCanvas(page);
   await arrowTo(page, `open:item:${ref}`);
   await page.keyboard.press("k");
-  await expect(page.locator("figure.pipeline-canvas").getByRole("status").filter({ hasNotText: /%$/ })).toHaveText(`Link dot of ${ref} chosen: now choose another item's link dot, or press Escape.`);
+  await expect(page.locator("figure.pipeline-canvas").getByRole("status").filter({ hasNotText: /%$/ }).filter({ hasText: /\S/ })).toHaveText(`Link dot of ${ref} chosen: now choose another item's link dot, or press Escape.`);
   await arrowTo(page, "open:item:depot");
   await page.keyboard.press("Enter");
-  await expect(page.locator("#editor").getByRole("status")).toHaveText(`Added the link SUPPLIES from ${ref} to depot.`);
+  await expect(await editorSays(page)).toHaveText(`Added the link SUPPLIES from ${ref} to depot.`);
 }
 
 /** Items and links with scripts off (scenario PC44): no palette and no dots; the editor's own forms add the item and the link. */
@@ -277,7 +296,7 @@ export async function canvasTargetsScriptsOffWalk(page: Page, base: string): Pro
   await page.getByLabel("What to add").selectOption("item:Organisation");
   await focusThenEnter(page, page.getByRole("button", { name: "Add", exact: true }));
   await expect(page.getByRole("complementary", { name: /^Settings of / })).toBeVisible();
-  await expect(page.locator("#editor").getByRole("status")).toHaveText("Added an Organisation.");
+  await expect(await editorSays(page)).toHaveText("Added an Organisation.");
   await openForms(page);
   await page.getByLabel("What to add").selectOption("link");
   // A choice among few is radios (REQ-006; batch 1, slice 17).
@@ -288,5 +307,30 @@ export async function canvasTargetsScriptsOffWalk(page: Page, base: string): Pro
   await link.getByLabel("SUPPLIES", { exact: true }).focus();
   await page.keyboard.press("Space");
   await focusThenEnter(page, link.getByRole("button", { name: "Add the link", exact: true }));
-  await expect(page.locator("#editor").getByRole("status")).toHaveText("Added the link SUPPLIES from org to depot.");
+  await expect(await editorSays(page)).toHaveText("Added the link SUPPLIES from org to depot.");
 }
+
+/** D-254 (p50), rule 13: by keyboard alone a box is folded to its title row and opened again: the arrows choose it, C folds it (the list's own
+ * Collapse button, pressed), and the same button, a tab stop with aria-expanded, opens it. */
+export async function canvasFoldWalk(page: Page, base: string): Promise<void> {
+  await page.goto(`${base}/session/sign-in`);
+  await page.goto(`${base}${EDIT_PATH}`);
+  let key = await tabToCanvas(page);
+  for (let i = 0; i < 20 && key !== "step:join_suppliers"; i += 1) {
+    await page.keyboard.press("ArrowRight");
+    key = (await focusedKey(page)) ?? "";
+  }
+  expect(key).toBe("step:join_suppliers");
+  const box = page.locator("a.pipeline-canvas__box[data-key='step:join_suppliers']");
+  await expect(box).toHaveAttribute("data-collapsed", "false");
+  await page.keyboard.press("c");
+  await expect(box).toHaveAttribute("data-collapsed", "true");
+  const toggle = page.locator("#editor button[name='action'][value='toggle:step:join_suppliers']") // the list's (v9.2's drawing has its own, hand-off 097);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await openForms(page); // the toggle is in the forms' fold, closed again by the canvas when the page is drawn after the post
+  await toggle.focus();
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(box).toHaveAttribute("data-collapsed", "false");
+}
+

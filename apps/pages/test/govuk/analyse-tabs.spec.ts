@@ -1,6 +1,6 @@
 // R223 (P5, the conductor's second look at the live re-capture of 10 December): the Analyse panel's tabs (How are these connected?, Query,
 // Metrics) are drawn as a row of tabs in the pack's own tab look (the Reports pages' grey tabs, the current one white on the rule), not
-// a bulleted list; they stay links, the current one marked `aria-current`. And the column's one Arrange control is drawn, visible, at the
+// a bulleted list; they stay links, the current one marked `aria-current` (028: with scripts a tab list, the chosen `aria-selected`). And the column's one Arrange control is drawn, visible, at the
 // column's top at 1440. Measured as a deployment draws it (the pack's stylesheet joined in).
 // Which test fails if it is broken: the tabs a bulleted list, or stacked one under another, or the current not drawn apart -> AT1;
 // Arrange not visible at the column's top                                                                                       -> AT2
@@ -31,18 +31,20 @@ test("AT1: at 1440 the Analyse tabs are a row of tabs, links, the current one ma
         return items.map((li) => {
           const s = getComputedStyle(li);
           const r = li.getBoundingClientRect();
-          return { text: (li.textContent ?? "").trim(), listStyle: s.listStyleType, bg: s.backgroundColor, top: Math.round(r.top), current: li.querySelector("[aria-current]") !== null, link: li.querySelector("a") !== null };
+          return { text: (li.textContent ?? "").trim(), listStyle: s.listStyleType, bg: s.backgroundColor, top: Math.round(r.top), current: li.querySelector("[aria-selected='true']") !== null, tab: li.querySelector("button[role='tab']") !== null };
         });
       });
       expect(tabs.map((t) => t.text)).toEqual(["How are these connected?", "Query", "Metrics"]);
       for (const t of tabs) expect(t.listStyle, `${t.text}: no bullet`).toBe("none");
       // A row, not a stack of three lines: the column is 340px, so the third tab may wrap to a second line, never a third.
       expect(new Set(tabs.map((t) => t.top)).size, `the tabs' tops ${tabs.map((t) => t.top).join(", ")}`).toBeLessThanOrEqual(2);
-      // Links, but for the current, which is the page's own (as before).
-      expect(tabs.filter((t) => t.link).map((t) => t.text)).toEqual(["Query", "Metrics"]);
+      // 028: with scripts, a tab list (the links stay with scripts off: `scripts-off/analyse.spec.ts`), the chosen one selected.
+      expect(tabs.filter((t) => t.tab).map((t) => t.text)).toEqual(["How are these connected?", "Query", "Metrics"]);
       const current = tabs.find((t) => t.current);
       expect(current?.text).toBe("How are these connected?");
-      expect(current?.bg, "the current tab is drawn apart from the others").not.toBe(tabs[1]?.bg);
+      // 065 item 2 (v9's `.oftabs`): the current tab is drawn apart by its 4px link-blue underline, not a box (`analyse-connected-v9.spec.ts` AC1).
+      const underlines = await page.evaluate(() => Array.from(document.querySelectorAll("#analyse .analyse-panel__tabs > li")).map((li) => getComputedStyle(li).borderBottomColor));
+      expect(underlines[tabs.indexOf(current!)], "the current tab is drawn apart from the others").not.toBe(underlines[1]);
     },
     { analyse: ANALYSE_WORLD, snapshots: [ANALYSE_SNAPSHOT] },
   );

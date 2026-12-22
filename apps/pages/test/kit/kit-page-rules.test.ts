@@ -36,6 +36,15 @@ describe("the kit's every-page check", () => {
     const grid = (where: string): string => `<h1>Menu</h1><table><tbody><tr><th>Board</th>${where === "in" ? `<td><label for="g">Board for Lead</label><select id="g" name="g">${options(2)}</select></td>` : "<td>Work</td>"}</tr></tbody></table>${where === "out" ? `<label for="g">Board</label><select id="g" name="g">${options(2)}</select>` : ""}`;
     expect(rules(page(grid("in")))).not.toContain("REQ-006");
     expect(rules(page(grid("out")))).toContain("REQ-006");
+    // ADR-157 decision 7 (UX18 M5): a marking is chosen from a drop-down however few markings there are: the shared macro's select, in
+    // `data-marking-choice`, is allowed; another short select beside it, or one merely after a marking choice, is not.
+    const marking = `<div data-marking-choice><label for="m">Marking</label><select id="m" name="classification">${options(2)}</select></div>`;
+    expect(rules(page(`<h1>Add a file</h1>${marking}`))).not.toContain("REQ-006");
+    expect(rules(page(`<h1>Add a file</h1>${marking}<label for="k">Kind</label><select id="k" name="k">${options(2)}</select>`))).toContain("REQ-006");
+    // Hand-off 052 (v9's Search results, D-151): the library's filter drop-down (`select`'s `filter`, the select itself marked
+    // `data-filter-select`) is allowed however few its choices; the mark on a wrapper round another short select is not.
+    expect(rules(page(`<h1>Search results</h1><label for="w">Where from</label><select id="w" name="where" data-filter-select>${options(3)}</select>`))).not.toContain("REQ-006");
+    expect(rules(page(`<h1>Search results</h1><div data-filter-select><label for="w">Where from</label><select id="w" name="where">${options(3)}</select></div>`))).toContain("REQ-006");
   });
 
   it("S5c: REQ-009, no monospace text unless it is a raw value marked as one", () => {

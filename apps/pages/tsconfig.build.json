@@ -15,6 +15,7 @@
     }
   },
   "include": [
-    "server/**/*.ts"
+    "server/**/*.ts",
+    "areas/*/server/**/*.ts"
   ]
 }

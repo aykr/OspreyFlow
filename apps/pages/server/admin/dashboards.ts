@@ -3,7 +3,7 @@
  * ADR-152 decisions 5, 6 and 12; FUNCTIONS row `admin`, which this part closes; scenario DI):
  *
  *   GET   /admin?section=dashboards                  every dashboard identity as a table, each with *Remove {name}*
- *   GET   /admin?section=dashboards&new=1            *Register a dashboard*: its name, the clearance it reads at, its unit; on Entra ID
+ *   GET   /admin?section=dashboards&new=1            *Register a dashboard*: its name, the clearance it reads at (at most the person's own), its unit (one of theirs, chosen: 5.11); on Entra ID
  *                                                    its application id
  *   GET   /admin?section=dashboards&remove=<id>      the confirmation of a removal (the brief's question 2 (a)); it sends nothing
  *   POST  /admin?section=dashboards                  action=register: one `POST /v1/admin/dashboards`; action=remove: one `DELETE`
@@ -11,7 +11,7 @@
  * It reads as the person, through the same door a script's call takes (`conduit.ts`). The Conduit authorises every read and write behind
  * the right to manage dashboards, and keeps a dashboard's clearance at or below the registering administrator's own: this section checks
  * no right itself and adds no rule. Its own read decides first: the list, or for the form the sign-in kind (behind the same right), and
- * only then the deployment's clearances (`GET /v1/handling-scheme`). A refusal is the page of a path nothing serves and nothing more is
+ * only then the clearances the person may give (`GET /v1/markings`: UX19 M6, ADR-157 decision 6). A refusal is the page of a path nothing serves and nothing more is
  * asked.
  *
  * **A dashboard's secret is shown once** (the owner's ruling A-O-A9 (a), as A-O-A1 (a); the owner's key rules, never accepted narrower).
@@ -31,7 +31,10 @@ import type { Call, Conduit, Reply } from "../conduit.js";
 import { ADMIN_DASHBOARDS_WORDS as W, identitiesOf, identityOf, registeredOf } from "../views/adminDashboardsWords.js";
 import type { Identity } from "../views/adminDashboardsWords.js";
 import { sentence } from "../views/adminDatasetsWords.js";
+import { markingChoicesOf } from "../views/markingChoiceWords.js";
+import type { MarkingChoice } from "../views/markingChoiceWords.js";
 import { refusalWords } from "../views/studioWords.js";
+import { unitNamesFor } from "../unitNames.js";
 import { ask, refused } from "./section.js";
 import type { Access, AdminSection, SectionOutcome } from "./section.js";
 
@@ -97,14 +100,32 @@ async function kindFor(conduit: Conduit): Promise<SectionOutcome | { entra: bool
   return kind === "entra" || kind === "keycloak" ? { entra: kind === "entra" } : message(502, W.kindUnread);
 }
 
-/** `GET /v1/handling-scheme`: the deployment's clearances, lowest first, for the form's radios. */
-async function levelsFor(conduit: Conduit): Promise<SectionOutcome | { levels: string[] }> {
-  const reply = await ask(conduit, v1("handling-scheme"));
+/** `GET /v1/markings` (UX19 M6; ADR-157 decision 6): the clearances the person may give a dashboard, lowest first, by label: the
+ * markings list's, not retired, at or below their own. The Conduit refuses any other (rule 3); the form offers only these. */
+async function levelsFor(conduit: Conduit): Promise<SectionOutcome | { levels: MarkingChoice[] }> {
+  const reply = await ask(conduit, v1("markings"));
   if (reply?.status === 401) return ended();
-  const levels = reply?.status === 200 ? (reply.json as { classification?: unknown } | null)?.classification : undefined;
-  if (!Array.isArray(levels) || !levels.every((l): l is string => typeof l === "string")) return message(502, W.schemeUnread);
+  const levels = reply?.status === 200 ? markingChoicesOf(reply.json) : undefined;
+  if (levels === undefined) return message(502, W.schemeUnread);
+  if (levels.length === 0) return message(200, W.noClearance);
   return { levels };
 }
+
+/** `GET /v1/me`, as the person (5.11): their clearance, and their units, from which a dashboard's is chosen: `org_units` where the
+ * Conduit sends it (a person in several units, 0.7.6 item 5.1), else their one `org_unit`. The Conduit still refuses another unit
+ * and a clearance above theirs (rule 3): this only offers what it would take. */
+async function meFor(conduit: Conduit): Promise<SectionOutcome | { clearance: string; units: string[] }> {
+  const reply = await ask(conduit, v1("me"));
+  if (reply?.status === 401) return ended();
+  const me = reply?.status === 200 && typeof reply.json === "object" && reply.json !== null ? (reply.json as Record<string, unknown>) : undefined;
+  const clearance = me?.["clearance"];
+  const several = me?.["org_units"];
+  const one = me?.["org_unit"];
+  const units = Array.isArray(several) && several.every((u): u is string => typeof u === "string") ? several : typeof one === "string" && one !== "" ? [one] : [];
+  if (typeof clearance !== "string") return message(502, W.meUnread);
+  return { clearance, units };
+}
+
 
 // ------------------------------------------------------------------------------------------------ the table
 
@@ -112,7 +133,8 @@ async function levelsFor(conduit: Conduit): Promise<SectionOutcome | { levels: s
  * own rule. */
 const removable = (d: Identity): boolean => d.casesRead !== null || d.unit === null;
 
-function tableView(req: Request, identities: Identity[]): SectionOutcome {
+/** `shown`: what the page shows for a unit key (D-208, `unitNames.ts`). */
+function tableView(req: Request, identities: Identity[], shown: (unit: string | null) => string | null): SectionOutcome {
   const said = req.session.dashboardsSaid;
   if (said !== undefined) delete req.session.dashboardsSaid;
   const rows = identities.map((d) => {
@@ -120,7 +142,7 @@ function tableView(req: Request, identities: Identity[]): SectionOutcome {
     return {
       clientId: d.clientId,
       accountId: d.accountId,
-      readsAt: W.readsAt(d.clearance, d.unit),
+      readsAt: W.readsAt(d.clearance, shown(d.unit)),
       casesRead: d.casesRead === null ? null : d.casesRead.length ? d.casesRead : null,
       casesWords: d.casesRead === null ? W.casesElsewhere : W.casesNone,
       figures: fresh.text,
@@ -135,15 +157,18 @@ function tableView(req: Request, identities: Identity[]): SectionOutcome {
 
 // ------------------------------------------------------------------------------------------------ registering
 
-function formPage(status: number, entra: boolean, levels: string[], kept: Kept, errors: Errors): SectionOutcome {
-  const clearance = kept.clearance || (levels[0] ?? "");
+function formPage(status: number, entra: boolean, levels: MarkingChoice[], units: string[], kept: Kept, errors: Errors, shown: (unit: string) => string = (unit) => unit): SectionOutcome {
+  const clearance = kept.clearance || (levels[0]?.code ?? "");
+  // One unit is chosen for the person; of several, none until they choose (5.11).
+  const unit = kept.unit || (units.length === 1 ? (units[0] ?? "") : "");
   const view = {
     kind: "form",
     entra,
     name: kept.name,
-    unit: kept.unit,
+    // D-208: each unit by its display name; the radio sends the key.
+    units: units.map((u) => ({ value: u, text: shown(u), checked: u === unit })),
     applicationId: kept.applicationId,
-    levels: levels.map((l) => ({ value: l, checked: l === clearance })),
+    levels: levels.map((l) => ({ value: l.code, label: l.label, checked: l.code === clearance })),
     errors,
     errorOn: Object.fromEntries(errors.map((e) => [e.field, e.words])),
   };
@@ -155,17 +180,20 @@ async function formGet(conduit: Conduit): Promise<SectionOutcome> {
   if (stops(kind)) return kind;
   const levels = await levelsFor(conduit);
   if (stops(levels)) return levels;
-  return formPage(200, kind.entra, levels.levels, { name: "", clearance: "", unit: "", applicationId: "" }, []);
+  const me = await meFor(conduit);
+  if (stops(me)) return me;
+  const units = await unitNamesFor(conduit, me.units);
+  return formPage(200, kind.entra, levels.levels, me.units, { name: "", clearance: "", unit: "", applicationId: "" }, [], (u) => units.shown(u));
 }
 
 const field = (body: Record<string, unknown>, name: string): string => (typeof body[name] === "string" ? (body[name] as string).trim() : "");
 
 /** What the Conduit's refusal of a registration says, in React's words or its own; `undefined` for an answer it has no words for. */
-function registerRefusal(reply: Reply): string | undefined {
+function registerRefusal(reply: Reply, shown: (unit: string) => string = (unit) => unit): string | undefined {
   const body = reply.json as { error?: unknown; detail?: unknown } | null;
   const detail = body?.detail as { error?: unknown; clearance?: unknown; org_unit?: unknown; message?: unknown } | string | undefined;
   if (typeof detail === "object" && detail !== null && detail.error === "dashboard_above_your_clearance" && typeof detail.clearance === "string") return W.aboveClearance(detail.clearance);
-  if (typeof detail === "object" && detail !== null && detail.error === "dashboard_outside_your_unit" && typeof detail.org_unit === "string") return W.outsideUnit(detail.org_unit);
+  if (typeof detail === "object" && detail !== null && detail.error === "dashboard_outside_your_unit" && typeof detail.org_unit === "string") return W.outsideUnit(shown(detail.org_unit));
   if (body?.error === "dashboard_exists") return W.exists;
   if ((body?.error === "not_allowed" || body?.error === "identity_provider_refused") && typeof detail === "string" && detail.trim() !== "") return sentence(detail);
   if (typeof detail === "object" && detail !== null && typeof detail.message === "string" && detail.message.trim() !== "") return detail.message.trim();
@@ -179,7 +207,11 @@ async function registerPost(req: Request, conduit: Conduit, body: Record<string,
   const kept: Kept = { name: field(body, "name"), clearance: field(body, "clearance"), unit: field(body, "unit"), applicationId: field(body, "application_id") };
   const again = async (status: number, errors: Errors): Promise<SectionOutcome> => {
     const levels = await levelsFor(conduit);
-    return stops(levels) ? levels : formPage(status, kind.entra, levels.levels, kept, errors);
+    if (stops(levels)) return levels;
+    const me = await meFor(conduit);
+    if (stops(me)) return me;
+    const units = await unitNamesFor(conduit, me.units);
+    return formPage(status, kind.entra, levels.levels, me.units, kept, errors, (u) => units.shown(u));
   };
   // React's own conditions for *Register* (`Dashboards.tsx`, its disabled button), asked here first: nothing is sent.
   const errors: Errors = [];
@@ -203,9 +235,10 @@ async function registerPost(req: Request, conduit: Conduit, body: Record<string,
       return { kind: "see-other", location: DASHBOARDS_HREF };
     }
     // A-O-A9 (a): the secret on this answer's own page, once, and kept nowhere.
-    return page(200, W.registeredTitle, { kind: "registered", words: W.secretShown(made.identity.clientId), secret: made.secret }, true);
+    return page(200, W.registeredTitle, { kind: "registered", words: W.secretShown(made.identity.clientId), secret: made.secret, casesHref: `${DASHBOARDS_HREF}&cases=${encodeURIComponent(made.identity.clientId)}` }, true);
   }
-  const words = registerRefusal(reply);
+  const refusedUnit = await unitNamesFor(conduit, [kept.unit]);
+  const words = registerRefusal(reply, (u) => refusedUnit.shown(u));
   if (words !== undefined) return again(reply.status, [{ field: "form", words }]);
   if (reply.status === 403 || reply.status === 404) return { kind: "not-found" };
   return notDone();
@@ -270,7 +303,7 @@ async function casesPage(conduit: Conduit, clientId: string, status = 200, probl
   const dashboard = one.status === 200 ? identityOf(one.json) : undefined;
   if (items === undefined || dashboard === undefined) return message(502, W.casesUnread);
   const shown = ticked === undefined ? items : items.map((i) => ({ ...i, checked: ticked.includes(i.value) }));
-  return page(status, problem ? `${W.errorPrefix} ${W.casesTitle(clientId)}` : W.casesTitle(clientId), { kind: "cases", clientId, items: shown, problem: problem ?? null, hint: W.casesHint(dashboard.unit, dashboard.clearance) }, true);
+  return page(status, problem ? `${W.errorPrefix} ${W.casesTitle(clientId)}` : W.casesTitle(clientId), { kind: "cases", clientId, items: shown, problem: problem ?? null, hint: W.casesHint(dashboard.unit === null ? null : (await unitNamesFor(conduit, [dashboard.unit])).shown(dashboard.unit), dashboard.clearance) }, true);
 }
 
 async function casesPost(req: Request, conduit: Conduit, body: Record<string, unknown>): Promise<SectionOutcome> {
@@ -319,7 +352,10 @@ async function dashboardsGet(req: Request, access: Access): Promise<SectionOutco
     return out;
   }
   const read = await listFor(access.conduit);
-  return stops(read) ? read : tableView(req, read.identities);
+  if (stops(read)) return read;
+  // D-208: each dashboard's unit by its display name, one read for the units the table names.
+  const units = await unitNamesFor(access.conduit, read.identities.map((d) => d.unit));
+  return tableView(req, read.identities, (u) => (u === null ? null : units.shown(u)));
 }
 
 async function dashboardsPost(req: Request, access: Access): Promise<SectionOutcome> {

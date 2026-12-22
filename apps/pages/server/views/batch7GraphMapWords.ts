@@ -17,7 +17,8 @@ export const GRAPH_MAP_WORDS = {
   /** The switch's navigation landmark. */
   graph: "Graph",
   map: "Map",
-  title: (caseName: string): string => `${caseName}: the graph now, on a map`,
+  /** 077 item 13 (v9's map head, "Case map · <name>"): the page's title. */
+  title: (caseName: string): string => `Case map · ${caseName}`,
   lede: "The places among the items on this case's graph now, as you may see them, on the case's basemap. Nothing on this page changes the graph.",
   itemsHeading: "Items on the graph now",
   itemsCaption: (n: number): string => `${n.toLocaleString("en-GB")} ${n === 1 ? "item" : "items"} on the graph now`,

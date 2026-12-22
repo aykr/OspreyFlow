@@ -1,13 +1,15 @@
 // The live Matrix with no browser in it (slice GG2e2; `spec/02_GLASS_FRONTEND.md` §6; scenario GW18 to GW25): GG2d's rows (the shared
 // package's `entityRows`, `linkRows`, `sortRows` and `pageOf`) over the store's own graph, so the Matrix changes as the deltas arrive and
 // asks nothing of its own; the selection, carried by each item's id (never its row's place, which a delta moves); and the sort's figures,
-// asked once when a sort is asked, never on a delta. The page module draws the rows into GG2d's grid markup.
+// asked once when a sort is asked, never on each delta. Once strength figures are shown, a change to the working set's links re-reads them
+// for the links held then, one read for a burst (D-151, 18 December 2026: `strengthReread`). The page module draws the rows into GG2d's
+// grid markup.
 import { entityRows, linkRows, pageOf, sortRows } from "@ospreyflow/glass-shared";
 import type { EntityRow, LinkRow, LinkValues, SortDirection, WorkingSetGraph } from "@ospreyflow/glass-shared";
 
 import { MATRIX_WORDS, provenanceWords } from "../../server/views/matrixWords.js";
 import { LIVE_ACTION_WORDS, itemLabel } from "./liveActions.js";
-import { askSort } from "./sortClient.js";
+import { askSortTold } from "./sortClient.js";
 import type { SortAnswer, SortKind } from "./sortClient.js";
 
 const COUNT = new Intl.NumberFormat("en-GB");
@@ -91,24 +93,108 @@ export function selectionOf() {
   };
 }
 
-/** The sort's figures for one page: asked once each time a sort is asked; a refusal takes that kind's figures away and is kept to say. */
+/** The sort's figures for one page: asked once each time a sort is asked; a refusal takes that kind's figures away and is kept to say.
+ * Strength's figures are also read again for the links the store holds now (`refresh`, D-151); only the latest strength read is kept. */
 export function sortController(caseId: string, deps: { csrf: string }) {
   let values: LinkValues = {};
   let refused: string | null = null;
+  // The links the strength figures shown were read for, and the turn of the latest strength read (an earlier answer arriving late is
+  // not drawn over a later one).
+  let strengthIds: ReadonlySet<string> | null = null;
+  let turn = 0;
+  const drop = (kind: SortKind, words: string): void => {
+    const { [kind]: _dropped, ...rest } = values;
+    values = rest;
+    refused = words;
+    if (kind === "strength") strengthIds = null;
+  };
   return {
     async ask(kind: SortKind, graph: WorkingSetGraph): Promise<SortAnswer> {
-      const answer = await askSort(kind, caseId, graph, deps);
+      const ids = graph.edges();
+      const mine = kind === "strength" ? (turn += 1) : turn;
+      const { answer } = await askSortTold(kind, caseId, graph, deps, ids);
+      if (kind === "strength" && mine !== turn) return answer;
       if ("values" in answer) {
         values = { ...values, ...answer.values };
         refused = null;
-      } else {
-        const { [kind]: _dropped, ...rest } = values;
-        values = rest;
-        refused = answer.refused;
-      }
+        if (kind === "strength") strengthIds = new Set(ids);
+      } else drop(kind, answer.refused);
       return answer;
+    },
+    /** D-151: the strength figures shown read again over the links the graph holds now, when those are not the links they were read for;
+     * `null` when nothing was read (no strength shown, the links the same, or a later read under way). A refusal (401, 403, 404) takes the
+     * figures away as a sort refused does; any other failure keeps the last figures (`kept`) and the links they were read for, so the next
+     * change asks again. */
+    async refresh(graph: WorkingSetGraph): Promise<{ answer: SortAnswer; kept: boolean } | null> {
+      if (values.strength === undefined) return null;
+      const ids = graph.edges();
+      if (strengthIds !== null && ids.length === strengthIds.size && ids.every((id) => strengthIds?.has(id))) return null;
+      const mine = (turn += 1);
+      const { answer, status } = await askSortTold("strength", caseId, graph, deps, ids);
+      if (mine !== turn || values.strength === undefined) return null;
+      if ("values" in answer) {
+        // The figures read now replace the last ones whole: a link gone takes its figure with it.
+        values = { ...values, strength: answer.values.strength ?? {} };
+        strengthIds = new Set(ids);
+        return { answer, kept: false };
+      }
+      if (status === 401 || status === 403 || status === 404) {
+        drop("strength", answer.refused);
+        return { answer, kept: false };
+      }
+      return { answer: { refused: LIVE_ACTION_WORDS.sortFailed }, kept: true };
     },
     values: (): LinkValues => values,
     refused: (): string | null => refused,
   };
+}
+
+/** How long the working set is let settle before the strength figures are read again, and the longest a steady stream of changes defers
+ * the read (D-151; proposed: 250 ms and 2 s). */
+export const STRENGTH_REREAD_QUIET_MS = 250;
+export const STRENGTH_REREAD_LONGEST_MS = 2000;
+
+/** D-151: the live Matrix's strength figures re-read as the working set changes, through the same read as the sort and the person's own
+ * session. `changed()` is called on each change the stream makes; a burst of changes makes one read, when the changes have been quiet for
+ * `STRENGTH_REREAD_QUIET_MS` (or `STRENGTH_REREAD_LONGEST_MS` after the first), and a change during a read makes one more after it.
+ * Nothing is asked while no strength figures are shown. `shown` is told each answer read. */
+export function strengthReread(deps: {
+  sorts: ReturnType<typeof sortController>;
+  graph(): WorkingSetGraph | undefined;
+  shown(told: { answer: SortAnswer; kept: boolean }): void;
+}): { changed(): void } {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let firstAt: number | null = null;
+  let reading = false;
+  let again = false;
+  const fire = async (): Promise<void> => {
+    timer = null;
+    firstAt = null;
+    const graph = deps.graph();
+    if (!graph) return;
+    reading = true;
+    let told: { answer: SortAnswer; kept: boolean } | null = null;
+    try {
+      told = await deps.sorts.refresh(graph);
+    } finally {
+      reading = false;
+    }
+    if (told) deps.shown(told);
+    if (again) {
+      again = false;
+      changed();
+    }
+  };
+  const changed = (): void => {
+    if (deps.sorts.values().strength === undefined) return;
+    if (reading) {
+      again = true;
+      return;
+    }
+    const now = Date.now();
+    if (firstAt === null) firstAt = now;
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => void fire(), Math.max(0, Math.min(STRENGTH_REREAD_QUIET_MS, firstAt + STRENGTH_REREAD_LONGEST_MS - now)));
+  };
+  return { changed };
 }

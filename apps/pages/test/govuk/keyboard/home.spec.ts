@@ -1,5 +1,6 @@
 // The GOV.UK Home by keyboard alone, with scripts on (slice HM1, its cards since ruling R18; `CLAUDE.md` rule 13; scenario HO9): each
-// card's way in is a link, reached by focus and opened by Enter, and each recent case's link opens its page. R18's cards add two ways
+// card's way in is a link, reached by focus and opened by Enter, and each recent case's link opens its page. Since the frozen v9 prototype
+// (adviser 045 item 3) Home's search is the page's own, under its heading: HK3 types in it and sends it with Enter. R18's cards add two ways
 // out of Analyse networks' card, after its heading's link and in that order: "Continue:" naming the reader's last case, which Enter
 // opens, and the user guide's link. The guide is a file the Conduit serves (`/v1/guides/user`) and this fixture does not, so HK2
 // proves it a stop with its address and does not follow it. No `page.mouse`, no `.click()`. The service is started in the case for
@@ -26,14 +27,14 @@ test.describe("the GOV.UK Home with scripts", () => {
   test("HK1: Enter on Analyse networks' card opens the cases list; Enter on a recent case opens its page", async ({ page }) => {
     await withCases(assets, async (base) => {
       await openCases(page, base, "/");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
       const card = glassCard(page).getByRole("heading", { level: 2, name: "Analyse networks" }).getByRole("link");
       await card.focus();
       await expect(card).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases$`));
       await openCases(page, base, "/");
-      const recent = page.getByRole("table").getByRole("link").first();
+      const recent = page.locator('main [data-part="recent"] a').first();
       await recent.focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/graph\\?case=`)); // Opening a case opens its graph (R54).
@@ -45,7 +46,7 @@ test.describe("the GOV.UK Home with scripts", () => {
       await openCases(page, base, "/");
       // No case opened yet in this session: the card offers no Continue:.
       await expect(glassCard(page).getByText("Continue:")).toHaveCount(0);
-      const recent = page.getByRole("table").getByRole("link").first();
+      const recent = page.locator('main [data-part="recent"] a').first();
       const name = (await recent.textContent())?.trim() ?? "";
       expect(name).not.toBe("");
       await recent.focus();
@@ -64,19 +65,39 @@ test.describe("the GOV.UK Home with scripts", () => {
       // 0.7.5 group 7: the card's "How ..." link comes before its guide's.
       await expect(glassCard(page).getByRole("link", { name: "How cases and data work" })).toBeFocused();
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(/\/help#help-places$/);
+      await expect(page).toHaveURL(/\/help\/roles#help-places$/);
       await page.goBack();
+      // v9: one way on per card, so Tab leaves the card for the next one's heading (no PDF guide on it).
       await glassCard(page).getByRole("link", { name: "How cases and data work" }).focus();
-      await page.keyboard.press("Tab");
-      const guide = glassCard(page).getByRole("link", { name: "Read the user guide (PDF)" });
-      await expect(guide).toBeFocused();
-      await expect(guide).toHaveAttribute("href", "/v1/guides/user");
-      await page.keyboard.press("Shift+Tab");
-      await expect(glassCard(page).getByRole("link", { name: "How cases and data work" })).toBeFocused();
+      await expect(glassCard(page).getByRole("link", { name: "Read the user guide (PDF)" })).toHaveCount(0);
       await page.keyboard.press("Shift+Tab");
       await expect(resume).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(opened);
+    });
+  });
+
+  test("HK3: Home's search: Tab from the row reaches the box, typed words and Enter open the case list searched; Tab reaches Search, Enter sends it too", async ({ page }) => {
+    await withCases(assets, async (base) => {
+      await openCases(page, base, "/");
+      // The row under the navigation holds no box on Home: the page's own is the next stop after the row's crumbs.
+      await expect(page.locator(".app-context-bar input")).toHaveCount(0);
+      const box = page.getByRole("main").getByRole("search").getByRole("textbox", { name: "Search your cases" });
+      // The frame's last stop before the page is Sign out; the next is Home's box.
+      await page.getByRole("button", { name: "Sign out" }).focus();
+      await page.keyboard.press("Tab");
+      await expect(box).toBeFocused();
+      await page.keyboard.type("Harbour");
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=Harbour$`));
+      await openCases(page, base, "/");
+      await box.focus();
+      await page.keyboard.type("Ferry");
+      await page.keyboard.press("Tab");
+      const search = page.getByRole("main").getByRole("search").getByRole("button", { name: "Search" });
+      await expect(search).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=Ferry$`));
     });
   });
 });

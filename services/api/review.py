@@ -50,6 +50,7 @@ from services.extract.recognised import recognised_candidates
 from services.extract.writer import write_candidate
 
 from adapters.extract_laurium.composed import laurium_reads
+from ontology.handling import HandlingScheme
 from ports.graph import GraphPort
 from ports.model import ModelPort
 from ports.recognise import RecognisePort
@@ -57,6 +58,7 @@ from schemas.domain import Grading, Handling, NodeId, OntologySchema, Principal
 from schemas.model import ExtractionRequest
 
 from .dataset_scope import reach_clause, refuse_in_a_composite_case, view_clause
+from .handling_sql import viewable_handlings_sql
 
 _BOOTSTRAP_SQL = """
 CREATE TABLE IF NOT EXISTS extraction_candidates (
@@ -316,6 +318,16 @@ def _row_to_record(row: asyncpg.Record) -> ExtractionCandidateRecord:
     )
 
 
+def _finding_viewable(
+    principal: Principal, scheme: HandlingScheme, position: int
+) -> tuple[str, list[object]]:
+    """The reader's filter on a finding's own marking, for this table's `WHERE` (the owner's ruling
+    of 5 December 2026, option a): `handling` holds one `Handling` as JSON text, read as a
+    one-element array by `viewable_handlings_sql`, the check a report pack's and a submission's
+    handlings get. A classification or code `scheme` does not know is not viewable (fail closed)."""
+    return viewable_handlings_sql("jsonb_build_array(handling::jsonb)", principal, scheme, position)
+
+
 class ExtractionCandidateStore:
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
@@ -386,29 +398,36 @@ class ExtractionCandidateStore:
         return records
 
     async def list_for_document(
-        self, document_id: str, principal: Principal
+        self, document_id: str, principal: Principal, *, scheme: HandlingScheme
     ) -> list[ExtractionCandidateRecord]:
-        """Scoped to `principal.org_unit` — a candidate row is Postgres state with no `Handling`
-        of its own to filter by (it has never touched `GraphPort`), so `owning_unit` is this
-        store's own access boundary, the same as `StudioRecipeStore.list_drafts`. A mark made by
-        hand is kept in its case's analyst layer, and read only under a case that reads it
-        (ADR-143 Amendment 1, `reach_clause`)."""
+        """A document's findings as `principal` may read them, every check in the query itself
+        (rule 3): the units that may read the row (`owning_unit`, the unit that stored it); the
+        finding's own marking (`handling`, the marking of the Document, event or node it came from),
+        against the reader's clearance and handling codes under `scheme`, the scheme the request
+        sees, passed per call (the owner's ruling of 5 December 2026, option a); and, for a mark
+        made by hand, kept in its case's analyst layer, only under a case that reads it (ADR-143
+        Amendment 1, `reach_clause`), and one kept with a case view only through it. A finding
+        above the reader is neither listed nor counted."""
         reach, params = reach_clause(principal, 3)
         in_view, view_params = view_clause(3 + len(params))
+        marked, marked_params = _finding_viewable(
+            principal, scheme, 3 + len(params) + len(view_params)
+        )
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT * FROM extraction_candidates WHERE document_id = $1 "
                 "AND owning_unit = ANY($2::text[])"
-                f"{reach}{in_view} ORDER BY created_at",
+                f"{reach}{in_view} AND {marked} ORDER BY created_at",
                 document_id,
                 principal.units,
                 *params,
                 *view_params,
+                *marked_params,
             )
         return [_row_to_record(row) for row in rows]
 
     async def get_authorized(
-        self, candidate_id: str, principal: Principal
+        self, candidate_id: str, principal: Principal, *, scheme: HandlingScheme
     ) -> ExtractionCandidateRecord:
         """`owning_unit` is filtered in the query itself, not after fetch — the same
         `list_for_document`'s own shape, and the same access-control-in-the-adapter reasoning
@@ -419,18 +438,25 @@ class ExtractionCandidateStore:
         line, an exception trace or a debugger. the units in the `WHERE` mean that row is never
         fetched at all for a principal outside it — existence and content are refused by the same
         query, not a query followed by a Python-side check that already holds what it's about to
-        reject. The same case limit as `list_for_document`."""
+        reject. The same case limit, and the same check of the finding's own marking against the
+        reader under `scheme` (the owner's ruling of 5 December 2026, option a), as
+        `list_for_document`: a finding above the reader is `ExtractionCandidateNotFoundError`, the
+        error of one that does not exist."""
         reach, params = reach_clause(principal, 3)
         in_view, view_params = view_clause(3 + len(params))
+        marked, marked_params = _finding_viewable(
+            principal, scheme, 3 + len(params) + len(view_params)
+        )
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM extraction_candidates WHERE id = $1 "
                 "AND owning_unit = ANY($2::text[])"
-                f"{reach}{in_view}",
+                f"{reach}{in_view} AND {marked}",
                 candidate_id,
                 principal.units,
                 *params,
                 *view_params,
+                *marked_params,
             )
         if row is None:
             raise ExtractionCandidateNotFoundError(candidate_id)
@@ -686,6 +712,7 @@ async def accept_candidate(
     candidate_id: str,
     principal: Principal,
     *,
+    scheme: HandlingScheme,
     properties_override: dict[str, Any] | None = None,
 ) -> NodeId:
     """`09_INGEST_STUDIO.md` §7's "Edit" is folded into "Accept" here, as an optional property
@@ -697,7 +724,7 @@ async def accept_candidate(
 
     Every accept path comes here, so the engine-only properties are refused here, on the properties
     as they would be written (`EngineOnlyPropertyError`)."""
-    record = await store.get_authorized(candidate_id, principal)
+    record = await store.get_authorized(candidate_id, principal, scheme=scheme)
     # ADR-099 Amendment 15: every accept path comes here (a document's, an email's, a question's),
     # and a composite is read-only; refused once the finding is read, before anything is written.
     await refuse_in_a_composite_case()
@@ -741,10 +768,11 @@ async def reject_candidate(
     candidate_id: str,
     principal: Principal,
     *,
+    scheme: HandlingScheme,
     reason: str | None = None,
 ) -> None:
     """Dismiss (FC10's word for it): marked so, with who and, if given, why; nothing written."""
-    record = await store.get_authorized(candidate_id, principal)
+    record = await store.get_authorized(candidate_id, principal, scheme=scheme)
     await refuse_in_a_composite_case()  # ADR-099 Amendment 15
     if record.status is not CandidateStatus.PENDING:
         raise CandidateNotPendingError(candidate_id)

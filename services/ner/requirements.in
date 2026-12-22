@@ -22,7 +22,7 @@ uvicorn==0.54.0
 # carries GPU libraries. 2.6.0 or later for CVE-2025-32434 (the release scan, 15 October 2026).
 torch==2.14.1+cpu
 # torch's own filelock, brought past CVE-2026-112940 (an arbitrary file overwrite); torch sets no upper bound.
-filelock==4.2.1
+filelock==4.3.0
 # setuptools and the jaraco.context it bundles, brought up for the release scan (15 October 2026).
 setuptools==84.0.0
 # FastAPI 0.146.0's telemetry calls get_logger the way 1.45 takes it; 1.46.0 refuses (4 December 2026).

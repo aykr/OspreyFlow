@@ -19,12 +19,17 @@
 # defaults to 5433 to match, so no env configuration is still needed.
 services:
   arcadedb:
-    # ADR-101: 26.10.1, with Gremlin on its Groovy engine (see `harness/render.py`).
-    image: arcadedata/arcadedb:26.10.1
+    # ADR-101: the renderer's pin (`ARCADEDB_IMAGE` in `harness/render.py`), with Gremlin on its
+    # Groovy engine. The rendered deployments also mask its MCP server's jar (0.7.6 item 5.13);
+    # this developer stack does not (its MCP stays off by its own configuration file, which root
+    # can switch on): it holds no deployment's data.
+    image: arcadedata/arcadedb:26.11.1
     ports:
       - "2480:2480"
     environment:
       JAVA_OPTS: "-Darcadedb.server.rootPassword=playwithdata123 -Darcadedb.gremlin.engine=groovy"
+      # 0.7.6 item 5.13: no unauthenticated remote JMX on 9999/9998 (`ARCADEDB_JMX_OFF`).
+      ARCADEDB_JMX: "-Dcom.sun.management.jmxremote=false"
       # Unset, the image's own default heap is ~25% of the memory Docker
       # exposes to the container (JVM ergonomics, not a value this image
       # hardcodes) — around 2GB on this machine's ~7.6GB Docker VM, which
@@ -299,7 +304,11 @@ services:
     volumes:
       - ./litellm_config.yaml:/app/config.yaml:ro
     environment:
-      LITELLM_MASTER_KEY: sk-ospreyflow-dev
+      # Pen test PT 027, K-05: generated, never committed. `python -m scripts.dev_gateway_key`
+      # (from `OspreyFlow_Core`) mints it once into `deploy/compose/.env`, untracked and `600`,
+      # which Compose reads for this file; the Conduit and the model suites send the same value
+      # under the same name. Without it `make dev-up` stops here and says so.
+      LITELLM_MASTER_KEY: ${LITELLM_API_KEY:?run python -m scripts.dev_gateway_key from OspreyFlow_Core first (K-05)}
     depends_on:
       ollama:
         condition: service_healthy

@@ -1,16 +1,32 @@
-{#- Load data › Runs and schedules › Releases, on the GOV.UK tree (sol2 001): the prototype's list of releases, which no route can fill
-    yet, so the page says so and links to Publish and export, where the export and import now are. Words: `server/views/releasesWords.ts`.
-    No script, no handler, no inline style. -#}
+{#- Load data › Runs and schedules › Releases, on the GOV.UK tree (sol2 001; 0.7.6 item 8.15p): the dataset's releases, exported and
+    imported, newest first, as the release ledger answers the person, and a link to Publish and export, where the export and import
+    are. Words: `server/views/releasesWords.ts`. No script, no handler, no inline style. -#}
 {% extends "studio/frame.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/emptyState.njk" import emptyState %}
 {% block place %}
 {% if not f.datasetId %}
 <p class="govuk-body">{{ rlw.noDataset }}</p>
 {% else %}
 <div class="studio-releases">
 <p class="govuk-body">{{ rlw.intro }}</p>
-<p class="govuk-body" role="status">{{ rlw.noList }}</p>
+{% if rl.list.kind == "list" %}
+{% if rl.list.withheld %}<p class="govuk-body" role="note">{{ rl.list.withheld }}</p>{% endif %}
+{% if rl.list.rows | length %}{% call listTableFrame() %}<table class="govuk-table studio-releases-list">
+<caption class="govuk-table__caption govuk-table__caption--m">{{ rlw.caption }}</caption>
+<thead class="govuk-table__head"><tr class="govuk-table__row">{% for h in rlw.columns %}<th scope="col" class="govuk-table__header">{{ h }}</th>{% endfor %}</tr></thead>
+<tbody class="govuk-table__body">
+{% for r in rl.list.rows %}<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ r.release }} <strong class="govuk-tag govuk-tag--{{ 'blue' if r.direction == rlw.direction.exported else 'grey' }}">{{ r.direction }}</strong></th><td class="govuk-table__cell">{{ r.made }}</td><td class="govuk-table__cell">{{ r.model }}</td><td class="govuk-table__cell"><ul class="govuk-list">{% for p in r.pipelines %}<li>{{ p }}</li>{% endfor %}</ul></td><td class="govuk-table__cell">{{ r.origin }}</td></tr>
+{% endfor %}</tbody>
+</table>{% endcall %}
+{% else %}{{ emptyState({ text: rlw.noneMade }) }}{% endif %}
+{% else %}
+<p class="govuk-body" role="status">{{ rl.list.problem }}</p>
+{% if rl.list.kind == "unreadable" %}<p class="govuk-body"><a class="govuk-link" href="{{ rl.readAgain }}">{{ rlw.readAgain }}</a></p>{% endif %}
+{% endif %}
 <p class="govuk-body">{{ rlw.where }} <a class="govuk-link" href="{{ rl.publish }}">{{ rlw.publish }}</a>.</p>
-<p class="govuk-body">{{ rlw.promote }}</p>
+{% if rl.list and rl.list.promote %}<p class="govuk-body"><a class="govuk-button govuk-!-margin-bottom-0" role="button" draggable="false" data-module="govuk-button" href="{{ rl.list.promote.href }}">{{ rl.list.promote.text }}</a></p>
+{% endif %}<p class="govuk-body">{{ rlw.promote }}</p>
 </div>
 {% endif %}
 {% endblock %}

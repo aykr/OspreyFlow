@@ -102,6 +102,8 @@ export const WATCHES_WORDS = {
   changeAudience: "Change who its alerts reach",
   audienceFixed: "This deployment fixes who a hotlist's alerts reach.",
   newHotlist: "Add a value to a hotlist",
+  /** RR1-F4: the form's heading for a reader offered the check alone (a Viewer of the case, who may check but not add). */
+  checkHotlist: "Check what a value would match",
   // Batch 4: REQ-058, no tool name ("MSISDN"); REQ-007, typed as text and checked by the service. Batch 9 (R53): any value; the hint
   // is the hotlist contract's own words for how each match compares it.
   identifier: "Value",

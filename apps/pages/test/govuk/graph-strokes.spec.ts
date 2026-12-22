@@ -67,13 +67,30 @@ async function open(page: Page, snapshot: unknown, body: () => Promise<void>): P
   );
 }
 
-/** Where each leaf and the hub are drawn, in the page's pixels, by walking the keyboard's choice over the items (each is said by its name). */
+/** Where each leaf and the hub are drawn, in the page's pixels, by walking the keyboard's choice over the items (each is said by its name).
+ * 052: a choice brings the selection bar, and the drawing is fitted again above it (izi 005), so the walk starts once that fit has settled
+ * (the chosen item's place read twice, 400ms apart, the same), and the choice is kept: taking it away (Escape) takes the bar away and fits
+ * the drawing again, so the places read here would not be where the items are painted when the ink is read. Each test reads its ink
+ * with the choice kept. */
 async function positions(page: Page): Promise<Record<string, { x: number; y: number }>> {
   const box = (await canvasOf(page).boundingBox()) as { x: number; y: number };
   const found: Record<string, { x: number; y: number }> = {};
   await canvasOf(page).focus();
   // The first focus chooses the first item; later ones find the page remembering where it was, and the walk below reads on from there.
   await expect(canvasOf(page)).toHaveAttribute("data-focused-screen", /^-?\d+,-?\d+$/);
+  let before = "";
+  await expect
+    .poll(
+      async () => {
+        await page.waitForTimeout(400);
+        const now = (await canvasOf(page).getAttribute("data-focused-screen")) ?? "";
+        const settled = now === before;
+        before = now;
+        return settled;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
   for (let step = 0; step < 8; step++) {
     await page.waitForTimeout(250);
     const said = (await page.locator("#live-graph-announce").textContent()) ?? "";
@@ -82,7 +99,6 @@ async function positions(page: Page): Promise<Record<string, { x: number; y: num
     if (name !== undefined) found[name] = { x: box.x + x, y: box.y + y };
     await page.keyboard.press("Control+Shift+ArrowRight");
   }
-  await page.keyboard.press("Escape");
   return found;
 }
 
@@ -106,8 +122,8 @@ const LINK_NAME_PX = 28;
  * the last UX round's canvas is 590px tall at 1440 x 900, not 510px, and GS1's links are long enough for their names, which it had been
  * counting as ink). Otherwise the line is read from 30% to 70%, as before: GS2's zoomed-out links are too short to carry a name, and too
  * short to leave enough whole dashes either side of one. */
-async function runsAlong(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, aroundName = false): Promise<Runs> {
-  const png = await page.screenshot();
+async function runsAlong(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, aroundName = false, png?: Buffer): Promise<Runs> {
+  png ??= await page.screenshot();
   return page.evaluate(
     async ([b64, a, b, nameHalf, around]) => {
       const img = new Image();
@@ -167,6 +183,89 @@ function describe(runs: Runs): string {
 }
 
 const SNAPSHOT = world({ a: "asserted", i: "inferred", u: "unresolved" });
+
+// 052 (the owner, from the tracker: the live graph on the review copy drew its items and no link between them). Sigma leaves the links out
+// of every frame it draws while the camera animates, and the page animates its own fits: a full-page picture resizes the page, the page
+// fits its drawing again (G4 GRAPH d), and the picture was taken in that fit, so it showed no link. The same was true of any picture taken
+// while the selection bar came or went or the zoom buttons zoomed, and of a slow machine for as long as it drew those frames. Nothing is
+// chosen, as on the tracker's pictures.
+/** The canvas's pixels as "1" where ink and "0" where not, row by row, from a picture of the page; the legend's box is left out ("0"). */
+async function inkIn(page: Page, png: Buffer): Promise<string> {
+  const box = (await canvasOf(page).boundingBox()) as { x: number; y: number; width: number; height: number };
+  const legend = (await page.locator("#live-graph-legend").boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 };
+  return page.evaluate(
+    async ([b64, b, l]) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext("2d") as CanvasRenderingContext2D;
+      g.drawImage(img, 0, 0);
+      const r = b as { x: number; y: number; width: number; height: number };
+      const k = l as { x: number; y: number; width: number; height: number };
+      const x0 = Math.round(r.x);
+      const y0 = Math.round(r.y);
+      const w = Math.round(r.width);
+      const d = g.getImageData(x0, y0, w, Math.round(r.height)).data;
+      let out = "";
+      for (let i = 0; i < d.length; i += 4) {
+        const x = x0 + ((i / 4) % w);
+        const y = y0 + Math.floor(i / 4 / w);
+        const inLegend = x >= k.x - 2 && x <= k.x + k.width + 2 && y >= k.y - 2 && y <= k.y + k.height + 2;
+        out += !inLegend && (d[i] as number) + (d[i + 1] as number) + (d[i + 2] as number) < 560 ? "1" : "0";
+      }
+      return out;
+    },
+    [png.toString("base64"), box, legend] as const,
+  );
+}
+
+/** How many of the ink pixels are thin: fewer than 30 of the 81 around them (9 by 9) are ink. A link or a letter is thin; an item's
+ * disc, inside and along its edge, is not. */
+function thinInk(ink: string, width: number): number {
+  const height = Math.floor(ink.length / width);
+  const sum = new Int32Array((width + 1) * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let row = 0;
+    for (let x = 0; x < width; x++) {
+      row += ink[y * width + x] === "1" ? 1 : 0;
+      sum[(y + 1) * (width + 1) + x + 1] = (sum[y * (width + 1) + x + 1] as number) + row;
+    }
+  }
+  const around = (x: number, y: number): number => {
+    const x0 = Math.max(0, x - 4);
+    const y0 = Math.max(0, y - 4);
+    const x1 = Math.min(width, x + 5);
+    const y1 = Math.min(height, y + 5);
+    const at = (xx: number, yy: number): number => sum[yy * (width + 1) + xx] as number;
+    return at(x1, y1) - at(x0, y1) - at(x1, y0) + at(x0, y0);
+  };
+  let thin = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (ink[y * width + x] === "1" && around(x, y) < 30) thin++;
+  return thin;
+}
+
+test("GS0 at 1440: the links are painted in the middle of a zoom the page animates, as at rest", async ({ page }) => {
+  // The page's clock is held, so the picture is taken 60ms into the zoom's 150ms (the motion rule's `graphCamera`), on any machine.
+  await page.clock.install({ time: new Date("2026-12-19T10:00:00Z") });
+  await open(page, world({ a: "asserted", b: "asserted", c: "asserted", d: "asserted", e: "asserted" }), async () => {
+    const box = (await canvasOf(page).boundingBox()) as { width: number };
+    const width = Math.round(box.width);
+    const atRest = thinInk(await inkIn(page, await page.screenshot()), width);
+    await page.clock.pauseAt(new Date("2026-12-19T10:10:00Z"));
+    await page.locator('button[data-action="zoom-in"]').focus();
+    await page.keyboard.press("Enter");
+    await page.clock.runFor(60);
+    const moving = thinInk(await inkIn(page, await page.screenshot()), width);
+    await page.clock.resume();
+    // The links are most of the canvas's thin ink at rest (the items' names and the zoom bar's are the rest), and the zoom only
+    // lengthens them: without its links, the picture in the zoom kept under half of it (1,095 of 2,595 pixels, measured).
+    expect(atRest, "thin ink on the canvas at rest").toBeGreaterThan(1500);
+    expect(moving, `thin ink in the middle of the zoom, against ${atRest} pixels at rest`).toBeGreaterThan(atRest * 0.75);
+  });
+});
 
 test("GS1 at 1440: an asserted link is painted solid, an inferred one dashed 8 pixels on and 4 off, an unresolved one dotted 3 on and 4 off", async ({ page }) => {
   await open(page, SNAPSHOT, async () => {

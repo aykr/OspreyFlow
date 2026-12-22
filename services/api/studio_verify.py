@@ -50,6 +50,7 @@ from .studio_map import resolve_source_handling
 from .studio_profile import (
     RecipeNotReadyForProfileError,
     connector_for,
+    missing_for_profile,
     row_markings,
     sample_markings,
 )
@@ -152,7 +153,7 @@ async def run_verify(
     and Map over the last table, as the load does (`staged_run.dry_run_staged_recipe`), so Test
     and the load reject the same rows. A rejection's sample is left empty: its refs say where."""
     if not draft.ready_for_profile:
-        raise RecipeNotReadyForProfileError(draft.recipe_id)
+        raise RecipeNotReadyForProfileError(draft.recipe_id, missing_for_profile(draft))
     if draft.row_template is None:
         raise RowTemplateMissingError(draft.recipe_id)
     # ADR-127 Amendment 37: a reference the store cannot find would show here as "would create"

@@ -250,7 +250,7 @@ const dataBlockOf = (html: string): string => /<script type="application\/json" 
 const TABLE = "case-map-places";
 /** The rows of the table the element `id` holds (0.7.5 batch 6, slice M5: the pack's table takes no id, so a wrapper carries it). */
 function tableRows(html: string): string[][] {
-  const table = new RegExp(`id="${TABLE}"[^>]*>\\s*(?:<div class="app-table-region"[^>]*>\\s*)?<table\\b[^>]*>([\\s\\S]*?)</table>`).exec(strip(html))?.[1];
+  const table = new RegExp(`id="${TABLE}"[^>]*>\\s*(?:<div class="app-(?:table-region|list-table)"[^>]*>\\s*)?<table\\b[^>]*>([\\s\\S]*?)</table>`).exec(strip(html))?.[1];
   if (table === undefined) return [];
   const body = /<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(table)?.[1] ?? "";
   return [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((row) => [...(row[1] as string).matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((cell) => unescape(textOf(cell[1] as string))));

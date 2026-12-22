@@ -24,7 +24,7 @@ import type { Frame } from "./studio.js";
 import { SCREENING_WORDS, TEMPLATES } from "./views/screeningListsWords.js";
 import { MANAGE_WORDS, importOutcomeOf, MAPPED, WEEKDAYS, importBody, importFormFrom, importGaps, scheduleOf } from "./views/screeningManageWords.js";
 import type { ImportForm } from "./views/screeningManageWords.js";
-import { refusalWords, whyNot } from "./views/studioWords.js";
+import { refusalWords, whyNot, type Why } from "./views/studioWords.js";
 
 const PATH = "/studio/screening-lists";
 const OWN_NEEDS = ["add_ingest_files", "edit_pipelines"] as const;
@@ -55,7 +55,7 @@ interface ManageView {
   files: { value: string; label: string }[] | null;
   offered: string[] | null;
   offeredRead: boolean;
-  why: string | null;
+  why: Why;
 }
 
 async function ask(conduit: Conduit, call: Parameters<Conduit>[0]): Promise<Reply | undefined> {

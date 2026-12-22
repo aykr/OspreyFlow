@@ -11,7 +11,7 @@
 {% block place %}
 {% if rv.banner %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="review-banner-title">
 <div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="review-banner-title">{{ rw.bannerTitle }}</h2></div>
-<div class="govuk-notification-banner__content"><p class="govuk-notification-banner__heading">{{ rv.banner[0] }}</p></div>
+<div class="govuk-notification-banner__content"><p class="govuk-notification-banner__heading">{{ rv.banner[0] }}</p>{% for line in rv.banner.slice(1) %}<p class="govuk-body">{{ line }}</p>{% endfor %}</div>
 </div>
 {% endif %}
 {% if rv.kind == "none" %}{% if rv.problem %}<p class="govuk-body">{{ rv.problem }}</p>{% endif %}
@@ -36,7 +36,7 @@
 <tbody class="govuk-table__body">
 {% for r in g.rows %}<tr class="govuk-table__row"><td class="govuk-table__cell">{% if r.box %}<div class="govuk-checkboxes govuk-checkboxes--small"><div class="govuk-checkboxes__item"><input class="govuk-checkboxes__input" id="{{ r.box.boxId }}" name="item" type="checkbox" value="{{ r.box.id }}"{% if r.box.ticked %} checked{% endif %}>
 <label class="govuk-label govuk-checkboxes__label" for="{{ r.box.boxId }}"><span class="govuk-visually-hidden">{{ r.chooseWhich }}</span></label></div></div>
-<input type="hidden" name="content:{{ r.box.id }}" value="{{ r.box.token }}">{% endif %}</td><th scope="row" class="govuk-table__header">{{ r.label }}<br><span class="govuk-body-s">{{ r.what }}</span></th><td class="govuk-table__cell">{{ r.caseName }}</td><td class="govuk-table__cell">{{ r.addedBy }}</td><td class="govuk-table__cell">{{ r.verifiedBy }}</td><td class="govuk-table__cell">{% for line in r.note %}<span class="govuk-body-s">{{ line }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}{% if r.rejectHref %}<a class="govuk-link" href="{{ r.rejectHref }}">{{ rw.reject }}<span class="govuk-visually-hidden">{{ rw.rejectWhich(r.label) }}</span></a>{% endif %}</td></tr>
+<input type="hidden" name="content:{{ r.box.id }}" value="{{ r.box.token }}">{% endif %}</td><th scope="row" class="govuk-table__header">{{ r.label }}<br><span class="govuk-body-s">{{ r.what }}</span></th><td class="govuk-table__cell">{{ r.caseName }}</td><td class="govuk-table__cell">{{ r.addedBy }}</td><td class="govuk-table__cell">{{ r.verifiedBy }}</td><td class="govuk-table__cell">{% for file in r.evidence %}{{ file }}{% if not loop.last %}<br>{% endif %}{% else %}{{ rw.noEvidence }}{% endfor %}</td><td class="govuk-table__cell">{% for line in r.note %}<span class="govuk-body-s">{{ line }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}{% if r.rejectHref %}<a class="govuk-link" href="{{ r.rejectHref }}">{{ rw.reject }}<span class="govuk-visually-hidden">{{ rw.rejectWhich(r.label) }}</span></a>{% endif %}</td></tr>
 {% endfor %}</tbody>
 </table>{% endcall %}
 <button type="submit" class="govuk-button govuk-button--secondary" name="action" value="dry-run">{{ rw.dryRunButton }}<span class="govuk-visually-hidden"> {{ g.name }}</span></button>
@@ -71,6 +71,12 @@
 {% for row in d.rows %}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">{{ row.key }}</dt><dd class="govuk-summary-list__value">{{ row.value }}</dd></div>
 {% endfor %}</dl>
 {% if d.note %}<p class="govuk-body">{{ d.note }}</p>
+{% endif %}{% if d.refused | length %}<h3 class="govuk-heading-m">{{ rw.refusedHeading }}</h3>
+<p class="govuk-hint">{{ rw.refusedHint }}</p>
+<ul class="govuk-list govuk-list--bullet">{% for line in d.refused %}<li>{{ line }}</li>{% endfor %}</ul>
+{% endif %}{% if d.held | length %}<h3 class="govuk-heading-m">{{ rw.heldHeading }}</h3>
+<p class="govuk-hint">{{ rw.heldHint }}</p>
+<ul class="govuk-list govuk-list--bullet">{% for line in d.held %}<li>{{ line }}</li>{% endfor %}</ul>
 {% endif %}<form method="post" action="{{ rv.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">

@@ -271,11 +271,12 @@ const sameFor = (html: string, csrf: string): string => html.split(csrf).join("C
 describe("the tree's own Help page (the govuk tree)", () => {
   it("HP1: lists the places, the roles with what each does and opens, the levels, the teams and every right, in roles.ts's words", async () => {
     const { server, who } = await govuk();
-    const res = await getAs(server, who, "/help");
+    // 068 (the owner's D-272): the reference is a page of its own, behind one link on Help's landing.
+    const res = await getAs(server, who, HELP_WORDS.rolesPage.path);
     expect(res.status).toBe(200);
     expect(res.type).toMatch(/html/);
     const page = textOf(mainOf(res.text));
-    const words: string[] = [HELP_TITLE, ...Object.values(PLACE_WORDS).flatMap((p) => [p.name, p.says])];
+    const words: string[] = [HELP_WORDS.rolesPage.title, ...Object.values(PLACE_WORDS).flatMap((p) => [p.name, p.says])];
     for (const r of Object.values(ROLE_WORDS)) words.push(r.name, r.says);
     for (const l of Object.values(LEVEL_WORDS)) words.push(l.name, l.says);
     words.push(TEAM_WORDS.team, TEAM_WORDS.lead, TEAM_WORDS.authors);
@@ -304,10 +305,11 @@ describe("the tree's own Help page (the govuk tree)", () => {
 
   it("HP2: a heading, a skip link first, the landmarks, captioned tables, definition lists and links to the sections", async () => {
     const { server, who } = await govuk();
-    const html = (await getAs(server, who, "/help")).text;
+    // 068 (D-272): the reference's own page.
+    const html = (await getAs(server, who, HELP_WORDS.rolesPage.path)).text;
     expect(structureProblems(html)).toEqual([]);
-    expect(headings(mainOf(html))[0]).toMatchObject({ level: 1, text: "Help" });
-    expect(/<title>Help<\/title>/.test(html)).toBe(true);
+    expect(headings(mainOf(html))[0]).toMatchObject({ level: 1, text: HELP_WORDS.rolesPage.title });
+    expect(/<title>Roles, teams and rights<\/title>/.test(html)).toBe(true);
     // The places, the levels and (slice WL1) the canvas's keys are definition lists; the roles and the rights are the two tables.
     expect([...mainOf(html).matchAll(/<dl\b/g)].length).toBe(3);
   });
@@ -379,13 +381,26 @@ describe("the tree's own Help page (the govuk tree)", () => {
     const sections = headings(main.slice(main.indexOf("</nav>"))).filter((h) => h.level === 2);
     // Cowork 019 (p08), the final prototype's landing first: the Welcome page again (FC16, R100) in the lede, the three explainers, the
     // full guides with the walkthrough; then the reference's contents; the keys section's guide link (slice WL1) and the way back last.
-    const landing = ["Open the welcome page again", ...HELP_WORDS.landing.explainers.map((e) => e.title), ...HELP_WORDS.landing.guides.map((g) => g.text), GUIDE_WALKTHROUGH_LINK.text];
-    expect(stops.map((s) => s.text)).toEqual(["Skip to main content", "Home", "Search", "", "Search", "Your account", "Sign out", ...landing, ...sections.map((s) => s.text), "Read the user guide (PDF)", "Back to Home", ...FOOTER_TEXTS]);
+    // 065 item 1 (p08; D-225): a guide only where the person's rights open its place, so none for this person, whose rights are not read;
+    // then v9's About this service.
+    // 068 (D-272): then the one link to the reference's own page, and no reference on the landing.
+    const landing = ["Open the welcome page again", ...HELP_WORDS.landing.explainers.map((e) => e.title), GUIDE_WALKTHROUGH_LINK.text, ...HELP_WORDS.landing.about.map((a) => a.text.replace(/\u2063service\u2063/, "OspreyFlow")), HELP_WORDS.rolesPage.link];
+    expect(sections).toEqual([]);
+    expect(stops.map((s) => s.text)).toEqual(["Skip to main content", "Home", "Your account", "Sign out", "", "Search", ...landing, ...FOOTER_TEXTS]);
     expect(stops[0]?.href).toBe("#main");
-    expect(stops.at(-1 - FOOTER_TEXTS.length)?.href).toBe("/");
-    expect(stops[7]?.href).toBe("/start");
-    expect(stops[7 + landing.length - 1]?.href).toBe(GUIDE_WALKTHROUGH_LINK.href);
-    expect(stops.slice(7 + landing.length, -2 - FOOTER_TEXTS.length).map((s) => s.href)).toEqual(sections.map((s) => `#${s.id}`));
+    expect(stops[6]?.href).toBe("/start");
+    expect(stops[6 + landing.indexOf(GUIDE_WALKTHROUGH_LINK.text)]?.href).toBe(GUIDE_WALKTHROUGH_LINK.href);
+    expect(stops[5 + landing.length]?.href).toBe(HELP_WORDS.rolesPage.path);
+    // The reference's own page: the contents, each a link to its section, the keys' guide link, the way back to Help and Home.
+    const ref = await getAs(server, who, HELP_WORDS.rolesPage.path);
+    expect(scriptsOffProblems(ref.text)).toEqual([]);
+    const refStops = focusable(ref.text);
+    const refMain = mainOf(ref.text);
+    const refSections = headings(refMain.slice(refMain.indexOf("</nav>"))).filter((h) => h.level === 2);
+    expect(refStops.map((s) => s.text)).toEqual(["Skip to main content", "Home", "Your account", "Sign out", "", "Search", ...refSections.map((s) => s.text), "Read the user guide (PDF)", HELP_WORDS.rolesPage.backToHelp, "Back to Home", ...FOOTER_TEXTS]);
+    expect(refStops.slice(6, 6 + refSections.length).map((s) => s.href)).toEqual(refSections.map((s) => `#${s.id}`));
+    expect(refStops.at(-1 - FOOTER_TEXTS.length)?.href).toBe("/");
+    expect(refStops.at(-2 - FOOTER_TEXTS.length)?.href).toBe("/help");
   });
 
   it("HP6: the page's own words are British English and its own: nothing roles.ts says is written again in server/ or tree-govuk/", () => {
@@ -433,7 +448,8 @@ describe("OSPREY_PAGES_TREE: the GOV.UK tree is the only one and serves every ro
     const { server, who } = await govuk();
     const home = await getAs(server, who, "/");
     expect(home.status).toBe(200);
-    expect(mainOf(home.text)).toContain("<h1>Home</h1>");
+    // Home's own heading (v9's search-first Home, adviser 045 item 3).
+    expect(mainOf(home.text)).toContain("<h1>Search your cases</h1>");
     expect(mainOf(home.text)).not.toContain("<h1>OspreyFlow</h1>");
     expect((await getAs(server, who, "/help")).status).toBe(200);
     expect((await request(server).get("/healthz")).body).toEqual({ status: "ok" });
@@ -450,7 +466,8 @@ describe("OSPREY_PAGES_TREE: the GOV.UK tree is the only one and serves every ro
   it("HP7: with the setting left out, the GOV.UK tree is served (the Default tree is gone: slice D4)", async () => {
     const { server, who } = await unset();
     const home = await getAs(server, who, "/");
-    expect(mainOf(home.text)).toContain("<h1>Home</h1>");
+    // Home's own heading (v9's search-first Home, adviser 045 item 3).
+    expect(mainOf(home.text)).toContain("<h1>Search your cases</h1>");
     expect(home.text).toContain('data-tree="govuk"');
     expect((await getAs(server, who, "/help")).status).toBe(200);
   });
@@ -580,7 +597,7 @@ describe("each check above is red against the real page or file with one thing c
   const page = async (): Promise<string> => {
     if (real === "") {
       const { server, who } = await govuk();
-      real = (await getAs(server, who, "/help")).text;
+      real = (await getAs(server, who, HELP_WORDS.rolesPage.path)).text;
     }
     return real;
   };
@@ -693,7 +710,8 @@ async function keysHelpPage(): Promise<{ html: string; conduit: FakeConduit; app
   });
   const cookie = cookieFrom(await request(app).get("/session/sign-in"));
   conduit.calls.splice(0);
-  const res = await request(app).get("/help").set("Cookie", cookie);
+  // 068 (D-272): the keys are on the reference's own page.
+  const res = await request(app).get(HELP_WORDS.rolesPage.path).set("Cookie", cookie);
   return { html: res.text, conduit, app, cookie };
 }
 
@@ -705,7 +723,7 @@ describe("the canvas's keys on Help", () => {
     const html = (await getAs(server, who, "/help")).text;
     const main = mainOf(html);
     const text = textOf(main);
-    expect(text).toMatch(/^Help Guides for each part of the service, and who to ask\. New here\? Open the welcome page again How cases/);
+    expect(text).toMatch(/^Help Guides for each part of OspreyFlow, and who to ask\. New here\? Open the welcome page again How cases/);
     const cards = [...main.matchAll(/<li class="app-tile">[\s\S]*?<a class="govuk-link" href="([^"]+)">([^<]+)<\/a>/g)].map((m) => [m[2], m[1]]);
     expect(cards).toEqual([
       ["How cases and data work", "/how-this-works#analyst"],
@@ -714,8 +732,24 @@ describe("the canvas's keys on Help", () => {
     ]);
     const h2 = headings(main).filter((h) => h.level === 2).map((h) => h.text);
     expect(h2.slice(0, 5)).toEqual(["How cases and data work", "How data reaches a dataset", "How access works", "Full guides", "Getting help"]);
-    for (const href of ["/v1/guides/user", "/v1/guides/developer", "/v1/guides/administration", GUIDE_WALKTHROUGH_LINK.href]) expect(main).toContain(`href="${href}"`);
-    expect(text).toContain("If something isn't working, or you need a role you don't have, ask your administrator.");
+    // 065 item 1 (p08; D-225): no guide for a person whose rights open no place (`help-v9.spec.ts` HV4 shows each to its place's holders).
+    const landing = main.slice(0, main.indexOf("<nav"));
+    for (const href of ["/v1/guides/user", "/v1/guides/developer", "/v1/guides/administration"]) expect(landing).not.toContain(`href="${href}"`);
+    expect(main).toContain(`href="${GUIDE_WALKTHROUGH_LINK.href}"`);
+    expect(text).toContain("If something isn't working, or you need a role you don't have, ask an administrator.");
+  });
+
+  it("HP16: (068, D-272) the landing holds none of the reference and ends with one link to it; /help/roles holds every section at its old anchor", async () => {
+    const { server, who } = await govuk();
+    const landing = mainOf((await getAs(server, who, "/help")).text);
+    for (const id of ["help-places", "help-roles", "help-levels", "help-teams", "help-rights", "keys"]) expect(landing).not.toContain(`id="${id}"`);
+    expect(landing).toContain(`<a href="${HELP_WORDS.rolesPage.path}">${HELP_WORDS.rolesPage.link}</a>`);
+    const roles = await getAs(server, who, HELP_WORDS.rolesPage.path);
+    expect(roles.status).toBe(200);
+    const main = mainOf(roles.text);
+    expect(headings(main).filter((h) => h.level === 2).map((h) => h.id)).toEqual(["help-places", "help-roles", "help-levels", "help-teams", "help-rights", "keys"]);
+    expect(main).toContain('<a href="/v1/guides/user">');
+    expect(main).toContain(`<a href="/help">${HELP_WORDS.rolesPage.backToHelp}</a>`);
   });
 
   it("HP11: /help#keys lists the keys in the React Welcome's words, and links the user guide", async () => {

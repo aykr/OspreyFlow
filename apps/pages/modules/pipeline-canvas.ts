@@ -77,6 +77,34 @@ function wordsOf(holder: HTMLElement): Words | null {
 
 const fill = (template: string, values: Record<string, string>): string => template.replace(/\{(\w+)\}/g, (all, name: string) => values[name] ?? all);
 
+/**
+ * UX06: "Change the pipeline by form" is drawn open (the whole twin, with scripts off); with the canvas running it is closed, as v9
+ * draws the editor, unless the person opened it (kept for this tab, as the palette's groups are) or the page holds something said in it
+ * (`data-attention`: the Map step, or the words saying what changed). It stays a native details, reached and opened by keyboard.
+ */
+const FOLD_KEY = "pipeline-forms";
+function tidyFold(): void {
+  const fold = document.getElementById("pipeline-forms");
+  if (fold === null || fold.tagName !== "DETAILS") return;
+  const details = fold as HTMLDetailsElement;
+  const kept = ((): string | null => {
+    try {
+      return window.sessionStorage.getItem(FOLD_KEY);
+    } catch {
+      return null;
+    }
+  })();
+  if (kept !== "open" && !fold.hasAttribute("data-attention")) details.open = false;
+  details.addEventListener("toggle", () => {
+    try {
+      window.sessionStorage.setItem(FOLD_KEY, details.open ? "open" : "closed");
+    } catch {
+      // A store that refuses a write leaves the fold as this page has it.
+    }
+  });
+}
+tidyFold();
+
 if (figure !== null && what !== null && addForm !== null) {
   const words = wordsOf(figure);
   if (words !== null) enhance(figure, what, addForm, words);
@@ -167,6 +195,10 @@ function enhance(canvas: HTMLElement, what: HTMLSelectElement, addForm: HTMLForm
       } else if (event.key === "l" || event.key === "L") {
         event.preventDefault();
         sayLine(b);
+      } else if (event.key === "c" || event.key === "C") {
+        // D-254 (p50): fold the box to its title row, or open it again: the list's own Collapse or Expand button, as every gesture here.
+        event.preventDefault();
+        pressFor(b, "toggle:" + (b.getAttribute("data-key") ?? ""));
       } else if (event.key === "Escape" && listing !== null) {
         listing = null;
       }
@@ -412,11 +444,11 @@ function enhance(canvas: HTMLElement, what: HTMLSelectElement, addForm: HTMLForm
     const number = (el: Element | null, name: string): number => Number(el?.getAttribute(name) ?? "0");
     const rect = (box: SVGElement): Element | null => box.querySelector("rect");
     const dots: SVGElement[] = [];
-    // The server's box: a title row of 30 (an input or output dot at its middle), then rows of 24 (a Join's two inputs at the first two
+    // The server's box: a title row of 30 (an input or output dot at its middle), then rows of 20 (v9.2; a Join's two inputs at the first two
     // rows' middles); an item's link dot hangs under its middle (izi 069).
     const headOf = (box: SVGElement): number => Number(box.getAttribute("data-head-h") ?? "30");
     const HEAD_MID = (box: SVGElement): number => headOf(box) / 2;
-    const ROW_MID = (box: SVGElement, i: number): number => headOf(box) + i * 24 + 12;
+    const ROW_MID = (box: SVGElement, i: number): number => headOf(box) + i * 20 + 10;
     function makeDot(box: SVGElement, kind: "out" | "in" | "link", label: string, y: number, side?: string, column?: string): void {
       const rect = box.querySelector("rect");
       const g = document.createElementNS(SVG, "g") as SVGElement;

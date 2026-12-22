@@ -195,9 +195,11 @@ def cell_marking(site: Site, recipe_marking: str, scheme: HandlingScheme) -> str
     marking and the recipe's own; where the scheme does not define the recipe's word, the
     site's."""
     own = site.marking if site.marking is not None else unmarked_reads_as(scheme)
+    # With markings off every stored marking reads as the one label (038, D-253).
+    own, recipe_marking = scheme.fold(own), scheme.fold(recipe_marking)
     if recipe_marking not in scheme.classification:
         return own
-    return max((own, recipe_marking), key=scheme.classification.index)
+    return max((own, recipe_marking), key=scheme.rank)
 
 
 def _row_to_site(row: asyncpg.Record) -> Site:

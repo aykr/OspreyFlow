@@ -16,7 +16,7 @@ export interface RunRow {
   slot: string | null;
   started_at: string;
   finished_at: string | null;
-  outcome: "running" | "succeeded" | "failed" | "refused" | "blocked" | "skipped" | "missed";
+  outcome: "running" | "succeeded" | "failed" | "refused" | "blocked" | "skipped" | "missed" | "waiting";
   run_as: string;
   withheld: boolean;
   rows_read: number | null;
@@ -29,6 +29,17 @@ export interface RunRow {
   failure: string | null;
   file: string | null;
   metering: Metering | null;
+  /** 0.7.6 item 8.14: who undid the run, and when (a person's id, as `run_as` is); null while it stands. */
+  undone_by?: string | null;
+  undone_at?: string | null;
+  /** 077 (D-284): why it was undone, in the undoer's words; null while it stands, and for a run undone before it was kept. */
+  undo_reason?: string | null;
+  /** 0.7.6 item 8.12: the run's number within its pipeline (a label, never withheld), and v8's three counts: what it created, what it
+   * merged into or marked no longer in the source, and what a full snapshot withdrew. Null for a run from before they were recorded. */
+  run_number?: number | null;
+  items_added?: number | null;
+  items_changed?: number | null;
+  items_removed?: number | null;
 }
 
 interface Metering {
@@ -48,7 +59,8 @@ export interface DayCell {
   runs: RunRow[];
 }
 
-const NEEDS_A_PERSON = new Set(["failed", "refused", "blocked"]);
+// A waiting run (ADR-140 Amendment 31) needs a person too: someone who may run pipelines starts it again, allowing its size.
+const NEEDS_A_PERSON = new Set(["failed", "refused", "blocked", "waiting"]);
 
 function dayOf(iso: string): string {
   return new Date(iso).toISOString().slice(0, 10);
@@ -103,6 +115,7 @@ const OUTCOME: Record<RunRow["outcome"], string> = {
   blocked: "Blocked",
   skipped: "Skipped",
   missed: "Missed",
+  waiting: "Waiting: past its change limit, so nothing was saved",
 };
 
 /** Why a run's counts are not shown (React's `COUNTS_WITHHELD_REASON`): a withheld count says that it withholds, never a zero. */
@@ -198,6 +211,13 @@ export function readRun(value: unknown): RunRow | undefined {
     failure: textOrNull(r["failure"]),
     file: textOrNull(r["file"]),
     metering: typeof metering === "object" && metering !== null ? (metering as Metering) : null,
+    undone_by: textOrNull(r["undone_by"]),
+    undone_at: textOrNull(r["undone_at"]),
+    undo_reason: textOrNull(r["undo_reason"]),
+    run_number: countOrNull(r["run_number"]),
+    items_added: countOrNull(r["items_added"]),
+    items_changed: countOrNull(r["items_changed"]),
+    items_removed: countOrNull(r["items_removed"]),
   };
 }
 
@@ -250,11 +270,17 @@ export const RUNS_WORDS = {
  * so, one it did not give says "Not counted", never a zero (rule 2).
  */
 export const RUN_LIST_WORDS = {
-  intro: (dataset: string) => `Every run of ${dataset}, newest first.`,
+  // v8's Runs: "Every load into ‹dataset›, newest first."
+  intro: (dataset: string) => `Every load into ${dataset}, newest first.`,
   /** Under the heading of both lists as a hint, and as each run link's title and hidden text (sol2 012). */
   hint: "Open a run to see what it did and how to undo it.",
   caption: "Every run, newest first",
-  columns: ["Run", "Pipeline", "When", "Items added", "Links added", "Rows held", "Started by", "Result"],
+  // 0.7.6 item 8.12 (p53 obs 3 and 5): v8's columns. A run's held rows are reached from the run itself.
+  columns: ["Run", "Pipeline", "When", "Added", "Changed", "Removed", "Started by", "Result"],
+  /** The run's own number within its pipeline (023 point 3): "Run 12", the pipeline in its own column. */
+  run: (n: number) => `Run ${n}`,
+  /** A count from before 8.12 recorded it: said so, never 0 (023 point 2). */
+  notRecorded: "Not recorded",
   chooseRun: "Choose a run.",
   noRuns: "No run has been recorded yet. A pipeline's runs are listed here once it has run.",
   unreadSome: (names: readonly string[]) =>
@@ -267,12 +293,16 @@ export const RUN_LIST_WORDS = {
   byDayIntro: "The same runs, a cell for each pipeline and day.",
   heldRowsOf: (n: number) => `${n} held`,
   succeededHeld: "Succeeded, rows held",
+  /** 0.7.6 item 8.14: a run undone, as the prototype tags it. */
+  undone: "Undone",
 } as const;
 
 /** What one run's page says (the prototype's "One run, and undoing it"). */
 export const ONE_RUN_WORDS = {
   title: "Load data · One run, and undoing it",
-  heading: (id: string) => `Run ${id}`,
+  /** 023 point 3: "Prison records, run 12"; a run with no number is named by its pipeline and time, never its id (p53 obs 1). */
+  heading: (pipeline: string, label: string) => `${pipeline}, ${label}`,
+  numbered: (n: number) => `run ${n}`,
   back: "All runs",
   chooseAnother: "Choose another run",
   rows: {
@@ -282,6 +312,11 @@ export const ONE_RUN_WORDS = {
     startedBy: "Started by",
     runAs: "Ran as",
     result: "Result",
+    /** The run's own id (sol2 007: on the run's page, never the list's text), for quoting to whoever looks after the service. */
+    reference: "Reference",
+    added: "Added",
+    changed: "Changed",
+    removed: "Removed",
     read: "Rows read",
     items: "Items added",
     links: "Links added",
@@ -289,15 +324,74 @@ export const ONE_RUN_WORDS = {
     rejected: "Rows rejected",
     held: "Rows held",
     load: "Load",
+    undone: "Undone",
+    // 077 (D-284): with why, in the undoer's words, where the run's record keeps it.
+    undoneBy: (who: string, at: string, reason?: string | null) => `${at}, by ${who}${reason ? `: ${reason}` : ""}`,
     running: "Not finished",
     notRecorded: "Not recorded",
   },
+  /** 0.7.6 item 8.23p (p54): the rows the run held, inside the run, for every reader of held rows. */
+  held: {
+    heading: "Rows this run held",
+    columns: { row: "Row", file: "File", why: "Why it was held", now: "Now" },
+    status: { held: "Waiting for a decision", released: "Released and loaded", rejected: "Rejected" } as Readonly<Record<string, string>>,
+    /** Rule 7: what the Conduit left out is said, never counted. */
+    someWithheld: "This run held other rows that are marked above your clearance or restricted to another unit, so they are not listed.",
+    allWithheld: "This run held rows that are marked above your clearance or restricted to another unit, so they are not listed.",
+    unreadable: "The rows this run held could not be read just now. Try again in a few minutes.",
+    rightsUnknown: "Your rights could not be read, so the rows this run held are not shown. Try again in a few minutes.",
+    readWhat: "the rows this run held",
+  },
   undoHeading: "Undo this run",
+  /** 088 (D-314; v9 screen 25): the run as the page's h1, "Run 12: Prison records"; a run with no number keeps its pipeline and time. */
+  runTitle: (n: number, pipeline: string) => `Run ${n}: ${pipeline}`,
+  /** 088: the open summary, v9's When and What (and the Pipeline); the rest is in Technical details, folded below Undo. */
+  summary: { when: "When", what: "What", pipeline: "Pipeline" },
+  startedBy: {
+    manual: "started by hand",
+    schedule: "started by its schedule",
+    watch: "started by a file arriving",
+    release: "started by a release",
+    source_refresh: "started by a source refresh",
+    external: "started from outside the service",
+    dataset_load: "started by a dataset load",
+  } as Readonly<Record<string, string>>,
+  whatThree: (added: number, changed: number, removed: number) => `Added ${added} items, changed ${changed} and removed ${removed}.`,
+  whatTwo: (items: number, links: number) => `Added ${items} items and ${links} links.`,
+  whatWithheld: "Its counts are withheld: it loaded rows marked above your clearance or restricted to another unit.",
+  whatNone: "Nothing recorded.",
+  technical: "Technical details",
   howToUndo: "How to undo this run",
   whoUndoes: "Only a person with the Revert loads right can undo a run.",
-  undoWhat: (items: string, links: string) =>
-    `Undoing a run takes the ${items} and ${links} it added out of the dataset. Cases that use them show them as removed, and the analysts' submitted data shows the load as reverted. The run stays in the list. An undo can't itself be undone: load again instead.`,
+  /** 088 (D-314): v9's warning over the Why and the red button, its first sentence the strong one. */
+  undoWarning: (items: string, links: string) => ({
+    strong: `This takes the run's ${items} and ${links} out of the dataset.`,
+    rest: "Cases that use them will show them as removed. The run stays in this list as Undone, and the analysts' submitted data shows it as reverted. It can't itself be undone: load again instead.",
+  }),
   noLoad: "This run made no load, so there is nothing in the dataset to undo.",
+  // 0.7.6 item 8.14 (ADR-127 Amendment 50): Undo is a button, under Revert loads; the operator's command stays, for operators.
+  undoButton: "Undo this run",
+  undoIsFinal: "This can't itself be undone: load again instead.",
+  // 077 (D-284; v9's "One run, and undoing it"): why, above the red button, recorded in the audit and shown to the analysts.
+  reasonLabel: "Why are you undoing it?",
+  reasonHint: "Recorded in the audit and shown to the analysts.",
+  reasonProblem: "Say why you are undoing this run, in 500 characters or fewer.",
+  alreadyUndone: "This run has been undone. It can't itself be undone: load again instead.",
+  withheld: "This run loaded rows marked above your clearance, or restricted to another unit, so it can be undone only by someone who may read all of them.",
+  operatorCommand: "The operator's command, instead",
+  done: "The run was undone: what it loaded was taken out of the dataset, its held rows were discarded, and every open case was told.",
+  doneHeading: "Done",
+  problemHeading: "There is a problem",
+  refusedBecause: "This run can't be undone, because:",
+  problems: {
+    busy: "A run of this dataset is running, or another undo of it is under way. Wait for it to finish, then undo this run.",
+    incomplete: "The undo stopped part way. Nothing it did is lost: undo the run again to complete it.",
+    clearance: "This run loaded rows marked above your clearance, or restricted to another unit, so it can be undone only by someone who may read all of them.",
+    right: "You need the Revert loads right to undo a run.",
+    composite: "This dataset is a composite, which is read-only: a run can't be undone here.",
+    moved: "That run is no longer in the list, or has already been undone, so nothing was undone.",
+    notConfirmed: "The undo could not be confirmed. Read the run again: if it is not marked Undone, undo it again.",
+  } as Readonly<Record<string, string>>,
 } as const;
 
 export type Tone = "green" | "red" | "yellow" | "blue" | "grey";
@@ -305,23 +399,26 @@ export type Tone = "green" | "red" | "yellow" | "blue" | "grey";
 export interface RunListRow {
   /** The run's own id: the link's address and the run's page, never the list's text (sol2 007). */
   name: string;
-  /** What the list calls the run: its pipeline and its time (the run read carries no shorter number). */
+  /** What the list calls the run: "Run 12", its pipeline's number (0.7.6 item 8.12); its time for a run with no number. */
   label: string;
+  /** Whether the label is the run's number ("Run 12"), held on one line; a time label wraps. */
+  numbered: boolean;
   runId: string;
   pipelineId: string;
   /** The load the run made, when it made one: what its held rows are found by (hand-off 085). */
   loadId: string | null;
   pipeline: string;
   when: string;
-  items: string;
-  links: string;
+  added: string;
+  changed: string;
+  removed: string;
   held: { count: number; text: string };
   startedBy: string;
   result: { text: string; tone: Tone };
   startedAt: string;
 }
 
-const TONE: Record<RunRow["outcome"], Tone> = { running: "blue", succeeded: "green", failed: "red", refused: "red", blocked: "red", skipped: "grey", missed: "grey" };
+const TONE: Record<RunRow["outcome"], Tone> = { running: "blue", succeeded: "green", failed: "red", refused: "red", blocked: "red", skipped: "grey", missed: "grey", waiting: "yellow" };
 
 /** A moment as the list says it: "Mon 23 Nov, 06:00 UTC". */
 export function whenInWords(iso: string): string {
@@ -329,6 +426,80 @@ export function whenInWords(iso: string): string {
 }
 
 const countIn = (run: RunRow, n: number | null): string => (run.withheld ? RUN_LIST_WORDS.withheld : n === null ? RUN_LIST_WORDS.notCounted : String(n));
+/** v8's three counts (0.7.6 item 8.12): withheld as the run's other counts are; one not recorded says so, never 0 (023 point 2). */
+const recordedIn = (run: RunRow, n: number | null | undefined): string =>
+  run.withheld ? RUN_LIST_WORDS.withheld : n === null || n === undefined ? RUN_LIST_WORDS.notRecorded : String(n);
+
+/** The run's number within its pipeline, when the Conduit gave one. */
+const numberOf = (run: RunRow): number | null => (typeof run.run_number === "number" && run.run_number > 0 ? run.run_number : null);
+
+/** One run's heading: "Prison records, run 12" (023 point 3), or its pipeline and time. */
+/** 088 (D-314): the page's h1, "Run 3: Subscribers"; a run with no number is named as its heading names it. */
+export const oneRunTitle = (run: RunRow, pipeline: string): string => {
+  const n = numberOf(run);
+  return n === null ? oneRunHeading(run, pipeline) : ONE_RUN_WORDS.runTitle(n, pipeline);
+};
+
+/** 088 (D-314; v9 screen 25): When (finished, else started, and what started it), What (in one sentence) and the Pipeline. No id. */
+export function oneRunSummary(run: RunRow, pipelineName: string): { key: string; value: string }[] {
+  const S = ONE_RUN_WORDS.summary;
+  const by = ONE_RUN_WORDS.startedBy[run.trigger] ?? `started by ${run.trigger}`;
+  const watched = run.trigger === "watch" && run.file ? ` (${run.file})` : "";
+  const when = `${whenInWords(run.finished_at ?? run.started_at)}, ${by}${watched}`;
+  const known = (v: number | null | undefined): v is number => typeof v === "number";
+  const what = run.withheld
+    ? ONE_RUN_WORDS.whatWithheld
+    : known(run.items_added) && known(run.items_changed) && known(run.items_removed)
+      ? ONE_RUN_WORDS.whatThree(run.items_added, run.items_changed, run.items_removed)
+      : known(run.nodes_created) && known(run.edges_created)
+        ? ONE_RUN_WORDS.whatTwo(run.nodes_created, run.edges_created)
+        : ONE_RUN_WORDS.whatNone;
+  return [
+    { key: S.when, value: when },
+    { key: S.what, value: what },
+    { key: S.pipeline, value: pipelineName },
+  ];
+}
+
+export const oneRunHeading = (run: RunRow, pipeline: string): string => {
+  const n = numberOf(run);
+  return ONE_RUN_WORDS.heading(pipeline, n === null ? whenInWords(run.started_at) : ONE_RUN_WORDS.numbered(n));
+};
+
+/** 0.7.6 item 8.23p: one row a run held, as its page draws it: never its load's id, which the read does not carry. */
+export interface RunHeldLine {
+  row: string;
+  file: string;
+  why: string;
+  now: string;
+}
+
+const isText = (v: unknown): v is string => typeof v === "string";
+
+/** 8.23's answer (`RunHeldRows`) read as the page draws it; `undefined` when it is not one, which is said as unreadable. */
+export function readRunHeld(body: unknown): { lines: RunHeldLine[]; withheld: boolean } | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const b = body as Record<string, unknown>;
+  if (!Array.isArray(b["rows"]) || typeof b["withheld"] !== "boolean") return undefined;
+  const lines: RunHeldLine[] = [];
+  for (const raw of b["rows"] as unknown[]) {
+    if (typeof raw !== "object" || raw === null) return undefined;
+    const r = raw as Record<string, unknown>;
+    const fields = r["row"];
+    if (typeof r["row_index"] !== "number" || !isText(r["file"]) || !isText(r["reason"]) || !isText(r["status"]) || typeof fields !== "object" || fields === null) return undefined;
+    const said = Object.entries(fields as Record<string, unknown>).map(([k, v]) => `${k} ${String(v)}`).join(" · ");
+    lines.push({
+      row: `Row ${r["row_index"] + 1}: ${said}`,
+      file: r["file"],
+      why: r["reason"],
+      now: ONE_RUN_WORDS.held.status[r["status"]] ?? r["status"],
+    });
+  }
+  return { lines, withheld: b["withheld"] as boolean };
+}
+
+/** Whether the run was undone (0.7.6 item 8.14): the ledger says who and when. */
+export const isUndone = (run: RunRow): boolean => typeof run.undone_at === "string" && run.undone_at !== "";
 
 /** One run as a row of the list. */
 export function listRowOf(run: RunRow, pipeline: { id: string; name: string }): RunListRow {
@@ -337,16 +508,20 @@ export function listRowOf(run: RunRow, pipeline: { id: string; name: string }): 
   return {
     // The run's own id, never its load's: a load id is shown only to a holder of `revert_loads` (rule 3's twin; scenario RN13).
     name: run.run_id,
-    label: whenInWords(run.started_at),
+    label: numberOf(run) === null ? whenInWords(run.started_at) : RUN_LIST_WORDS.run(numberOf(run) as number),
+    numbered: numberOf(run) !== null,
     runId: run.run_id,
     pipelineId: pipeline.id,
     pipeline: pipeline.name,
     when: whenInWords(run.started_at),
-    items: countIn(run, run.nodes_created),
-    links: countIn(run, run.edges_created),
+    added: recordedIn(run, run.items_added),
+    changed: recordedIn(run, run.items_changed),
+    removed: recordedIn(run, run.items_removed),
     held: { count: held, text: held === 0 ? RUN_LIST_WORDS.noneHeld : RUN_LIST_WORDS.heldRowsOf(held) },
     startedBy: triggerInWords(run),
-    result: { text: succeededHeld ? RUN_LIST_WORDS.succeededHeld : (OUTCOME[run.outcome] ?? run.outcome), tone: succeededHeld ? "yellow" : (TONE[run.outcome] ?? "grey") },
+    result: isUndone(run)
+      ? { text: RUN_LIST_WORDS.undone, tone: "grey" }
+      : { text: succeededHeld ? RUN_LIST_WORDS.succeededHeld : (OUTCOME[run.outcome] ?? run.outcome), tone: succeededHeld ? "yellow" : (TONE[run.outcome] ?? "grey") },
     loadId: run.load_id,
     startedAt: run.started_at,
   };
@@ -365,11 +540,16 @@ export function oneRunRows(run: RunRow, pipelineName: string, mayRevert: boolean
   const n = (v: number | null): string => countIn(run, v);
   const rows: { key: string; value: string }[] = [
     { key: W.pipeline, value: pipelineName },
+    { key: W.reference, value: run.run_id },
     { key: W.started, value: whenInWords(run.started_at) },
     { key: W.finished, value: run.finished_at !== null ? whenInWords(run.finished_at) : run.outcome === "running" ? W.running : W.notRecorded },
     { key: W.startedBy, value: triggerInWords(run) },
     { key: W.runAs, value: run.run_as === "" ? RUN_LIST_WORDS.notCounted : run.run_as },
     { key: W.result, value: runInWords(run) },
+    // 0.7.6 item 8.12: v8's three counts first, then the run's own.
+    { key: W.added, value: recordedIn(run, run.items_added) },
+    { key: W.changed, value: recordedIn(run, run.items_changed) },
+    { key: W.removed, value: recordedIn(run, run.items_removed) },
     { key: W.read, value: n(run.rows_read) },
     { key: W.items, value: n(run.nodes_created) },
     { key: W.links, value: n(run.edges_created) },
@@ -378,5 +558,6 @@ export function oneRunRows(run: RunRow, pipelineName: string, mayRevert: boolean
     { key: W.held, value: n(run.rows_held) },
   ];
   if (run.load_id !== null && mayRevert) rows.push({ key: W.load, value: run.load_id });
+  if (isUndone(run)) rows.push({ key: W.undone, value: W.undoneBy(run.undone_by || RUN_LIST_WORDS.notCounted, whenInWords(run.undone_at as string), run.undo_reason) });
   return rows;
 }

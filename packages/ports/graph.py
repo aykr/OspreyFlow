@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from schemas.compute import LinkStructure
 from schemas.domain import (
@@ -56,6 +56,12 @@ from schemas.strength import (
 )
 
 
+class GraphStoreBusy(Exception):
+    """The graph store refused the read or write because it is at its limit of concurrent queries,
+    and stayed so through the adapter's bounded retries (005 B5-7): nothing of it ran. The Conduit
+    answers 503 in words; the caller tries again."""
+
+
 class SubgraphTooLarge(Exception):
     """`GraphPort.vault_subgraph` would return more than the caller's cap. The counts are of what
     the principal can *see*: reporting what exists would disclose what is hidden (`CLAUDE.md`
@@ -93,6 +99,16 @@ class RestoredElements:
     edge_ids: tuple[EdgeId, ...] = ()
 
 
+@dataclass(frozen=True)
+class NodeRevisions:
+    """An item's revisions as a reader may read them, oldest first (`GraphPort.node_revisions`,
+    0.7.6 item 5.15). `withheld`: an earlier revision the reader may not read was left out, said as
+    a yes or no, never how many (rule 7)."""
+
+    revisions: tuple[Node, ...]
+    withheld: bool = False
+
+
 class NotPromotable(Exception):
     """`GraphPort.promote_elements` refused whole, before anything is written: one of the ids is
     not a live element (missing, reverted, withdrawn or superseded). Says how many, never which."""
@@ -128,6 +144,32 @@ class DatasetFootprint:
     properties_bytes: int = 0
     #: A picture attached before `size_bytes` was written counts 0.
     picture_bytes: int = 0
+
+
+@dataclass(frozen=True)
+class DatasetUnitMove:
+    """What `GraphPort.move_dataset_unit` changed (0.7.6 item 5.2): how many nodes and links were
+    rewritten to the new unit, and how many of the old unit's it left because another dataset also
+    holds them. Numbers only."""
+
+    nodes: int = 0
+    edges: int = 0
+    shared: int = 0
+    #: Each rewritten node's id and its handling as now stored, for the analytics store's events
+    #: naming it (`AnalyticsPort.request_end_handling`).
+    moved_nodes: tuple[tuple[str, dict[str, Any]], ...] = ()
+    #: The geometry references the rewritten nodes hold (a place's `geometry_ref`), for the
+    #: analytics store's geometries (`AnalyticsPort.move_geometries_unit`).
+    geometry_refs: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class UnitRename:
+    """What `GraphPort.rename_unit` changed (0.7.6 item 5.3): how many nodes and links had the old
+    name rewritten, as owner, originator or both. Numbers only."""
+
+    nodes: int = 0
+    edges: int = 0
 
 
 @dataclass(frozen=True)
@@ -205,6 +247,16 @@ def check_reach(node_ids: Sequence[NodeId], steps: int) -> None:
         raise ValueError(f"steps must be a whole number from 1 to {REACH_STEPS_MOST}")
 
 
+def check_links_of(node_ids: Sequence[NodeId], edge_types: Sequence[str] | None) -> None:
+    """What `GraphPort.links_of` refuses, in every adapter and every fake alike (rule 15): a bare
+    `str` for `node_ids` or for `edge_types` (each a sequence of characters, so `"01ABC"` would be
+    read as five one-character ids, and `"USES"` as four types)."""
+    if isinstance(node_ids, str):
+        raise TypeError("node_ids must be a sequence of ids, not a single string")
+    if isinstance(edge_types, str):
+        raise TypeError("edge_types must be a sequence of link types, not a single string")
+
+
 class GraphPort(Protocol):
     #: Query dialects this adapter can render — `{"gremlin"}`,
     #: `{"gremlin", "opencypher"}`, `{"gql"}` — ADR-003's amendment. The
@@ -248,6 +300,16 @@ class GraphPort(Protocol):
         exclusion: classification and `handling_code` still apply
         underneath, so a principal who could not see the record cannot see
         its history either."""
+        ...
+
+    async def node_revisions(self, node_id: NodeId, principal: Principal) -> NodeRevisions | None:
+        """0.7.6 item 5.15 (FC4's per-item history; `01_DOMAIN_MODEL.md` §2.4): the item `node_id`
+        names, by its **current** id, with every revision a correction (`supersede_node`) replaced,
+        oldest first, each read through the access step every read uses (rule 3), the reader's
+        datasets included. An earlier revision the reader may not read is left out and `withheld`
+        set; the walk back goes on past it inside the store, and no id, count or property of it
+        leaves the adapter. An item the reader may not read, a superseded id (not the item's current
+        name), a reverted item and an absent one are all `None`, identically."""
         ...
 
     async def get_nodes(self, node_ids: Sequence[NodeId], principal: Principal) -> list[Node]:
@@ -534,6 +596,36 @@ class GraphPort(Protocol):
         ids give an empty answer and send no query."""
         ...
 
+    async def links_of(
+        self,
+        node_ids: Sequence[NodeId],
+        principal: Principal,
+        *,
+        edge_types: Sequence[str] | None = None,
+    ) -> dict[NodeId, list[tuple[Edge, Node]]]:
+        """ADR-133 Amendment 13 (0.7.6 item 5.9): for many subjects at once, each one's links the
+        principal may see, whichever way they point, of `edge_types` (logical types; `None` or
+        empty: every type), each with the node at its other end. A link from a subject to itself
+        is not listed (it has no other end; `expand` never walks one). A link joining two subjects
+        asked for is listed under each. Each subject's list is ordered by the far node's id, then
+        the link's. A subject with no such link, one the principal may not see, and one that does
+        not exist are alike absent from the answer.
+
+        **Access control in the adapter (rule 3)**, at the subject, the link and the far node, as
+        `expand`'s: a hidden link is not listed, nor a visible link to a hidden node, so neither
+        the answer nor its length can show that a hidden one exists.
+
+        **Set-based, and bounded.** The adapter takes the ids in chunks and binds them as a
+        parameter, never written into the query's text, so one compiled query serves every chunk.
+        Every chunk's query is sent, a chunk of ids none of which exists included, so the round
+        trips depend on how many ids were asked, never on which the reader may see. A cancelled
+        caller stops between chunks.
+
+        **Refusals, the same in every adapter and fake (`check_links_of`):** a bare `str` for
+        `node_ids` or `edge_types` is a `TypeError`. No ids give an empty answer and send no
+        query."""
+        ...
+
     async def edges_among(
         self,
         node_ids: Sequence[NodeId],
@@ -611,6 +703,29 @@ class GraphPort(Protocol):
         item is in no count and no size (rule 3; ADR-124 decision 10). Counted in the store's own
         query: no element, id, label, property or object ref leaves it. Every id asked is answered,
         zeros for one with nothing readable, so the answer says nothing of which exist."""
+        ...
+
+    async def move_dataset_unit(
+        self, dataset_ids: Sequence[str], from_unit: str, to_unit: str, *, batch: int = 1000
+    ) -> DatasetUnitMove:
+        """0.7.6 item 5.2 (D-130 answer 8; ADR-145 Amendment 27): a dataset moved to another unit.
+        Every node and link stored **only** in `dataset_ids` (the dataset and its cases' layers),
+        whose owning unit is `from_unit`, has its owning unit rewritten to `to_unit`, in batches of
+        `batch`, reverted and superseded records included (their history moves with them); its
+        `originator` is kept. A record another dataset also holds keeps its unit and is counted
+        (`shared`); a record another unit owns is not touched. Each rewritten node is marked for
+        the search index's outbox (ADR-150), so its document is fed again with the new unit. Run
+        again, it changes nothing. The Conduit's own write: no principal; the route that asks is
+        `manage_organisation`'s."""
+        ...
+
+    async def rename_unit(self, old: str, new: str, *, batch: int = 1000) -> UnitRename:
+        """0.7.6 item 5.3 (D-130 answers 10 and 11; ADR-145 Amendment 28): a unit renamed, with the
+        deployment stopped. Every node and link whose owning unit or originator is `old` has that
+        name rewritten to `new` (owner and originator each where it is `old`, another unit's value
+        kept), reverted and superseded records included, in batches of `batch`. Each rewritten node
+        is marked for the search index's outbox (ADR-150). Run again, it changes nothing. The
+        offline migration's own write: no principal."""
         ...
 
     async def dataset_items_by_load(

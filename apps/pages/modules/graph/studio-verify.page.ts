@@ -8,7 +8,8 @@
 // asked about. It hides the region's scripts-off sentence, shows the drawn part and draws the graph with `mountGraph`, which marks the
 // canvas ready.
 //
-// What it offers is read-only (`VERIFY_OFFERED_ACTIONS`): zoom in and out and fit to view, by keys and by buttons; focus that starts at
+// What it offers is read-only (`VERIFY_OFFERED_ACTIONS`): zoom in and out and fit to view, by keys and by the shared frame's buttons, with
+// full screen and Alt and an arrow to move the view (0.7.6 item 5.25: `sigma-camera.ts`); focus that starts at
 // the first item; Tab out of the canvas; Ctrl, Shift and an arrow key over every item; the arrow walk along a link; and the focused item's
 // label, type and links said in a polite live region. No selection, no expansion, no drag, no write.
 //
@@ -17,6 +18,7 @@
 import { mountGraph } from "./index.js";
 import type { GraphHandle } from "./index.js";
 import { announcement, arrowStep, cycle, linkCount } from "./savedViewLogic.js";
+import { mountSigmaCamera } from "./sigma-camera.js";
 
 interface SampleGraph {
   nodes: { id: string; type: string; label: string }[];
@@ -85,35 +87,22 @@ function wire(region: HTMLElement, canvas: HTMLElement, handle: GraphHandle, gra
     }
   });
 
-  // Sigma 4's camera has `animate` alone: a step of 1.5, as the saved view's, and the fit back to the whole graph at its first framing.
-  const ZOOM_STEP = 1.5;
-  const zoomIn = (): void => void camera.animate({ ratio: camera.getBoundedRatio(camera.ratio / ZOOM_STEP) }, { duration: 150 });
-  const zoomOut = (): void => void camera.animate({ ratio: camera.getBoundedRatio(camera.ratio * ZOOM_STEP) }, { duration: 150 });
-  const fit = (): void => void camera.animate({ x: 0.5, y: 0.5, ratio: 1, angle: 0 }, { duration: 150 });
-  for (const button of Array.from(region.querySelectorAll<HTMLButtonElement>("button[data-action]"))) {
-    const action = button.getAttribute("data-action");
-    button.addEventListener("click", () => (action === "zoom-in" ? zoomIn() : action === "zoom-out" ? zoomOut() : fit()));
-  }
+  // The shared frame and camera (0.7.6 item 5.25, `sigma-camera.ts`): the row's −, +, fit and full screen, + − F and 0 on the canvas,
+  // Alt and an arrow to move the view, the wheel and a drag Sigma's own. There is no selection, so Esc in full screen leaves at once.
+  // Its moves take `motionMs`, so the old 150 ms animation no longer runs under reduced motion (the 6.1 survey's leak here is gone).
+  const group = region.querySelector<HTMLElement>("[data-canvas-zoom]");
+  if (group) mountSigmaCamera({ group, region, canvas, renderer: handle.renderer });
 
   // Tab is never taken here: it leaves the canvas like any other control (`tab-leaves-the-canvas`).
   canvas.addEventListener("keydown", (event) => {
     const ctrl = event.ctrlKey || event.metaKey;
     const across = event.key === "ArrowRight" || event.key === "ArrowLeft";
     const back = event.key === "ArrowLeft" || event.key === "ArrowUp";
-    if ((event.key === "+" || event.key === "=") && !ctrl) {
-      event.preventDefault();
-      zoomIn();
-    } else if (event.key === "-" && !ctrl) {
-      event.preventDefault();
-      zoomOut();
-    } else if ((event.key === "f" || event.key === "F") && !ctrl && !event.altKey) {
-      event.preventDefault();
-      fit();
-    } else if (across && ctrl && event.shiftKey) {
+    if (across && ctrl && event.shiftKey) {
       event.preventDefault();
       focused = cycle(ids, focused, back);
       show();
-    } else if (event.key.startsWith("Arrow") && !ctrl && !event.shiftKey && focused !== null) {
+    } else if (event.key.startsWith("Arrow") && !ctrl && !event.shiftKey && !event.altKey && focused !== null) {
       event.preventDefault();
       const next = arrowStep(graph.edges, focused, back);
       if (next !== null) {
@@ -144,7 +133,8 @@ function start(): void {
   // What was drawn, said on the canvas for a reader's tools and the browser cases: how many items and links, never which.
   canvas.setAttribute("data-drawn-items", String(handle.graph.order));
   canvas.setAttribute("data-drawn-links", String(handle.graph.size));
-  wire(region, canvas, handle, data.graph, data);
+  // The drawn part is what takes the window in full screen: the help, the row, the canvas and its live line.
+  wire(drawn, canvas, handle, data.graph, data);
 }
 
 start();

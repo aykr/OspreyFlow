@@ -112,7 +112,7 @@ describe("where each item on a board stands, on its picture (group 4, B4)", () =
   it("BS2: the key names each outline, under the picture", async () => {
     const html = await open(await world());
     const key = /<ul class="board-key"[\s\S]*?<\/ul>/.exec(html)?.[0] ?? "";
-    for (const words of ["In the dataset", "Added on a board", "Verified by another analyst", "Rejected, with a reason"]) expect(key).toContain(words);
+    for (const words of ["In the dataset", "Added on a sketch", "Verified by another analyst", "Rejected, with a reason"]) expect(key).toContain(words);
     expect(html.indexOf("</svg>")).toBeLessThan(html.indexOf('class="board-key"'));
   });
 

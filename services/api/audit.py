@@ -36,6 +36,7 @@ from typing import Any
 import asyncpg
 
 from schemas.domain import Principal, RuleAuditEntry
+from schemas.rights import Right, rights_for
 
 from .typology_rules import private_rule_sql
 
@@ -115,6 +116,11 @@ _CONCURRENT_INDEXES: tuple[tuple[str, str], ...] = (
     ("audit_log_principal_id_idx", "audit_log (principal_id)"),
     ("audit_log_org_unit_idx", "audit_log (org_unit, recorded_at DESC)"),
     ("audit_log_recorded_at_idx", "audit_log (recorded_at DESC, id DESC)"),
+    # 8.17: Admin › People's "Last signed in", one probe per person (`AuditWriter.last_signed_in`).
+    (
+        "audit_log_sign_in_idx",
+        "audit_log (principal_id, recorded_at DESC) WHERE action IN ('sign_in', 'sign_in_seen')",
+    ),
 )
 
 #: The units the platform's own principals carry (a reverted load's `operator`, a prefetch's
@@ -202,6 +208,11 @@ class AuditWriteError(Exception):
     `03_CONDUIT_MIDDLEWARE.md` §8 calls out, not generic server trouble."""
 
 
+class SignInReadRefused(Exception):
+    """8.17 (rule 3): the store's own refusal of "Last signed in" to a reader without
+    `manage_people`; the route's 403 is not the only check."""
+
+
 class _Held:
     """A connection already held, entered as the pool's `acquire()` is."""
 
@@ -216,6 +227,14 @@ class _Held:
 
 
 class AuditWriter:
+    #: 8.17: each asked person's latest sign-in, one probe of `audit_log_sign_in_idx` each. Only the
+    #: time is read: no session, channel, unit or count.
+    LAST_SIGNED_IN_SQL = (
+        "SELECT p.id, (SELECT a.recorded_at FROM audit_log a WHERE a.principal_id = p.id "
+        "AND a.action IN ('sign_in', 'sign_in_seen') ORDER BY a.recorded_at DESC LIMIT 1) AS at "
+        "FROM unnest($1::text[]) AS p(id)"
+    )
+
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
         #: Set when this start left the indexes to another and asks again until they are built.
@@ -290,6 +309,42 @@ class AuditWriter:
                 )
         except (OSError, asyncpg.PostgresError) as exc:
             raise AuditWriteError(f"audit write failed for action {action!r}: {exc}") from exc
+
+    async def ask_calls_since(self, principal_id: str, since: datetime) -> list[datetime]:
+        """AS-14 (`personal_limits`): when this person's Ask calls were made since `since`, oldest
+        first, read from AS-08's own `model_call` rows: the jobs Ask files under, and only calls
+        that went to an engine (a call refused before any engine was chosen sent nothing). Their
+        own rows alone; nothing else of any row is read."""
+        from .model_calls import ACTION
+        from .personal_limits import ASK_JOBS
+
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT recorded_at FROM audit_log WHERE principal_id = $1 AND action = $2 "
+                "AND recorded_at >= $3 AND resolved_query->>'job' = ANY($4::text[]) "
+                "AND resolved_query->>'outcome' IS DISTINCT FROM 'refused' "
+                "ORDER BY recorded_at",
+                principal_id,
+                ACTION,
+                since,
+                list(ASK_JOBS),
+            )
+        return [r["recorded_at"] for r in rows]
+
+    async def last_signed_in(
+        self, reader: Principal, person_ids: Sequence[str]
+    ) -> dict[str, datetime]:
+        """8.17: when each of these people last signed in, by the product's own record (SE8c),
+        for Admin › People. Refused here, before anything is read, unless the reader holds
+        `manage_people` (rule 3). A person with no sign-in on record is left out (the page says
+        "Not yet")."""
+        if Right.MANAGE_PEOPLE not in rights_for(reader.roles):
+            raise SignInReadRefused
+        if not person_ids:
+            return {}
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(self.LAST_SIGNED_IN_SQL, list(dict.fromkeys(person_ids)))
+        return {str(r["id"]): r["at"] for r in rows if r["at"] is not None}
 
     async def list_for_case(
         self, investigation_id: str, actions: Sequence[str], *, reader: Principal

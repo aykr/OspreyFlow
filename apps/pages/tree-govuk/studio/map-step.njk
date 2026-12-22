@@ -1,3 +1,4 @@
+{% from "ui/canvasFrame.njk" import canvasFrame %}
 {% from "ui/listTable.njk" import listTableFrame %}
 {#- The Map step's bindings by form, in the GOV.UK pipeline editor (slice IS4m1a; spec/09 §4 and §1.5; Scenario MF). Included by
     `pipeline-editor.njk` while the editor's working copy has it open (`ed.map`, from `server/mapStep.ts`). Every action is its own
@@ -26,6 +27,7 @@
 {% else %}{% if mv.drawn %}<div class="map-template" role="region" aria-labelledby="map-template-heading">
 <h4 class="govuk-heading-s" id="map-template-heading">{{ mw.drawnHeading }}</h4>
 <p class="govuk-body map-template__fallback">{{ mw.needsScripts }}</p>
+{{ canvasFrame({ classes: "map-template__zoom", hidden: true }) }}
 <div class="map-template__canvas" id="map-template-canvas" aria-label="{{ mw.canvasLabel(mv.row) }}" aria-describedby="map-template-said"></div>
 <p class="govuk-body map-template__said" id="map-template-said" aria-live="polite"></p>
 </div>

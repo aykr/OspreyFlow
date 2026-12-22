@@ -10,6 +10,7 @@
 {% extends "studio/frame.njk" %}
 {% from "ui/listTable.njk" import listTableFrame %}
 {% from "ui/emptyState.njk" import emptyState %}
+{% from "ui/details.njk" import details as orderDetails %}
 {% macro problemSummary(text) %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ text }}</p></div></div>{% endmacro %}
 {% macro intro() %}{% if placeOnPage("model") %}{% for t in f.tabs %}{% if t.id == "model" %}<p class="govuk-body">{{ mapWords.introBeforeModel }}<a class="govuk-link" href="{{ t.href }}">{{ mapWords.modelPlace }}</a>.</p>
 {% endif %}{% endfor %}{% else %}<p class="govuk-body">{{ mapWords.intro }}</p>
@@ -25,6 +26,10 @@
 {% if notice %}<div class="govuk-inset-text" role="status">{{ notice }}</div>{% endif %}
 {% if dm.orderProblem %}{{ problemSummary(dm.orderProblem) }}
 {% endif %}
+{#- 0.7.6 item 8.22 (v8): the pipelines list folded into the map, closed under its caption; scripts off and a screen reader keep it. -#}
+<details class="govuk-details studio-dataset-map__pipelines" id="dataset-map-pipelines">
+<summary class="govuk-details__summary"><span class="govuk-details__summary-text">{{ dm.caption }}</span></summary>
+<div class="govuk-details__text">
 {% call listTableFrame() %}<table class="govuk-table">
 <caption class="govuk-table__caption govuk-table__caption--m">{{ dm.caption }}</caption>
 <thead class="govuk-table__head">
@@ -37,12 +42,15 @@
 {% endfor %}</tbody>
 </table>{% endcall %}
 <p class="govuk-body">{{ mapWords.sorted }}</p>
+</div>
+</details>
 {% if dm.orderLine %}<p class="govuk-body">{{ dm.orderLine }}</p>{% endif %}
 {% if dm.form %}
-<section aria-labelledby="run-order-heading">
-<h2 class="govuk-heading-m" id="run-order-heading">{{ mapWords.orderHeading }}</h2>
-<p class="govuk-body">{{ mapWords.orderIntro }}</p>
-<form method="post" action="/studio/dataset-map">
+{#- The form that sets the order (slice IS6a), folded closed under "Change the run order" (hand-off 080: v9.1 draws the run order once,
+    as its table; this form lists each other pipeline under each one, so it is folded away, open again after a save is refused). -#}
+<section aria-labelledby="run-order-heading" class="studio-dataset-map__order">
+<h2 class="govuk-visually-hidden" id="run-order-heading">{{ mapWords.orderHeading }}</h2>
+{% set orderHtml %}<p class="govuk-body">{{ mapWords.orderIntro }}</p><form method="post" action="/studio/dataset-map">
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="expected_version" value="{{ dm.form.expected }}">
@@ -58,7 +66,8 @@
 </fieldset>
 </div>
 {% endfor %}<button type="submit" class="govuk-button">{{ mapWords.save }}</button>
-</form>
+</form>{% endset %}
+{{ orderDetails({ summary: mapWords.orderHeading, html: orderHtml, id: "dataset-map-order", classes: "dataset-map-order", open: (problem or notice) and true }) }}
 </section>
 {% endif %}
 <section aria-labelledby="dataset-load-heading">
@@ -88,4 +97,4 @@
 {{ problemSummary(mapWords.unreadable) }}
 {% endif %}
 {% endblock %}
-{% block scripts %}{{ super() }}{% if dm and dm.drawing and dm.drawing != "tooLarge" %}{% set zoomModule = assetIfBuilt('modules/svg-zoom.ts') %}{% if zoomModule %}<script type="module" src="{{ zoomModule }}"></script>{% endif %}{% endif %}{% endblock %}
+{% block scripts %}{{ super() }}{% if dm and dm.drawing and dm.drawing != "tooLarge" %}{% set mapModule = assetIfBuilt('modules/dataset-map.ts') %}{% if mapModule %}<script type="module" src="{{ mapModule }}"></script>{% endif %}{% endif %}{% endblock %}

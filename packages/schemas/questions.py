@@ -4,6 +4,10 @@ Amendment 4, ADR-135 Amendment 12).
 - **`ReadSummary`**: what a question read, or will read, counted by the Conduit as the asker. Under
   *Whole case* (ADR-098 Amendment 9) it also says what the case's search found and whether its
   answer was limited.
+- **`ReadName`** and **`ReadNames`**: what an answer read, by name (ADR-098 Amendment 16,
+  PROPOSED), for "What it read" in *How this was answered*: the first few, then how many more.
+  Worked out each time the answer is sent, as the reader, from the same reads that gathered the
+  material, and sent to the asker alone; never kept, never audited.
 - **`UnusableEngine`**: an engine that cannot answer this question, and why, in words.
 - **`WillRead`**: `POST /v1/investigations/{id}/questions/will-read`, the summary and the engine the
   routing will use on the question's own material, before anything is sent.
@@ -23,7 +27,7 @@ class ReadSummary(BaseModel):
     view: nothing they may not see moves a figure (rule 3). Kept with the answer, which a later
     reader is shown only if they may see every node, link and Document counted."""
 
-    read_from: Literal["selection", "graph", "case"]
+    read_from: Literal["selection", "graph", "case", "help"]
     #: Documents in scope with text, every one read whole.
     documents: int
     #: Documents in scope with no text to read (an image, say): counted, never read.
@@ -53,6 +57,31 @@ class ReadSummary(BaseModel):
     more: bool
 
 
+class ReadName(BaseModel):
+    """One thing a question read, as the reader may see it now (ADR-098 Amendment 16, PROPOSED)."""
+
+    #: The item's own id in the case's graph, as `GraphCitation.node_ids` and a `Citation`'s
+    #: `document_id` carry it: never a source-system identifier (rule 7). A Document's is its
+    #: `document_id`.
+    id: str
+    #: As the canvas names it by default ("FAMILY, Given", a title, a name), never by its id.
+    name: str
+    #: Its type in the ontology ("Person", "Document").
+    type: str
+
+
+class ReadNames(BaseModel):
+    """What a question read, by name (ADR-098 Amendment 16, PROPOSED): the other items first, then
+    the Documents, each by name, the first `READ_NAMES_SHOWN` of them (`services/api/questions.py`),
+    and how many more. Worked out each time the answer is sent, as the reader, from the reads the
+    question's material came from, so an item they may not see is neither named nor counted (rule
+    3), and the rest is said, never cut silently (rule 2). Never stored."""
+
+    names: list[ReadName]
+    #: How many more it read past `names`, every one of them the reader's to see.
+    more: int
+
+
 class UnusableEngine(BaseModel):
     """An engine the deployment has that cannot answer this question, and why, in words."""
 
@@ -76,4 +105,10 @@ class WillRead(BaseModel):
     refused: str | None
 
 
-ALL_MODELS: tuple[type[BaseModel], ...] = (ReadSummary, UnusableEngine, WillRead)
+ALL_MODELS: tuple[type[BaseModel], ...] = (
+    ReadSummary,
+    ReadName,
+    ReadNames,
+    UnusableEngine,
+    WillRead,
+)

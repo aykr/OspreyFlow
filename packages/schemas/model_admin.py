@@ -142,6 +142,8 @@ class LocalModelEntry(BaseModel):
     publisher: Party
     origin: Party
     licence: str
+    #: 0.7.6 item 3.7: the catalogue's description, what Admin › Models says analysts see.
+    description: str
     context_tokens: int | None = None
     needs_gpu_gb: int | None = None
     #: What the catalogue lets it do.
@@ -149,8 +151,12 @@ class LocalModelEntry(BaseModel):
     #: What this deployment uses it for now: `ask`, `extraction`, `vision`, `embedding`,
     #: `transcription` or `conformance`; empty for a model installed for Ask and not chosen.
     used_for: list[str]
-    #: Installed, and one the catalogue gives Ask: offered by "Choose the default for Ask".
+    #: Installed, one the catalogue gives Ask, and ready (D-157: downloaded whole and answering):
+    #: offered by "Choose the default for Ask".
     may_answer_ask: bool
+    #: D-157 (ADR-135 Amendment 20): for a model installed for Ask, whether it is ready, still
+    #: downloading, downloaded but not answering, or not known; None for a helper model.
+    ask_state: Literal["ready", "downloading", "not_answering", "not_known"] | None = None
     #: The model Ask runs on now.
     ask_runs_on: bool
     #: `osprey.yaml`'s Ask model, which Ask runs on when nothing else is chosen.

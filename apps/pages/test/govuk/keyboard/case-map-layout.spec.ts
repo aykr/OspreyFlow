@@ -78,10 +78,15 @@ for (const width of [1280, 1440]) {
         await page.locator(`#case-map-tabs a[data-tab="${key}"]`).click();
         await expect(page.locator(id)).toBeVisible();
       }
-      // Every fold is below the map.
+      // UX11a: the tables under the dock are hidden as the page opens; the button shows them in place. Then every fold is below the map.
+      await expect(page.locator("#case-map-below-sections")).toBeHidden();
+      await page.locator("#case-map-below-toggle").click();
+      await expect(page.locator("#case-map-below-sections")).toBeVisible();
+      // 071: the click scrolls the button into view, so the map is measured again in the same scroll as the folds.
+      const mapNow = await box(page, "#map");
       for (const fold of await page.locator("#case-map-below details").all()) {
         const f = await fold.boundingBox();
-        expect(f && f.y > map.y + map.height).toBe(true);
+        expect(f && f.y > mapNow.y + mapNow.height).toBe(true);
       }
       if (process.env["PAIRS_DIR"]) await page.screenshot({ path: join(process.env["PAIRS_DIR"], `built-${width}.png`) });
     });
@@ -107,6 +112,14 @@ test("PB2: by Tab from the map, the panel's tabs and the open pane's steps, then
       }
       expect(reached, `Tab never reached ${selector}`).toBe(true);
     }
+    // UX11a: the tables under the dock open by their button: reached by Tab, opened by Enter, in place (the address then says `below=shown`).
+    for (let i = 0; i < 80 && !(await focused(page, "#case-map-below-toggle")); i += 1) await page.keyboard.press("Tab");
+    await expect(page.locator("#case-map-below-toggle")).toBeFocused();
+    await expect(page.locator("#case-map-below-toggle")).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#case-map-below-toggle")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("#case-map-below-sections")).toBeVisible();
+    expect(page.url()).toContain("below=shown");
     // A fold below the map (the place search): its summary reached by Tab, opened by Enter, and its field then reached by Tab.
     const summary = page.locator("details:has(#find-heading) > summary");
     for (let i = 0; i < 80 && !(await focused(page, "details:has(#find-heading) > summary")); i += 1) await page.keyboard.press("Tab");

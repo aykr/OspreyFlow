@@ -9,6 +9,7 @@
 {% from "ui/notification.njk" import notification %}
 {% from "ui/select.njk" import select %}
 {% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block section %}
 {% if view.kind == "menu" %}
 {% if view.problem %}{{ errorSummary({ title: words.problemTitle, errors: [{ text: view.problem.words, href: view.problem.href }] }) }}
@@ -25,14 +26,14 @@
 {%- else -%}{%- set cellHtml -%}{{ select({ id: cell.name, name: cell.name, label: cell.label, labelHidden: true, items: cell.items }) }}{%- endset -%}{%- endif -%}
 {%- set cells = (cells.push({ html: cellHtml }), cells) -%}{%- endfor -%}
 {%- set rows = (rows.push(cells), rows) -%}{%- endfor -%}
-<div id="menu-table" class="admin-menu__table">{{ table({ caption: words.tableCaption, head: head, rows: rows, firstCellIsHeader: true }) }}</div>
+<div id="menu-table" class="admin-menu__table">{% call listTableFrame() %}{{ table({ framed: true, caption: words.tableCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 <p class="admin-menu__save">{{ button({ text: words.save }) }} {{ words.fixed }} <a href="{{ words.rolesHref }}">{{ words.basedOn }}</a>.</p>
 </form>
 <h2>{{ words.orderHeading }}</h2>
 <p>{{ words.orderLede }}</p>
 <ul id="menu-order" class="admin-menu__order" aria-label="{{ words.orderLabel }}">
 {% for item in view.order %}<li><span class="admin-menu__position">{{ item.position }}</span> <span class="admin-menu__place">{{ item.name }}</span>
-{% for way in ["up", "down"] %}{% if item[way] %}<form class="admin-menu__move" method="post" action="{{ sectionHref }}"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="action" value="{{ way }}"><input type="hidden" name="place" value="{{ item.place }}">{% set moveHtml %}{{ words[way] }}<span class="visually-hidden"> {{ item.name }}</span>{% endset %}{{ button({ html: moveHtml, kind: "secondary" }) }}</form>
+{% for way in ["up", "down"] %}{% if item[way] and mayDo(orderNeeds) %}<form class="admin-menu__move" method="post" action="{{ sectionHref }}"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="action" value="{{ way }}"><input type="hidden" name="place" value="{{ item.place }}">{% set moveHtml %}{{ words[way] }}<span class="visually-hidden"> {{ item.name }}</span>{% endset %}{{ button({ html: moveHtml, kind: "secondary" }) }}</form>
 {% endif %}{% endfor %}</li>
 {% endfor %}<li><span class="admin-menu__position">{{ view.order.length + 1 }}</span> <span class="admin-menu__place">{{ words.help }}</span> <span class="admin-menu__last">{{ words.helpLast }}</span></li>
 </ul>

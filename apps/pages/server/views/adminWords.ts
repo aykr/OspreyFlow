@@ -12,6 +12,7 @@ export type AdminGroup = (typeof ADMIN_GROUPS)[number];
 
 export const ADMIN_WORDS = {
   title: "Admin",
+  howAccess: "How access works: units, roles, cases and data",
   lede: "Manage the people who use the service, the data it holds, what people see, and how the service runs. The parts your roles open are listed.",
   navLabel: "Admin sections",
   coming: "Coming",

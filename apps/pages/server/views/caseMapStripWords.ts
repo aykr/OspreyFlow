@@ -5,8 +5,10 @@
 export const MAP_STRIP_WORDS = {
   heading: "Timeline",
   /** The prototype's "N dated events · 1 March to 30 April 2026", from the case's own first and last day. */
-  says: (events: number, first: string, last: string): string => `${events.toLocaleString("en-GB")} dated ${events === 1 ? "event" : "events"} · ${first} to ${last}`,
-  none: "The case has no dated events.",
+  // 073 (v9's map, "310 dated events at places on the map · 1 March to 30 April 2026"): the events at the places the map draws, as the
+  // reader's own read counts them.
+  says: (events: number, first: string, last: string): string => `${events.toLocaleString("en-GB")} dated ${events === 1 ? "event" : "events"} at places on the map · ${first} to ${last}`,
+  none: "No dated events at places on the map.",
   shown: "Shown:",
   allDates: "all dates",
   range: (from: string, to: string): string => `${from} to ${to}`,
@@ -41,7 +43,12 @@ export const MAP_STRIP_WORDS = {
   // The map dock's Play and Select what is shown (the owner's ruling of 12 December 2026).
   playback: "Playback",
   playNeedsDates: "Play asks for dates: it steps a window of days through the case.",
-  playFailed: "The places for these dates could not be read just now, so Play stopped. Try again in a few minutes.",
+  /** Play's one read of its steps (0.7.6 item 6.2, `POST /v1/analytics/time-steps`) failed: nothing is played and the map is unchanged. */
+  playFailed: "Play cannot play just now: the places for these dates could not be read. Try again in a few minutes.",
+  /** The read's own ceiling refusal, its sentence whole (rule 2): Play is never cut to the steps that fit. */
+  playRefused: (detail: string): string => `Play cannot play these dates. ${detail}`,
+  playRightNeeded: (right: string): string => `You need the right “${right}” to play the map's dates, so Play cannot play.`,
+  playNoItems: "There are no items on the map to light, so Play cannot play.",
   playAt: (from: string, to: string): string => `Showing ${from} to ${to}.`,
   playEnd: "Play reached the case's last day.",
   selected: (n: number): string => (n === 0 ? "No places are lit by these dates, so none is selected." : `${n.toLocaleString("en-GB")} ${n === 1 ? "place lit by the timeline is" : "places lit by the timeline are"} now selected on the map.`),

@@ -49,6 +49,16 @@ class Calls(Protocol):
         ok: Sequence[int] = (200, 201, 202, 204),
     ) -> Any: ...
 
+    def upload(
+        self,
+        persona: str,
+        path: str,
+        data: bytes,
+        *,
+        content_type: str = "text/csv",
+        ok: Sequence[int] = (200, 201),
+    ) -> Any: ...
+
 
 class ExampleStop(Exception):
     """A step's read-back did not hold what it made: the play stops there, naming the step."""
@@ -249,6 +259,41 @@ BOARD = "Wing F phones"
 #: Every drawn item and link says where it came from (ADR-143 Amendment 8 item 7: the route refuses
 #: one without; `sweep`, 13 December 2026).
 SOURCE_NOTE = "Wing F cell search, 17 March 2026, and the seized handset's contacts (synthetic)"
+#: 070 (the review copy's p57; hand-off 058 part 2, D-241): Review submitted data's Evidence
+#: column names a waiting item's evidence, the Documents its board links it to by `MENTIONED_IN`.
+#: The handset, verified and left waiting, is given this one file through *Attach evidence*. Its
+#: words are its own (a Document's id is its content's: a case document's words would be that one).
+EVIDENCE_ON = "handset"
+EVIDENCE_NAME = "Cell F2-17 handset, search officer's note.txt"
+EVIDENCE_TEXT = """Search officer's note, cell F2-17, Wing F, Tuesday 17 March 2026 (synthetic).
+
+The handset was found taped under the bed frame, switched off, with a second SIM in its tray.
+Bagged and labelled at 10:42; the seizure record has the full list.
+"""
+EVIDENCE_SHOWS = "Where the handset was found, and that it held a second SIM"
+
+
+#: The board example's own label, named once: the walkthrough table leaves part of it.
+BOARD_STEP = "the board and submitted data"
+#: 0.7.6 item 8.40 (hand-off 021, option (a)): in the walkthrough mode (`demo add
+#: prison-intelligence --complete --walkthrough`), each walkthrough step (`DEMO_GUIDE.md`'s
+#: heading) whose "Do:" a person does, and the examples step it leaves unplayed: the whole step
+#: (`None`), or a part of it
+#: (`"merge"`, the board's merge). Everything a walkthrough step only reads is played. Held to the
+#: guide's headings and the player's labels by `test_pid_examples.py`.
+#:
+#: Read rather than done, so played: 3.3 (the reader makes a new case; Fenwick Moor's purpose and
+#: questions are read in 3.2), 8.2 (the reader writes their own rule; the seeded ones are 8.1's),
+#: 9.2 and 9.4 (the reader's own report and dossier; the seeded ones are 9.1's and 9.3's), 6.1, 6.3
+#: and 6.4 (the search note leaves findings to review; the reader draws and verifies their own).
+#: 2.1 reads the Live tag; with version 4 left for 2.2 and 2.4 there is no Draft tag until the
+#: reader's own draft.
+WALKTHROUGH_LEFT: dict[str, tuple[str, str | None]] = {
+    "1.3": ("the default map", None),
+    "2.2": ("the domain model, version 4 and the open draft", None),
+    "2.4": ("the domain model, version 4 and the open draft", None),
+    "7.1": (BOARD_STEP, "merge"),
+}
 
 
 @dataclass(frozen=True)
@@ -291,12 +336,23 @@ DRAWN: tuple[DrawnSpec, ...] = (
               (("value_raw", "07700 900911"), ("value_normalised", "+447700900911"),
                ("endpoint_kind", "msisdn")), "rejected",
               "This is the landing payphone, already held."),
+    #: Hand-off 077: the two ends of the one link of a new kind (below). Added, never verified.
+    DrawnSpec("drone", ANALYST, "Asset", "Drone (synthetic)", (), "added"),
+    DrawnSpec("prison", ANALYST, "Location", "Fenwick Moor Prison",
+              (("name", "Fenwick Moor Prison"),), "added"),
 )  # fmt: skip
 #: (from, link type, to, ends): links drawn between the drawn items.
 DRAWN_LINKS: tuple[tuple[str, str, str, str], ...] = (
     ("alias", "USES", "number", "merged"),
     ("sim", "PAIRED_WITH", "handset", "added"),
 )
+#: Hand-off 077, v9's sample (Proposals: "New type: Drone, with the link 'Flown over'"): one link
+#: of a new kind, drawn last through the link form's `new_type`, so it lands as a `type_proposal`
+#: under Proposals. The name is a type name's casing (`LinkTypeService._check_name`).
+NEW_LINK_TYPE = "FLOWN_OVER"
+NEW_LINK_REASON = "A drone was seen flying over the wall before a throw-over (synthetic)."
+DRONE_LABEL = "Drone (synthetic)"
+PRISON_LABEL = "Fenwick Moor Prison"
 
 
 # --- the Wing F search note (prototype: A document) ----------------------------------------------
@@ -316,6 +372,28 @@ Rory Skellion was seen near Yard 03 the evening before. Aaron Wetherill was move
 Gareth Holmcroft, the cellmate in F2-18, would not answer.
 The van seen on Priory Road and the A338 Salisbury Road was not traced from here.
 """
+#: Hand-off 076 item 2: the prototype's other document (v9: "Visit log 21 March.pdf") and two more,
+#: as text, the one kind a case's upload keeps that reads as words. Synthetic: demo names only.
+CASE_DOCUMENTS: tuple[tuple[str, str], ...] = (
+    ("Visit log 21 March.txt", """Visits log, Fenwick Moor, Saturday 21 March 2026.
+
+14:05 Visit booked for Ryan Vance, Wing F. Visitor signed in as a family friend.
+14:40 Visit ended early; the visitor left the visits hall by the main gate.
+15:10 Callum Vance was seen on the visits hall camera, speaking to the same visitor.
+"""),
+    ("Yard 04 throw-over report.txt", """Incident report, Fenwick Moor, Sunday 15 March 2026.
+
+At 21:50 a package was thrown over the fence into Yard 04 from the Priory Road side.
+Officers recovered it at 21:58. It held a handset, a charger and a second SIM card.
+Kieran Thackwray was seen on the yard at the time. The camera on the fence was covered by fog.
+"""),
+    ("Handset seizure record.txt", """Seizure record, Fenwick Moor, Tuesday 17 March 2026.
+
+One handset seized from cell F2-17, Wing F, with a SIM card ending 2290.
+The handset was bagged and sealed by the searching officer and passed to the security office.
+Calls from the handset in the fortnight before the seizure are held for the case.
+"""),
+)
 NOTE_PLACE = 5
 NOTE_DISMISS = 5
 NOTE_DISMISS_REASON = "Already in the dataset, not new from this note."
@@ -388,6 +466,9 @@ EVENT_KINDS: tuple[tuple[str, str], ...] = (
 
 # --- the maps (prototype: Case map; Maps and sites) ---------------------------------------------
 
+#: 0.7.6 item 8.5: the site plan's grid, as the case's own route draws it (A1: "a 10x10 grid").
+SITE_GRID = (10, 10)
+
 #: The two story throw-overs (15 March 2026, 09:12 at Yard 03 and 11:13 at Yard 04) and the grey
 #: van, by their plan keys; the map step brings each one's yard and cameras with it.
 MAP_THROW_OVERS: tuple[str, ...] = ("incident:to:0066", "incident:to:0067")
@@ -439,8 +520,12 @@ class Examples:
         dataset_id: str,
         *,
         identities: Mapping[str, tuple[str, str, str]] | None = None,
+        walkthrough: bool = False,
     ) -> None:
         self.s = session
+        #: 0.7.6 item 8.40: leave the steps the walkthrough asks a person to do
+        #: (`WALKTHROUGH_LEFT`).
+        self.walkthrough = walkthrough
         self.case_id = case_id
         self.dataset_id = dataset_id
         #: plan key -> (type, identifying property, value), for the journey's pinned items.
@@ -524,20 +609,29 @@ class Examples:
         report already made under that title is kept, except that one whose blocks all still sit at
         column 0, row 0 (the play's own blocks, never placed: only the last shows; runner 70) is
         tidied once by its maker and, if published, published again. A report whose blocks a
-        person has moved is left as it is."""
+        person has moved is left as it is.
+
+        Hand-off 071 item 3: a report already made under that title but still as the play started
+        it (its first version, no block: a play stopped between the start and the blocks) is given
+        its blocks now, as a new one would be; one a person has emptied (a later version) is
+        kept."""
         dossiers = self._dossiers()
         for spec in REPORTS:
             listed = self.s.call(spec.maker, "GET", self._case("canvas-reports"))["reports"]
             held = next((r for r in listed if r["title"] == spec.title), None)
-            if held is not None:
+            only_started = held is not None and held.get("blocks") == 0 and held.get("version") == 1
+            if held is not None and not only_started:
                 self._lay_out_if_stacked(spec, self._case("canvas-reports", held["id"]))
                 continue
             for block in spec.blocks:
                 if block.source == "dossier" and block.kind not in dossiers:
                     raise ExampleStop(f"report {spec.title!r} cites dossier {block.kind!r}, absent")
-            made = self.s.call(
-                spec.maker, "POST", self._case("canvas-reports"), {"title": spec.title}
-            )
+            if held is None:
+                made = self.s.call(
+                    spec.maker, "POST", self._case("canvas-reports"), {"title": spec.title}
+                )
+            else:
+                made = held
             report = self._case("canvas-reports", made["id"])
             for block in spec.blocks:
                 self.s.call(spec.maker, "POST", f"{report}/blocks", block.body(dossiers))
@@ -551,6 +645,12 @@ class Examples:
                     f"report {spec.title!r} read back with {len(view['blocks'])} blocks, "
                     f"published {view['published']}"
                 )
+            if held is not None:
+                self.played.made.append(
+                    f"report {spec.title!r} given its {len(spec.blocks)} blocks"
+                    f"{', published' if spec.publish else ', draft'}"
+                )
+                continue
             self.played.made.append(
                 f"report {spec.title!r} ({len(spec.blocks)} blocks"
                 f"{', published' if spec.publish else ', draft'})"
@@ -941,6 +1041,16 @@ class Examples:
             "on the graph for the map: the two 15 March throw-overs with their yards, and the grey "
             "van with the cameras that read it; Fenwick Moor's site plan is pinned"
         )
+        # 0.7.6 item 8.5: the plan's grid, drawn by the analyst through the case's own route (its
+        # cells written as the route writes them), once.
+        if plan.get("grid_drawn"):
+            self.played.kept.append("Fenwick Moor's site plan grid")
+            return
+        self.s.call(ANALYST, "POST", self._case("sites", str(plan["id"]), "grid"),
+                    {"rows": SITE_GRID[0], "cols": SITE_GRID[1]})  # fmt: skip
+        self.played.made.append(
+            f"Fenwick Moor's site plan grid, {SITE_GRID[0]} by {SITE_GRID[1]}, drawn as the analyst"
+        )
 
     def default_map(self) -> None:
         """The basemap the demo's maps open on (cowork 013; the owner, 13 December 2026), made as
@@ -988,7 +1098,7 @@ class Examples:
         cases = self.s.call(ANALYST, "GET", "/v1/investigations")
         home = next((c for c in cases if c.get("name") == HOME_CASE), None)
         if home is None:
-            raise ExampleStop(f"no case {HOME_CASE!r}: a dataset's home case is made at Make live")
+            raise ExampleStop(f"no case {HOME_CASE!r}: a dataset's case is made at Make live")
         where = f"/v1/investigations/{home['id']}"
 
         def drawn(view: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1084,6 +1194,8 @@ class Examples:
             answer = self.s.call(ANALYST, "POST", f"{board}/links", body)
             links[(a, b)] = str(answer.get("item_id") or answer.get("id") or "")
             drew += 1
+        drew += self._draw_new_kind(board, elements)
+        drew += self._attach_evidence(board, elements)
         listed = self._submissions(AUTHOR)
         moved = 0
 
@@ -1113,12 +1225,18 @@ class Examples:
                 self.s.call(AUTHOR, "POST", self._case("submissions", link_id, "verify"),
                             {"comment": "Both ends checked.", "content": sub["content"]})
                 moved += 1
-        merging = [drawn[s.key] for s in DRAWN if s.ends == "merged"]
-        merging += [lid for (a, b), lid in links.items() if lid and
+        # 8.40: in the walkthrough mode, step 7.1's merge is the engineer's to do: nothing merged.
+        left = self.walkthrough and any(
+            label == BOARD_STEP and part == "merge" for label, part in WALKTHROUGH_LEFT.values()
+        )
+        merging = [] if left else [drawn[s.key] for s in DRAWN if s.ends == "merged"]
+        merging += [lid for (a, b), lid in links.items() if lid and not left and
                     next(e for x, _k, y, e in DRAWN_LINKS if (x, y) == (a, b)) == "merged"]
         now = self._submissions(ENGINEER)
         items = [{"item_id": i, "content": now[i]["content"]} for i in merging
                  if i in now and now[i].get("state") == "verified"]  # fmt: skip
+        if left:
+            self.played.kept.append("the merge, left for walkthrough step 7.1")
         if items:
             self._engineer_answers_for_the_case_dataset()
             merge = {"case_id": self.case_id, "items": items}
@@ -1136,6 +1254,47 @@ class Examples:
             f"the board {BOARD!r}: {drew} drawn now; "
             + ", ".join(f"{k} {v}" for k, v in sorted(states.items()))
         )
+
+    def _attach_evidence(self, board: str, elements: dict[str, str]) -> int:
+        """070 (p57): *Attach evidence* to the handset, as the analyst whose board it is: the file
+        drawn as a Document, the handset `MENTIONED_IN` it, both submitted data on the board, so
+        Review submitted data's Evidence column names it. Found first by its name and type in
+        Submitted data: a second play attaches nothing. 1 when attached, else 0."""
+        held = self._submissions(AUTHOR).values()
+        if any(s.get("label") == EVIDENCE_NAME and s.get("type") == "Document" for s in held):
+            return 0
+        node = elements.get(EVIDENCE_ON)
+        if node is None:
+            raise ExampleStop(f"the board does not show {EVIDENCE_ON} as drawn, for its evidence")
+        grade = self._grade(ANALYST)
+        query = urllib.parse.urlencode({
+            "node": node, "name": EVIDENCE_NAME, "marking": DEFAULT_MARKING,
+            "shows": EVIDENCE_SHOWS,
+            "grading_source": grade["source"], "grading_intelligence": grade["intelligence"],
+            "grading_handling": grade["handling"],
+        })  # fmt: skip
+        self.s.upload(ANALYST, f"{board}/evidence?{query}", EVIDENCE_TEXT.encode(),
+                      content_type="text/plain")  # fmt: skip
+        return 1
+
+    def _draw_new_kind(self, board: str, elements: dict[str, str]) -> int:
+        """The drone's "Flown over" the prison, as the analyst, with `new_type`. Found first: the
+        case's link types (`GET /link-types`) already offer it. Returns how many were drawn."""
+        offered = self.s.call(ANALYST, "GET", self._case("link-types"))
+        names = {t.get("definition", {}).get("name") for t in offered.get("types", [])}
+        if NEW_LINK_TYPE in names:
+            return 0
+        missing = [k for k in ("drone", "prison") if k not in elements]
+        if missing:
+            raise ExampleStop(
+                f"the link {NEW_LINK_TYPE} cannot be drawn: no {', '.join(missing)} on the board"
+            )
+        body = {"type": NEW_LINK_TYPE, "source": elements["drone"], "target": elements["prison"],
+                "label": "flown over", "marking": DEFAULT_MARKING, "grading": self._grade(ANALYST),
+                "source_note": SOURCE_NOTE,
+                "new_type": {"name": NEW_LINK_TYPE, "reason": NEW_LINK_REASON, "directed": True}}
+        self.s.call(ANALYST, "POST", f"{board}/links", body)
+        return 1
 
     def _engineer_answers_for_the_case_dataset(self) -> None:
         """The merger must be an Author of the case's dataset (its home case's) and neither added
@@ -1219,6 +1378,26 @@ class Examples:
             f"{NOTE_DISMISS} dismissed, {len(found_now) - NOTE_PLACE - NOTE_DISMISS} to review; "
             "cited by the handset dossier"
         )
+
+    # --- the case's documents (hand-off 076 item 2) -----------------------------------------------
+
+    def documents(self) -> None:
+        """Three synthetic text documents in the case, uploaded as the analyst through the case's
+        upload route (marked OFFICIAL, with the demo's legal basis), each found by its name first:
+        a second play uploads nothing. They are not read by the recogniser: the Wing F search note
+        is the one that is."""
+        listed = self.s.call(ANALYST, "GET", self._case("documents"))
+        held = {str(d.get("title")) for d in listed}
+        for name, text in CASE_DOCUMENTS:
+            if name in held or name.removesuffix(".txt") in held:
+                self.played.kept.append(f"the document {name!r}")
+                continue
+            path = self._case("documents") + (
+                f"?name={urllib.parse.quote(name)}&classification=OFFICIAL"
+                "&legal_basis=Synthetic%20demonstration%20data"
+            )
+            self.s.upload(ANALYST, path, text.encode(), content_type="text/plain")
+            self.played.made.append(f"the document {name!r}")
 
     # --- the rules and the alerts -----------------------------------------------------------------
 
@@ -1444,6 +1623,13 @@ class Examples:
     def steps(self, chapter: str = "examples") -> list[tuple[str, Callable[[], None]]]:
         if chapter == "model":
             return [("the domain model, versions 1 to 3", self.model_before_pipelines)]
+        every = self._examples_steps()
+        if not self.walkthrough:
+            return every
+        whole = {label for label, part in WALKTHROUGH_LEFT.values() if part is None}
+        return [(label, step) for label, step in every if label not in whole]
+
+    def _examples_steps(self) -> list[tuple[str, Callable[[], None]]]:
         return [
             ("the sources", self.sources),
             ("the Wings and Watched numbers lists", self.lists),
@@ -1451,18 +1637,21 @@ class Examples:
             ("the domain model, version 4 and the open draft", self.model_after_pipelines),
             ("the case's purpose and questions", self.purpose_and_questions),
             ("the dossiers' questions", self.dossiers_questions),
+            # Hand-off 076 item 2: before the graph and the rules, so a play stopped later still
+            # leaves Documents and Report trends something to show.
+            ("the case's documents", self.documents),
+            ("the saved trend", self.saved_trend),
             ("the graph", self.graph),
             ("the default map", self.default_map),
             ("the maps", self.maps),
             ("the calls on the graph", self.calls_on_graph),
-            ("the home case's graph", self.home_case_graph),
+            ("the dataset's case graph", self.home_case_graph),
             ("the rules", self.rules),
-            ("the board and submitted data", self.board),
+            (BOARD_STEP, self.board),
             ("the Wing F search note", self.search_note),
             ("a load after the rules", self.load_after_rules),
             ("the alerts", self.alerts),
             ("the reports", self.reports),
-            ("the saved trend", self.saved_trend),
             ("the runs", self.runs_seen),
             ("the case's Author", self.case_author),
         ]

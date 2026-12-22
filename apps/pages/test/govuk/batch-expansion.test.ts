@@ -42,6 +42,7 @@ const START = `${PATH}?case=${CASE}`;
 const CASES: Case[] = [{ id: CASE, name: "Harbour watch", created_at: "2026-10-02T09:05:00Z", created_by: "acct-reader", owning_unit: UNIT, domains: [], datasets: [], brief: { priority: "", requirements: [] } }] as Case[];
 
 type Fixture = Awaited<ReturnType<typeof batchConduit>>;
+const levelSetters = new Map<string, (to: Level) => void>();
 const fixtures: Fixture[] = [];
 afterEach(async () => {
   while (fixtures.length > 0) await fixtures.pop()?.stop();
@@ -60,11 +61,16 @@ async function worldOf(options: { level?: Level; rights?: string[]; jobs?: (toke
   const token = bearer();
   const level = options.level ?? "editor";
   const world: BatchWorld = { jobs: options.jobs?.(token) ?? [], ...(options.readAnswer ? { readAnswer: options.readAnswer } : {}) };
-  const fixture = await batchConduit({
-    caseId: CASE,
-    readers: [{ token, level, rights: options.rights ?? ["investigate"] }],
-    world,
-    cases: { readers: [{ token, unit: UNIT, rights: options.rights ?? ["investigate"], levels: { [CASE]: level } }], cases: CASES },
+  const batchReader = { token, level, rights: options.rights ?? ["investigate"] };
+  const casesReader = { token, unit: UNIT, rights: options.rights ?? ["investigate"], levels: { [CASE]: level } };
+  const fixture = await batchConduit({ caseId: CASE, readers: [batchReader], world, cases: { readers: [casesReader], cases: CASES } });
+  // RR1-F4: the reader's level changed after a job was started (an Editor made a Viewer), as the routes would then answer it.
+  // The list derives the level from the reader's rights (`levelOf`, as the store does: work_cases an Editor, read_cases a Viewer).
+  levelSetters.set(token, (to: Level) => {
+    batchReader.level = to;
+    casesReader.levels[CASE] = to;
+    const others = casesReader.rights.filter((r) => r !== "work_cases" && r !== "read_cases");
+    casesReader.rights = [...others, to === "viewer" ? "read_cases" : "work_cases"];
   });
   fixtures.push(fixture);
   const app = createApp({
@@ -228,6 +234,21 @@ describe("following a batch expansion", () => {
     const again = await postAs(w, START, [["again", "bj-1"]]);
     expect(again.status).toBe(303);
     expect(starts(w.fixture.calls)).toEqual([{ request: { node_ids: ["n-hale"], depth: 2, edge_types: ["ASSOCIATE_OF"] } }]);
+  });
+
+  it("RR1-F4 batch: Start it again is drawn to an Editor, and absent (not disabled) once the reader is a Viewer of the case", async () => {
+    const w = await worldOf();
+    const there = (await postAs(w, START, [["node", "n-hale"], ["depth", "2"]])).headers["location"] as string;
+    const made = w.world.jobs[0] as Job;
+    made.state = "failed";
+    made.words = FAILED_WORDS;
+    expect((await getAs(w, there)).text).toContain('name="again" value="bj-1"');
+    levelSetters.get(w.token)?.("viewer");
+    const page = await getAs(w, there);
+    expect(page.status).toBe(200);
+    expect(mainText(page.text)).toContain(FAILED_WORDS);
+    expect(page.text).not.toContain('name="again"');
+    expect(page.text).not.toContain('id="batch-again"');
   });
 
   it("GW49: another person's job, a made-up one and another case's are the 404 page of a path nothing serves, byte for byte", async () => {

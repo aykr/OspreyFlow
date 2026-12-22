@@ -10,6 +10,27 @@ import type { SessionStore } from "../../server/sessionStore.js";
 import { build } from "../support/build.js";
 import { SENTINEL_SUBJECT, SENTINEL_TOKENS } from "../support/fakeProvider.js";
 import { request, signIn } from "../support/http.js";
+import { person, providerFor } from "../support/studioWorld.js";
+import { fakeConduit } from "../support/fakeConduit.js";
+import { PAGES } from "../../server/pageList.js";
+
+/** The account page, the one page that says the person's name now, as a person of this display name sees it (it reads the Conduit's `/v1/me`). */
+async function accountOf(displayName: string): Promise<string> {
+  const me = person();
+  const conduit = await fakeConduit([me]);
+  try {
+    const base = providerFor(me.token);
+    const { app } = build({
+      pages: PAGES,
+      identityProvider: { async signIn(...args) { return { ...(await base.signIn(...args)), displayName }; } },
+      forward: { conduitUrl: conduit.url, bodyMaxBytes: 1024 * 1024, uploadMaxBytes: 1024 * 1024, upstreamTimeoutSeconds: 5 },
+    });
+    const { cookie } = await signIn(app);
+    return (await request(app).get("/account").set("Cookie", cookie)).text;
+  } finally {
+    await conduit.stop();
+  }
+}
 
 describe("GET /", () => {
   it("with no session answers 302 to the sign-in route", async () => {
@@ -20,14 +41,18 @@ describe("GET /", () => {
     expect(res.text).not.toContain("Alex Example");
   });
 
-  it("with a session shows the person's display name", async () => {
+  // Home draws no identity line since adviser 045 item 3 (v9 draws none); the person's name is said on their account page,
+  // which the frame's "Your account" link opens.
+  it("with a session shows the person's display name, on the account page the frame links to, and not on Home", async () => {
     const { app } = build();
     const { cookie } = await signIn(app);
-    const res = await request(app).get("/").set("Cookie", cookie);
-    expect(res.status).toBe(200);
-    expect(res.headers["content-type"]).toMatch(/text\/html/);
-    expect(res.text).toContain("Alex Example");
-    expect(res.text).toContain('lang="en-GB"');
+    const home = await request(app).get("/").set("Cookie", cookie);
+    expect(home.status).toBe(200);
+    expect(home.headers["content-type"]).toMatch(/text\/html/);
+    expect(home.text).toContain('lang="en-GB"');
+    expect(home.text).toContain('href="/account"');
+    expect(home.text).not.toContain("Alex Example");
+    expect(await accountOf("Alex Example")).toContain("Alex Example");
   });
 
   it("shows nothing else of the session: no subject, no token, no identifier, the anti-forgery token only in its form and its meta tag", async () => {
@@ -49,12 +74,10 @@ describe("GET /", () => {
   });
 
   it("escapes the display name: markup in a name is text", async () => {
-    const { app } = build({ provider: { displayName: '<img src=x onerror="alert(1)"> & "Co"' } });
-    const { cookie } = await signIn(app);
-    const res = await request(app).get("/").set("Cookie", cookie);
-    expect(res.text).not.toContain("<img src=x");
-    expect(res.text).toContain("&lt;img src=x");
-    expect(res.text).toContain("&amp;");
+    const text = await accountOf('<img src=x onerror="alert(1)"> & "Co"');
+    expect(text).not.toContain("<img src=x");
+    expect(text).toContain("&lt;img src=x");
+    expect(text).toContain("&amp;");
   });
 
   it("works with scripts off: no executable script, no handler, no inline style, and the sign-out is a real form", async () => {

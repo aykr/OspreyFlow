@@ -27,7 +27,7 @@ test.describe("hotlists with scripts (batch 9)", () => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hotlists");
       // The sign-in's own Home render (with scripts, its own reads) is not this page's: from here on every request is recorded.
       conduit.unrecorded.splice(0);
-      await page.getByLabel("Value", { exact: true }).focus();
+      await page.getByRole("textbox", { name: "Value", exact: true }).focus();
       await page.keyboard.type("07700 900 4");
       // How to match it: from the chosen radio, the arrow moves the choice to the next.
       await page.getByLabel("Exactly this value", { exact: true }).focus();
@@ -36,7 +36,7 @@ test.describe("hotlists with scripts (batch 9)", () => {
       await page.getByRole("button", { name: "Check what it matches" }).focus();
       await page.keyboard.press("Enter");
       await expect(page.getByText("Would match 3 values in this case today.")).toBeVisible();
-      await expect(page.getByLabel("Value", { exact: true })).toHaveValue("07700 900 4");
+      await expect(page.getByRole("textbox", { name: "Value", exact: true })).toHaveValue("07700 900 4");
       await expect(page.getByLabel("Starts with this value", { exact: true })).toBeChecked();
       expect(conduit.calls).not.toContain("POST /v1/investigations/case-b9/hotlists");
       await page.locator("#review-day").focus();

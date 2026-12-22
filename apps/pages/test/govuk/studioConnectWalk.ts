@@ -55,7 +55,19 @@ async function press(page: Page, name: string, key = "Enter"): Promise<void> {
 
 const banner = (page: Page) => page.locator("main .govuk-notification-banner__content");
 
-/** A new draft by keyboard: its name, kind, file on the server, marking and legal basis, then Create draft. */
+/** The marking is the shared drop-down since UX21 M8 (ADR-157 decision 7), not radios: Tab to the select that names a marking or a
+ * classification, and choose by value with the keyboard's own select (062: the walks still tabbed to the old "OFFICIAL" radio). */
+async function chooseMarking(page: Page, value: string): Promise<void> {
+  let seen = "";
+  for (let i = 0; i < 90 && !/^select: .*(marking|classification)/i.test(seen); i += 1) {
+    await page.keyboard.press("Tab");
+    seen = await focusedName(page);
+  }
+  expect(seen).toMatch(/^select: .*(marking|classification)/i);
+  await page.locator(":focus").selectOption(value);
+}
+
+/** A new draft by keyboard: its name, kind, file on the server, marking and legal basis, then Connect and profile it. */
 export async function createsADraftByKeyboard(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   seed(conduit);
   await openStudio(page, base, PATH);
@@ -63,9 +75,9 @@ export async function createsADraftByKeyboard(page: Page, base: string, conduit:
   await chooseRadio(page, "input: CDR and IPDR from carriers", "input: CDR and IPDR from carriers");
   await tabTo(page, "input: A file already on the server");
   await chooseRadio(page, "input: calls_2026.csv (2 KB)", "input: calls_2026.csv (2 KB)");
-  await chooseRadio(page, "input: Leave blank", "input: OFFICIAL");
+  await chooseMarking(page, "OFFICIAL");
   await typeAt(page, "input: Legal basis", "Synthetic demonstration");
-  await press(page, "button: Create draft");
+  await press(page, "button: Connect and profile it");
   await expect(banner(page)).toHaveText("Draft created: Carrier A calls.");
   const sent = conduit.calls.filter((c) => c.method === "POST" && c.path.endsWith("/ingest/recipes")).map((c) => JSON.parse(c.body) as unknown);
   expect(sent).toEqual([

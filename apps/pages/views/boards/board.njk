@@ -9,14 +9,19 @@
 {% from "ui/fileUpload.njk" import fileUpload %}
 {% from "ui/notification.njk" import notification %}
 {% from "ui/radios.njk" import radios %}
+{% from "markingSelect.njk" import markingSelect %}
 {% from "ui/select.njk" import select %}
 {% from "ui/textarea.njk" import textarea %}
+{% from "ui/textField.njk" import textField %}
 {% from "ui/table.njk" import table %}
 {% from "ui/tag.njk" import tag %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {#- A table of the pack's: `columns` its head, `rows` each [{ text } or { html }], the first cell each row's header. -#}
 {% macro boardTable(caption, columns, rows) %}
 {% set head = [] %}{% for column in columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
-{{ table({ caption: caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{#- 074: each board table sits under its section's own heading of the same words, so its caption is said to a screen reader alone (it still
+    names the table and its frame), and the name is shown once. -#}
+{% call listTableFrame() %}{{ table({ framed: true, caption: caption, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% endmacro %}
 {% if said %}
 {% if (saidMore and saidMore.length) or (saidList and saidList.length) %}
@@ -31,7 +36,9 @@
 <{{ "h2" if (caseBar and caseBar.caseHeading and framePlaces and framePlaces.where and framePlaces.where.caseName) else "h1" }}>{{ view.name }}</{{ "h2" if (caseBar and caseBar.caseHeading and framePlaces and framePlaces.where and framePlaces.where.caseName) else "h1" }}>
 <div class="board-tools" role="group" aria-label="{{ words.toolsLabel }}">
 {% if view.draw %}{{ button({ text: words.addAnItem, href: view.draw.addHref, attributes: { id: "board-add" } }) }}
-{% endif %}</div>
+{% if view.draw.linkHref %}{{ button({ text: words.drawLink, href: view.draw.linkHref, kind: "secondary" }) }}
+{% endif %}{% if view.draw.sameAsHref %}{{ button({ text: words.sameAsLink, href: view.draw.sameAsHref, kind: "secondary" }) }}
+{% endif %}{% endif %}</div>
 {% if not view.empty %}
 {#- FE3 (R94): Arrange, a plain form above the picture, the same with a script and without: five arrangements as radios (REQ-006: a short
     choice), and the item Hierarchy starts from, by name, its value its place in the picture's order (no id on the page). -#}
@@ -62,21 +69,47 @@
 </form>
 {% endif %}{% endif %}
 </div>
-<h2 class="board-about__title">{{ words.about }}</h2>
-<dl class="board-about">
-<dt>{{ words.sharedLabel }}</dt><dd>{{ view.shared }}</dd>
-<dt>{{ words.made }}</dt><dd>{{ view.made }}</dd>
-</dl>
-{% if view.withdrawn %}<p>{{ view.withdrawn }}</p>{% endif %}
 {% if not view.empty %}
 {#- FE3: what the module adds, the prototype's tool-row line above the board (the FE3 review's S5), said only once the module runs (it
     shows this); with no script none of it is true. -#}
 {% if moves %}<p class="board-hint" id="board-hint" hidden>{{ words.boardHint }}</p>
 {% endif %}{% endif %}
 <div class="board-columns">
-{% if suggested and suggested.kind != "hidden" %}
+{#- D-322 (hand-off 107): the left panel, *Add to this sketch*: the case's own search, offered only on a sketch the reader may place on
+    (`findAt`), a GET of the sketch itself, each result a POST form of FC9's chooser naming this sketch; then *Suggested from documents*.
+    Drawn only when it holds one of them: no heading with nothing under it. -#}
+{% set offersSuggested = suggested and suggested.kind != "hidden" %}
+{#- 108 (D-326): v9's *Types* line, the sketch's own node types from the board read already made (`view.draw.nodeTypes`); no read of its own. -#}
+{% set sketchTypes = view.draw.nodeTypes if (view.draw and view.draw.nodeTypes and view.draw.nodeTypes.length) else [] %}
+{% if findAt or offersSuggested or sketchTypes.length %}
+<section class="board-tray" aria-labelledby="board-tray-title">
+<h2 id="board-tray-title">{{ words.trayTitle }}</h2>
+{% if findAt %}
+<form method="get" action="/cases/boards" class="board-find" novalidate>
+<input type="hidden" name="case" value="{{ findAt.caseId }}">
+<input type="hidden" name="board" value="{{ findAt.boardId }}">
+{{ textField({ name: "find", id: "board-find", label: words.findLabel, value: found.words if found else "", error: found.error if (found and found.kind == "error") else undefined }) }}
+{{ button({ text: words.findButton, kind: "secondary" }) }}
+</form>
+{% if found and found.kind == "unread" %}<p>{{ words.findUnread }}</p>
+{% elif found and found.kind == "results" %}
+{% if found.summary %}<p>{{ found.summary }}</p>{% endif %}
+{% if found.rows.length %}<ul class="board-find__results">
+{% for r in found.rows %}<li><strong>{{ r.name }}</strong><br>{{ r.type }}
+<form method="post" action="{{ r.placeAt }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="choose-board">
+<input type="hidden" name="board" value="{{ findAt.boardId }}">
+{{ button({ html: (words.place | escape) ~ '<span class="visually-hidden"> ' ~ (r.name | escape) ~ '</span>', kind: "secondary" }) }}
+</form></li>
+{% endfor %}</ul>
+{% elif found.nothing %}<p>{{ found.nothing }}</p>
+{% endif %}{% if found.all %}<p><a class="board-find__all" href="{{ found.all.href }}">{{ found.all.text }}</a></p>
+{% endif %}{% endif %}
+{% endif %}
+{% if offersSuggested %}
 <section class="board-suggested" aria-labelledby="board-suggested-title">
-<h2 id="board-suggested-title">{{ words.suggestedTitle }}</h2>
+<h3 id="board-suggested-title">{{ words.suggestedTitle }}</h3>
 {% if suggested.kind == "unreadable" %}<p>{{ words.suggestedUnread }}</p>
 {% else %}<p>{{ words.suggestedLede }}</p>
 {% if suggested.cards.length %}<ul class="board-suggested__list">
@@ -89,21 +122,25 @@
 {% endif %}{% endif %}<p><a href="{{ documentsHref }}">{{ words.documentsLink }}</a></p>
 </section>
 {% endif %}
+{% if sketchTypes.length %}<h3 id="board-types-title">{{ words.typesTitle }}</h3>
+<p class="board-types">{{ sketchTypes | join(", ") }}</p>
+{% endif %}
+</section>
+{% endif %}
 <div class="board-main">
 {% if view.empty %}<p>{{ words.emptyBoard }}</p>
 {% else %}{% include "board-picture.njk" %}
 {% if moves %}<p class="board-picture__said" id="board-moves" role="status" aria-live="polite"></p>
 {#- FE3: a file dropped on one of the reader's own items opens this, its picture's upload (the picture page's own fields), filled with the
     file and the item by the module. Hidden, and so never a stop, until then; with no script each item's picture page is the way. -#}
-{% if view.draw and view.draw.mine.length %}
+{% if view.draw and view.draw.mine.length and view.draw.choices and view.draw.choices.length %}
 <section class="board-drop" id="board-drop" hidden aria-labelledby="board-drop-title">
 <h2 id="board-drop-title" tabindex="-1">{{ words.dropTitle }}</h2>
 <form method="post" action="{{ view.own.here }}" enctype="multipart/form-data" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="action" value="upload-picture">
 <input type="hidden" name="node" value="">
-{% set marks = [] %}{% for m in view.draw.markings %}{% set marks = (marks.push({ value: m, text: m }), marks) %}{% endfor %}
-{{ radios({ name: "marking", id: "drop-marking", legend: words.markingLegend, items: marks }) }}
+{{ markingSelect({ choices: view.draw.choices, name: "marking", id: "drop-marking", label: words.markingLegend }) }}
 {{ textarea({ name: "source_note", id: "drop-note", label: words.noteLabel, hint: words.noteHint, rows: 3 }) }}
 {{ fileUpload({ name: "file", id: "drop-file", label: words.fileLabel, hint: words.fileHint }) }}
 {{ button({ text: words.dropButton }) }}
@@ -113,21 +150,32 @@
 {% endif %}
 {% endif %}
 </div>
-<aside class="board-panel" aria-labelledby="board-panel-title">
+{% if not view.empty %}<aside class="board-panel" aria-labelledby="board-panel-title">
 <h2 id="board-panel-title">{{ words.panelTitle }}</h2>
+{#- D-322: v9's line, true only once the module runs; it shows it, and hides it once an item is chosen. -#}
+{% if moves %}<p id="board-choose" hidden>{{ words.panelChoose }}</p>
+{% endif %}<div class="board-panel__added">
 <h3>{{ words.panelAdded }}</h3>
 {% if view.counts %}<p id="board-counts">{{ words.panelCounts(view.counts) }}</p>
 {% elif not view.empty %}<p>{{ words.panelCountsUnread }}</p>
-{% endif %}<p><a href="{{ submittedHref }}">{{ words.openSubmitted }}</a></p>
-</aside>
+{% endif %}{{ button({ text: words.openSubmitted, href: submittedHref }) }}
 </div>
-<details class="board-fold">
-<summary>{{ words.detailsTitle }}</summary>
-{% if not view.empty %}
+</aside>{% endif %}
+</div>
+{#- D-322: About this sketch, below the canvas (v9 has none beside it). -#}
+<h2 class="board-about__title">{{ words.about }}</h2>
+<dl class="board-about">
+<dt>{{ words.sharedLabel }}</dt><dd>{{ view.shared }}</dd>
+<dt>{{ words.made }}</dt><dd>{{ view.made }}</dd>
+</dl>
+{% if view.withdrawn %}<p>{{ view.withdrawn }}</p>{% endif %}
+{% if not view.empty %}<div class="board-items">
 <h2>{{ words.drawnCaption }}</h2>
 {% if view.drawn.length %}
-{% set rows = [] %}{% for r in view.drawn %}{% set row = [{ html: (r.label | escape) ~ '<p>' ~ (words.drawnNote | escape) ~ '</p>' }] %}{% for cell in r.cells %}{% set row = (row.push({ text: cell }), row) %}{% endfor %}{% set rows = (rows.push(row), rows) %}{% endfor %}
-{{ boardTable(words.drawnCaption, words.drawnColumns, rows) }}
+{#- The reader's own items carry their actions in their row (p32; 041): Change, Picture and Withdraw, each named by the item. -#}
+{% set actions = view.draw and view.draw.mine.length %}
+{% set rows = [] %}{% for r in view.drawn %}{% set row = [{ html: (r.label | escape) ~ '<p>' ~ (words.drawnNote | escape) ~ '</p>' }] %}{% for cell in r.cells %}{% set row = (row.push({ text: cell }), row) %}{% endfor %}{% if actions %}{% set own = "" %}{% for m in view.draw.mine %}{% if m.label == r.label %}{% set own = '<ul class="board-actions">' ~ '<li><a href="' ~ (m.changeHref | escape) ~ '">' ~ (words.change | escape) ~ ' ' ~ (m.label | escape) ~ '</a></li><li><a href="' ~ (m.pictureHref | escape) ~ '">' ~ (words.pictureAction | escape) ~ ' ' ~ (m.label | escape) ~ '</a></li><li><a href="' ~ (m.withdrawHref | escape) ~ '">' ~ (words.withdraw | escape) ~ ' ' ~ (m.label | escape) ~ '</a></li></ul>' %}{% endif %}{% endfor %}{% set row = (row.push({ html: own }), row) %}{% endif %}{% set rows = (rows.push(row), rows) %}{% endfor %}
+{{ boardTable(words.drawnCaption, (words.drawnColumns.concat([words.actionsColumn]) if actions else words.drawnColumns), rows) }}
 {% if view.watchesUnread %}<p>{{ words.watchesUnread }}</p>{% endif %}
 {% else %}
 <p>{{ words.nothingDrawn }}</p>
@@ -139,6 +187,11 @@
 {% else %}
 <p>{{ words.nothingLoaded }}</p>
 {% endif %}
+</div>
+{% endif %}
+<details class="board-fold">
+<summary>{{ words.detailsTitle }}</summary>
+{% if not view.empty %}
 <h2>{{ words.linksCaption }}</h2>
 {% if view.links.length %}
 {% set rows = [] %}{% for r in view.links %}{% set row = [{ text: r.label }] %}{% for cell in r.cells %}{% set row = (row.push({ text: cell }), row) %}{% endfor %}{% set rows = (rows.push(row), rows) %}{% endfor %}
@@ -173,19 +226,6 @@
 {% else %}<p>{{ words.noPromotions }}</p>
 {% endif %}
 </details>
-{% if view.draw %}
-<h2>{{ words.drawTitle }}</h2>
-<ul>
-{% if view.draw.linkHref %}<li><a href="{{ view.draw.linkHref }}">{{ words.drawLink }}</a></li>{% endif %}
-{% if view.draw.sameAsHref %}<li><a href="{{ view.draw.sameAsHref }}">{{ words.sameAsLink }}</a></li>
-{% endif %}</ul>
-{% if view.draw.mine.length %}
-<h3>{{ words.yourItems }}</h3>
-<dl class="board-mine">
-{% for m in view.draw.mine %}<dt>{{ m.label }}</dt><dd>{{ m.type }}</dd><dd><ul><li><a href="{{ m.changeHref }}">{{ words.change }} {{ m.label }}</a></li><li><a href="{{ m.pictureHref }}">{{ words.pictureAction }} {{ m.label }}</a></li><li><a href="{{ m.withdrawHref }}">{{ words.withdraw }} {{ m.label }}</a></li></ul></dd>
-{% endfor %}</dl>
-{% endif %}
-{% endif %}
 {% if view.own %}
 {% if view.own.share %}
 <h2>{{ words.shareTitle }}</h2>

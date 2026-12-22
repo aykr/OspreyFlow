@@ -29,10 +29,13 @@
  * ADDING A FILE (slice GG3e; Scenario DR, rows DR21 to DR36; the owner's word of 29 November 2026, every proposal (a), its question 3
  * answered (a) that day):
  *
- *   GET  /cases/document?case=<case id>&add=1    the form: `GET /v1/me/rights`, `GET /v1/investigations`, `GET /v1/me` and
- *                                                `GET /v1/handling-scheme`, each once
+ *   GET  /cases/document?case=<case id>&add=1    the form: `GET /v1/me/rights`, `GET /v1/investigations` and `GET /v1/markings`,
+ *                                                each once
  *   POST /cases/document?case=<case id>          the form's post, `multipart/form-data`: one call, `POST /v1/investigations/{case}/documents`
  *
+ * The marking is the shared drop-down (0.7.6 item UX18, M5; ADR-157 decision 7; `views/markingChoiceWords.ts`): `GET /v1/markings`'
+ * choices, read strictly; an answer not of its shape (or none) is "the markings could not be read" and no form, and a reader offered none
+ * is told so and given no form. The route refuses a code off the list, retired or above the reader's clearance, said at the drop-down.
  * The form is offered to a reader holding `extract_files` and the Editor level or above on the case (the route's own right and gate);
  * to a reader without the right, a 403 naming it (0.7.5, REQ-044); to anyone else, and for any other query, it is the 404 page and nothing
  * more is asked. The reader page itself stays read-only.
@@ -62,8 +65,10 @@ import { MultipartRefusal } from "./multipart.js";
 import type { PageModule } from "./pages.js";
 import { caseGraphHref } from "./views/casesWords.js";
 import { CASE_DOCUMENTS_WORDS, caseDocumentsOf, dayOf } from "./views/caseDocumentsWords.js";
-import { ADD_RIGHT, ADD_WORDS, DOCUMENT_WORDS, addFormView, addedId, documentHref, documentView, fieldProblems, levelAdds, markingsOffered, mayAddFiles, refusalOf } from "./views/documentWords.js";
+import { ADD_RIGHT, ADD_WORDS, DOCUMENT_WORDS, addFormView, addedId, documentHref, documentView, fieldProblems, levelAdds, mayAddFiles, refusalOf } from "./views/documentWords.js";
 import type { AddProblem } from "./views/documentWords.js";
+import { MARKING_CHOICE_WORDS, MARKINGS_PATH, markingChoicesOf } from "./views/markingChoiceWords.js";
+import type { MarkingChoice } from "./views/markingChoiceWords.js";
 import { markGet, markPost } from "./documentDesignate.js";
 import { findingsGet, findingsHref, findingsPost, isFindingsPost } from "./documentFindings.js";
 import { FINDINGS_WORDS } from "./views/documentFindingsWords.js";
@@ -169,29 +174,32 @@ async function documentGet(req: Request, res: Response): Promise<void> {
 /** The form's own fields: any other is a form this page did not draw. */
 const FORM_FIELDS = new Set(["classification", "legal_basis"]);
 
-/** The form, offered or not: the reads that decide it, each once, and the markings offered; `undefined` once the page has answered. */
-async function offer(req: Request, res: Response, conduit: Conduit, caseId: string): Promise<string[] | undefined> {
+/** The form, offered or not: the reads that decide it, each once, and the markings offered (`GET /v1/markings`' choices, UX18 M5);
+ * `undefined` once the page has answered. */
+async function offer(req: Request, res: Response, conduit: Conduit, caseId: string): Promise<MarkingChoice[] | undefined> {
   const title = ADD_WORDS.title;
-  const unreadable = (): void => void res.status(502).render("document", context(title, { kind: "add-unreadable", caseHref: caseGraphHref(caseId) }));
+  const unreadable = (failed?: string): void => void res.status(502).render("document", context(title, { kind: "add-unreadable", caseHref: caseGraphHref(caseId) }, failed === undefined ? {} : { failed }));
   const ended = (): void => void res.status(401).render("document", context(title, { kind: "ended" }, { ended: refusalWords(401, undefined, "") }));
   const bodies: unknown[] = [];
-  for (const path of [v1("me", "rights"), v1("investigations"), v1("me"), v1("handling-scheme")]) {
+  for (const path of [v1("me", "rights"), v1("investigations"), MARKINGS_PATH]) {
     const reply = await ask(conduit, path);
     if (reply?.status === 401) return void ended();
-    if (reply === undefined || reply.status !== 200) return void unreadable();
+    // The markings not read: said as such (rule 2), never a list of the page's own.
+    if (reply === undefined || reply.status !== 200) return void unreadable(path === MARKINGS_PATH ? MARKING_CHOICE_WORDS.unreadable : undefined);
     bodies.push(reply.json);
     // Not offered for want of the right: said, naming it (REQ-044), and nothing more is asked. Below the Editor level, or no level: the
     // 404 page, so a case the reader may not see is not revealed.
     if (bodies.length === 1 && mayAddFiles(reply.json) === false) return void needsRight(res, caseId, ADD_RIGHT, ADD_WORDS.rightDoing);
     if (bodies.length === 2 && levelAdds(reply.json, caseId) === false) return void notFound(res);
   }
-  const [rights, list, me, scheme] = bodies;
-  const offered = markingsOffered(scheme, me);
-  if (mayAddFiles(rights) === undefined || levelAdds(list, caseId) === undefined || offered === undefined) return void unreadable();
+  const [rights, list, markings] = bodies;
+  if (mayAddFiles(rights) === undefined || levelAdds(list, caseId) === undefined) return void unreadable();
+  const offered = markingChoicesOf(markings);
+  if (offered === undefined) return void unreadable(MARKING_CHOICE_WORDS.unreadable);
   return offered;
 }
 
-function drawForm(res: Response, caseId: string, offered: readonly string[], kept: { classification?: string; legal?: string }, problems: AddProblem[], status = 200): void {
+function drawForm(res: Response, caseId: string, offered: readonly MarkingChoice[], kept: { classification?: string; legal?: string }, problems: AddProblem[], status = 200): void {
   const view = addFormView(caseId, offered, kept, problems);
   const title = problems.length > 0 ? `${ADD_WORDS.errorPrefix} ${ADD_WORDS.title}` : ADD_WORDS.title;
   res.status(status).render("document", context(title, view, { add: ADD_WORDS, noMarkings: offered.length === 0 }));

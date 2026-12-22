@@ -240,7 +240,8 @@ async def _people_after(
     given = {"clearance": default.clearance, "org_unit": default.org_unit, "handling_codes": None}
     administrators = 0
     people: list[tuple[list[str], dict[str, Any]]] = []
-    if ctx.is_entra:
+    # Entra ID's people, or the access-token type's (ADR-159), are the deployment's own store's.
+    if ctx.install.holds_people:
         assert ctx.entra_people is not None
         for row in await ctx.entra_people.access_rows():
             if row["first_seen"] is None or row["disabled"] or row.get("guest_refused"):
@@ -466,8 +467,8 @@ async def _context_from_environment() -> tuple[AccessContext, Any, list[Any]]:
     opened: list[Any] = [store, units, roles, audit]
     people = None
     directory: Any = None
-    if install.is_entra and install.tenant_id:
-        people = await EntraPeopleStore.connect(config.postgres.dsn, install.tenant_id)
+    if install.holds_people and install.people_namespace:
+        people = await EntraPeopleStore.connect(config.postgres.dsn, install.people_namespace)
         opened.append(people)
     else:
         directory = IdentityAdmin(

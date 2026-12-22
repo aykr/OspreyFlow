@@ -202,7 +202,11 @@ class SavedResultService:
 
     def marking(self, result: SavedResult) -> str:
         return (
-            highest([h.classification for h in result.handlings], self._scheme.classification)
+            highest(
+                [h.classification for h in result.handlings],
+                self._scheme.classification,
+                fold=self._scheme.fold,
+            )
             or self._scheme.classification[0]
         )
 

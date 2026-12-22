@@ -84,12 +84,12 @@ describe("A load's revert on the GOV.UK tree's Runs place (Scenario RN)", () => 
     expect(items[1]).not.toContain("Revert this load");
   });
 
-  it("RN13: without the right to revert, the page says why, and no command and no load id are anywhere in it", async () => {
+  it("RN13 (D-229, hand-off 053): without the right to revert, the revert is left out with no reason drawn, and no command and no load id are anywhere in it", async () => {
     const w = await make({ rights: ALL_RIGHTS });
     const res = await w.get(DAY);
     expect(res.status).toBe(200);
-    expect(textOf(dayOf(res.text))).toContain("You need Revert loads. Ask an administrator to give it to you.");
-    expect(dayOf(res.text)).toMatch(/<p class="govuk-body" data-why-not>You need Revert loads\./);
+    expect(textOf(dayOf(res.text))).not.toContain("You need Revert loads");
+    expect(dayOf(res.text)).not.toContain("data-why-not");
     for (const absent of ["load-0042", "seed_internal", "--revert-load", "Revert this load", SENTENCE]) expect(res.text, absent).not.toContain(absent);
   });
 

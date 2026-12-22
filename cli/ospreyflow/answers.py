@@ -65,6 +65,12 @@ the same way. (The guided page that wrote it too went in 0.7.5, R12.)
     demo_accounts: true            # false for no demo accounts (the blank starter's answer)
     grading:                       # ADR-143 decision 11 (grading.* in osprey.yaml)
       scheme: 5x5x5                #   5x5x5 | 3x5x2 | a scheme file (ospreyflow grading change)
+    governance:                    # optional (governance.* in osprey.yaml)
+      implementation_party: Example Partner Services Ltd  # who implements and supports this
+                                   #   installation: a name on one line, no contact details
+    markings:                      # optional (markings.* in osprey.yaml; ADR-157, D-175)
+      profile: ospreyflow          #   ospreyflow (PUBLIC, OFFICIAL) | uk-law-enforcement |
+                                   #   us-criminal-intelligence: the list a new install starts from
 
 Unknown keys are refused by name, as `osprey.yaml`'s are, so a typo never silently means the
 default. This module depends on nothing but PyYAML: the command is small, and the deployment's own
@@ -75,6 +81,7 @@ from __future__ import annotations
 
 import copy
 import ipaddress
+import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -94,7 +101,7 @@ PROFILES = {"lite": "local-lite", "small": "small", "enterprise": "cluster"}
 _TOP = {
     "mode", "components", "folders", "models", "demo_packs", "paysim_file", "cloud", "config",
     "mail", "external", "cluster", "starter", "appearance", "demo_accounts", "server",
-    "admin_email", "sign_in", "grading",
+    "admin_email", "sign_in", "grading", "governance", "markings",
 }  # fmt: skip
 #: ADR-114 Amendment 33: `server:` (drop 1), with `backups` and `memory_gib` (drop 2, units 5–6),
 #: and ADR-135 Amendment 1's `gpu`.
@@ -108,7 +115,15 @@ GPUS = ("none", "nvidia")
 #: (30 GiB as Docker reports it is `doctor`'s floor); the sizing rule's own floor is 16.
 MIN_MEMORY_GIB = 16
 #: Amendment 33 decision 4 (drop 2, unit 7): `sign_in.organisation`.
-_SIGN_IN = {"organisation"}
+_SIGN_IN = {"organisation", "access_token", "initial_people"}
+#: D-216: the roles an initial person may hold, the shipped ones (`schemas.rights.ROLE_RIGHTS`, held
+#: equal by
+#: `test_initial_people_flags.py`'s names test), and the administrator's.
+INITIAL_ROLES = ("analyst", "data_engineer", "osprey-admin", "reports_viewer", "rule_author")
+INITIAL_ADMIN_ROLE = "osprey-admin"
+#: `--admin`'s unit: the install's own starting unit (`harness.realm.STARTING_UNITS`).
+ADMIN_FLAG_UNIT = "administration"
+_PERSON_KEYS = {"user_id", "display_name", "unit", "roles"}
 _ORGANISATION = {"alias", "label", "issuer", "client_id", "trust_email"}
 #: The provider's alias when none is given: part of the address the organisation registers.
 DEFAULT_ORGANISATION_ALIAS = "org"
@@ -125,13 +140,110 @@ _SECTIONS = {
     "cluster": {"namespace", "storage_class", "shared_storage_class"},
     "appearance": {"brand", "service_name", "organisation", "phase"},
     "grading": {"scheme"},
+    "governance": {"implementation_party"},
+    "markings": {"profile", "mode", "label"},
 }
 #: The sections a named `config:` replaces; giving both is refused rather than one silently winning.
 _CONFIG_SECTIONS = ("components", "folders", "models")
 
 
+#: 0.7.6 item UX20 M7 (D-175): the starting markings profiles, as
+#: `schemas.deployment.MARKINGS_PROFILES` names them (this command imports no schema;
+#: `tests/cli/test_markings_profile_install.py` holds the two to one list). The installer offers
+#: the first two; an answers file may name any.
+MARKINGS_PROFILES = ("ospreyflow", "uk-law-enforcement", "us-criminal-intelligence")
+#: The installer's default (D-049, D-175: PUBLIC and OFFICIAL). A demo pack adds the markings its
+#: records need when it is seeded (`scripts.apply_markings_profile`), so this stands with packs too.
+DEFAULT_MARKINGS_PROFILE = "ospreyflow"
+#: D-217 (hand-off 060): `markings.mode`, `off` (the single-marking deployment, D-213 and D-214)
+#: by default; `on` refused in 0.7.6. `markings.label`: the single marking's label.
+MARKINGS_MODES = ("off", "on")
+DEFAULT_MARKINGS_MODE = "off"
+DEFAULT_MARKING_LABEL = "OFFICIAL"
+MARKINGS_ON_REFUSED = "Data markings arrive in a later release (DM-1)"
+
+
+def _markings_mode(section: Mapping[str, Any]) -> tuple[str, str]:
+    """`markings.mode` and `markings.label`, refused in words: `on`, a label that is not one line of
+    1 to 40 characters, or a starting profile beside a single marking."""
+    mode = section.get("mode", DEFAULT_MARKINGS_MODE)
+    if mode not in MARKINGS_MODES:
+        raise AnswersRefused(f"markings.mode is off or on, not {mode!r}")
+    if mode == "on":
+        raise AnswersRefused(f"markings.mode on: {MARKINGS_ON_REFUSED}; nothing was installed")
+    label = section.get("label", DEFAULT_MARKING_LABEL)
+    if not isinstance(label, str) or not label.strip() or len(label.strip()) > 40 or "\n" in label:
+        raise AnswersRefused(
+            "markings.label is one line of 1 to 40 characters; nothing was installed"
+        )
+    if section.get("profile") is not None:
+        raise AnswersRefused(
+            "markings.profile is for data markings (markings.mode on), which arrive in a later "
+            "release (DM-1): leave it out; nothing was installed"
+        )
+    return mode, label.strip()
+
+
+def markings_into_answers(
+    raw: Mapping[str, Any], *, mode: str | None, label: str | None
+) -> dict[str, Any]:
+    """D-217: `--markings` and `--marking-label` over the answers file's `markings.mode` and
+    `markings.label` (a flag over the file's own, as the GOV.UK flags are). Without either, the
+    answers are as they were."""
+    if mode is None and label is None:
+        return dict(raw)
+    merged = dict(raw)
+    markings = dict(merged.get("markings") or {})
+    if mode is not None:
+        markings["mode"] = mode
+    if label is not None:
+        markings["label"] = label
+    merged["markings"] = markings
+    return merged
+
+
+def _markings_profile(value: object) -> str | None:
+    """`markings.profile`: the list a new install's markings start from. None names none (the
+    deployment's handling scheme stands, as it always did)."""
+    if value is None:
+        return None
+    where = "markings.profile"
+    if not isinstance(value, str) or value.strip() not in MARKINGS_PROFILES:
+        raise AnswersRefused(f"{where} is one of {', '.join(MARKINGS_PROFILES)}, not {value!r}")
+    return value.strip()
+
+
 class AnswersRefused(Exception):
     """The answers cannot be installed from; the message says which key and why."""
+
+
+#: The owner's word of 18 December 2026 (D-159): the longest implementation party, in characters.
+#: The same number as `schemas.deployment.IMPLEMENTATION_PARTY_MAX` (this command imports no
+#: schema); `tests/cli/test_implementation_party.py` holds the two to one limit.
+IMPLEMENTATION_PARTY_MAX = 200
+
+
+def _implementation_party(value: object) -> str | None:
+    """`governance.implementation_party`: the party who implements and supports the installation,
+    by name alone, on one line; blank is none. Refused in words as the deployment's schema
+    refuses it, so the install stops before anything is written."""
+    if value is None:
+        return None
+    where = "governance.implementation_party"
+    if not isinstance(value, str):
+        raise AnswersRefused(f"{where} is a name (text), not {value!r}")
+    text = value.strip()
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in text):
+        raise AnswersRefused(
+            f"{where} is a name on one line: it holds a line break, a tab or another control "
+            "character; give the name alone, with no contact details. Nothing was installed"
+        )
+    if len(text) > IMPLEMENTATION_PARTY_MAX:
+        raise AnswersRefused(
+            f"{where} is at most {IMPLEMENTATION_PARTY_MAX} characters (a name, with no contact "
+            f"details); {len(text)} were given. Nothing was installed"
+        )
+    return text or None
 
 
 @dataclass(frozen=True)
@@ -177,9 +289,28 @@ class Answers:
     #: Amendment 33 decision 4: the organisation's identity provider — alias, label, issuer and
     #: client id, as `governance` takes them. Empty without `sign_in.organisation`.
     organisation: dict[str, str] = field(default_factory=dict)
+    #: ADR-159: `sign_in.access_token`, copied to `osprey.yaml`'s `sign_in.access_token`
+    #: as given (the schema checks it); empty without it. Its client secret is never an answer.
+    access_token: dict[str, Any] = field(default_factory=dict)
+    #: D-216: `sign_in.initial_people` (with `--admin`, `--person` and `--people-file` merged in),
+    #: copied to
+    #: `osprey.yaml`'s `sign_in.initial_people`; empty without any.
+    initial_people: tuple[dict[str, Any], ...] = ()
     #: ADR-143 decision 11: `grading.scheme`, when the answers choose one; None leaves the
     #: product's default.
     grading_scheme: str | None = None
+    #: The owner's word of 18 December 2026 (D-159): `governance.implementation_party`, the party
+    #: who implements and supports the installation; None records none.
+    implementation_party: str | None = None
+    #: 0.7.6 item UX20 M7 (D-175): `markings.profile`, the list a new install's markings start
+    #: from; None names none, and the deployment's handling scheme stands.
+    markings_profile: str | None = None
+    #: D-217: `markings.mode` and `markings.label` (the single-marking deployment by default).
+    markings_mode: str = DEFAULT_MARKINGS_MODE
+    marking_label: str = DEFAULT_MARKING_LABEL
+    #: Whether the answers (or a flag) named the mode or the label: a settings file given whole
+    #: (`config`) takes them only then, and is otherwise used exactly as written.
+    markings_given: bool = False
 
 
 def _grading_scheme(section: Mapping[str, Any]) -> str | None:
@@ -248,6 +379,12 @@ def _boolean(key: str, value: object) -> bool:
     return value
 
 
+#: The shortest prefix `cloud.api_cidrs` accepts, IPv4 and IPv6 (pen test 027, P-05, 18 December
+#: 2026): the cluster's API is opened to these ranges, and a /7 is not an operator's own network.
+#: The same number is in `deploy/opentofu/cluster/aws/variables.tf`.
+MIN_API_PREFIX = 8
+
+
 def _api_cidrs(value: object) -> tuple[str, ...]:
     if not isinstance(value, list):
         raise AnswersRefused(f"cloud.api_cidrs is a list of addresses, not {value!r}")
@@ -264,6 +401,12 @@ def _api_cidrs(value: object) -> tuple[str, ...]:
         if network.prefixlen == 0:
             raise AnswersRefused(
                 f"cloud.api_cidrs: {item} is the whole internet; name the operator's own addresses"
+            )
+        if network.prefixlen < MIN_API_PREFIX:
+            raise AnswersRefused(
+                f"cloud.api_cidrs: {item} is a range shorter than /{MIN_API_PREFIX} "
+                f"(a /{network.prefixlen} holds {network.num_addresses:,} addresses); name the "
+                f"operator's own addresses, each a /{MIN_API_PREFIX} or longer"
             )
         kept.append(str(item))
     return tuple(kept)
@@ -362,6 +505,167 @@ def _memory(value: object) -> int | str:
             f"30 or more, as Docker reports it. {value} was given"
         )
     return value
+
+
+def _access_token(section: object, mode: object) -> dict[str, Any]:
+    """ADR-159: `sign_in.access_token`, for Lite and Small. The settings are checked by
+    `osprey.yaml`'s schema; here, only that they are settings and hold no secret."""
+    if not isinstance(section, Mapping) or section.get("access_token") is None:
+        return {}
+    given = section["access_token"]
+    if not isinstance(given, Mapping):
+        raise AnswersRefused(f"sign_in.access_token holds settings, not {given!r}")
+    if any("secret" in str(key).lower() for key in given):
+        raise AnswersRefused(
+            "the sign-in provider's client secret is never written in the answers file: set "
+            "OSPREY_ACCESS_TOKEN_CLIENT_SECRET in this terminal for the install; nothing was "
+            "installed"
+        )
+    if mode not in (None, "lite", "small"):
+        raise AnswersRefused(
+            f"sign_in.access_token is for Lite and Small in this release, not mode: {mode}; "
+            "nothing was installed"
+        )
+    return dict(given)
+
+
+def _initial_people(given: object) -> tuple[dict[str, Any], ...]:
+    """D-216: `sign_in.initial_people`, refused in plain words before anything is installed: each a
+    user ID, a unit and shipped
+    roles (a display name if given), nobody twice, at least one an administrator."""
+    if given is None:
+        return ()
+    if not isinstance(given, list):
+        raise AnswersRefused("sign_in.initial_people is a list of people; nothing was installed")
+    people: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for n, person in enumerate(given, start=1):
+        if not isinstance(person, Mapping):
+            raise AnswersRefused(
+                f"sign_in.initial_people: person {n} is not a person; nothing was installed"
+            )
+        if extra := sorted(set(person) - _PERSON_KEYS):
+            raise AnswersRefused(
+                f"sign_in.initial_people: person {n} has {', '.join(extra)}, which is not a "
+                f"person's setting ({', '.join(sorted(_PERSON_KEYS))}); nothing was installed"
+            )
+        user, unit, roles, name = (
+            person.get("user_id"),
+            person.get("unit"),
+            person.get("roles"),
+            person.get("display_name"),
+        )
+        if not isinstance(user, str) or not user.strip() or any(c.isspace() for c in user):
+            raise AnswersRefused(
+                f"sign_in.initial_people: person {n} needs a user ID, with no spaces; nothing was "
+                "installed"
+            )
+        if not isinstance(unit, str) or not unit.strip():
+            raise AnswersRefused(
+                f"sign_in.initial_people: {user} needs a unit; nothing was installed"
+            )
+        if not isinstance(roles, list) or not roles or not all(isinstance(r, str) for r in roles):
+            raise AnswersRefused(
+                f"sign_in.initial_people: {user} needs at least one role; nothing was installed"
+            )
+        for role in roles:
+            if role not in INITIAL_ROLES:
+                raise AnswersRefused(
+                    f"sign_in.initial_people: {role} is not a role this release ships "
+                    f"({', '.join(INITIAL_ROLES)}); nothing was installed"
+                )
+        if name is not None and (not isinstance(name, str) or not name.strip()):
+            raise AnswersRefused(
+                f"sign_in.initial_people: {user}'s display name is blank; nothing was installed"
+            )
+        if user in seen:
+            raise AnswersRefused(
+                f"sign_in.initial_people: {user} is named twice; nothing was installed"
+            )
+        seen.add(user)
+        people.append(
+            {
+                "user_id": user,
+                "display_name": name,
+                "unit": unit.strip(),
+                "roles": list(dict.fromkeys(roles)),
+            }
+        )
+    if not any(INITIAL_ADMIN_ROLE in p["roles"] for p in people):
+        raise AnswersRefused(
+            "sign_in.initial_people names no administrator: give at least one (--admin <user ID>, "
+            "or a person with the "
+            f"{INITIAL_ADMIN_ROLE} role), or nobody could administer the deployment; nothing was "
+            "installed"
+        )
+    return tuple(people)
+
+
+def _person_flag(given: str) -> dict[str, Any]:
+    """`--person "<user ID>,<unit>,<role>[;<role>…][,<display name>]"`: the display name is
+    the rest of the line."""
+    parts = [p.strip() for p in given.split(",", 3)]
+    if len(parts) < 3 or not all(parts[:3]):
+        raise AnswersRefused(
+            f'--person {given!r} is not "<user ID>,<unit>,<role>[;<role>…][,<display name>]"; '
+            "nothing was installed"
+        )
+    person: dict[str, Any] = {
+        "user_id": parts[0],
+        "unit": parts[1],
+        "roles": [r.strip() for r in parts[2].split(";") if r.strip()],
+    }
+    if len(parts) == 4 and parts[3]:
+        person["display_name"] = parts[3]
+    return person
+
+
+def people_into_answers(
+    raw: Mapping[str, Any],
+    *,
+    admins: Iterable[str],
+    persons: Iterable[str],
+    people_file: Path | None,
+) -> dict[str, Any]:
+    """D-216: `--admin`, `--person` and `--people-file` merged into the answers'
+    `sign_in.initial_people`: the answers' own first, then the file's, then `--admin`'s, then
+    `--person`'s. A person named twice across them is refused when the answers are read
+    (`_initial_people`). Without any flag or file, the answers are as they were."""
+    admins, persons = list(admins), list(persons)
+    if not admins and not persons and people_file is None:
+        return dict(raw)
+    from_file: list[Any] = []
+    if people_file is not None:
+        try:
+            loaded = yaml.safe_load(people_file.expanduser().read_text(encoding="utf-8"))
+        except OSError as unreadable:
+            raise AnswersRefused(
+                f"Could not read {people_file}: {unreadable.strerror}; nothing was installed"
+            ) from None
+        if isinstance(loaded, Mapping) and isinstance(loaded.get("initial_people"), list):
+            loaded = loaded["initial_people"]
+        if not isinstance(loaded, list):
+            raise AnswersRefused(
+                f"{people_file} is not a list of people (as sign_in.initial_people); nothing was "
+                "installed"
+            )
+        from_file = loaded
+    merged = dict(raw)
+    sign_in = dict(merged.get("sign_in") or {})
+    given = sign_in.get("initial_people") or []
+    if not isinstance(given, list):
+        raise AnswersRefused("sign_in.initial_people is a list of people; nothing was installed")
+    sign_in["initial_people"] = [
+        *given,
+        *from_file,
+        *(
+            {"user_id": a.strip(), "unit": ADMIN_FLAG_UNIT, "roles": [INITIAL_ADMIN_ROLE]}
+            for a in admins
+        ),
+        *(_person_flag(p) for p in persons),
+    ]
+    merged["sign_in"] = sign_in
+    return merged
 
 
 def _organisation(section: object, server: bool) -> dict[str, str]:
@@ -490,9 +794,21 @@ def load_answers(
                 "server: is Small on a server of your own: self-contained means every store in a "
                 "container. For a cloud's managed services (external:), leave out server:"
             )
-    organisation = (
-        _organisation(raw["sign_in"], bool(server)) if raw.get("sign_in") is not None else {}
+    access_token = _access_token(raw.get("sign_in"), raw.get("mode"))
+    sign_in = raw.get("sign_in")
+    initial_people = _initial_people(
+        sign_in.get("initial_people") if isinstance(sign_in, Mapping) else None
     )
+    if isinstance(sign_in, Mapping) and (access_token or "initial_people" in sign_in):
+        sign_in = {
+            k: v for k, v in sign_in.items() if k not in ("access_token", "initial_people")
+        } or None
+    organisation = _organisation(sign_in, bool(server)) if sign_in is not None else {}
+    if organisation and access_token:
+        raise AnswersRefused(
+            "sign_in.access_token is the deployment's only sign-in: give it or "
+            "sign_in.organisation, not both; nothing was installed"
+        )
     admin_email = raw.get("admin_email")
     if admin_email is not None and not server:
         raise AnswersRefused(
@@ -568,7 +884,16 @@ def load_answers(
         memory_gib=server.get("memory_gib"),
         gpu=server.get("gpu", "none"),
         organisation=organisation,
+        access_token=access_token,
+        initial_people=initial_people,
         grading_scheme=_grading_scheme(sections["grading"]),
+        implementation_party=_implementation_party(
+            sections["governance"].get("implementation_party")
+        ),
+        markings_profile=_markings_profile(sections["markings"].get("profile")),
+        markings_mode=_markings_mode(sections["markings"])[0],
+        marking_label=_markings_mode(sections["markings"])[1],
+        markings_given=bool({"mode", "label"} & set(sections["markings"])),
     )
 
 
@@ -618,6 +943,9 @@ def osprey_config(answers: Answers, base: Mapping[str, Any]) -> dict[str, Any]:
             loaded["appearance"] = {**(loaded.get("appearance") or {}), **answers.appearance}
         if answers.grading_scheme is not None:
             loaded["grading"] = {**(loaded.get("grading") or {}), "scheme": answers.grading_scheme}
+        _implementation_party_into(loaded, answers)
+        if answers.markings_given:
+            _markings_profile_into(loaded, answers)
         return _resolution_off_for_the_packs(loaded, answers.demo_packs, own_file=answers.config)
     config = copy.deepcopy(dict(base))
     config["profile"] = PROFILES[answers.mode]
@@ -625,8 +953,8 @@ def osprey_config(answers: Answers, base: Mapping[str, Any]) -> dict[str, Any]:
     storage["ingest"] = str(answers.ingest)
     storage["tiles"] = str(answers.tiles)
     config.setdefault("models", {})["local_only"] = answers.local_only
-    # ADR-156: Superset is never turned on here; the installer refuses it.
-    config["reporting"] = {"sync": answers.dashboards, "superset": False}
+    # ADR-156: Superset left the product in 0.7.6; the report sync is all `reporting` holds.
+    config["reporting"] = {"sync": answers.dashboards}
     if answers.mail:
         config["mail"] = {
             "host": answers.mail.get("host"),
@@ -675,7 +1003,40 @@ def osprey_config(answers: Answers, base: Mapping[str, Any]) -> dict[str, Any]:
         }
         if answers.organisation.get("trust_email") == "true":
             governance["organisation_provider"]["trust_email"] = True
+    _implementation_party_into(config, answers)
+    _markings_profile_into(config, answers)
+    if answers.access_token:
+        # ADR-159: as given; the schema refuses a missing or malformed setting in words.
+        config["sign_in"] = {"access_token": copy.deepcopy(answers.access_token)}
+    if answers.initial_people:
+        # D-216: beside the sign-in they belong to; the schema checks them again at render.
+        config.setdefault("sign_in", {})["initial_people"] = [
+            dict(p) for p in answers.initial_people
+        ]
     return _resolution_off_for_the_packs(config, answers.demo_packs, own_file=None)
+
+
+def _markings_profile_into(config: dict[str, Any], answers: Answers) -> None:
+    """D-217: the single marking's mode and label, written for every new install (D-175's starting
+    profile is data markings', refused beside it in 0.7.6)."""
+    markings = config.get("markings")
+    config["markings"] = {
+        **(markings if isinstance(markings, dict) else {}),
+        "mode": answers.markings_mode,
+        "label": answers.marking_label,
+    }
+
+
+def _implementation_party_into(config: dict[str, Any], answers: Answers) -> None:
+    """D-159: the implementation party, written only when the answers give one, so a deployment
+    that records none is written as it was."""
+    if answers.implementation_party is None:
+        return
+    governance = config.get("governance")
+    config["governance"] = {
+        **(governance if isinstance(governance, dict) else {}),
+        "implementation_party": answers.implementation_party,
+    }
 
 
 #: ADR-127 Amendment 46 (build order step 25 (c)): the demo packs that load only while post-ingest

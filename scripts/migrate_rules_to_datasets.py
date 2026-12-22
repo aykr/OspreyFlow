@@ -212,8 +212,8 @@ async def convert(
     if missing:
         names = ", ".join(f"{d.name!r} ({d.id})" for d in missing)
         report.unplaced.append(
-            f"{rule.name!r} ({rule.id}) left whole and running: {names} has no home case; make "
-            "one and run this again"
+            f"{rule.name!r} ({rule.id}) left whole and running: {names} has no case of its own; "
+            "make one and run this again"
         )
         return
     for dataset in datasets:
@@ -229,7 +229,7 @@ async def convert(
             new_id(), pattern_id, pattern_name, rule.owner_id, now, definition, dataset.id,
         )  # fmt: skip
         await writer.write(
-            f"copy {rule.name!r} ({rule.id}) to {dataset.name!r} ({dataset.id}) in its home case "
+            f"copy {rule.name!r} ({rule.id}) to {dataset.name!r} ({dataset.id}) in its case "
             f"{dataset.home_case} as {'live' if live else 'a draft'}",
             "INSERT INTO typology_rules (id, investigation_id, owner_id, name, params, trigger, "
             "budget_ms, status, created_at, retired_at, dataset_id, version) "

@@ -26,13 +26,15 @@ import {
   gridOf,
   keptFields,
   miniOf,
+  sparkOf,
   periodTitle,
+  rangeWords,
   stripOf,
   timelineHref,
 } from "./views/graphTimelineWords.js";
 import type { Chosen, Period, TimelineAsk } from "./views/graphTimelineWords.js";
 import { rightNeeded, rightRequired } from "./views/rightNeededWords.js";
-import { DOCK_WORDS, dockChart, dockZoom, spanOfDays } from "./views/timelineDockWords.js";
+import { DOCK, DOCK_WORDS, GRAPH_DOCK_FRAME, dockChart, dockZoom, spanOfDays } from "./views/timelineDockWords.js";
 import type { DockPeriod } from "./views/timelineDockWords.js";
 import { COARSER, DAY_SECONDS, HOUR_SECONDS, MOST_PERIODS, WEEKDAYS, caseGraphHref, caseHref, cellsOf, holdersOf, periodsOf } from "./views/timelineWords.js";
 
@@ -82,12 +84,15 @@ export type GraphTimeline = "ended" | Record<string, unknown>;
 
 /** The timeline's view for the graph page of `caseId`, as `ask` asks; `"ended"` when the session has ended. */
 export async function readGraphTimeline(conduit: Conduit, caseId: string, ask: TimelineAsk, below: boolean): Promise<GraphTimeline> {
-  // The frame of the view: the choices kept in every link, the two views, the fold open when anything was asked or refused.
+  // The frame of the view: the choices kept in every link, the two views, and the fold: closed by default (073, the owner's word of
+  // 20 December 06:21, v9's one-line strip, reversing D-046 here), open when the address asks the timeline itself for something (its view,
+  // as its own links and forms carry, or something refused); `asked` when anything was asked, so the person's own earlier fold (kept in the
+  // tab by `timelineDock.ts`) never hides what they asked.
   const framed = (compare: { id: string; name: string } | null, problem: TimelineAsk["problem"]) => {
     const chosen: Chosen = { view: ask.view, window: ask.window, cells: ask.cells, compare: compare?.id ?? null, below };
     const href = (change: Partial<Chosen>): string => timelineHref(caseId, { ...chosen, ...change });
     const views = (["time", "week"] as const).map((v) => ({ key: v, text: v === "time" ? W.overTime : W.byWeek, href: href({ view: v }), current: v === ask.view }));
-    const base = { open: ask.asked || problem !== undefined, view: ask.view, views, words: W, problem: problem === undefined ? undefined : { text: problem.text, href: `#${fieldId(problem.field)}` } };
+    const base = { open: Boolean(ask.viewAsked) || problem !== undefined, asked: ask.asked || problem !== undefined, view: ask.view, views, words: W, problem: problem === undefined ? undefined : { text: problem.text, href: `#${fieldId(problem.field)}` } };
     return { chosen, href, base };
   };
   const tablesHref = (view: "time" | "week"): string => `/cases/timeline?case=${encodeURIComponent(caseId)}&view=${view}`;
@@ -165,7 +170,7 @@ export async function readGraphTimeline(conduit: Conduit, caseId: string, ask: T
   const ownDock = dockOf(ownRead.periods);
   const otherDock = otherRead ? dockOf(otherRead.periods) : null;
   const span = ask.window ? spanOfDays(ask.window.from, ask.window.to) : null;
-  const chart = dockChart(ownDock, otherDock, span, null, interval * 1000, (p) => periodTitle(p, interval * 1000));
+  const chart = dockChart(ownDock, otherDock, span, null, interval * 1000, (p) => periodTitle(p, interval * 1000), DOCK.width, GRAPH_DOCK_FRAME);
   const hint = interval < DAY_SECONDS ? DOCK_WORDS.scaleSaysHour : interval > DAY_SECONDS ? DOCK_WORDS.scaleSaysPeriod(interval / DAY_SECONDS) : DOCK_WORDS.scaleSays;
   const trendHref = `/cases/timeline?case=${encodeURIComponent(caseId)}&view=time${ask.window ? `&from=${ask.window.from}&to=${ask.window.to}` : ""}#timeline-trend-heading`;
   const field = (name: string): string | false => (problem?.field === name ? problem.text : false);
@@ -174,13 +179,18 @@ export async function readGraphTimeline(conduit: Conduit, caseId: string, ask: T
   const caseName = cases.find((c) => c.id === caseId)?.name ?? caseId;
   return {
     ...base,
-    // ADR-155 decision 2 ("folded by default where the canvas is the task"; the frozen prototype): one line with its sparkline until the reader
-    // opens it, or has chosen dates, days and hours or a case to compare (the address says so), or typed something the page refused. It was
-    // open whenever the case had dated events (R79 point 5).
-    open: Boolean(ask.window || ask.cells || compare || problem),
+    // Closed by default (073, the owner's word of 20 December 2026, 06:21: v9's one-line strip, "closed by default, with the full controls
+    // inside when it's opened"; this reverses D-046's "open by default" on the graph). Dates alone, as the case's tabs carry them, leave it
+    // folded: its line says them, with Clear. Open when the address asks the timeline for its view (its own links and forms), days and
+    // hours, a case to compare, or something typed that the page refused. The person's own fold is kept for the tab (`timelineDock.ts`,
+    // `foldKey`), but never over what the address asked for.
+    open: Boolean(ask.viewAsked || ask.cells || compare || problem),
+    asked: Boolean(ask.window || ask.cells || compare || problem),
     state: "read",
     summary,
     mini: miniOf(ownRead.periods),
+    // UX09c (v9): the folded line's sparkline (the map's strip keeps its bars, `mini`).
+    spark: sparkOf(ownRead.periods),
     time: {
       strip,
       chart,
@@ -190,6 +200,7 @@ export async function readGraphTimeline(conduit: Conduit, caseId: string, ask: T
       trendHref,
       counted: interval < DAY_SECONDS ? W.byHour : interval > DAY_SECONDS ? W.byPeriod(interval / DAY_SECONDS) : undefined,
       shown: ask.window ? W.shown(ask.window.from, ask.window.to) : W.shownWhole,
+      shownRange: ask.window ? rangeWords(ask.window.from, ask.window.to) : undefined,
       showWhole: ask.window ? href({ window: null }) : undefined,
       dates: {
         open: problem?.field === "from" || problem?.field === "to",

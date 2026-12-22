@@ -14,11 +14,12 @@ principal; it is never read except through those routes.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal, get_args
 
 import asyncpg
@@ -26,7 +27,8 @@ from pydantic import BaseModel, Field, model_validator
 from services.ingest.engine import RowKeyRunInProgress
 
 from conduit_common.identity import new_id
-from schemas.domain import Handling
+from ontology.handling import HandlingScheme
+from schemas.domain import Handling, Principal
 from schemas.ingest import (
     LoadRecord,
     LoadReport,
@@ -44,7 +46,12 @@ from .run_quotas import QuotaLimit, QuotaRefused, quota_words
 RunTrigger = Literal[
     "manual", "schedule", "watch", "release", "source_refresh", "external", "dataset_load"
 ]
-RunOutcome = Literal["running", "succeeded", "failed", "refused", "blocked", "skipped", "missed"]
+#: `waiting` (ADR-140 Amendment 31, 0.7.6 item 8.13): the run would have changed more rows than its
+#: dataset's load rules allow one run, so it stopped before it committed, and waits for a holder of
+#: `run_pipelines` to start it again allowing its size.
+RunOutcome = Literal[
+    "running", "succeeded", "failed", "refused", "blocked", "skipped", "missed", "waiting"
+]
 NotRunOutcome = Literal["refused", "blocked", "skipped", "missed"]
 _NOT_RUN = frozenset(get_args(NotRunOutcome))
 
@@ -159,6 +166,11 @@ class KeptRow:
     #: An earlier full snapshot withdrew this key and its entry is still in `withdrawn_row_keys`:
     #: the row came back. Moving it aside again would collide, so it is left (Amendment 15).
     withdrawn_before: bool = False
+    #: 0.7.6 item 8.12 (rule 3): the markings the row may have been written at, those of the run
+    #: that made its load (its recorded row markings, or its source's for a run from before them);
+    #: none for a load no run on record made. A snapshot that withdraws or marks the row adds them
+    #: to its own run's markings, so its counts are withheld as the row's would be.
+    markings: tuple[Handling, ...] = ()
 
 
 #: The record's own element lists: what `unreverted_loads` leaves out, since it answers a question
@@ -176,6 +188,38 @@ _ID_LISTS = (
     "withdrawn_edge_ids",
     "own_key_merges",
 )
+
+#: ADR-140 Amendment 31 (0.7.6 item 8.13). The outcome's CHECK is the column's own, so a ledger
+#: made before `waiting` refuses it: connecting puts the current list back, as for the trigger.
+#: `rows_marked_gone`: the rows a full snapshot kept and marked "no longer in the source" (NULL
+#: before the column, never 0). `rerun`: how a run that waits for its size is started again (its
+#: file's location, its refresh's read), for the ledger alone: never selected into `RecipeRun`,
+#: since a location is the server's (rule 7). `size_allowed_by` and `size_allowed_at`: who
+#: started it again allowing its size, and when; set once.
+#:
+#: `gone_row_marks`: the kept rows of a pipeline in a dataset that its latest full snapshot no
+#: longer carried, each with the load that first found it gone. Hashes of the loader's own row
+#: keys, nothing of a row's content. A snapshot under "keep and mark" sets them to exactly its
+#: dropped keys (a row back again is unmarked); a revert of the load that marked them, or of the
+#: load that kept the row, takes its mark away.
+_LOAD_RULES_SQL = f"""
+ALTER TABLE recipe_runs DROP CONSTRAINT IF EXISTS recipe_runs_outcome_check;
+ALTER TABLE recipe_runs ADD CONSTRAINT recipe_runs_outcome_check
+    CHECK (outcome IN ({", ".join(f"'{o}'" for o in get_args(RunOutcome))}));
+ALTER TABLE recipe_runs ADD COLUMN IF NOT EXISTS rows_marked_gone INTEGER;
+ALTER TABLE recipe_runs ADD COLUMN IF NOT EXISTS rerun JSONB;
+ALTER TABLE recipe_runs ADD COLUMN IF NOT EXISTS size_allowed_by TEXT;
+ALTER TABLE recipe_runs ADD COLUMN IF NOT EXISTS size_allowed_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS gone_row_marks (
+    recipe_id TEXT NOT NULL,
+    investigation_id TEXT NOT NULL,
+    row_key TEXT NOT NULL,
+    marked_by_load TEXT NOT NULL,
+    marked_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (recipe_id, investigation_id, row_key)
+);
+CREATE INDEX IF NOT EXISTS gone_row_marks_load_idx ON gone_row_marks (marked_by_load);
+"""
 
 #: How long a second run of one recipe into one case waits for the first before it is refused, and
 #: how often it asks (ADR-127 decision 5).
@@ -242,7 +286,31 @@ CREATE INDEX IF NOT EXISTS recipe_runs_started_idx ON recipe_runs (started_at DE
 -- never 0.
 ALTER TABLE recipe_runs ADD COLUMN IF NOT EXISTS links_merged INTEGER;
 ALTER TABLE recipe_runs ADD COLUMN IF NOT EXISTS rows_withdrawn INTEGER;
+-- 0.7.6 item 8.12 (ADR-110 Amendment 22): Added, Changed and Removed, and the run's number among
+-- its pipeline's runs. No default: a run recorded before the counts is NULL, "not recorded",
+-- never 0. A run recorded before the number is numbered here by when it started, after any number
+-- its pipeline already gave, so connecting again numbers nothing twice.
+ALTER TABLE recipe_runs ADD COLUMN IF NOT EXISTS items_added INTEGER;
+ALTER TABLE recipe_runs ADD COLUMN IF NOT EXISTS items_changed INTEGER;
+ALTER TABLE recipe_runs ADD COLUMN IF NOT EXISTS items_removed INTEGER;
+ALTER TABLE recipe_runs ADD COLUMN IF NOT EXISTS run_number INTEGER;
+UPDATE recipe_runs r SET run_number = n.number FROM (
+    SELECT u.run_id, COALESCE(m.top, 0) + row_number() OVER (
+        PARTITION BY u.recipe_id, u.investigation_id ORDER BY u.started_at, u.run_id) AS number
+    FROM recipe_runs u
+    LEFT JOIN (SELECT recipe_id, investigation_id, max(run_number) AS top FROM recipe_runs
+               GROUP BY recipe_id, investigation_id) m
+        ON m.recipe_id = u.recipe_id AND m.investigation_id = u.investigation_id
+    WHERE u.run_number IS NULL
+) n WHERE r.run_id = n.run_id;
+CREATE UNIQUE INDEX IF NOT EXISTS recipe_runs_number_by_dataset_idx
+    ON recipe_runs (recipe_id, investigation_id, run_number);
+-- 077 (D-284; v9's "Why are you undoing it?"): why the run was undone, as the undoer said it, kept
+-- when an undo completes. No default: a run undone before the column has none, and one that
+-- stands has none.
+ALTER TABLE recipe_runs ADD COLUMN IF NOT EXISTS undo_reason TEXT;
 {_LOADED_ROW_KEYS}
+{_LOAD_RULES_SQL}
 """
 
 _COLUMNS = (
@@ -250,7 +318,103 @@ _COLUMNS = (
     "started_at, finished_at, outcome, rows_read, nodes_created, nodes_referenced, edges_created, "
     "rows_rejected, rows_held, load_id, failure, source_file, row_markings, metering, "
     "dataset_id, owning_unit, external_run_id, triggered_by, links_merged, rows_withdrawn"
+    ", rows_marked_gone, size_allowed_by, size_allowed_at"
+    ", items_added, items_changed, items_removed, run_number, undo_reason"
 )
+
+
+@dataclass(frozen=True)
+class ItemLoad:
+    """0.7.6 item 5.15: a load that wrote an item (`added`, where its record created it, else
+    `matched`), or one that withdrew a row that wrote it (`withdrawn`), with its run's pipeline,
+    when, and what started it. Ids of loads and runs are never in it."""
+
+    event: Literal["added", "matched", "withdrawn"]
+    recipe_id: str
+    at: datetime
+    trigger: str
+    run_as: str
+
+
+@dataclass(frozen=True)
+class ItemLoads:
+    """The loads of an item the reader may be told of, oldest first, and whether any was left out
+    for its markings (a yes or no, never how many: rule 7)."""
+
+    loads: tuple[ItemLoad, ...]
+    withheld: bool
+
+
+def _cleared_clause(units: str, cleared: str, codes: str, restricted: str, received: str) -> str:
+    """`may_see_counts`' rule as SQL over a run's recorded markings and its source's, as
+    `run_for_undo` asks it: a classification the reader is cleared for, a handling code the scheme
+    holds, and a restricted code only when they receive it and the row is their unit's; a marking
+    missing a part fails closed. The arguments are the parameters' places."""
+    return (
+        "NOT EXISTS (SELECT 1 FROM jsonb_array_elements("
+        "COALESCE(row_markings, '[]'::jsonb) || jsonb_build_array(source_handling)) AS m "
+        "WHERE NOT COALESCE("
+        f"m ->> 'classification' = ANY({cleared}::text[]) "
+        f"AND m ->> 'handling_code' = ANY({codes}::text[]) "
+        f"AND (NOT (m ->> 'handling_code' = ANY({restricted}::text[])) "
+        f"OR (m ->> 'handling_code' = ANY({received}::text[]) "
+        f"AND {units} IN (m ->> 'owning_unit', m ->> 'originator'))), false))"
+    )
+
+
+class UndoRunNotFoundError(Exception):
+    """0.7.6 item 8.14: no run of that id in this dataset and of the caller's unit, in a dataset
+    the caller reaches: another's answers as one that does not exist."""
+
+
+class UndoMarkedAboveReaderError(Exception):
+    """0.7.6 item 8.14: the run is the caller's to see, but it wrote a row (or read a source) at a
+    marking the caller may not view, so its undo is not theirs: it would take away data they cannot
+    read (rule 3). The same judgement as the ledger's `withheld` (`may_see_counts`)."""
+
+
+class UndoInProgressError(Exception):
+    """0.7.6 item 8.14: another undo of the same dataset holds its lock."""
+
+
+#: ADR-127 Amendment 50: what a run refused by an undo of its dataset says, wherever it is told.
+UNDO_UNDER_WAY_WORDS = (
+    "A run of this dataset is being undone, so no new run starts until it has finished. "
+    "Start this one again once the undo is done."
+)
+
+
+class RunNotWaitingError(Exception):
+    """ADR-140 Amendment 31: the run is not waiting for its size, or someone has already started it
+    again allowing it: a run is allowed its size once."""
+
+
+class RunWaitsForUndoError(Exception):
+    """ADR-127 Amendment 50 (the owner's choice of 17 December 2026): a run's start takes its
+    dataset's undo lock, so while an undo of the dataset is under way no run of it starts. Refused
+    before any row is written, in words."""
+
+    def __init__(self, words: str = UNDO_UNDER_WAY_WORDS) -> None:
+        super().__init__(words)
+
+
+#: 0.7.6 item 8.14 (INT-010): a run is undone once every load it recorded is reverted, by whom and
+#: when as the revert marked each record (`mark_reverted`, which the audit holds too): the latest.
+#: Worked out in the `SELECT` from the records, never selecting the records themselves (their ids
+#: are for the revert alone); a run with no record (refused, failed before a commit) is not undone.
+_UNDONE = (
+    "SELECT {pick} FROM jsonb_array_elements(COALESCE(load_records, '[]'::jsonb)) AS rec "
+    "HAVING count(*) > 0 AND bool_and(rec->>'reverted_at' IS NOT NULL)"
+)
+_UNDONE_COLUMNS = (
+    ", ("
+    + _UNDONE.format(
+        pick="(array_agg(rec->>'reverted_by' ORDER BY (rec->>'reverted_at')::timestamptz DESC))[1]"
+    )
+    + ") AS undone_by"
+    ", (" + _UNDONE.format(pick="max((rec->>'reverted_at')::timestamptz)") + ") AS undone_at"
+)
+_COLUMNS += _UNDONE_COLUMNS
 
 
 class RecipeRun(BaseModel):
@@ -290,12 +454,34 @@ class RecipeRun(BaseModel):
     #: service identity (an OIDC client's name) that triggered it; `run_as` is the owner.
     external_run_id: str | None = None
     triggered_by: str | None = None
+    #: 0.7.6 item 8.14 (INT-010): who undid the run, and when; `None` while any load of it stands.
+    undone_by: str | None = None
+    undone_at: datetime | None = None
+    #: 077 (D-284): why it was undone, as the undoer said it; `None` while it stands, and for a run
+    #: undone before the column.
+    undo_reason: str | None = None
     #: FC15 part 2: the existing links the run merged into and the rows a full snapshot withdrew
     #: (which stay in the graph until their load is reverted). `None` for a run recorded before
     #: the columns, and for one that did not finish: not recorded, never 0. Withheld with the
     #: other counts by every route.
     links_merged: int | None = None
     rows_withdrawn: int | None = None
+    #: ADR-140 Amendment 31: the rows a full snapshot kept and marked "no longer in the source";
+    #: withheld with the other counts, `None` before the column. And, for a run that waited for its
+    #: size, who started it again allowing it, and when.
+    rows_marked_gone: int | None = None
+    size_allowed_by: str | None = None
+    size_allowed_at: datetime | None = None
+    #: 0.7.6 item 8.12 (ADR-110 Amendment 22): Added (items and links the run created), Changed
+    #: (existing items and links it merged into, and the rows a full snapshot marked "no longer in
+    #: the source") and Removed (the rows a full snapshot withdrew). `None` for a run recorded
+    #: before them, and for one that did not finish. Withheld with the other counts by every route.
+    items_added: int | None = None
+    items_changed: int | None = None
+    items_removed: int | None = None
+    #: The run's number among its pipeline's runs, from 1, given when it is recorded: not a count
+    #: of anything it wrote, and the same for every reader of the pipeline's runs.
+    run_number: int | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -321,13 +507,29 @@ def _ids(elements: RowElements | None, field: str) -> list[str] | None:
     return None if elements is None else list(getattr(elements, field))
 
 
+def _loads(report: LoadReport | PipelineRunReport) -> list[LoadReport]:
+    if isinstance(report, PipelineRunReport):
+        return [b.report for b in report.branches]
+    return [report]
+
+
+def _added_changed_removed(report: LoadReport | PipelineRunReport) -> tuple[int, int, int]:
+    """0.7.6 item 8.12 (ADR-110 Amendment 22): Added, the items and links the run created; Changed,
+    the existing items and links it merged into and the rows it marked "no longer in the source";
+    Removed, the rows a full snapshot withdrew (the withdrawal never touches the graph, Amendment
+    15: it is the rows and their events that go). A pipeline's branches together."""
+    loads = _loads(report)
+    added = report.nodes_created + report.edges_created
+    changed = sum(
+        len(r.merged_node_ids) + len(r.merged_edge_ids) + r.rows_marked_gone for r in loads
+    )
+    return added, changed, sum(r.rows_withdrawn for r in loads)
+
+
 def _merged_and_withdrawn(report: LoadReport | PipelineRunReport) -> tuple[int, int]:
     """FC15 part 2: the links the run merged into and the rows it withdrew, a pipeline's branches
     together (each branch is its own load, so a link two branches merged into counts in each)."""
-    if isinstance(report, PipelineRunReport):
-        loads = [b.report for b in report.branches]
-    else:
-        loads = [report]
+    loads = _loads(report)
     return sum(len(r.merged_edge_ids) for r in loads), sum(r.rows_withdrawn for r in loads)
 
 
@@ -361,15 +563,27 @@ class RecipeRunStore:
         counted: Counted | None = None,
         external: External | None = None,
         within: Sequence[QuotaLimit] = (),
+        undo_lock_dataset: str | None = None,
     ) -> str:
-        """Records the run as started. `external`: an orchestrator's trigger, whose run id is
-        claimed here, once (decision 12): a second start with it raises `ExternalRunRecorded`
-        naming the run that holds it, and inserts nothing. `within` (ADR-141 decision 6): the
-        quotas the start is held to, each counted again under a transaction lock of its own, so
-        the count and the row are one step and two starts cannot both take a quota's last run
-        (`QuotaRefused`, nothing inserted; the lane review of L1.7, item 11)."""
+        """Records the run as started. ADR-127 Amendment 50: first, in the same transaction, it
+        takes the dataset's undo lock **shared** (`undo:<dataset>`, the dataset `counted` names, or
+        `undo_lock_dataset` for a run that records none, a release), so no run starts while an undo
+        of the dataset holds it exclusive (`RunWaitsForUndoError`, nothing inserted) and no undo
+        begins while a start is being recorded, while two starts never exclude each other (INT's
+        006); the lock goes with the transaction. `external`: an
+        orchestrator's trigger, whose run id is claimed here, once (decision 12): a second start
+        with it raises `ExternalRunRecorded` naming the run that holds it, and inserts nothing.
+        `within` (ADR-141 decision 6): the quotas the start is held to, each counted again under a
+        transaction lock of its own, so the count and the row are one step and two starts cannot
+        both take a quota's last run (`QuotaRefused`, nothing inserted; the lane review of L1.7,
+        item 11)."""
         run_id = new_id()
+        locked = undo_lock_dataset or (counted.dataset_id if counted is not None else None)
         async with self._pool.acquire() as conn, conn.transaction():
+            if locked is not None and not await conn.fetchval(
+                "SELECT pg_try_advisory_xact_lock_shared(hashtext($1))", f"undo:{locked}"
+            ):
+                raise RunWaitsForUndoError()
             for limit in sorted(within, key=lambda q: (q.scope, q.key)):
                 await conn.execute(
                     "SELECT pg_advisory_xact_lock(hashtext($1))", f"quota:{limit.scope}:{limit.key}"
@@ -398,7 +612,9 @@ class RecipeRunStore:
                 "UPDATE recipe_runs SET outcome = 'succeeded', finished_at = $2, rows_read = $3, "
                 "nodes_created = $4, nodes_referenced = $5, edges_created = $6, "
                 "rows_rejected = $7, rows_held = $8, load_id = $9, row_markings = $10::jsonb, "
-                "metering = $11::jsonb, links_merged = $12, rows_withdrawn = $13 WHERE run_id = $1",
+                "metering = $11::jsonb, links_merged = $12, rows_withdrawn = $13, "
+                "rows_marked_gone = $14, items_added = $15, items_changed = $16, "
+                "items_removed = $17 WHERE run_id = $1",
                 run_id,
                 now,
                 report.rows_read,
@@ -411,6 +627,8 @@ class RecipeRunStore:
                 json.dumps([m.model_dump(mode="json") for m in report.markings]),
                 None if report.metering is None else report.metering.model_dump_json(),
                 *_merged_and_withdrawn(report),
+                sum(r.rows_marked_gone for r in _loads(report)),
+                *_added_changed_removed(report),
             )
 
     async def add_record(
@@ -422,6 +640,7 @@ class RecipeRunStore:
         row_key_fingerprint: str = "",
         row_elements: Mapping[str, RowElements] | None = None,
         withdrawn_row_keys: Sequence[str] = (),
+        marked_gone_row_keys: Sequence[str] | None = None,
     ) -> None:
         """Appends a load's record to its run (ADR-127 decision 6), when the load's graph
         transaction commits and so before the run can `finish`: a run that fails afterwards still
@@ -436,7 +655,10 @@ class RecipeRunStore:
         `row_elements` (ADR-110 Amendment 8 point 2) is what each key's row wrote, kept with it; a
         key it has no entry for records none. `withdrawn_row_keys` (points 4 and 5) are the keys of
         the record's recipe and case a full snapshot withdrew: moved to `withdrawn_row_keys` with
-        the record's load, in the same transaction."""
+        the record's load, in the same transaction. `marked_gone_row_keys` (ADR-140 Amendment 31),
+        a full snapshot under "keep and mark": the recipe's marks in the case become exactly these
+        keys, in the same transaction (a mark already made keeps its first load; a key not among
+        them, its row back, is unmarked); `None` leaves the marks as they are."""
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "UPDATE recipe_runs SET load_records = COALESCE(load_records, '[]'::jsonb) "
@@ -505,6 +727,26 @@ class RecipeRunStore:
                     withdrawn[start : start + _KEY_CHUNK],
                     record.load_id,
                 )
+            if marked_gone_row_keys is not None:
+                gone = list(dict.fromkeys(marked_gone_row_keys))
+                await conn.execute(
+                    "DELETE FROM gone_row_marks WHERE recipe_id = $1 AND investigation_id = $2 "
+                    "AND NOT (row_key = ANY($3::text[]))",
+                    record.recipe_id,
+                    record.investigation_id or "",
+                    gone,
+                )
+                await conn.execute(
+                    "INSERT INTO gone_row_marks (recipe_id, investigation_id, row_key, "
+                    "marked_by_load, marked_at) SELECT $1, $2, k, $4, $5 "
+                    "FROM unnest($3::text[]) AS k "
+                    "ON CONFLICT (recipe_id, investigation_id, row_key) DO NOTHING",
+                    record.recipe_id,
+                    record.investigation_id or "",
+                    gone,
+                    record.load_id,
+                    datetime.now(UTC),
+                )
 
     async def dropped_row_keys(
         self, recipe_id: str, case: str, *, present: Collection[str]
@@ -536,7 +778,34 @@ class RecipeRunStore:
                         withdrawn_before=row["withdrawn_before"],
                     )
                 )
-        return dropped
+            marked = await self._markings_of_loads(conn, {d.load_id for d in dropped})
+        return [dataclasses.replace(d, markings=marked.get(d.load_id, ())) for d in dropped]
+
+    @staticmethod
+    async def _markings_of_loads(
+        conn: Any, load_ids: Collection[str]
+    ) -> dict[str, tuple[Handling, ...]]:
+        """0.7.6 item 8.12 (rule 3): the markings each load's rows may have been written at, those
+        of the run that made it (its own load, or a pipeline's branch `<run's load>:<source>`): the
+        run's recorded row markings with its source's, or its source's alone for a run from before
+        them. A load no run on record made has none here, and a snapshot dropping its rows is judged
+        by its own run's markings and source, as a run from before the markings is."""
+        if not load_ids:
+            return {}
+        asked = sorted({*load_ids, *(i.split(":", 1)[0] for i in load_ids)})
+        rows = await conn.fetch(
+            "SELECT load_id, source_handling, row_markings FROM recipe_runs "
+            "WHERE load_id = ANY($1::text[])",
+            asked,
+        )
+        by_run: dict[str, tuple[Handling, ...]] = {}
+        for row in rows:
+            source = Handling.model_validate_json(row["source_handling"])
+            raw = row["row_markings"]
+            recorded = json.loads(raw) if isinstance(raw, str) else raw
+            kept = [] if recorded is None else [Handling.model_validate(m) for m in recorded]
+            by_run[row["load_id"]] = tuple(kept) if kept else (source,)
+        return {i: by_run.get(i) or by_run.get(i.split(":", 1)[0]) or () for i in load_ids}
 
     async def withdrawn_event_ids(self, load_id: str) -> list[str]:
         """The events of the rows `load_id` withdrew, by the ids each row's key records (ADR-110
@@ -766,6 +1035,15 @@ class RecipeRunStore:
         if not load_ids:
             return 0
         async with self._pool.acquire() as conn, conn.transaction():
+            # ADR-140 Amendment 31: a "no longer in the source" mark goes with the load that made
+            # it, and with the row's own key: a row no longer loaded is marked nothing.
+            await conn.execute(
+                "DELETE FROM gone_row_marks g WHERE g.marked_by_load = ANY($1::text[]) "
+                "OR EXISTS (SELECT 1 FROM loaded_row_keys k WHERE k.load_id = ANY($1::text[]) "
+                "AND k.recipe_id = g.recipe_id AND k.investigation_id = g.investigation_id "
+                "AND k.row_key = g.row_key)",
+                list(load_ids),
+            )
             status = await conn.execute(
                 "DELETE FROM loaded_row_keys WHERE load_id = ANY($1::text[])", list(load_ids)
             )
@@ -858,6 +1136,23 @@ class RecipeRunStore:
                 prefix,
             )
         return [LoadRecord.model_validate_json(r["rec"]) for r in kept]
+
+    async def sources_of_loads(self, load_ids: Sequence[str]) -> dict[str, str]:
+        """0.7.6 item S.3 (hand-off 015): the source each of these loads read, by load id, as its
+        record holds it (where it read from). For the person page's "From", which names it by the
+        label people gave the source and never sends this (rule 7). A load no record holds is not
+        in the answer."""
+        wanted = sorted(set(load_ids))
+        if not wanted:
+            return {}
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT rec->>'load_id' AS load_id, rec->>'source' AS source FROM recipe_runs, "
+                "jsonb_array_elements(load_records) AS rec WHERE load_records IS NOT NULL "
+                "AND rec->>'load_id' = ANY($1::text[])",
+                wanted,
+            )
+        return {r["load_id"]: r["source"] for r in rows if r["source"]}
 
     async def records_of_run(self, run_id: str) -> list[LoadRecord]:
         """The records a run of the ledger holds, by the run's own id (`recipe_runs.run_id`, the id
@@ -969,6 +1264,53 @@ class RecipeRunStore:
                 json.dumps([m.model_dump(mode="json") for m in markings]) if markings else None,
             )
 
+    async def wait(
+        self,
+        run_id: str,
+        *,
+        words: str,
+        rerun: Mapping[str, Any],
+        now: datetime,
+        markings: Sequence[Handling] = (),
+    ) -> None:
+        """ADR-140 Amendment 31: the run stopped before it committed, past its dataset's change
+        limit, and waits for a holder of `run_pipelines` to start it again allowing its size.
+        `rerun` is how (its file's location, its refresh's read), kept for the ledger alone.
+        `markings`: those of a pipeline's branches that committed before the one that stopped."""
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE recipe_runs SET outcome = 'waiting', finished_at = $2, failure = $3, "
+                "rerun = $4::jsonb, row_markings = $5::jsonb WHERE run_id = $1",
+                run_id,
+                now,
+                words,
+                json.dumps(dict(rerun)),
+                json.dumps([m.model_dump(mode="json") for m in markings]) if markings else None,
+            )
+
+    async def allow_size(
+        self, run_id: str, dataset_id: str, principal: Principal, scheme: HandlingScheme
+    ) -> tuple[RecipeRun, dict[str, Any]]:
+        """ADR-140 Amendment 31: the waiting run, claimed once by `principal` to start it again
+        allowing its size, with how to. Rule 3 in the query, as for an undo (`run_for_undo`): a run
+        of this dataset and their unit, every marking it recorded one they may view. Then, in one
+        `UPDATE`, it is claimed only while it waits and no one has: a run not waiting, or already
+        claimed, is `RunNotWaitingError`."""
+        run = await self.run_for_undo(run_id, dataset_id, principal, scheme)
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "UPDATE recipe_runs SET size_allowed_by = $2, size_allowed_at = $3 "
+                "WHERE run_id = $1 AND outcome = 'waiting' AND size_allowed_by IS NULL "
+                "RETURNING rerun",
+                run.run_id,
+                principal.id,
+                datetime.now(UTC),
+            )
+        if row is None:
+            raise RunNotWaitingError(run_id)
+        raw = row["rerun"]
+        return run, (json.loads(raw) if isinstance(raw, str) else dict(raw or {}))
+
     async def record_not_run(
         self,
         *,
@@ -1062,12 +1404,48 @@ class RecipeRunStore:
         counted: Counted | None,
         external: External | None,
     ) -> None:
+        # 0.7.6 item 8.12: the run's number, the pipeline's next in the dataset it loads, taken
+        # under a lock of that numbering held to the end of the transaction, so two runs never
+        # share one. Per dataset as well as per pipeline: another dataset's runs of it move no
+        # number here.
+        async with conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext($1))",
+                f"run-number:{recipe_id}:{investigation_id}",
+            )
+            await RecipeRunStore._insert_numbered(
+                conn, run_id, recipe_id, recipe_version, investigation_id, trigger, slot,
+                run_as, source, started_at, finished_at, outcome, failure, source_file,
+                counted, external,
+            )  # fmt: skip
+
+    @staticmethod
+    async def _insert_numbered(
+        conn: Any,
+        run_id: str,
+        recipe_id: str,
+        recipe_version: int,
+        investigation_id: str,
+        trigger: RunTrigger,
+        slot: datetime | None,
+        run_as: str,
+        source: Handling,
+        started_at: datetime,
+        finished_at: datetime | None,
+        outcome: RunOutcome,
+        failure: str | None,
+        source_file: str | None,
+        counted: Counted | None,
+        external: External | None,
+    ) -> None:
         await conn.execute(
             "INSERT INTO recipe_runs (run_id, recipe_id, recipe_version, "
             "investigation_id, trigger, slot, run_as, source_handling, started_at, "
             "finished_at, outcome, failure, source_file, dataset_id, owning_unit, "
-            "external_run_id, triggered_by) VALUES ($1, $2, $3, $4, $5, $6, $7, "
-            "$8::jsonb, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+            "external_run_id, triggered_by, run_number) VALUES ($1, $2, $3, $4, $5, $6, $7, "
+            "$8::jsonb, $9, $10, $11, $12, $13, $14, $15, $16, $17, "
+            "(SELECT COALESCE(max(run_number), 0) + 1 FROM recipe_runs "
+            "WHERE recipe_id = $2 AND investigation_id = $4))",
             run_id,
             recipe_id,
             recipe_version,
@@ -1187,6 +1565,149 @@ class RecipeRunStore:
                 since,
             )
         return [_row(r) for r in rows]
+
+    async def keep_undo_reason(self, run_id: str, reason: str) -> None:
+        """077 (D-284): the reason an undo was given, kept on the run once the undo completed.
+        Written by the route after its revert, under the same dataset's undo lock; a later undo of
+        the same run (one that stopped part way, done again) keeps the reason it was given."""
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE recipe_runs SET undo_reason = $2 WHERE run_id = $1", run_id, reason
+            )
+
+    async def run_for_undo(
+        self, run_id: str, dataset_id: str, principal: Principal, scheme: HandlingScheme
+    ) -> RecipeRun:
+        """0.7.6 item 8.14: the run, for `principal` to undo. Rule 3 in the query: the run of this
+        dataset (one the principal reaches) and of one of their units (R92), and, in the same
+        `WHERE`, every marking it recorded and its source's (`may_see_counts`' rule: a
+        classification they are cleared for, a handling code the scheme holds, and a restricted code
+        only when they receive it and the row is one of their units'; a marking missing a part fails
+        closed). A run they may not see is `UndoRunNotFoundError`; one they may see whose markings
+        refuse them is `UndoMarkedAboveReaderError`, told apart by the same query without the
+        markings."""
+        if principal.datasets is not None and dataset_id not in principal.datasets:
+            raise UndoRunNotFoundError(run_id)
+        restricted = sorted(
+            c for c, d in scheme.handling_codes.items() if d.dissemination == "restricted"
+        )
+        received = [c for c in principal.receivable_handling_codes if c in restricted]
+        visible = "run_id = $1 AND dataset_id = $2 AND owning_unit = ANY($3::text[])"
+        cleared = (
+            " AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements("
+            "COALESCE(row_markings, '[]'::jsonb) || jsonb_build_array(source_handling)) AS m "
+            "WHERE NOT COALESCE("
+            "m ->> 'classification' = ANY($4::text[]) "
+            "AND m ->> 'handling_code' = ANY($5::text[]) "
+            "AND (NOT (m ->> 'handling_code' = ANY($6::text[])) "
+            "OR (m ->> 'handling_code' = ANY($7::text[]) "
+            "AND (m ->> 'owning_unit' = ANY($3::text[]) "
+            "OR m ->> 'originator' = ANY($3::text[])))), false))"
+        )
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                f"SELECT {_COLUMNS} FROM recipe_runs WHERE {visible}{cleared}",
+                run_id, dataset_id, principal.units, scheme.cleared_by(principal.clearance),
+                sorted(scheme.handling_codes), restricted, received,
+            )  # fmt: skip
+            if row is None:
+                seen = await conn.fetchval(
+                    f"SELECT 1 FROM recipe_runs WHERE {visible}",
+                    run_id,
+                    dataset_id,
+                    principal.units,
+                )
+                if seen is None:
+                    raise UndoRunNotFoundError(run_id)
+                raise UndoMarkedAboveReaderError(run_id)
+        return _row(row)
+
+    async def item_loads(
+        self, dataset_id: str, node_id: str, principal: Principal, scheme: HandlingScheme
+    ) -> ItemLoads:
+        """0.7.6 item 5.15 (FC4's per-item history): the loads of `dataset_id` that wrote the item,
+        and those that withdrew a row that wrote it, by the item's id in the rows' recorded
+        elements (`loaded_row_keys`, `withdrawn_row_keys`, ADR-110 Amendment 8 point 2), each with
+        its run. Rule 3 in the query: a load whose run recorded a marking the reader may not view
+        (or whose source they may not) is not answered and sets `withheld`, by the run ledger's own
+        clause (`run_for_undo`'s). A load no run on record made is not answered. The caller has
+        already read the item itself through the graph's access step, as the reader."""
+        restricted = sorted(
+            c for c, d in scheme.handling_codes.items() if d.dissemination == "restricted"
+        )
+        received = [c for c in principal.receivable_handling_codes if c in restricted]
+        cleared = _cleared_clause("$4", "$5", "$6", "$7", "$8")
+        async with self._pool.acquire() as conn:
+            keyed = await conn.fetch(
+                "SELECT load_id, NULL::text AS by_load FROM loaded_row_keys "
+                "WHERE investigation_id = $1 AND node_ids @> ARRAY[$2]::text[] "
+                "UNION SELECT load_id, withdrawn_by_load FROM withdrawn_row_keys "
+                "WHERE investigation_id = $1 AND node_ids @> ARRAY[$2]::text[]",
+                dataset_id,
+                node_id,
+            )
+            asked: dict[tuple[str, str], None] = {}
+            for row in keyed:
+                asked[(row["load_id"], "wrote")] = None
+                if row["by_load"] is not None:
+                    asked[(row["by_load"], "withdrawn")] = None
+            loads: list[ItemLoad] = []
+            withheld = False
+            for load_id, kind in asked:
+                run = await conn.fetchrow(
+                    "SELECT recipe_id, trigger, run_as, started_at, finished_at, "
+                    f"({cleared}) AS cleared, EXISTS (SELECT 1 FROM jsonb_array_elements("
+                    "COALESCE(load_records, '[]'::jsonb)) AS rec WHERE rec ->> 'load_id' = $3 "
+                    "AND rec -> 'created_node_ids' ? $2) AS created FROM recipe_runs "
+                    "WHERE (dataset_id = $1 OR investigation_id = $1) "
+                    "AND (load_id = $3 OR starts_with($3, load_id || ':')) "
+                    "ORDER BY started_at LIMIT 1",
+                    dataset_id, node_id, load_id, principal.org_unit,
+                    scheme.cleared_by(principal.clearance), sorted(scheme.handling_codes),
+                    restricted, received,
+                )  # fmt: skip
+                if run is None:
+                    continue
+                if not run["cleared"]:
+                    withheld = True
+                    continue
+                event: Literal["added", "matched", "withdrawn"] = (
+                    "withdrawn" if kind == "withdrawn" else "added" if run["created"] else "matched"
+                )
+                loads.append(
+                    ItemLoad(
+                        event=event,
+                        recipe_id=run["recipe_id"],
+                        at=run["finished_at"] or run["started_at"],
+                        trigger=run["trigger"],
+                        run_as=run["run_as"],
+                    )
+                )
+        loads.sort(key=lambda x: (x.at, x.event != "added"))
+        return ItemLoads(loads=tuple(loads), withheld=withheld)
+
+    async def running_in(self, dataset_id: str) -> bool:
+        """Whether a run of the dataset is running now (0.7.6 item 8.14: no undo meanwhile)."""
+        async with self._pool.acquire() as conn:
+            found = await conn.fetchval(
+                "SELECT 1 FROM recipe_runs WHERE dataset_id = $1 AND outcome = 'running' LIMIT 1",
+                dataset_id,
+            )
+        return found is not None
+
+    @asynccontextmanager
+    async def undo_lock(self, dataset_id: str) -> AsyncIterator[None]:
+        """One undo of a dataset at a time (0.7.6 item 8.14): a session advisory lock on the
+        dataset, held on its own connection for the undo's length; `UndoInProgressError` at once if
+        another holds it, never a wait."""
+        async with self._pool.acquire() as conn:
+            key = f"undo:{dataset_id}"
+            if not await conn.fetchval("SELECT pg_try_advisory_lock(hashtext($1))", key):
+                raise UndoInProgressError(dataset_id)
+            try:
+                yield
+            finally:
+                await conn.execute("SELECT pg_advisory_unlock(hashtext($1))", key)
 
     async def for_recipe(self, recipe_id: str, *, limit: int = 50) -> list[RecipeRun]:
         """The recipe's runs, newest first."""

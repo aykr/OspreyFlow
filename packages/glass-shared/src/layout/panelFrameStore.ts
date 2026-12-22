@@ -149,6 +149,9 @@ export type Viewport = () => ViewportSize;
 
 export interface PanelFrameStoreOptions {
   viewport?: Viewport;
+  /** The panels a page draws open in a new browser, beside the Inspector (adviser hand-off 073: the live graph's Analyse, as v9 draws it).
+   * Only where this browser keeps no fold of its own: a fold the person made stands. */
+  defaultOpen?: readonly SidePanelId[];
 }
 
 /** The timeline is held to this share of the window's height, so the canvas keeps the rest (as the workspace does). */
@@ -250,11 +253,11 @@ export function isSidePanelId(value: unknown): value is SidePanelId {
 }
 
 /** A stored fold made safe: only known panels, once each, in default order; anything but a list of panels is the default. */
-export function normaliseFolded(value: unknown): SidePanelId[] {
-  if (!Array.isArray(value)) return [...DEFAULT_FOLDED_PANELS];
+export function normaliseFolded(value: unknown, fallback: readonly SidePanelId[] = DEFAULT_FOLDED_PANELS): SidePanelId[] {
+  if (!Array.isArray(value)) return [...fallback];
   const known = SIDE_PANEL_IDS.filter((id) => value.includes(id));
   // An empty list is a real choice (every panel open); a list that names no panel the Glass knows is not one.
-  return value.length > 0 && known.length === 0 ? [...DEFAULT_FOLDED_PANELS] : known;
+  return value.length > 0 && known.length === 0 ? [...fallback] : known;
 }
 
 /** The browser's storage, or null where there is none or it refuses to be touched (a private window). */
@@ -266,7 +269,7 @@ function browserStorage(): Pick<Storage, "getItem" | "setItem"> | null {
   }
 }
 
-function readFolded(): SidePanelId[] {
+function readFolded(defaultOpen: readonly SidePanelId[] = []): SidePanelId[] {
   let parsed: unknown = null;
   try {
     const raw = browserStorage()?.getItem(FOLDED_PANELS_KEY) ?? null;
@@ -274,7 +277,7 @@ function readFolded(): SidePanelId[] {
   } catch {
     parsed = null;
   }
-  return normaliseFolded(parsed);
+  return normaliseFolded(parsed, DEFAULT_FOLDED_PANELS.filter((id) => !defaultOpen.includes(id)));
 }
 
 /** The side panel's kept hide (ADR-082 Amendment 1): true, false, or null for nothing kept or a value of another shape. */
@@ -352,7 +355,7 @@ export function shownSize(
 
 export function createPanelFrameStore(options: PanelFrameStoreOptions = {}): PanelFrameStore {
   const readViewport = options.viewport ?? windowViewport;
-  let folded = readFolded();
+  let folded = readFolded(options.defaultOpen);
   let timelineOpen = false;
   // ADR-082 Amendment 1: a hide kept in this browser opens the side panel hidden; a show kept opens it as its viewport would.
   if (readHidden() === true) setSidePanelMode("collapsed");

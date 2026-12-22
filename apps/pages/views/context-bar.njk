@@ -1,28 +1,58 @@
-{#- The context bar, layer 5 of the frame (0.7.5 group 4; the owner's frame ruling of 5 December 2026; `design/
-    FRAME_SKETCH_v3_2026-12-05.html`, section 1, which replaced the "Where you are" notification banner and its blue band). Drawn by the
-    pack's frame on every page, between the phase banner and the main landmark, the window's width with the frame's gutters.
+{#- The context bar, the row under the navigation (0.7.5 group 4; the owner's frame ruling of 5 December 2026; since 0.7.6 as the frozen
+    v9 prototype's `.ofx-ctx` draws it, adviser hand-off 045 item 2). Drawn by the pack's frame on every signed-in page, between the
+    service navigation and the main landmark, the window's width with the frame's gutters. In v9's order:
 
     - **Where you are**, a breadcrumb line on the left: the page's place, then the case's name on a case's page, where the place is a
-      link to its first page (a parent crumb; the last crumb is where the page is, and is not a link) (`framePlaces.where`, `server/places.ts`); on a page in no place (Home, the account, a refusal), the page's own title.
-    - **Search** is no longer here: since FE1 (the owner's R96) it is the service navigation's (`views/nav-search.njk`).
-    - **Ask AI**, only inside a case (`views/case-bar.njk`); hidden elsewhere in 0.7.5, since there is no case for it to answer about. The
-      sentence that answers are suggested by AI is not in the bar (the owner's answer of 12:21, point 2): where the Ask panel is open on the
-      page it is the panel's own; elsewhere the frame says it at the start of the main landmark, for a screen reader alone, as the Ask link's
-      description (`packages/themes/govuk/frame.njk`).
+      link to its first page (a parent crumb; the last crumb is where the page is, and is not a link) (`framePlaces.where`, `server/places.ts`); on a page in no place (Home, the account, a refusal), the page's own title;
+    - inside a case, **About this case** beside it (R54), the case's own page, marked as the current page there;
+    - at the right, **Search** (`views/frame-search.njk`: moved here from the service navigation row, where FE1 and R96 had put it), then
+      **Ask AI**: inside a case the case's own, "Ask AI about this case" (`views/case-bar.njk`; no Ask safeguards guide, as v9: adviser 051
+      item 4); outside a case "Ask AI", to Ask's start page of the help guides (`/help/ask`; adviser hand-off 053, D-218), for a holder of
+      `ask_model` alone. The sentence that answers are suggested by AI is not in the bar (the owner's answer of 12:21, point 2): where
+      the Ask panel is open on the page it is the panel's own; elsewhere the frame says it at the start of the main landmark, for a screen
+      reader alone, as the Ask link's description (`packages/themes/govuk/frame.njk`).
 
-    A GET form needs no script and gives a search an address. -#}
+    **One line** (adviser hand-off 051, v9): from the GOV.UK desktop width the row does not wrap; the right group keeps its width and the
+    breadcrumb gives way, its last crumb cut with an ellipsis (`packages/themes/govuk/plain.css`). On a narrower screen the row wraps, so
+    nothing is lost at 320 CSS pixels (WCAG 1.4.10, reflow).
+
+    A GET form needs no script and gives a search an address.
+
+    **Pinned, with Hide** (UX foundations 1.6.0; the owner's UX-27 of 18 December 2026; the frozen v8 prototype): the row ends with the
+    library's `searchAskBar` Hide, drawn hidden. With a script (`modules/search-ask-bar.ts`) the row stays pinned under the navigation as the
+    page scrolls, shows Hide once pinned, and Hide tucks it away until the reader scrolls back up, when it returns. With scripts off the row
+    is simply in the page, its Search with it, and Hide is not offered. -#}
+{% from "ui/searchAskBar.njk" import searchAskBar %}
 {%- set where = framePlaces.where if framePlaces else none -%}
-<div class="app-context-bar" role="region" aria-label="Where you are" data-context-bar>
+{%- set inCase = caseBar and caseBar.caseId -%}
+<div class="app-context-bar" role="region" aria-label="Where you are" data-context-bar data-search-ask-row>
 <div class="app-frame-bar app-context-bar__inner">
-<p class="app-context-bar__where">Where you are: {% if where and where.place -%}
+<div class="app-context-bar__start">
+{#- v9 (adviser 046): the breadcrumb on the left, its "Where you are:" for a screen reader alone. -#}
+<p class="app-context-bar__where"><span class="app-visually-hidden">Where you are: </span>{% if where and where.place -%}
 {#- On a case's page the place is a parent crumb, a link; elsewhere it is where the page is, and is not (the sketch: "Analyse networks ›
     ‹case›" on the graph, "Home" on Home). The case's name follows where the page's own view names it. -#}
 {%- if where.place.href and (where.inCase or where.here) %}<a href="{{ where.place.href }}">{{ where.place.name }}</a>{% else %}{{ where.place.name }}{% endif -%}
-{%- if where.caseName %}<span class="app-context-bar__sep" aria-hidden="true"> › </span>{{ where.caseName }}{% endif -%}
+{#- Adviser 051 item 2: the last crumb is the one the row cuts with an ellipsis where the line is too long for it (plain.css); its whole words
+    are in its `title`, and stay in the page, so a screen reader reads them whole. -#}
+{%- if where.caseName %}<span class="app-context-bar__sep" aria-hidden="true"> › </span>{% if where.here %}{{ where.caseName }}{% else %}<span class="app-context-bar__last" title="{{ where.caseName }}">{{ where.caseName }}</span>{% endif %}{% endif -%}
 {#- F03 (the visual sweep, R205): one separator between crumbs and no comma beside it; the line reads as the frame sketch writes it. -#}
-{#- On a page of a place's side tree, its own leaf last (the final prototype: "Rules and alerts › Open alerts"; hold review S2). -#}
-{%- if where.here %}<span class="app-context-bar__sep" aria-hidden="true"> › </span>{{ where.here }}{% endif -%}
+{#- On a page of a place's side tree, its own leaf last (the final prototype: "Rules and alerts › Open alerts"; hold review S2). Inside a case
+    of Analyse networks there is none: the crumb stops at the case, as v9's (adviser 051 item 3; `server/places.ts`). -#}
+{%- if where.here %}<span class="app-context-bar__sep" aria-hidden="true"> › </span><span class="app-context-bar__last" title="{{ where.here }}">{{ where.here }}</span>{% endif -%}
 {%- else %}{{ title }}{% endif %}</p>
-{% if caseBar and caseBar.caseId %}{% include "case-bar.njk" %}
+{#- About this case (R54), beside the crumbs as v9 draws it ("Case", "About this case"). -#}
+{% if inCase %}{% if caseBar.aboutOffered %}<a class="app-case-bar__about" href="{{ caseBar.aboutHref }}"{% if caseBar.aboutHere %} aria-current="page"{% endif %}>{{ caseBar.words.about }}</a>{% elif caseBar.aboutSays %}<span class="app-case-bar__about">{{ caseBar.aboutSays }}</span>{% endif %}
 {% endif %}</div>
+<div class="app-context-bar__end">
+{#- On Home the frame's search is the page's own, under its heading (v9's search-first Home, adviser 045 item 3): the row draws none. -#}
+{% if not homeSearch %}{% include "frame-search.njk" %}{% endif %}
+{% if inCase %}{% include "case-bar.njk" %}
+{#- Adviser hand-off 053 (v9; D-218): outside a case, "Ask AI" beside Search, to Ask's start page of the help guides, drawn only where the
+    frame read the person's rights and they hold `ask_model` (`frameAsk`, `server/places.ts`); never disabled, simply not drawn otherwise.
+    On Home it is beside Home's own Search in the page (`frame-search.njk`), as the row draws no search there. -#}
+{% elif frameAsk and not homeSearch %}<div class="app-context-bar__case" data-frame-ask>{{ searchAskBar({ ask: { words: frameAsk.words, href: frameAsk.href, current: frameAsk.here } }) }}</div>
+{% endif %}</div>
+{{ searchAskBar({ hide: { words: "Hide", label: "Hide this bar until you scroll back up" } }) }}
+</div>
 </div>

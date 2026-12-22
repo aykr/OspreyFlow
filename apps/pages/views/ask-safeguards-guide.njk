@@ -1,0 +1,65 @@
+{#- The Ask safeguards guide (0.7.6 P2; the frozen v9 prototype's `drawGuide()`; `server/askSafeguardsGuide.ts`): static words, complete without a
+    script: Back to Ask AI (when the reader came from a case), the caption and heading, the lede, the guide's four parts as the pack's tab row
+    of plain links (each part its own address), and the part. The seventeen are the register's (`server/askSafeguards.json`, F9), each at its
+    own anchor (`#AS-01`) so that the checklist's About link opens it. No form, no control, no call. The words are
+    `server/views/askGuideWords.ts`'s. -#}
+{% extends "layout.njk" %}
+{% from "ui/backLink.njk" import backLink %}
+{% from "ui/caption.njk" import caption %}
+{% from "ui/sideNav.njk" import sideNav %}
+{% from "ui/summaryList.njk" import summaryList %}
+{% from "ui/listTable.njk" import listTable %}
+{% from "ui/tag.njk" import tag %}
+{% macro simpleTable(head, rows, label, keep) %}
+{% set h = [] %}{% for x in head %}{% set h = (h.push({ text: x }), h) %}{% endfor %}
+{% set r = [] %}{% for row in rows %}{% set cells = [] %}{% for c in row %}{% set cells = (cells.push({ text: c }), cells) %}{% endfor %}{% set r = (r.push(cells), r) %}{% endfor %}
+{{ listTable({ label: label, head: h, rows: r, columns: { keep: keep } }) }}
+{% endmacro %}
+{% block content %}
+<div class="app-body-wide">
+{% if backHref %}{{ backLink({ href: backHref, text: words.back }) }}
+{% endif %}{{ caption({ text: words.caption }) }}
+<h1>{{ words.title }}</h1>
+<p>{{ words.lede }}</p>
+{% call sideNav({ label: words.parts, layout: "tabs", groups: [{ heading: "", items: nav }] }) %}
+<div data-ask-guide-part="{{ part }}">
+{% if part == "safeguards" %}
+<p>{{ words.count(built, added) }}</p>
+{% for stage in stages %}<h2>{{ stage.name }}</h2>
+{% for s in stage.safeguards %}<div id="{{ s.code }}" data-ask-guide-safeguard="{{ s.code }}">
+<h3>{{ s.code }} {{ s.name }} {{ tag({ text: words.status[s.status], kind: ("neutral" if s.status == "built" else "info") }) }}</h3>
+<p>{{ s.does }}</p>
+{{ summaryList({ rows: [{ key: words.see, value: s.see }, { key: words.not, value: s.not }] }) }}
+</div>
+{% endfor %}{% endfor %}
+{% elif part == "reading" %}
+<h2>{{ words.marks.heading }}</h2>
+{{ simpleTable(words.marks.head, words.marks.rows, words.marks.heading, "safeguards-marks") }}
+<h2>{{ words.flaggable.heading }}</h2>
+<p>{{ words.flaggable.before }}<b>{{ words.flaggable.first.code }} {{ words.flaggable.first.name }}</b>{{ words.flaggable.first.when }}<b>{{ words.flaggable.second.code }} {{ words.flaggable.second.name }}</b>{{ words.flaggable.second.when }}</p>
+<h2>{{ words.example.heading }}</h2>
+<p>{{ words.example.text }}</p>
+<h2>{{ words.steps.heading }}</h2>
+<p>{{ words.steps.text[0] }}<b>{{ words.steps.text[1] }}</b>{{ words.steps.text[2] }}<b>{{ words.steps.text[3] }}</b>{{ words.steps.text[4] }}</p>
+{% elif part == "limits" %}
+<ul>
+{% for l in words.limits %}<li><b>{{ l[0] }}</b> {{ l[1] }}</li>
+{% endfor %}</ul>
+{% else %}
+<p>{{ words.background.lede }}</p>
+<h2>{{ words.background.designHeading }}</h2>
+<ul>
+{% for d in words.background.design %}<li><b>{{ d[0] }}</b> {{ d[1] }}</li>
+{% endfor %}</ul>
+<h2>{{ words.background.owaspHeading }}</h2>
+{{ simpleTable(words.background.owaspHead, words.background.owasp, words.background.owaspHeading, "safeguards-owasp") }}
+<h2>{{ words.background.railsHeading }}</h2>
+<p>{{ words.background.railsLede }}</p>
+{{ simpleTable(words.background.railsHead, words.background.rails, words.background.railsHeading, "safeguards-rails") }}
+<h2>{{ words.background.furtherHeading }}</h2>
+<p>{{ words.background.further }}</p>
+{% endif %}
+</div>
+{% endcall %}
+</div>
+{% endblock %}

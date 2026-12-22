@@ -10,6 +10,8 @@
 // `/v1` forwarder with `X-CSRF-Token`; on success the new link is selected once its replace delta is in the store, and the panel says
 // so. Never a same-as link, never one drawn on a board (both refused by the route too). Escape closes the form and changes nothing;
 // Ctrl+Enter saves.
+import { singleMarkingPage } from "./choice.js";
+import { MARKING_CHOICE_WORDS, MARKINGS_PATH, markingChoicesOf } from "../../server/views/markingChoiceWords.js";
 import {
   CHANGE_WORDS,
   basisChoicesFor,
@@ -35,6 +37,9 @@ export function changeable(edge: { type: string; provenance?: { drawn?: unknown 
 }
 
 /** The markings the form offers: from the link's own up, and the lower markings to the case's Author alone. */
+/** The drop-down's empty first choice (`markingSelect.njk`'s), which keeps the link's own marking here. */
+const MARKING_PROMPT = "Choose a marking";
+
 export function markingChoices(scheme: HandlingScheme, current: string, author: boolean): string[] {
   const at = scheme.classification.indexOf(current);
   return scheme.classification.filter((_, i) => author || at < 0 || i >= at);
@@ -82,7 +87,10 @@ export async function openChange(ctx: ChangeContext): Promise<() => void> {
     return Array.isArray(types) ? (types.map((t) => t.definition).filter((d) => typeof d === "object" && d !== null) as EdgeTypeLike[]) : [];
   });
   schemeRead ??= readJson("/v1/handling-scheme", fetcher).then((body) => (body && Array.isArray((body as HandlingScheme).classification) ? (body as HandlingScheme) : null));
-  const [types, scheme] = await Promise.all([typesRead, schemeRead]);
+  // UX21 M8 (ADR-157 decision 7): the markings the person may choose, `GET /v1/markings`, read strictly each time the form opens; the
+  // scheme is still read, for what is lower (`lowerParts`). Unread: no marking choice is drawn, and it says so (no fallback list).
+  const markingsRead = readJson(MARKINGS_PATH, fetcher).then((body) => (body === undefined ? undefined : markingChoicesOf(body)));
+  const [types, scheme, markingsOffered] = await Promise.all([typesRead, schemeRead, markingsRead]);
   const { edge } = ctx;
   let draft: LinkDraft = initialDraft(edge);
   let confirming = false;
@@ -164,16 +172,30 @@ export async function openChange(ctx: ChangeContext): Promise<() => void> {
       }
       parts.push(set);
     }
-    if (scheme) {
+    if (scheme && markingsOffered === undefined) parts.push(el("p", "govuk-body", MARKING_CHOICE_WORDS.unreadable));
+    // D-219 question 3 (b): a single-marking deployment draws no marking choice; the link keeps its own (the draft's, unchanged).
+    else if (scheme && markingsOffered !== undefined && !singleMarkingPage()) {
+      // The form's own narrowing (only upward, unless an Author), of `GET /v1/markings`' choices: never widened. The link's own marking
+      // is kept chosen, by its code where the list no longer offers it; the empty first choice keeps it too.
+      const current = edge.handling.classification;
+      const allowed = markingChoices(scheme, current, ctx.author);
+      const narrowed = markingsOffered.filter((c) => allowed.includes(c.code));
+      const markingList = narrowed.some((c) => c.code === current) ? narrowed : [{ code: current, label: current }, ...narrowed];
+      const wrap = el("div");
+      wrap.setAttribute("data-marking-choice", "");
       const marking = el("select", "govuk-select");
-      for (const c of markingChoices(scheme, edge.handling.classification, ctx.author)) {
-        const option = el("option", undefined, c);
-        option.value = c;
+      const empty = el("option", undefined, MARKING_PROMPT);
+      empty.value = "";
+      marking.append(empty);
+      for (const c of markingList) {
+        const option = el("option", undefined, c.label);
+        option.value = c.code;
         marking.append(option);
       }
       marking.value = draft.handling.classification;
-      marking.addEventListener("change", () => void (draft = { ...draft, handling: { ...draft.handling, classification: marking.value }, confirmLower: false }));
-      parts.push(labelled(CHANGE_WORDS.marking, "inspector-change-marking", marking));
+      marking.addEventListener("change", () => void (draft = { ...draft, handling: { ...draft.handling, classification: marking.value || current }, confirmLower: false }));
+      wrap.append(labelled(CHANGE_WORDS.marking, "inspector-change-marking", marking));
+      parts.push(wrap);
     }
     const reason = el("textarea", "govuk-textarea");
     reason.rows = 3;

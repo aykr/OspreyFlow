@@ -58,14 +58,21 @@ def one_time_code() -> str:
 
 
 def first_administrator(
-    username: str, *, code: str, scheme: HandlingScheme, email: str | None = None
+    username: str,
+    *,
+    code: str,
+    scheme: HandlingScheme,
+    email: str | None = None,
+    clearance: str | None = None,
 ) -> dict[str, Any]:
+    """`clearance`: a single-marking deployment's one marking (D-219 question 2 (a)); else the
+    scheme's highest."""
     user: dict[str, Any] = {
         "username": username,
         "enabled": True,
         "emailVerified": False,
         "attributes": {
-            "clearance": [scheme.classification[-1]],
+            "clearance": [clearance or scheme.classification[-1]],
             "org_unit": ["administration"],
             "receivable_handling_codes": list(scheme.handling_codes),
             "roles": list(FIRST_ADMIN_ROLES),
@@ -88,9 +95,12 @@ class FirstAdministratorRefused(RuntimeError):
 #: `kcadm.sh` refuses an existing username ("Conflict detected"): the account is never replaced,
 #: since that would sign its holder out.
 KCADM_CREATE = (
+    # S-01: the password in the tool's environment (`KC_CLI_PASSWORD`, read when `--password` is
+    # absent), never `--password`, which put it in the java process's argv.
+    'KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" '
     "/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 "
     '--realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" '
-    '--password "$KC_BOOTSTRAP_ADMIN_PASSWORD" --config /tmp/kcadm.config >/dev/null '
+    "--config /tmp/kcadm.config >/dev/null "
     '&& printf %s "$OSPREY_FIRST_ADMIN" | /opt/keycloak/bin/kcadm.sh create users '
     '-r "$OSPREY_REALM" -f - --config /tmp/kcadm.config'
 )
@@ -103,10 +113,13 @@ def create_first_administrator(
     realm: str = "osprey",
     username: str = FIRST_ADMIN_USERNAME,
     email: str | None = None,
+    clearance: str | None = None,
 ) -> str:
     """Makes the account and returns its one-time code; refuses, in words, if it was not made."""
     code = one_time_code()
-    user = first_administrator(username, code=code, scheme=load_uk_le_scheme(), email=email)
+    user = first_administrator(
+        username, code=code, scheme=load_uk_le_scheme(), email=email, clearance=clearance
+    )
     argv = [*container_exec, "-e", "OSPREY_FIRST_ADMIN", "-e", "OSPREY_REALM", keycloak,
             "sh", "-c", KCADM_CREATE]  # fmt: skip
     env = {**os.environ, "OSPREY_FIRST_ADMIN": json.dumps(user), "OSPREY_REALM": realm}
@@ -120,7 +133,7 @@ def create_first_administrator(
     return code
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="harness.first_admin", description=__doc__)
     parser.add_argument("--deployment", type=Path, required=True, help="the deployment folder")
     parser.add_argument("--username", default=FIRST_ADMIN_USERNAME)
@@ -130,11 +143,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="write the code here (mode 600) for the first boot to hand to the secret store; "
         "without it the code is printed, once",
     )  # fmt: skip
-    args = parser.parse_args(argv)
+    parser.add_argument(
+        "--clearance",
+        help="a single-marking deployment's one marking (markings.mode off); without it the "
+        "scheme's highest",
+    )
+    return parser
+
+
+def main_clearance(argv: Sequence[str]) -> str | None:
+    """The clearance the step is told (D-219 question 2 (a)), or None for the scheme's highest."""
+    clearance: str | None = _parser().parse_args(argv).clearance
+    return clearance
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
     compose = ["docker", "compose", "--env-file", str(args.deployment / "deployment.env"),
                "-f", str(args.deployment / "compose.yaml"), "exec", "-T"]  # fmt: skip
     try:
-        code = create_first_administrator(compose, username=args.username, email=args.email)
+        code = create_first_administrator(
+            compose, username=args.username, email=args.email, clearance=args.clearance
+        )
     except FirstAdministratorRefused as refused:
         print(str(refused), file=sys.stderr)
         return 1

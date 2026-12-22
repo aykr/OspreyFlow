@@ -19,8 +19,7 @@
     holds the add's own POST form and forms do not nest. That form keeps the search's fields, hidden, and its secondary button sends
     them with what is chosen (`server/searchConnect.ts`). -#}
 {% extends "layout.njk" %}
-{#- Cowork 019 (p24), the final prototype's search screen: the window's width, so the filters do not squeeze the results. -#}
-{% set frameWidth = "full" %}
+{#- Its column is its type's, the frame's (adviser 054: `server/frameColumn.ts`). -#}
 {% from "ui/button.njk" import button %}
 {% from "ui/checkboxes.njk" import checkboxes %}
 {% from "ui/choose.njk" import choose %}
@@ -31,10 +30,11 @@
 {% from "ui/inset.njk" import inset %}
 {% from "ui/notification.njk" import notification %}
 {% from "ui/problem.njk" import problem %}
-{% from "ui/radios.njk" import radios %}
-{% from "ui/details.njk" import details %}
-{% from "ui/filtersPanel.njk" import filtersPanel %}
 {% from "ui/table.njk" import table %}
+{% from "ui/details.njk" import details %}
+{% from "ui/pagination.njk" import pagination %}
+{% from "ui/select.njk" import select %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block content %}
 <div data-panel-frame="side" data-panel-mode="normal">
 <section data-panel-slot="search" data-id="search" data-folded="false" aria-labelledby="search-heading">
@@ -63,7 +63,7 @@
 {% elif connectError %}
 {{ errorSummary({ title: words.problem, errors: [connectError] }) }}
 {% endif %}
-{#- The governing prototype (6 December 2026): the words are the frame's Search's, which holds them here (`nav-search.njk`); the page
+{#- The governing prototype (6 December 2026): the words are the frame's Search's, which holds them here (`frame-search.njk`); the page
     says where to search again, and has no words box of its own. -#}
 <p class="app-measure" data-search-again>{% if form.q %}{{ words.againFor(form.q) }}{% else %}{{ words.againNone }}{% endif %}</p>
 <nav class="app-sub-tabs" aria-label="{{ words.tabsLabel }}" data-search-tabs><ul class="app-sub-tabs__list">
@@ -77,21 +77,26 @@
 {{ button({ text: connect.words.button, kind: "secondary", name: "connect", value: "1" }) }}{% if connectError %}{{ errorMessage({ id: connect.errorId, text: connectError.text }) }}{% else %}<p class="search-connect__hint">{{ connect.words.hint }}</p>{% endif %}
 </form>
 {% endif %}{% if view.limited %}<p class="search-limited app-measure">{{ view.limited }}</p>
-{% endif %}<p class="app-measure" data-search-summary><b>{{ view.count }}</b>{{ view.summaryRest }}</p>
-{% if view.dated %}<p class="app-measure">{{ view.dated }}</p>
-{% endif %}{% endif %}
+{% endif %}{#- Hand-off 052 (v9): the results line runs the page's width, two lines at 1024, not the reading measure's four; no dated line. -#}
+<p data-search-summary><b>{{ view.count }}</b>{{ view.summaryRest }}</p>
+{% endif %}
 <div class="search-layout">
 <div class="search-layout__side">
-{#- The filters, beside the results: a GET form of their own that keeps the words, so applying them searches the same words again. -#}
-{% set searchFiltersHtml %}<form method="get" action="/cases/search" class="search-filters">
+{#- The filters, beside the results: a GET form of their own that keeps the words, so applying them searches the same words again.
+    Hand-off 052 (the frozen v9 prototype, D-151): no fold round them; Show is the library's small tick boxes with each kind's count, and
+    Where from the library's filter drop-down. With a script a tick or a choice applies itself (`modules/search-filters.ts`), which then
+    keeps Filter out of sight until it has the focus or More filters is open (the dates are typed, and Filter sends them). With scripts off
+    Filter is shown and is the way to apply them. -#}
+<form method="get" action="/cases/search" class="search-filters" data-search-filters>
 <input type="hidden" name="case" value="{{ form.caseId }}">
 <input type="hidden" name="q" value="{{ form.q }}">
+<p class="app-hint" data-search-auto-hint hidden>{{ words.autoHint }}</p>
 {% if form.types.length %}
 {% set typeItems = [] %}{% for option in form.types %}{% set typeItems = (typeItems.push({ value: option.value, text: option.label, checked: option.checked }), typeItems) %}{% endfor %}
-{{ checkboxes({ name: "type", id: "search-type", legend: words.filters, small: true, items: typeItems, error: form.errors["search-type"] }) }}
+{{ checkboxes({ name: "type", id: "search-type", legend: words.filters, legendSize: "s", small: true, items: typeItems, error: form.errors["search-type"] }) }}
 {% endif %}
-{% set whereItems = [] %}{% for option in form.where %}{% set whereItems = (whereItems.push({ value: option.value, text: option.label, checked: option.checked }), whereItems) %}{% endfor %}
-{{ radios({ name: "where", id: "search-where", legend: words.whereFrom, items: whereItems }) }}
+{% set whereItems = [] %}{% for option in form.where %}{% set whereItems = (whereItems.push({ value: option.value, text: option.label, selected: option.checked }), whereItems) %}{% endfor %}
+{{ select({ name: "where", id: "search-where", label: words.whereFrom, items: whereItems, filter: true }) }}
 {% set moreHtml %}{% if form.datasets.length %}
 {% set datasetItems = [] %}{% for option in form.datasets %}{% set datasetItems = (datasetItems.push({ value: option.value, text: option.label, checked: option.checked }), datasetItems) %}{% endfor %}
 {{ checkboxes({ name: "dataset", id: "search-datasets", legend: words.datasets, items: datasetItems, error: form.errors["search-datasets"] }) }}
@@ -99,9 +104,8 @@
 {{ dateInput({ id: "search-from", namePrefix: "from", legend: words.from, hint: words.dateHint, day: form.from.day, month: form.from.month, year: form.from.year, error: form.errors["search-from-day"] }) }}
 {{ dateInput({ id: "search-to", namePrefix: "to", legend: words.to, hint: words.dateHint, day: form.to.day, month: form.to.month, year: form.to.year, error: form.errors["search-to-day"] }) }}{% endset %}
 {{ details({ summary: words.moreFilters, html: moreHtml, open: form.moreOpen }) }}
-{{ button({ text: words.filter }) }}
-</form>{% endset %}{#- uxf 016: the filters beside the results are the pattern's fold, open from the first line, so they stay in the side column as the prototype shows. -#}
-{{ filtersPanel({ summary: words.filterPanel, html: searchFiltersHtml, open: true }) }}
+<div class="search-filters__apply" data-search-apply>{{ button({ text: words.filter }) }}</div>
+</form>
 </div>
 <div class="search-layout__results">
 {% if view.kind == "unreadable" %}
@@ -122,21 +126,19 @@
 {% if connect %}{% set chooseCell %}{{ choose({ name: "choose", value: row.node, id: "choose-" + row.index, label: connect.words.choose(row.name), form: connect.form, describedBy: connect.errorId if connectError else none, checked: row.node in connect.chosen }) }}{% endset %}{% set cells = [{ html: chooseCell }].concat(cells) %}{% endif %}
 {% set rows = (rows.push(cells), rows) %}
 {% endfor %}
-{{ table({ caption: words.groupCaption(group.type, view.caption), captionHidden: true, head: head, rows: rows, firstCellIsHeader: true, rowHeaderAt: 1 if connect else none }) }}
+{% call listTableFrame(none, { keep: "search-results" }) %}{{ table({ framed: true, caption: words.groupCaption(group.type, view.caption), captionHidden: true, head: head, rows: rows, rowHeaderAt: 1 if connect else none, firstCellIsHeader: not connect }) }}{% endcall %}
 {% endfor %}
-{% endif %}{% if view.previous or view.next %}<nav aria-label="{{ words.pages }}">
-<p>{{ view.page }}</p>
-{% if view.previous %}<p><a href="{{ view.previous }}" rel="prev">{{ words.previous }}</a></p>
-{% endif %}{% if view.next %}<p><a href="{{ view.next }}" rel="next">{{ words.next }}</a></p>
-{% endif %}</nav>
-{% endif %}
+{% endif %}{#- D-204 (hand-off 052): where in the results this page is, and the way to the others: the library's pagination. -#}
+{% if view.pager %}{{ pagination(view.pager) }}{% endif %}
 {% endif %}
 </div>
 </div>
 {% endif %}
+{% include "help-guides.njk" %}
 </div>
 </section>
 </div>
 <p><a href="{{ caseHref }}">{{ words.toCase }}</a></p>
 <p><a href="/">{{ words.back }}</a></p>
 {% endblock %}
+{% block scripts %}{% set searchFiltersModule = assetIfBuilt('modules/search-filters.ts') if assetIfBuilt else none %}{% if searchFiltersModule %}<script type="module" src="{{ searchFiltersModule }}" nonce="{{ cspNonce }}" data-module="search-filters"></script>{% endif %}{% endblock %}

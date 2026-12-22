@@ -30,6 +30,7 @@
         },
         "page": 1,
         "page_size": 20,
+        "strictness": "none",
         "more": false,
         "results": [
           {
@@ -42,10 +43,11 @@
             "is_document": true,
             "marking": "OFFICIAL",
             "on_graph": "no",
-            "held": false
+            "held": false,
+            "how_sure": null
           },
-          { "node_ids": ["nd-harbour-master"], "type": "Person", "match": { "band": "name_sounds", "why": "The name sounds the same", "field": null }, "passage": [], "date": null, "datasets": ["ds-ledger"], "is_document": false, "marking": "OFFICIAL", "on_graph": "no", "held": false },
-          { "node_ids": ["nd-harbour-office"], "type": "Site", "match": { "band": "name_words", "why": "Every word of the name", "field": "Name" }, "passage": [], "date": "2026-03-01", "datasets": ["ds-ledger"], "is_document": false, "marking": "OFFICIAL", "on_graph": "no", "held": false }
+          { "node_ids": ["nd-harbour-master"], "type": "Person", "match": { "band": "name_sounds", "why": "The name sounds the same", "field": null }, "passage": [], "date": null, "datasets": ["ds-ledger"], "is_document": false, "marking": "OFFICIAL", "on_graph": "no", "held": false, "how_sure": null },
+          { "node_ids": ["nd-harbour-office"], "type": "Site", "match": { "band": "name_words", "why": "Every word of the name", "field": "Name" }, "passage": [], "date": "2026-03-01", "datasets": ["ds-ledger"], "is_document": false, "marking": "OFFICIAL", "on_graph": "no", "held": false, "how_sure": null }
         ]
       }
     },

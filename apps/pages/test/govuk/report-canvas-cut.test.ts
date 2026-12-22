@@ -34,9 +34,10 @@ describe("a canvas table cut to its first rows says so (S7)", () => {
   });
 
   it("RCC2: the canvas and Published draw it under the table", () => {
-    for (const page of ["report-canvas.njk", "published.njk"]) {
+    // D-204 (043): the canvas draws its table's rows as cells (`drawn`), with the page's pagination between the table and the cut line.
+    for (const [page, anchor] of [["report-canvas.njk", "{{ table({ framed: true, caption: b.title, rows: drawn"], ["published.njk", "{{ table({ framed: true, caption: b.title, rows: b.rows"]] as const) {
       const text = readFileSync(join(VIEWS, page), "utf8");
-      const table = text.indexOf("{{ table({ caption: b.title, rows: b.rows");
+      const table = text.lastIndexOf(anchor);
       expect(table, page).toBeGreaterThan(-1);
       expect(text.indexOf("{% if b.cut %}<p>{{ b.cut }}</p>", table), page).toBeGreaterThan(table);
     }

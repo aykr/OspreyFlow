@@ -5,7 +5,8 @@
 {% from "case-history-part.njk" import caseHistoryPart %}
 {% block content %}
 {% if view.kind == "history" %}
-<p>{{ view.name }}</p>
+{#- v9's caption over the h1 on a section of the Case menu (adviser 054 item 3): the case's name, as Case settings and Dossiers draw it. -#}
+<p class="app-case-caption" data-case-caption>{{ view.name }}</p>
 <h1>{{ words.title }}</h1>
 {% elif view.kind == "right" %}
 <h1>{{ words.rightTitle }}</h1>

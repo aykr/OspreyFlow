@@ -4,7 +4,7 @@
 // The compiler is the one installed for this workspace, found by path: never `npx`, which fetches a
 // package of that name from the registry when it is not installed (and `tsc` there is not TypeScript).
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 
@@ -32,6 +32,13 @@ cpSync(join(root, "..", "..", "packages", "themes", "govuk", "ui"), join(out, "p
 cpSync(join(root, "..", "..", "packages", "themes", "govuk", "frame.njk"), join(out, "packs", "govuk", "frame.njk"));
 // The pack-neutral pages (0.7.5, F4), searched first on the GOV.UK tree.
 cpSync(join(root, "views"), join(out, "views"), { recursive: true });
+// The area folders (ADR-160 decision 4; 0.7.6 item 9.5): each area's own templates and its help topics, beside the code `tsc` wrote
+// for its `server/` (`dist/areas/<id>/`), where `server/areaFolders.ts` finds them.
+for (const area of existsSync(join(root, "areas")) ? readdirSync(join(root, "areas")) : []) {
+  for (const part of ["views", "help-topics.json"]) {
+    if (existsSync(join(root, "areas", area, part))) cpSync(join(root, "areas", area, part), join(out, "areas", area, part), { recursive: true });
+  }
+}
 // The demo guide's walkthrough pictures (scenario WK; `server/guideWalkthrough.ts` reads them here): the image carries no `docs/`.
 const walkthroughPictures = join(root, "..", "..", "docs", "images", "walkthrough");
 if (existsSync(walkthroughPictures)) cpSync(walkthroughPictures, join(out, "walkthrough", "images"), { recursive: true });
@@ -51,6 +58,22 @@ await build({
   target: "node22",
   logLevel: "warning",
 });
+// The same for an area folder's server files (ADR-160 decision 4), written over what `tsc` wrote under `areas/<id>/server/`.
+for (const area of existsSync(join(root, "areas")) ? readdirSync(join(root, "areas")) : []) {
+  const serverDir = join(root, "areas", area, "server");
+  const entries = existsSync(serverDir) ? sharedPackageEntries(serverDir) : [];
+  if (entries.length === 0) continue;
+  await build({
+    entryPoints: entries,
+    outbase: serverDir,
+    outdir: join(out, "areas", area, "server"),
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    target: "node22",
+    logLevel: "warning",
+  });
+}
 cpSync(join(root, "FUNCTIONS.yaml"), join(out, "FUNCTIONS.yaml"));
 // Each batch's own function ids (0.7.5, slice L2), read after FUNCTIONS.yaml.
 cpSync(join(root, "functions.d"), join(out, "functions.d"), { recursive: true });

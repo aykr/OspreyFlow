@@ -57,9 +57,12 @@ REALM = "osprey"
 #: are in the pod's environment, the account arrives on stdin. `kcadm.sh` refuses an existing
 #: username ("Conflict detected"), so an account is never replaced.
 KCADM_CREATE_FROM_STDIN = (
+    # S-01: the password in the tool's environment (`KC_CLI_PASSWORD`, read when `--password` is
+    # absent), never `--password`, which put it in the java process's argv.
+    'KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" '
     "/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 "
     '--realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" '
-    '--password "$KC_BOOTSTRAP_ADMIN_PASSWORD" --config /tmp/kcadm.config >/dev/null '
+    '--config /tmp/kcadm.config >/dev/null '
     f"&& /opt/keycloak/bin/kcadm.sh create users -r {REALM} -f - --config /tmp/kcadm.config"
 )
 
@@ -225,13 +228,15 @@ def secret_values(
     configuration decides — so a re-run changes no password and every address follows the file."""
     secrets_section = values["secrets"]
     assert isinstance(secrets_section, dict)
-    from harness.apply import ApplyRefused
+    from harness.apply import RETIRED_SECRET_KEYS, ApplyRefused
 
     try:
         derived = _derived(config, environ, kept)
     except ApplyRefused as refused:
         raise ClusterInstallFailed(str(refused)) from None
-    pairs = {**_minted(config, environ), **kept, **derived}
+    # ADR-156: a retired component's secrets are not carried over from the Secret it held.
+    held = {key: value for key, value in kept.items() if key not in RETIRED_SECRET_KEYS}
+    pairs = {**_minted(config, environ), **held, **derived}
     for key, default in dict(secrets_section.get("defaults", {})).items():
         pairs.setdefault(str(key), str(default))
     missing = sorted(set(secrets_section.get("keys", [])) - set(pairs))
@@ -435,10 +440,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"OspreyFlow answers at {done.address}. Point these names at it:")
     else:
         print("The load balancer has no address yet (`kubectl get service proxy`); point at it:")
-    print(
-        f"  {names.host}, {names.identity_host}"
-        + (f", {names.dashboards_host}" if config.reporting.superset else "")
-    )
+    print(f"  {names.host}, {names.identity_host}")
     if done.first_admin_code:
         print(f"\nThe first administrator is admin. Their one-time code: {done.first_admin_code}")
         print("They choose their own password at their first sign-in; the code is not kept.")

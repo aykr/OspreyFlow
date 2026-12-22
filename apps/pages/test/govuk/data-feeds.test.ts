@@ -8,8 +8,12 @@
  * (`me-rights`, for the Reports places). `tests/glass_trees/test_govuk_data_feeds_scenario.py` holds this file, scenario DF, the row,
  * the route list and the page list in step.
  *
+ * Hand-off 086 (the owner's 13:04 review, p41): the page is v9's `reports.html` "Data feeds" tab: its sentence, the columns Pipeline, Runs,
+ * Last run, Items added or changed and State (a Ran or Failed tag), "Not shown: the source is above your clearance" where the route withheld
+ * a run's counts, and "To change a pipeline, a data engineer uses Load data." under the table, which sits in the list-table frame (RT1).
+ *
  * Which test fails if the invariant is broken (rule 12; the plants are at the end, rule 15):
- *  - a feed out of the route's order, or a cell not in React's words                                                    -> DF1
+ *  - a feed out of the route's order, or a cell not in v9's words                                                       -> DF1
  *  - a flagged feed not said to be stopped                                                                              -> DF2
  *  - no feed drawn as an empty table                                                                                    -> DF3
  *  - a run's counts drawn where the route withheld them, or another reader's                                            -> DF4
@@ -103,10 +107,14 @@ function tableOf(html: string): Table | undefined {
   };
 }
 
-// React's own words (`DataFeedsTab.tsx`, `admin/Schedules.tsx`), written here so the test is not the page's own source.
+// v9's words (`prototype_v9/reports.html`, its "Data feeds" tab) and React's (`DataFeedsTab.tsx`) where v9 draws no such feed, written here
+// so the test is not the page's own source.
 const WHEN = (iso: string | null | undefined): string => (iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/London" }) : "—");
-const OUTCOME: Record<string, string> = { running: "Running", succeeded: "Succeeded", failed: "Failed", refused: "Refused", blocked: "Blocked", skipped: "Skipped", missed: "Missed" };
-const WITHHELD = "some of what it loaded is above your clearance or restricted to another unit";
+const DAY = (iso: string): string => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" });
+const LEDE = "The pipelines that load into this case's dataset, and when each last ran. A run's counts show only where its source is within your clearance.";
+const COLUMNS = ["Pipeline", "Runs", "Last run", "Items added or changed", "State"];
+const NOT_SHOWN = "Not shown: the source is above your clearance";
+const CLOSING = "To change a pipeline, a data engineer uses Load data.";
 const STOPPED = "Stopped: the domain model changed since it was published";
 
 interface Run {
@@ -118,7 +126,10 @@ interface Run {
   rows_rejected: number | null;
   rows_held: number | null;
   failure: string | null;
+  started_at: string;
   finished_at: string | null;
+  items_added?: number | null;
+  items_changed?: number | null;
 }
 interface Feed {
   recipe_id: string;
@@ -130,27 +141,35 @@ interface Feed {
   last_run: Run | null;
 }
 
-function runWords(run: Run): string {
-  const outcome = OUTCOME[run.outcome] as string;
-  if (run.withheld) return `${outcome}: counts withheld — ${WITHHELD}`;
-  if (run.rows_read !== null) {
-    return `${outcome}: ${run.rows_read} rows read, ${run.nodes_created ?? 0} created, ${run.nodes_referenced ?? 0} referenced, ${run.rows_rejected ?? 0} rejected${run.rows_held ? `, ${run.rows_held} held` : ""}`;
-  }
-  return run.failure ? `${outcome}: ${run.failure}` : outcome;
+const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** v9's Items added or changed: the two counts as one; "Not shown" where the route withheld them; "Not recorded" where it sent none. */
+function itemsCell(run: Run | null): string {
+  if (run === null) return "—";
+  if (run.withheld) return NOT_SHOWN;
+  if ((run.items_added ?? null) === null && (run.items_changed ?? null) === null) return "Not recorded";
+  return ((run.items_added ?? 0) + (run.items_changed ?? 0)).toLocaleString("en-GB");
 }
 
-/** The last-run cell (hand-off 030): the counts short, the full sentence under "The full count" in the row's details. */
-function lastRunCell(run: Run): string {
-  if (run.withheld || run.rows_read === null) return runWords(run);
-  return (OUTCOME[run.outcome] as string) + ": " + run.rows_read + " read, " + (run.nodes_created ?? 0) + " created The full count " + runWords(run);
+/** v9's State tag: Ran, or Failed on the day; React's outcome word for any other. */
+function stateCell(run: Run | null): string {
+  if (run === null) return "—";
+  if (run.outcome === "succeeded") return "Ran";
+  if (run.outcome === "failed") return `Failed on ${DAY(run.finished_at ?? run.started_at)}`;
+  return ({ running: "Running", refused: "Refused", blocked: "Blocked", skipped: "Skipped", missed: "Missed", waiting: "Waiting" } as Record<string, string>)[run.outcome] as string;
 }
 
-/** The table the route's feeds should be, in React's words and the route's order. */
+/** The table the route's feeds should be, in v9's words and the route's order. */
 const expectedRows = (feeds: Feed[]): Table["rows"] =>
   feeds.map((f) => ({
     head: f.flagged ? `${f.label} ${STOPPED}` : f.label,
     scope: "row",
-    cells: [f.schedule ?? "Run by hand", f.paused ? "Paused" : WHEN(f.next_run), f.last_run ? lastRunCell(f.last_run) : "Not run yet", WHEN(f.last_run?.finished_at)],
+    cells: [
+      f.schedule ? cap(f.schedule) + (f.paused ? " Paused" : "") : "Run by hand",
+      f.last_run ? WHEN(f.last_run.finished_at ?? f.last_run.started_at) : "Not run yet",
+      itemsCell(f.last_run),
+      stateCell(f.last_run),
+    ],
   }));
 
 const feedsOf = (reader: GoldenReader): Feed[] => goldenOf("data-feeds", "main", reader, "").body as Feed[];
@@ -162,36 +181,55 @@ describe("data feeds (the govuk tree)", () => {
     const res = await v.get(page());
     expect(res.status).toBe(200);
     expect(/<title>Data feeds<\/title>/.test(res.text)).toBe(true);
-    expect(words(res.text)).toContain("The pipelines that load into this case's data, and when each last ran. A run's counts are shown only where its source is within your clearance.");
+    expect(words(res.text)).toContain(LEDE);
     const table = tableOf(res.text);
     expect(table?.caption).toBe("Data feeds");
-    expect(table?.heads).toEqual(["Pipeline", "Runs", "Next run", "Last run", "Finished"]);
+    expect(table?.heads).toEqual(COLUMNS);
     expect(table?.rows).toEqual(expectedRows(feedsOf("official-editor")));
+    // Hand-off 086: v9's closing line under the table, and its Ran and Failed tags drawn by the library's tag.
+    expect(words(res.text)).toContain(CLOSING);
+    expect(mainOf(res.text).indexOf(CLOSING)).toBeGreaterThan(mainOf(res.text).indexOf("</table>"));
+    expect(mainOf(res.text)).toMatch(/<strong class="govuk-tag govuk-tag--green">\s*Ran\s*<\/strong>/);
+    expect(mainOf(res.text)).toMatch(/<strong class="govuk-tag govuk-tag--red">\s*Failed on 23 Nov\s*<\/strong>/);
+    // Nothing of the old columns and fold (v9 draws neither a next run, nor a finished column, nor the full count).
+    expect(words(res.text)).not.toMatch(/Next run|Finished|The full count|rows read|Succeeded/);
     // The route's own order is not the names': a page that sorted would be red.
     expect(feedsOf("official-editor").map((f) => f.label)).not.toEqual(feedsOf("official-editor").map((f) => f.label).sort());
     expect(table?.rows.map((r) => r.cells[0])).toContain("Run by hand");
-    expect(table?.rows.map((r) => r.cells[1])).toContain("Paused");
-    expect(table?.rows.map((r) => r.cells[2])).toContain("Not run yet");
+    expect(table?.rows.map((r) => r.cells[0])).toContain("Every hour, on the hour (Europe/London) Paused");
+    expect(table?.rows.map((r) => r.cells[1])).toContain("Not run yet");
+    expect(table?.rows.map((r) => r.cells[2])).toContain("12");
   });
 
-  it("DF9 (hand-off 041, p41 c and d): the heading is said once, and Finished and Next run keep their dates on one line", async () => {
+  it("DF9 (hand-off 041, p41 c and d; hand-off 086): the heading is said once, and the table sits in the list-table frame, one keyboard stop", async () => {
     const v = await visit("official-editor");
     const res = await v.get(page());
     expect(res.status).toBe(200);
     expect(saidTwice(res.text)).toEqual([]);
     expect(saidTwice(withVisibleCaptions(res.text))).toEqual(["“Data feeds” is said 2 times"]);
-    const css = readFileSync(new URL("../../../../packages/themes/govuk/plain.css", import.meta.url), "utf8");
-    const nowrap = (text: string): string[] => [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/\.app-data-feeds td:nth-child\((\d)\)\s*\{[^}]*white-space:\s*nowrap/g)].map((m) => m[1] as string);
+    // RT1 (hand-off 086): the table is in the library's list-table frame, the one focusable, named region around it; no second region.
     expect(res.text).toContain('class="app-data-feeds"');
-    // p41, trial 84: the table is wider than its column at 1024 and 1440 (dates on one line), so it scrolls in the list-table frame's own
-    // named region, a keyboard stop (pattern 4, `listTableFrame(label)`), not past the window.
-    // Ruling 060 (uxf 027/030): the atom `table()` draws its own focusable group, so p41 holds exactly ONE keyboard stop around its table (the atom's,
-    // with the label passed through), never a list-table frame nested in it.
-    expect(res.text).toMatch(/<div class="app-table-region" role="group" tabindex="0" aria-label="Data feeds table">\s*<table/);
-    expect(res.text.match(/tabindex="0"/g)?.filter(() => true).length).toBe(1);
-    expect(res.text).not.toContain("app-list-table");
-    expect(nowrap(css)).toEqual(["2", "4"]);
-    expect(nowrap(css.replace(/\.app-data-feeds td:nth-child\(4\)[^}]*\}/, ""))).toEqual(["2"]);
+    expect(res.text).toMatch(/<div class="app-list-table" role="group" tabindex="0"[^>]*aria-label="Data feeds table">\s*<table/);
+    expect(res.text.match(/tabindex="0"/g)?.length).toBe(1);
+    expect(res.text).not.toContain("app-table-region");
+    // v9's "muted" withheld words and its "small" closing line, from the GOV.UK pack's own secondary text colour (never a colour of the page's).
+    const css = readFileSync(new URL("../../../../packages/themes/govuk/plain.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(mainOf(res.text)).toMatch(/<span class="app-data-feeds__not-shown">Not shown: the source is above your clearance<\/span>/);
+    expect(mainOf(res.text)).toMatch(/<p class="app-data-feeds__note">To change a pipeline, a data engineer uses Load data\.<\/p>/);
+    expect(css).toMatch(/\.app-data-feeds__not-shown\s*\{[^}]*color:\s*var\(--govuk-secondary-text-colour/);
+    expect(css).toMatch(/\.app-data-feeds__note\s*\{[^}]*font-size:\s*1rem/);
+    // 090 (the owner's review of p41): v9 draws a pipeline's name in the row's normal weight, and a state tag on one line.
+    expect(css).toMatch(/\.app-data-feeds tbody \.govuk-table__header\s*\{[^}]*font-weight:\s*400/);
+    expect(css).toMatch(/\.app-data-feeds \.govuk-tag\s*\{[^}]*white-space:\s*nowrap/);
+  });
+
+  it("DF8 (hand-off 086): as v9's analyst, the Reports places are v9's strip, Reports, Figures, Trends, Published and Data feeds", async () => {
+    const v = await visit("analyst");
+    const res = await v.get(page());
+    expect(res.status).toBe(200);
+    const reports = /<nav\b[^>]*aria-label="Reports"[^>]*>([\s\S]*?)<\/nav>/.exec(mainOf(res.text))?.[1] ?? "";
+    expect([...reports.matchAll(/<(a|strong)\b[^>]*>([^<]*)<\/\1>/g)].map((m) => m[2])).toEqual(["Reports", "Figures", "Trends", "Published", "Data feeds"]);
+    expect(tableOf(res.text)?.rows).toEqual(expectedRows(feedsOf("analyst")));
   });
 
   it("DF2: a flagged feed says under its name that it stopped because the domain model changed", async () => {
@@ -216,8 +254,8 @@ describe("data feeds (the govuk tree)", () => {
     const label = "Daily intelligence summaries";
     const asOfficial = tableOf((await official.get(page())).text)?.rows.find((r) => r.head === label);
     const asSecret = tableOf((await secret.get(page())).text)?.rows.find((r) => r.head === label);
-    expect(asOfficial?.cells[2]).toBe(`Succeeded: counts withheld — ${WITHHELD}`);
-    expect(asSecret?.cells[2]).toBe("Succeeded: 40 read, 12 created The full count Succeeded: 40 rows read, 12 created, 3 referenced, 1 rejected, 2 held");
+    expect(asOfficial?.cells.slice(2)).toEqual([NOT_SHOWN, "Ran"]);
+    expect(asSecret?.cells.slice(2)).toEqual(["12", "Ran"]);
     expect(tableOf((await secret.get(page())).text)?.rows).toEqual(expectedRows(feedsOf("secret-editor")));
     // Each page was asked with its own reader's bearer.
     expect(new Set(official.conduit.calls.filter((c) => c.path.endsWith("/data-feeds")).map((c) => c.authorization))).toEqual(new Set([`Bearer ${official.token}`, `Bearer ${secret.token}`]));
@@ -300,7 +338,14 @@ describe("data feeds (the govuk tree)", () => {
 // ------------------------------------------------------------------------------------------------ the census (DF7)
 
 /** The fields the page leaves out, each named in spec/08's scenario DF (the scenario test holds the two lists in step). */
-const LEFT_OUT = ["recipe_id", "run_id", "trigger", "slot", "started_at", "run_as", "edges_created", "load_id", "file", "links_merged", "rows_withdrawn", "metering"];
+// 011 item 3: 0.7.6's undo (8.14: undone_by, undone_at; 077: undo_reason) and load rules (8.13: rows_marked_gone, size_allowed_by,
+// size_allowed_at) added fields the page does not draw: each named here and in spec/08, as the rest are. 0.7.6 item 8.12: a run's number and
+// v8's three counts (run_number, items_added, items_changed, items_removed) are Load data's Runs page's.
+// Hand-off 086 (v9's columns): Items added or changed draws `items_added` and `items_changed`; v9 draws no next run, and none of the run's
+// rows read, created, referenced, rejected or held, nor a failure's words (Load data's Runs draw each, 8.12).
+const LEFT_OUT = ["recipe_id", "run_id", "trigger", "slot", "started_at", "run_as", "edges_created", "load_id", "file", "links_merged", "rows_withdrawn", "metering",
+  "undone_by", "undone_at", "undo_reason", "rows_marked_gone", "size_allowed_by", "size_allowed_at", "items_removed", "run_number",
+  "next_run", "rows_read", "nodes_created", "nodes_referenced", "rows_rejected", "rows_held", "failure"];
 
 function fieldsOf(iface: string): string[] {
   const text = readFileSync(join(CORE, "packages", "schemas", "generated", "DataFeed.ts"), "utf8");
@@ -324,7 +369,7 @@ describe("every field of the route's answer is drawn or named as left out (DF7)"
     const fields = [...fieldsOf("DataFeed"), ...fieldsOf("ScheduleRunView")];
     expect(fields.length).toBeGreaterThan(20);
     for (const name of LEFT_OUT) expect(fields, name).toContain(name);
-    for (const id of ["recipe_id", "run_id", "run_as", "load_id"]) expect(LEFT_OUT).toContain(id);
+    for (const id of ["recipe_id", "run_id", "run_as", "load_id", "undone_by", "size_allowed_by"]) expect(LEFT_OUT).toContain(id);
   });
 
   for (const [iface, field] of [...fieldsOf("DataFeed").map((f) => ["DataFeed", f]), ...fieldsOf("ScheduleRunView").map((f) => ["ScheduleRunView", f])] as [string, string][]) {
@@ -337,7 +382,9 @@ describe("every field of the route's answer is drawn or named as left out (DF7)"
       const baseline = (await v.get(page())).text;
       const planted = structuredClone(sample) as unknown as Record<string, unknown>[];
       // The first feed (or run) where the field holds something: the paused feed's failure, the daily feed's counts.
-      const holder = planted.map((f) => (iface === "DataFeed" ? f : (f["last_run"] as Record<string, unknown> | null))).find((h) => h !== null && h !== undefined && (h[field] !== null || field === "file" || field === "metering"));
+      // Hand-off 086: a left-out field no sample holds (the route sends it null) is planted where it is sent, so it is still shown left out.
+      const holders = planted.map((f) => (iface === "DataFeed" ? f : (f["last_run"] as Record<string, unknown> | null))).filter((h): h is Record<string, unknown> => h !== null && h !== undefined);
+      const holder = holders.find((h) => h[field] !== null || field === "file" || field === "metering") ?? holders.find((h) => LEFT_OUT.includes(field) && field in h);
       expect(holder, `no sample holds ${field}`).toBeDefined();
       (holder as Record<string, unknown>)[field] = changed((holder as Record<string, unknown>)[field], field);
       v.conduit.next = { status: 200, body: JSON.stringify(planted) };
@@ -358,7 +405,7 @@ describe("each check of GR6b is red against the real page with one thing changed
     const real = tableOf((await v.get(page())).text)?.rows ?? [];
     const sorted = [...real].sort((a, b) => a.head.localeCompare(b.head));
     expect(sorted).not.toEqual(expectedRows(feedsOf("official-editor")));
-    const reworded = real.map((r) => ({ ...r, cells: r.cells.map((c) => (c === "Run by hand" ? "Manual" : c)) }));
+    const reworded = real.map((r) => ({ ...r, cells: r.cells.map((c) => (c === "Ran" ? "Succeeded" : c)) }));
     expect(reworded).not.toEqual(expectedRows(feedsOf("official-editor")));
   });
 

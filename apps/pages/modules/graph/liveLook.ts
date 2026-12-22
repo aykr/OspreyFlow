@@ -61,3 +61,52 @@ export function sizeByLinks(links: number, most: number): number {
   const part = Math.sqrt(Math.min(links, most) / most);
   return Math.round((LOOK_SIZE_LEAST + (LOOK_SIZE_MOST - LOOK_SIZE_LEAST) * part) * 10) / 10;
 }
+
+/** D-299 (hand-off 103, part 3): the least an item's disc is drawn across at the fit on a graph whose sizes are capped, in pixels: GQ1's 8 and
+ * a pixel for the sizes' rounding and the refit after items are parted (`discsApart`). */
+export const DISC_LEAST_PX = 9;
+
+/** A drawn item at the fit: its middle and its disc's radius, in the canvas's pixels. */
+export interface FitDisc {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+}
+
+/**
+ * How much smaller each item is drawn on a graph of more than `SIZE_REFERENCE_ITEMS` items, so that no two discs overlap at the fit (D-299,
+ * hand-off 103, part 3: on the 269-item case the smallest disc was 67 to 71 pixels across and the discs covered one another). `discs` are the
+ * items as drawn at the fit. First every item by one factor, the room the closest pair leaves (so a hub still stands out); then an item still
+ * nearer another than their two radii is capped to half the distance to its nearest neighbour. No disc is drawn under `DISC_LEAST_PX` across
+ * (where two items are nearer than that, they still overlap), and none larger than it was. `factors`: each item's factor, at most 1;
+ * `overlaps`: the pairs of discs still drawn over each other at the fit.
+ */
+export function discCaps(discs: readonly FitDisc[]): { factors: Map<string, number>; overlaps: number } {
+  const least = DISC_LEAST_PX / 2;
+  const nearest = discs.map(() => Infinity);
+  let room = 1;
+  for (let i = 0; i < discs.length; i++) {
+    for (let k = i + 1; k < discs.length; k++) {
+      const a = discs[i] as FitDisc;
+      const b = discs[k] as FitDisc;
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      nearest[i] = Math.min(nearest[i] as number, d);
+      nearest[k] = Math.min(nearest[k] as number, d);
+      if (a.radius + b.radius > 0) room = Math.min(room, d / (a.radius + b.radius));
+    }
+  }
+  const smallest = Math.min(...discs.map((d) => d.radius));
+  const factor = smallest > 0 ? Math.max(room, Math.min(1, least / smallest)) : room;
+  const radii = discs.map((d, i) => (d.radius <= 0 ? 0 : Math.max(Math.min(d.radius * factor, (nearest[i] as number) / 2), Math.min(least, d.radius))));
+  const factors = new Map(discs.map((d, i) => [d.id, d.radius <= 0 ? 1 : (radii[i] as number) / d.radius]));
+  let overlaps = 0;
+  for (let i = 0; i < discs.length; i++) {
+    for (let k = i + 1; k < discs.length; k++) {
+      const a = discs[i] as FitDisc;
+      const b = discs[k] as FitDisc;
+      if (Math.hypot(a.x - b.x, a.y - b.y) < (radii[i] as number) + (radii[k] as number) - 1e-9) overlaps++;
+    }
+  }
+  return { factors, overlaps };
+}

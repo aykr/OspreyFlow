@@ -59,7 +59,7 @@ class LauriumConfig:
     def from_env(cls) -> LauriumConfig:
         return cls(
             base_url=os.environ.get("OSPREY_LAURIUM_URL", "http://laurium:8000"),
-            gateway_key=os.environ.get("LITELLM_API_KEY", "sk-ospreyflow-dev"),
+            gateway_key=os.environ.get("LITELLM_API_KEY", ""),
             timeout_seconds=float(os.environ.get("OSPREY_MODEL_TIMEOUT_SECONDS", "900")),
         )
 

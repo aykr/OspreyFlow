@@ -53,9 +53,11 @@ export const ALLOWED_DRAWING = [];
  * imported there, and so no longer allowed (the same "only what the module imports"). `graph` also takes `@sigma/node-image`, by name and never
  * the rest of `@sigma/*`, for an item's own picture and a type's icon drawn inside a node (slice GG2h1; ADR-152 decision 9's
  * amendment, applied on the branch by the owner's ruling of 30 November 2026), at the version the React workspace resolves; and
- * `@sigma/export-image`, the live graph page's chart capture (slice AE3), imported by its page entry alone.
+ * `@sigma/export-image`, the live graph page's chart capture (slice AE3), imported by its page entry alone. `system-map` is Admin >
+ * System map's explorer (0.7.6 WM-1b; the owner's D-197): `d3` and `d3-sankey`, by name, in its page entry's bundle and no other (the
+ * libraries' own dependencies, `d3-array` and the rest, are theirs: `bundledBy`). Vendored: served from the deployment, never a CDN.
  */
-export const DRAWING_MODULES = { graph: ["sigma", "@sigma/node-image", "@sigma/export-image"], map: ["maplibre-gl"] };
+export const DRAWING_MODULES = { graph: ["sigma", "@sigma/node-image", "@sigma/export-image"], map: ["maplibre-gl"], "system-map": ["d3", "d3-sankey"] };
 /**
  * A drawing module's worker: a file of the library's own, written beside the module unchanged, under a content-hashed `.js` name
  * (the asset handler serves no `.mjs`), so that the page names it on its own origin (`worker-src 'self'`). `map` is MapLibre's
@@ -65,7 +67,7 @@ export const DRAWING_MODULES = { graph: ["sigma", "@sigma/node-image", "@sigma/e
  */
 export const DRAWING_WORKERS = { map: { package: "maplibre-gl", file: "dist/maplibre-gl-worker.mjs", stem: "maplibre-gl-worker" } };
 const REACT = /^(react|react-dom|scheduler)(\/|$)/;
-const DRAWING = /^(sigma|@sigma\/.+|maplibre-gl)(\/|$)/;
+const DRAWING = /^(sigma|@sigma\/.+|maplibre-gl|d3(-[a-z0-9-]+)?)(\/|$)/;
 /** The package an import path names: its first segment, or its first two when it is scoped (`@sigma/layer-maplibre/x`). */
 export function packageOf(path) {
   const parts = path.split("/");
@@ -75,6 +77,29 @@ export function packageOf(path) {
 /** Whether a bundle whose allowance is `allowed` may import `path`: its package is named there, whole (slice GG5f). */
 export function drawingAllowed(path, allowed) {
   return allowed.includes(packageOf(path));
+}
+
+/**
+ * Whether `name` is a library's own dependency, at any depth, of a package named in `allowed` (the d3 family: `d3` takes `d3-shape`, which
+ * takes `d3-path`). Read from each package's declared `dependencies` in the one `node_modules` the build resolves from.
+ */
+function ownDependency(name, allowed) {
+  const seen = new Set(allowed);
+  const stack = [...allowed];
+  while (stack.length > 0) {
+    const manifest = join(CORE, "node_modules", stack.pop(), "package.json");
+    if (!existsSync(manifest)) continue;
+    const read = JSON.parse(readFileSync(manifest, "utf8"));
+    // d3-transition, d3-zoom and d3-brush name d3-selection a peer dependency; the umbrella `d3` brings both.
+    for (const dependency of [...Object.keys(read.dependencies ?? {}), ...Object.keys(read.peerDependencies ?? {})]) {
+      if (dependency === name) return true;
+      if (!seen.has(dependency)) {
+        seen.add(dependency);
+        stack.push(dependency);
+      }
+    }
+  }
+  return false;
 }
 
 /**
@@ -88,10 +113,11 @@ export function bundledBy(importer, path, allowed) {
   if (at === -1) return undefined;
   const rest = importer.split("\\").join("/").slice(at + "/node_modules/".length);
   const owner = packageOf(rest);
-  if (!allowed.includes(owner)) return undefined;
+  if (!allowed.includes(owner) && !ownDependency(owner, allowed)) return undefined;
   const manifest = join(importer.split("\\").join("/").slice(0, at), "node_modules", owner, "package.json");
   if (!existsSync(manifest)) return undefined;
-  const declared = JSON.parse(readFileSync(manifest, "utf8")).dependencies ?? {};
+  const read = JSON.parse(readFileSync(manifest, "utf8"));
+  const declared = { ...(read.peerDependencies ?? {}), ...(read.dependencies ?? {}) };
   return Object.hasOwn(declared, packageOf(path)) ? owner : undefined;
 }
 const FONT_LIST = JSON.parse(readFileSync(join(DESIGN, "fonts.json"), "utf8"));

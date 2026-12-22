@@ -1,12 +1,15 @@
 """`RecognisePort` on a Hugging Face token-classification model (Apache-2.0 transformers) —
 `06_DECISIONS.md` ADR-108 phase D, ruling Q3.
 
-In process, like the spaCy adapter. The default model (`dslim/bert-base-NER`) tags PER, ORG, LOC
-and MISC; the first three are normalised to the suite's canonical core — PER → PERSON and
-LOC → GPE (BERT-NER's LOC covers the geopolitical names the suite means; the approximation is
-this adapter's, said here, never silent) — and anything else keeps the model's own tag. Weights
-load from the local Hugging Face cache; they are fetched once (an authorised download) and the
-deployment serves them from disk thereafter.
+In process, like the spaCy adapter. The default model
+(`elastic/distilbert-base-cased-finetuned-conll03-english`, Elastic's, the licence register's W8c;
+0.7.6 item 5.14 and ADR-154 Amendment 1, in place of `dslim/bert-base-NER`, which R273 took out of
+0.7.5 for want of a publisher's seat) tags CoNLL-2003's PER, ORG, LOC and MISC (B-/I- in its
+config, grouped by word with `aggregation_strategy="first"`); the first three are normalised to
+the suite's canonical core — PER → PERSON and LOC → GPE (CoNLL's LOC covers the geopolitical
+names the suite means; the approximation is this adapter's, said here, never silent) — and
+anything else keeps the model's own tag. Weights load from the local Hugging Face cache; they are
+fetched once (an authorised download) and the deployment serves them from disk thereafter.
 """
 
 from __future__ import annotations
@@ -22,17 +25,19 @@ MAX_CHARS = 100_000
 _CANONICAL = {"PER": "PERSON", "ORG": "ORG", "LOC": "GPE"}
 
 #: The Hugging Face commit each model this adapter names is fetched at (PL11, 21 November 2026:
-#: the fetch was unpinned and followed the Hub's `main`). `dslim/bert-base-NER` at this commit is
-#: MIT on its model card (`spec/LICENCE_REGISTER.yaml` holds the row and where it was read). A
-#: model with no entry here is loaded as before, at the Hub's `main`; only the default is pinned.
+#: the fetch was unpinned and followed the Hub's `main`). The default model at this commit is
+#: Apache-2.0 on its model card (`spec/LICENCE_REGISTER.yaml`'s W8c holds the row, where it was
+#: read, and its publisher's and origin's seats). One line per model: the register's derivation
+#: reads `"<model>": "<commit>"` as written. A model with no entry here is loaded as before, at the
+#: Hub's `main`; only the default is pinned.
 PINNED_REVISIONS: dict[str, str] = {
-    "dslim/bert-base-NER": "d1a3e8f13f8c3566299d95fcfc9a8d2382a9affc",
+    "elastic/distilbert-base-cased-finetuned-conll03-english": "ac68e05b23b29ba32563ab18b633bb1423d859f8",  # noqa: E501
 }
 
 
 @dataclass
 class RecogniseTransformersAdapter:
-    model_name: str = "dslim/bert-base-NER"
+    model_name: str = "elastic/distilbert-base-cased-finetuned-conll03-english"
     #: Overrides `PINNED_REVISIONS` for this model; `None` takes its pin, or `main` with no pin.
     revision: str | None = None
     _pipeline: Any = field(default=None, repr=False)
@@ -45,7 +50,10 @@ class RecogniseTransformersAdapter:
                 "token-classification",
                 model=self.model_name,
                 revision=self.revision or PINNED_REVISIONS.get(self.model_name),
-                aggregation_strategy="simple",
+                # "first": a word's tag is its first piece's. "simple" groups by piece, and the
+                # default model tags "##wick" of "Fenwick Moor" B-LOC, so one place came back as two
+                # (measured on the real model, 18 December 2026, 0.7.6 item 5.14).
+                aggregation_strategy="first",
             )
         return self._pipeline
 

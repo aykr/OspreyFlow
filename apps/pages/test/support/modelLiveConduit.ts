@@ -62,7 +62,7 @@ export function freshMakeLive(): FakeMakeLive {
 export const LIVE_WORDS = {
   noModelYet: "this dataset has no domain model yet: open a draft to make its first",
   noDraft: "there is no draft: open one to see what it would change",
-  ownersAsked: "who answers for this dataset? Name the people who will be its home case's Authors: it cannot go live without them",
+  ownersAsked: "who answers for this dataset? Name the people who will be the Authors of the dataset's case: it cannot go live without them",
   alreadyOwned: "this dataset already has its owners: change them in Admin › Datasets (Change owner…), not at Make live",
   noTeam: (team: string) => `there is no team ${team}: make a role a team in Admin › Roles`,
   stale: (draft: number, asked: number) =>

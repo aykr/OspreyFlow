@@ -40,6 +40,7 @@
  * into the items drawn and the items loaded, by the route's own `drawn` list: each item is in exactly one of the two tables. Plain words,
  * British English.
  */
+import type { MarkingChoice } from "./markingChoiceWords.js";
 import { STATUS_WORDS, addsInWords, rightName, utcStampOf } from "@ospreyflow/glass-shared";
 
 import { BOARD_SURFACE_HEIGHT, boardPicture } from "./boardPicture.js";
@@ -63,122 +64,137 @@ const typeSaid = (type: string): string =>
     .toLowerCase();
 
 export const BOARDS_WORDS = {
-  listTitle: "Whiteboards in this case",
-  lede: "The whiteboards of this case you may see: your own, and those shared with the case. Nothing is drawn on this page.",
-  caption: "Whiteboards in this case",
-  columns: ["Board", "Who can see it", "Drawn items", "Made"],
+  listTitle: "Sketches in this case",
+  lede: "The sketches of this case you may see: your own, and those shared with the case. Nothing is drawn on this page.",
+  caption: "Sketches in this case",
+  columns: ["Sketch", "Who can see it", "Drawn items", "Made"],
   // Who can see a board, stated on its own, apart from its name (0.7.5 batch 3, REQ-054).
   shared: "Visible to everyone in the case",
   private: "Visible only to you",
   drawnCount: (n: number): string => (n === 1 ? "1 drawn item" : `${n} drawn items`),
   // The React place's words (`apps/workspace/src/boards/BoardsPlace.tsx`).
-  noBoards: "No boards in this case yet.",
-  about: "About this board",
+  noBoards: "No sketches in this case yet.",
+  about: "About this sketch",
   // The picture above a board's tables (slice GG4e1): its accessible name, and what is said in its place past its limit.
   // The state key under the picture (the prototype's Board screen): what each outline on a box means.
   keyLabel: "What the outlines mean",
   key: [
     { stand: "dataset", text: "In the dataset (or merged into it)" },
-    { stand: "added", text: "Added on a board, not yet verified" },
+    { stand: "added", text: "Added on a sketch, not yet verified" },
     { stand: "verified", text: "Verified by another analyst" },
     { stand: "rejected", text: "Rejected, with a reason" },
   ],
   // The three columns (B1, 0.7.5 group 4): Suggested from documents, the board, Your board.
-  toolsLabel: "Board tools",
+  toolsLabel: "Sketch tools",
   addAnItem: "Add an item",
   suggestedTitle: "Suggested from documents",
-  suggestedLede: "What a read of your case's documents found. Placing one adds it to a board, as Added, with the document as its evidence.",
+  suggestedLede: "What a read of your case's documents found. Placing one adds it to a sketch, as Added, with the document as its evidence.",
   suggestedFrom: (document: string): string => `From ${document}`,
-  place: "Place on the board",
+  place: "Place on the sketch",
+  // D-322 (hand-off 107): the left panel, *Add to this sketch*: the case's own search (`search_route`), its results placed by FC9's add.
+  trayTitle: "Add to this sketch",
+  /** v9's *Types* line at the foot of the left panel: the sketch's own node types (the owner's (a), D-326, hand-off 108). */
+  typesTitle: "Types",
+  findLabel: "Find an item already in this case",
+  findButton: "Search",
+  findEmpty: "Enter the words to search for",
+  findRefused: "That search could not be made: enter 200 characters or fewer",
+  findUnread: "The search could not be made just now. Nothing has changed. Try again in a few minutes.",
+  findCount: (count: string, q: string): string => `${count} for “${q}”`,
+  findAll: (count: string): string => `See all ${count} in the case's search`,
   noneWaiting: "None waiting.",
   suggestedUnread: "The suggestions from documents could not be read just now. Nothing has changed. Try again in a few minutes.",
   suggestedSome: (n: number): string => (n === 1 ? "The findings of 1 document could not be read, so its suggestions are not here." : `The findings of ${n} documents could not be read, so their suggestions are not here.`),
   suggestedRecent: (read: number, total: number): string => `Only the ${read} most recent of this case's ${total} documents were read for suggestions.`,
   suggestedMore: (n: number): string => (n === 1 ? "1 more suggestion is on the documents' own pages." : `${n} more suggestions are on the documents' own pages.`),
   documentsLink: "All the case's documents",
-  panelTitle: "Your board",
-  panelChoose: "Choose an item on the board to see where it stands.",
+  panelTitle: "Your sketch",
+  // D-322 (hand-off 107): v9's *Your sketch* line, said until an item is chosen (the module's; with no script nothing can be chosen).
+  panelChoose: "Choose an item to see its state and evidence, or double-click an empty space to add one.",
   panelOn: "Chosen:",
-  panelAdded: "Added on this board",
+  panelAdded: "Added on this sketch",
   panelCounts: (c: { added: number; verified: number; rejected: number; merged: number }): string => `${c.added} added · ${c.verified} verified · ${c.rejected} rejected · ${c.merged} merged`,
   panelCountsUnread: "Where the items stand could not be read, so they are not counted here.",
   openSubmitted: "Open Submitted data",
   addPanelClose: "Close",
   addPanelLabel: "Add an item",
-  detailsTitle: "The board in tables",
+  detailsTitle: "The sketch in tables",
   standsUnread: "Where some items stand could not be read, so those boxes carry no outline. The tables below are complete.",
-  pictureName: "A picture of the board; the same items and links are in the tables below",
-  pictureTooLarge: "This board is too large to draw here. Its items and links are all in the tables below.",
+  pictureName: "A picture of the sketch; the same items and links are in the tables below",
+  pictureTooLarge: "This sketch is too large to draw here. Its items and links are all in the tables below.",
   sharedLabel: "Who can see it",
   made: "Made",
-  drawnCaption: "Drawn items on this board",
+  drawnCaption: "Drawn items on this sketch",
   drawnColumns: ["Item", "Type", "Marking", "Grading", "Watched"],
+  actionsColumn: "Actions",
   drawnNote: "Drawn, not loaded",
-  loadedCaption: "Loaded items on this board",
+  loadedCaption: "Loaded items on this sketch",
   loadedColumns: ["Item", "Type", "Marking"],
   // The React board's words for a loaded item (`apps/workspace/src/boards/BoardEditor.tsx`).
   loadedNote: "A dataset this case reads: a live reference, not editable here",
-  linksCaption: "Links on this board",
+  linksCaption: "Links on this sketch",
   linkColumns: ["Link", "Type", "From", "To", "Drawn or loaded", "Marking", "Grading"],
   drawn: "Drawn, not loaded",
   loaded: "Loaded",
   notGraded: "Not graded: loaded",
+  /** UX13 (D-171): a drawn item or link drawn without a grade. */
+  drawnNotGraded: "Not graded",
   // What is shown, never what is there: an item the reader may not see is in no table and no sentence (rule 3).
-  emptyBoard: "No items are shown on this board.",
-  nothingDrawn: "No drawn items are shown on this board.",
-  nothingLoaded: "No loaded items are shown on this board.",
-  noLinks: "No links are shown on this board.",
+  emptyBoard: "No items are shown on this sketch.",
+  nothingDrawn: "No drawn items are shown on this sketch.",
+  nothingLoaded: "No loaded items are shown on this sketch.",
+  noLinks: "No links are shown on this sketch.",
   withdrawn: (n: number): string => (n === 1 ? "1 item you placed has since been withdrawn." : `${n} items you placed have since been withdrawn.`),
-  tooLargeTitle: "This board is too large to show",
+  tooLargeTitle: "This sketch is too large to show",
   // The React canvas's figure for the cap (`apps/workspace/src/workingset/ViewOverCapDialog.tsx`, `figure`): the reader's own count.
   tooLarge: (wouldBe: number, kind: string, cap: number): string =>
-    `Too many to show: ${wouldBe.toLocaleString("en-GB")} ${kind} against a limit of ${cap.toLocaleString("en-GB")}. Nothing of the board is shown.`,
+    `Too many to show: ${wouldBe.toLocaleString("en-GB")} ${kind} against a limit of ${cap.toLocaleString("en-GB")}. Nothing of the sketch is shown.`,
   kinds: { nodes: "items", edges: "links", pairs: "pairs" },
   whatYouCanDo: "The ways on from here",
   optionWords: {
     filter: "Apply a filter: narrow what you see to some types of item, or to a window of dates.",
     promote_to_batch: "Promote it to a batch job: the work runs on the server, and its result is saved as a view.",
   },
-  noPageYet: "None of these has a page in this service yet, and none of them opens this board.",
-  unreadableList: "The boards of this case could not be read just now. Nothing is shown, and nothing has changed. Try again in a few minutes.",
-  unreadableBoard: "This board could not be read just now. Nothing is shown, and nothing has changed. Try again in a few minutes.",
+  noPageYet: "None of these has a page in this service yet, and none of them opens this sketch.",
+  unreadableList: "The sketches of this case could not be read just now. Nothing is shown, and nothing has changed. Try again in a few minutes.",
+  unreadableBoard: "This sketch could not be read just now. Nothing is shown, and nothing has changed. Try again in a few minutes.",
   // Making, sharing and deleting a board (slice GG4c; the owner's rulings of 26 November 2026). The field's label is the React place's.
-  newTitle: "New whiteboard",
-  nameLabel: "Board name",
-  nameHint: "It is shown in this case's list of boards.",
-  makeButton: "Make the board",
+  newTitle: "New sketch",
+  nameLabel: "Sketch name",
+  nameHint: "It is shown in this case's list of sketches.",
+  makeButton: "Make the sketch",
   // What a new board starts with (0.7.5 batch 3, REQ-071): a blank board or a saved view's items, one control (radios, or a select past
   // six views: REQ-006). Who can see a new board, said on its own (REQ-054).
-  newVisible: "Only you can see a new board until you share it with the case.",
+  newVisible: "Only you can see a new sketch until you share it with the case.",
   errorTitle: "There is a problem",
   errorPrefix: "Error:",
-  nameError: "Enter a board name of 1 to 200 characters",
-  rightsUnread: "Whether you can make a board here could not be checked just now.",
-  cannot: "You cannot make boards in this case",
+  nameError: "Enter a sketch name of 1 to 200 characters",
+  rightsUnread: "Whether you can make a sketch here could not be checked just now.",
+  cannot: "You cannot make sketches in this case",
   // A refusal for want of a right or a level (0.7.5 batch 3, REQ-044): what is needed, in words, and whom to ask. Never the right's code.
-  cannotSee: "You cannot see this case's boards",
-  cannotPromote: "You cannot promote from this board",
+  cannotSee: "You cannot see this case's sketches",
+  cannotPromote: "You cannot promote from this sketch",
   needsRight: (right: string): string => `You need the right to ${rightSaid(right)}. Ask an administrator to give it to you.`,
-  needsRightToMake: (right: string): string => `To make a board here, you need the right to ${rightSaid(right)}. Ask an administrator to give it to you.`,
+  needsRightToMake: (right: string): string => `To make a sketch here, you need the right to ${rightSaid(right)}. Ask an administrator to give it to you.`,
   needsEditor: "You need the Editor level on this case. Ask the case's Author to give it to you.",
-  shareTitle: "Share this board",
+  shareTitle: "Share this sketch",
   // What the route says of a share (`share_board`); there is no unshare route, so the page says it cannot be undone.
-  shareSentence: "Everyone on the case can then see this board, and what is on it at their own level. Sharing cannot be undone.",
+  shareSentence: "Everyone on the case can then see this sketch, and what is on it at their own level. Sharing cannot be undone.",
   shareButton: "Share with the case",
-  deleteLink: "Delete this board",
-  confirmTitle: "Delete this board?",
-  confirmNamed: (name: string): string => `The board: ${name}`,
+  deleteLink: "Delete this sketch",
+  confirmTitle: "Delete this sketch?",
+  confirmNamed: (name: string): string => `The sketch: ${name}`,
   confirmStays: "What was drawn on it stays in the case.",
-  confirmButton: "Delete board",
-  cancel: "Cancel and go back to the board",
+  confirmButton: "Delete sketch",
+  cancel: "Cancel and go back to the sketch",
   bannerTitle: "Success",
-  deleted: "The board was deleted. What was drawn on it stays in the case.",
+  deleted: "The sketch was deleted. What was drawn on it stays in the case.",
   toCase: "Back to this case",
-  toBoards: "Back to this case's boards",
+  toBoards: "Back to this case's sketches",
   back: "Back to Home",
   // Drawing on a board by form (slice GG4d; every proposal (a) of its draft). The fields' words are the React editor's
   // (`apps/workspace/src/boards/BoardEditor.tsx`: "Handling marking", "Grading (5x5x5)", "Source note", "Add to board", "Save the change").
-  drawTitle: "Draw on this board",
+  drawTitle: "Draw on this sketch",
   addItem: "Add an item",
   drawLink: "Draw a link",
   // FC8 part 2 (R94; C-2309): two items on the board linked as the same, submitted data; the graph's own *Link as the same* went.
@@ -194,12 +210,12 @@ export const BOARDS_WORDS = {
   yourItems: "Your drawn items",
   change: "Change",
   withdraw: "Withdraw",
-  chooseTypeTitle: "Add an item to this board",
+  chooseTypeTitle: "Add an item to this sketch",
   chooseTypeLede: "Choose what kind of item it is: the kinds are this case's model's.",
   // REQ-042 (0.7.5 batch 3; awaiting research, RSQ-05): no page of this service proposes a type, so who keeps the types and how to ask.
   anotherType: "Need another type? The types come from this case's dataset model, which a Data Engineer looks after. Ask a Data Engineer on your team to add the type you need. Until then, choose the nearest type and say what it is in its name and source note.",
   anotherTypeLink: "Who the Data Engineer is, in Help",
-  anotherTypeHref: "/help#help-roles",
+  anotherTypeHref: "/help/roles#help-roles",
   newItemTitle: (type: string): string => `New ${type}`,
   // The naming question fits the type (REQ-056): "The person's name", never "What you call it".
   labelLabel: (type: string): string => `The ${typeSaid(type)}'s name`,
@@ -211,7 +227,7 @@ export const BOARDS_WORDS = {
   noteLabel: "Source note",
   noteHint: "Where this comes from, for whoever reads it next.",
   keepNoteHint: "Where this comes from. Leave it empty to keep the note it has.",
-  addButton: "Add to board",
+  addButton: "Add to sketch",
   linkTitle: "Draw a link",
   linkTypeLabel: "Type of link",
   linkFromLabel: "From",
@@ -223,9 +239,9 @@ export const BOARDS_WORDS = {
   withdrawTitle: (label: string): string => `Withdraw ${label}?`,
   withdrawGoes: "Links and pictures drawn to it are withdrawn with it. Nothing is deleted.",
   withdrawButton: "Withdraw it",
-  toBoard: "Cancel and go back to the board",
-  cannotDraw: "You cannot draw on this board",
-  added: (label: string): string => `${label} added to the board, with a watch for it.`,
+  toBoard: "Cancel and go back to the sketch",
+  cannotDraw: "You cannot draw on this sketch",
+  added: (label: string): string => `${label} added to the sketch, with a watch for it.`,
   linked: (label: string): string => `${label} drawn.`,
   changedSaid: (label: string): string => `${label} changed.`,
   // FE3 (R94): the board made easier to draw on. Arrange's form and what it says once done; the words a script shows above the board; the
@@ -233,16 +249,16 @@ export const BOARDS_WORDS = {
   arrangeLabel: "Arrange",
   arrangeTopLabel: "Item at the top, for Hierarchy",
   arrangeButton: "Arrange",
-  arranged: (said: string): string => `The board is arranged: ${said}.`,
+  arranged: (said: string): string => `The sketch is arranged: ${said}.`,
   // The prototype's tool-row line (`final/board.html`), as far as the build does it: a picture, not any file (the owner's ruling (c) of
   // 6 December); Ctrl+Z and Delete as ruled ((a) and (b)). The FE3 review's S5.
   boardHint:
     'Arrange with "Hierarchy" after choosing an item to put it at the top · Double-click to add an item · drag from the ● on an item to link it · drop a picture on one of your own items to attach it · N adds, Ctrl+Z undoes, Delete removes',
   // The owner's ruling (a) of 6 December: one step undone, the last Arrange or the last Add, said before and after.
   undoButton: "Undo",
-  undoArrange: (said: string): string => `Undo puts the board back as it was before ${said}.`,
+  undoArrange: (said: string): string => `Undo puts the sketch back as it was before ${said}.`,
   undoAdd: (label: string): string => `Undo withdraws ${label}, which you have just added.`,
-  undoneArrange: (said: string): string => `Undone: the board is back as it was before ${said}.`,
+  undoneArrange: (said: string): string => `Undone: the sketch is back as it was before ${said}.`,
   undoneAdd: (label: string): string => `Undone: ${label} is withdrawn.`,
   nothingToUndo: "There is nothing to undo.",
   dropTitle: "Attach a picture",
@@ -251,7 +267,7 @@ export const BOARDS_WORDS = {
    * any other as "on another board", and its picture; nothing of what the reader may not see, which the route never names. */
   withdrawnSaid: (label: string, here: string[], elsewhere: number, picture: boolean): string => {
     const count = here.length + elsewhere;
-    const named = [...here, ...(elsewhere ? [`${elsewhere} on another board`] : [])].join(", ");
+    const named = [...here, ...(elsewhere ? [`${elsewhere} on another sketch`] : [])].join(", ");
     const links = count ? `, with ${count} link${count === 1 ? "" : "s"} drawn to it (${named})` : "";
     return `${label} withdrawn${links}${picture ? " and its picture" : ""}. It is kept in the audit.`;
   },
@@ -271,13 +287,14 @@ export const BOARDS_WORDS = {
   typeOrNew: "Choose a type, or name a new one, not both",
   needsNewTypeReason: "Say why no kind of link fits",
   needsEnds: "Choose an item at each end of the link",
-  nothingChanged: "Change something, or go back to the board",
+  nothingChanged: "Change something, or go back to the sketch",
   // The route's refusals, each in the page's own words (BD37). The deployment's highest marking is never named (the owner's ruling of
   // 27 November 2026 on GG4f3's question 8b), and no other marking is named either.
   refusals: {
     not_in_the_model: "That type is not in this case's model",
     not_a_property: "One of its details is not one that type of item takes, or is not of the right kind",
     not_a_marking: "Choose a handling marking from the list",
+    marking_retired: "That handling marking is retired: choose another from the list",
     above_the_deployments_highest_marking: "You cannot mark it above the highest marking this deployment holds",
     above_the_ceiling: "You cannot mark it higher than this case may hold",
     above_your_clearance: "You cannot mark it higher than your own clearance",
@@ -285,7 +302,7 @@ export const BOARDS_WORDS = {
     no_such_document: "That document is not one this case holds",
     no_source: "Give a source note: where this comes from.",
     same_item: "A link joins two different items: choose another item at one end",
-    ends_not_on_the_board: "Both ends of a link must be items shown on this board",
+    ends_not_on_the_board: "Both ends of a link must be items shown on this sketch",
     wrong_ends: "That type of link cannot join these two kinds of item",
     already_drawn: "A link of that type is already drawn between these two items",
     marking_never_lowered: "A drawn item's marking is never lowered: to mark it lower, withdraw it and draw it again",
@@ -293,7 +310,7 @@ export const BOARDS_WORDS = {
     promoted: "This item has been promoted into a dataset: it is changed only by reverting its promotion",
     drawing_merged: "This drawing has been merged into a dataset: it is kept read-only",
   } as Readonly<Record<string, string>>,
-  refusedOther: "The board could not take that. Nothing was changed.",
+  refusedOther: "The sketch could not take that. Nothing was changed.",
   // The drawn watches and the matches (slice GG4f1; the owner's standing (a) on GG4f1's draft). The panel's words are the React editor's
   // (`BoardEditor.tsx`: "looks like", "Same:", "Not the same:", "More looked alike…", "Nothing drawn here…", "A suggestion does nothing…").
   watchedYours: "Yes: you are alerted when a load looks like it",
@@ -301,13 +318,13 @@ export const BOARDS_WORDS = {
   watchesUnread: "Whether items are watched could not be read just now.",
   // REQ-055 (0.7.5 batch 3): what "loaded" means, and that each is a suggestion, not a match, until someone decides.
   matchesTitle: "Suggested matches in the case's data",
-  matchesLede: "Each is a suggestion, not a match: a drawn item on this board that may be the same as an item loaded into this case's data from its sources. Nothing changes until you decide.",
+  matchesLede: "Each is a suggestion, not a match: a drawn item on this sketch that may be the same as an item loaded into this case's data from its sources. Nothing changes until you decide.",
   looksLike: (drawn: string, loaded: string, why: string, score: number): string => `${drawn} may be the same as ${loaded}, an item in the case's data (${why.replaceAll("_", " ")}, ${Math.round(score * 100)}%)`,
   suggested: "Suggested, not yet decided",
   sameLink: (drawn: string, loaded: string): string => `Same: ${drawn} is ${loaded}`,
   differentLink: (drawn: string, loaded: string): string => `Not the same: ${drawn} and ${loaded}`,
   moreAlike: "More drawn items may match than are shown here.",
-  noneAlike: "No drawn item on this board looks like an item already in the case's data.",
+  noneAlike: "No drawn item on this sketch looks like an item already in the case's data.",
   doesNothing: "A suggestion does nothing by itself. Same keeps a link in this case; nothing is merged.",
   matchesUnread: "The suggestions could not be read just now.",
   sameTitle: (drawn: string, loaded: string): string => `${drawn} is ${loaded}?`,
@@ -326,21 +343,21 @@ export const BOARDS_WORDS = {
   fileLabel: "The picture's file",
   fileHint: "A PNG, JPEG, WebP or GIF.",
   uploadButton: "Upload the picture",
-  chooseTitle: "Or choose one of this board's pictures",
-  chooseLegend: "The board's pictures",
+  chooseTitle: "Or choose one of this sketch's pictures",
+  chooseLegend: "The sketch's pictures",
   chooseMarked: "It is marked at least as the picture already is.",
   chooseButton: "Use this picture",
-  noImages: "No pictures on this board to choose from.",
+  noImages: "No pictures on this sketch to choose from.",
   pictureAdded: (label: string): string => `Picture added to ${label}.`,
   needsFile: "Choose a picture to upload",
-  needsImage: "Choose one of the board's pictures",
+  needsImage: "Choose one of the sketch's pictures",
   notAPicture: "That file is not a picture: choose a PNG, JPEG, WebP or GIF.",
-  notOnePicture: "That is not one of this board's pictures",
+  notOnePicture: "That is not one of this sketch's pictures",
   fileTooLarge: "That file is larger than the upload limit.",
   oneFile: "Upload one picture at a time.",
   noPictureForType: (type: string): string => `A ${type} cannot have a picture of its own`,
   noStore: "Pictures cannot be stored here.",
-  picturesTitle: "Pictures on this board",
+  picturesTitle: "Pictures on this sketch",
   /** A picture's alt names the item (the owner's condition for 0.7.5): with the file store hung it is all a person gets. */
   pictureAlt: (label: string): string => (label.trim() === "" ? "Picture of an item with no name" : `Picture of ${label}`),
   picturesUnread: "The pictures could not be read just now.",
@@ -349,10 +366,10 @@ export const BOARDS_WORDS = {
   // (FC8). The statuses and what went are the shared package's (`STATUS_WORDS`, `addsInWords`), never written again here.
   noneTicked: "Tick at least one item to promote",
   leftOutTitle: "Left out, and why",
-  promotionsTitle: "Promotions from this board",
+  promotionsTitle: "Promotions from this sketch",
   promotionsColumns: ["Promotion", "Status", "Into", "Proposed"],
-  noPromotions: "Nothing has been promoted from this board yet.",
-  promotionsUnread: "The promotions from this board could not be read just now.",
+  noPromotions: "Nothing has been promoted from this sketch yet.",
+  promotionsUnread: "The promotions from this sketch could not be read just now.",
   writeAboveDeployment: "This would write something marked above the highest marking this deployment holds, so nothing was written.",
   decisionRefusals: {
     above_your_clearance: "These two together are marked higher than you may mark a link",
@@ -368,7 +385,7 @@ export const CENSUS = {
   BoardOpened: { drawn: ["board", "nodes", "edges", "layout", "missing", "may_draw", "items"], checked: ["drawn"], left: ["node_types", "link_types", "markings", "ceiling", "grading_scheme", "grading_grades"] },
   Node: { drawn: ["type", "properties", "provenance", "handling"], checked: ["id"], left: ["resolution", "audit", "datasets"] },
   Edge: { drawn: ["type", "source", "target", "provenance", "handling"], checked: ["id"], left: ["properties", "interval", "occurrences", "weight", "weight_components", "basis", "audit", "datasets"] },
-  Provenance: { drawn: ["drawn"], checked: [], left: ["state", "sources", "sources_withheld", "extracted_by", "extraction_confidence", "first_seen", "last_confirmed", "confirmed_by", "gazetteer"] },
+  Provenance: { drawn: ["drawn"], checked: [], left: ["state", "sources", "sources_withheld", "extracted_by", "extraction_confidence", "first_seen", "last_confirmed", "confirmed_by", "gazetteer", "marking_stated"] },
   DrawnAssertion: { drawn: ["label", "grading"], checked: ["provenance_class"], left: ["item_id", "asserted_by", "board_id", "case_id", "original_grading", "source_note", "source_document", "icon"] },
   Grading: { drawn: ["scheme", "source", "intelligence", "handling"], checked: [], left: [] },
   Handling: { drawn: ["classification"], checked: [], left: ["handling_code", "action_code", "sanitisation_code", "originator", "owning_unit", "review_date", "legal_basis"] },
@@ -380,7 +397,7 @@ export const CENSUS = {
 /** A field of a model that is never on the wire (`exclude=True`): the reader does not ask for it. */
 export const NOT_SENT: readonly string[] = ["Edge.weight_components"];
 /** A field a model leaves out of what it sends when it is unset (its `model_serializer` pops it): the reader does not require it. */
-export const MAY_BE_ABSENT: readonly string[] = ["Provenance.drawn", "Provenance.gazetteer"];
+export const MAY_BE_ABSENT: readonly string[] = ["Provenance.drawn", "Provenance.gazetteer", "Provenance.marking_stated"];
 
 type Model = keyof typeof CENSUS;
 
@@ -453,7 +470,8 @@ function gradingOf(body: unknown): Grade | undefined {
  * not kept. */
 export interface Assertion {
   label: string;
-  grading: Grade;
+  /** `null`: drawn without a grade (UX13, D-171). */
+  grading: Grade | null;
   assertedBy: string;
 }
 
@@ -461,7 +479,8 @@ function assertionOf(body: unknown): Assertion | undefined {
   if (!isObject(body)) return undefined;
   const { provenance_class, item_id, asserted_by, board_id, case_id, label, grading, original_grading, source_note, source_document, icon } = body;
   if (!CLASSES.includes(provenance_class as string) || !isText(item_id) || !isText(asserted_by) || !isText(board_id) || !isText(case_id)) return undefined;
-  const grade = gradingOf(grading);
+  // UX13 (D-171): a grade may be absent (`null`, "not graded"); one that is there is read whole or the assertion is unreadable.
+  const grade = grading === null ? null : gradingOf(grading);
   if (!isFilled(label) || grade === undefined || !(original_grading === null || gradingOf(original_grading) !== undefined)) return undefined;
   if (!isTextOrNull(source_note) || !isTextOrNull(source_document) || !isTextOrNull(icon)) return undefined;
   // Either may be empty, or both: the Conduit sends a drawn item without a cited document to a reader who may not read it, and an item
@@ -478,6 +497,8 @@ function provenanceOf(body: unknown): { drawn: Assertion | undefined } | undefin
   if (!isTextOrNull(confirmed_by)) return undefined;
   // Left out of what is sent when unset (`Provenance._leave_out_undrawn`), and read as strictly when there.
   if ("gazetteer" in body && !isTextOrNull(body["gazetteer"])) return undefined;
+  // D-213 (hand-off 049): the marking a source row stated, left out of the body when none was stated; read as strictly when it is there.
+  if ("marking_stated" in body && !isTextOrNull(body["marking_stated"])) return undefined;
   if (!("drawn" in body) || body["drawn"] === null) return { drawn: undefined };
   const drawn = assertionOf(body["drawn"]);
   return drawn === undefined ? undefined : { drawn };
@@ -605,7 +626,7 @@ function linkLabel(edge: EdgeRead): string {
 }
 
 /** A grade as the React board writes it: source, intelligence and handling, then the scheme. */
-const gradeSaid = (g: Grade): string => `${g.source}${g.intelligence}${g.handling} (${g.scheme})`;
+const gradeSaid = (g: Grade | null): string => (g === null ? BOARDS_WORDS.drawnNotGraded : `${g.source}${g.intelligence}${g.handling} (${g.scheme})`);
 
 export interface BoardRow {
   href: string;
@@ -734,7 +755,8 @@ export interface OwnItem {
   label: string;
   type: string;
   marking: string;
-  grading: Grade;
+  /** `null`: drawn without a grade (UX13, D-171). */
+  grading: Grade | null;
   changeHref: string;
   withdrawHref: string;
 }
@@ -755,7 +777,11 @@ export interface DrawView {
   mine: OwnItem[];
   nodeTypes: string[];
   linkTypes: string[];
+  /** The board's own markings (`BoardOpened.markings`: within the case's ceiling and the reader's clearance, lowest first), codes. */
   markings: string[];
+  /** What a form on the board offers (UX21 M8; ADR-157 decision 7): `GET /v1/markings`' choices that are also the board's own
+   * (`boardChoices`), set by the form's page once it has read them (`DrawContext.choose`); `undefined` until then, or when unread. */
+  choices?: MarkingChoice[];
   grades: GradeParts | undefined;
   /** The places the board's layout holds, for the next free one. */
   taken: Position[];
@@ -1053,7 +1079,7 @@ export const MATCH_CENSUS = {
   MatchSuggestions: { drawn: ["suggestions", "more"], checked: [], left: [] },
   MatchSuggestion: { drawn: ["drawn", "loaded", "score", "why"], checked: ["state"], left: [] },
   DrawnWatch: { drawn: ["element_id", "owner"], checked: ["kind"], left: ["id", "item_id", "case_id", "dataset_id", "created_at", "ended_at"] },
-  MeResponse: { drawn: ["id"], checked: [], left: ["clearance", "org_unit", "roles", "receivable_handling_codes", "welcome_seen"] },
+  MeResponse: { drawn: ["id"], checked: [], left: ["clearance", "org_unit", "org_units", "roles", "receivable_handling_codes", "welcome_seen"] },
 } as const;
 
 /** One suggestion as the page says it, with its decisions' addresses when the reader may draw on the board. */
@@ -1210,3 +1236,10 @@ export function promotionsView(body: unknown, boardId: string): { label: string;
   return read.map((p) => ({ label: addsInWords(p), cells: [STATUS_WORDS[p.status], p.dataset_name, utcStampOf(p.proposed_at)] }));
 }
 
+
+/** A board form's marking choices (UX21 M8; ADR-157 decision 7): `GET /v1/markings`' choices, by label and in its order, narrowed to the
+ * board's own markings (`codes`, within the case's ceiling): the board narrows, it never widens, and a code the reader's list does not
+ * offer (retired, above the clearance, or on no list) is not offered here either. */
+export function boardChoices(codes: readonly string[], offered: readonly MarkingChoice[]): MarkingChoice[] {
+  return offered.filter((choice) => codes.includes(choice.code));
+}

@@ -3,6 +3,7 @@
 export type PrincipalId = string;
 export type Clearance = string;
 export type OrgUnitId = string;
+export type OrgUnits = OrgUnitId[];
 export type ReceivableHandlingCodes = string[];
 export type Roles = string[];
 export type Datasets = string[] | null;
@@ -26,6 +27,7 @@ export interface Principal {
   id: PrincipalId;
   clearance: Clearance;
   org_unit: OrgUnitId;
+  org_units?: OrgUnits;
   receivable_handling_codes?: ReceivableHandlingCodes;
   roles?: Roles;
   datasets?: Datasets;

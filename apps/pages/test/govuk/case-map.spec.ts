@@ -92,6 +92,8 @@ test.describe("the case map with scripts", () => {
         "GET /v1/me/rights",
         "GET /v1/investigations",
         "GET /v1/handling-scheme",
+        // 0.7.6 (hand-off 088; D-190): the case map's saved view (`mountSavedView`) reads the person's saved layout for the map.
+        "GET /v1/investigations/k-depots/layouts/map",
       ]);
       // 0.7.5 batch 6: the heat layer and the hotspot cells, read since the analytics fix A1 is in (map-heat.test.ts HM0; lane a1).
       expect(own.filter((c) => c === "POST /v1/analytics/geobins" || c === "POST /v1/analytics/histogram")).toEqual([
@@ -115,6 +117,8 @@ test.describe("the case map with scripts", () => {
         await expect(status).toHaveAttribute("role", "alert");
         await expect(page.locator("#map")).toHaveAttribute("data-map-state", "not-built");
         await expect(page.getByRole("region", { name: MAP })).toBeHidden();
+        // The map's key goes with the map (layout tracker, 19 December 2026): left shown, it sat over the page's own sentences.
+        await expect(page.locator(".case-map__legend")).toBeHidden();
         await expect(page.locator("#case-map-places tbody tr")).toHaveCount(12);
         await expect(page.locator("body")).not.toContainText("does not exist yet");
       },
@@ -193,13 +197,13 @@ test.describe("the case map with scripts", () => {
         "a: Boundary",
         "a: Layers",
         "a: Keys",
-        "a: Where and when",
-        "a: Who was near",
-        "a: Play one morning",
-        "a: Who is behind it",
+        "a: 1. Where and when",
+        "a: 2. Who was near",
+        "a: 3. Play one morning",
+        "a: 4. Who is behind it",
         // The timeline dock under the map (the last UX round, item 2): its fold and More, then Choose dates (drawn open here: this case has
-        // no bars to drag) with its Done.
-        "summary: Timeline Shown: all dates",
+        // no bars to drag) with its Done. D-296 (hand-off 101): with scripts on the fold's opener is a real button, the summary out of the tab order.
+        "button: Timeline",
         "summary: More",
         // The date strip under the map (F04c, item 8): From, To and Show these dates, after the side panel and before the folds.
         "input: ",
@@ -208,10 +212,8 @@ test.describe("the case map with scripts", () => {
         "a: Done: Choose dates",
         // The folds below the map, each a stop by its summary, saying what it holds (the places and the hotspots are panes now).
         // C-0154, Q3: the case's own map, with R68's fold of every item on its graph, and no way to a saved view.
-        "summary: Items on the graph now: 17 items",
-        "summary: The links between places on the case's graph: 0 links",
-        "summary: Find a place: by its name, in the gazetteers this case uses",
-        "summary: Gazetteers: 0 gazetteers",
+        // 0.7.6 (hand-off 088; UX11a, v9): the four folds are hidden as the page opens, behind one Show link, one stop in their place.
+        "a: Show 4 more sections: Items on the graph now (17 items), The links between places on the case's graph (0 links), Find a place, Gazetteers (0 gazetteers)",
         "a: Back to this case",
         "a: Back to Home",
       ]);
@@ -255,11 +257,15 @@ test.describe("the case map with scripts off", () => {
       expect(stops[0]).toBe("a: Skip to main content");
       // PV-MAP item 5: the side panel's Maps and sites, trail and boundary (no layer switch or pointer button: they need a script), then each
       // fold by its summary; the date strip's From, To and Show these dates come between (F04c, item 8).
-      expect(stops.slice(stops.indexOf("a: Skip to the table of places"), stops.indexOf("a: Back to Home") + 1)).toEqual(["a: Skip to the table of places", "a: Places", "a: Trail", "a: Hotspots", "a: Boundary", "a: Layers", "a: Keys", "a: Where and when", "a: Who was near", "a: Play one morning", "a: Who is behind it", "summary: Timeline Shown: all dates", "summary: More", "input: ", "input: ", "button: Show these dates", "a: Done: Choose dates", "summary: Items on the graph now: 17 items", "summary: The links between places on the case's graph: 0 links", "summary: Find a place: by its name, in the gazetteers this case uses", "summary: Gazetteers: 0 gazetteers", "a: Back to this case", "a: Back to Home"]);
+      expect(stops.slice(stops.indexOf("a: Skip to the table of places"), stops.indexOf("a: Back to Home") + 1)).toEqual(["a: Skip to the table of places", "a: Places", "a: Trail", "a: Hotspots", "a: Boundary", "a: Layers", "a: Keys", "a: 1. Where and when", "a: 2. Who was near", "a: 3. Play one morning", "a: 4. Who is behind it", "summary: Timeline", "summary: More", "input: ", "input: ", "button: Show these dates", "a: Done: Choose dates", "a: Show 4 more sections: Items on the graph now (17 items), The links between places on the case's graph (0 links), Find a place, Gazetteers (0 gazetteers)", "a: Back to this case", "a: Back to Home"]);
       // The Places tab, opened by Enter (a page of its own with scripts off): its places, each a link, are then reached by Tab.
       await focusThenEnter(page, page.locator('#case-map-tabs a[data-tab="places"]'));
       await expect(page.locator("#case-map-pane-places")).toBeVisible();
       await page.locator("#places-heading").focus();
+      await page.keyboard.press("Tab");
+      // 0.7.6 (hand-off 088): the table sits in the pack's focusable scroll region (`ui/table.njk`, `.app-table-region`, named by its caption),
+      // one stop before its first link.
+      expect(await focused(page)).toBe("div: 12 places on the case's graph have a map position.");
       await page.keyboard.press("Tab");
       expect(await focused(page)).toBe("a: Depot A");
     });

@@ -1,8 +1,8 @@
 // Editing a pipeline by form on the GOV.UK tree with scripts switched off (slice IS4c1; ADR-152 decision 6 and invariant I4;
 // `CLAUDE.md` rule 13; scenario PE16): the same walk as `../keyboard/pipeline-editing.spec.ts`, because every action is a form.
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-import { editor, startEditorService } from "../../support/pipelineEditorConduit.js";
+import { DATASET, PIPELINE_ID, editor, startEditorService } from "../../support/pipelineEditorConduit.js";
 import { ALL_RIGHTS } from "../../support/studioWorld.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
@@ -58,6 +58,24 @@ test.describe("editing a pipeline by form, with scripts switched off", () => {
     const s = await startEditorService(assets);
     try {
       await actionsWalk(page, s.base);
+    } finally {
+      await s.stop();
+    }
+  });
+});
+
+// UX06, rule 13: with scripts off the "Change the pipeline by form" disclosure is drawn open, so the form work is whole without a press.
+test.describe("the form disclosure with scripts switched off (UX06)", () => {
+  test("UX06: details#pipeline-forms is open on arrival and holds Test and deploy, the grid and the Add form", async ({ page }) => {
+    const s = await startEditorService(assets);
+    try {
+      await page.goto(`${s.base}/session/sign-in`);
+      await page.goto(`${s.base}/studio/pipelines?dataset=${DATASET}&pipeline=${PIPELINE_ID}&view=edit&mode=expert`);
+      const fold = page.locator("details#pipeline-forms");
+      await expect(fold).toHaveAttribute("open", "");
+      await expect(fold.getByRole("heading", { name: "Test and deploy" })).toBeVisible();
+      await expect(fold.locator("ol.pipeline-steps")).toBeVisible();
+      await expect(fold.getByRole("button", { name: "Add", exact: true })).toBeVisible();
     } finally {
       await s.stop();
     }

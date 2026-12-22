@@ -54,6 +54,7 @@
     "accept_types",
     "add_ingest_files",
     "add_site_plans",
+    "ask_model",
     "create_case",
     "decide_held_rows",
     "deploy_rules",
@@ -92,6 +93,7 @@
    "places": [],
    "answered_hidden": [
     "add_dataset_gazetteer_route",
+    "allow_run_size",
     "read_pipeline_quota",
     "recipe_runs_route",
     "remove_dataset_gazetteer_route",
@@ -107,6 +109,7 @@
   "osprey-admin": {
    "rights": [
     "administer_system",
+    "ask_model",
     "load_screening_lists",
     "manage_dashboards",
     "manage_geospatial",
@@ -132,7 +135,8 @@
     "list_deployment_lists",
     "read_pipeline_owned_externally",
     "refresh_deployment_list",
-    "set_deployment_list_schedule"
+    "set_deployment_list_schedule",
+    "undo_run"
    ]
   },
   "reports_viewer": {
@@ -156,7 +160,8 @@
    "answered_hidden": [
     "accept_model_proposal",
     "decline_model_proposal",
-    "list_model_proposals"
+    "list_model_proposals",
+    "model_proposal_impact"
    ]
   },
   "right:add_ingest_files": {
@@ -237,6 +242,18 @@
    "places": [],
    "answered_hidden": []
   },
+  "right:edit_matching_rules": {
+   "rights": [
+    "edit_matching_rules"
+   ],
+   "places": [],
+   "answered_hidden": [
+    "publish_training",
+    "set_probable_match_rules",
+    "train_matching",
+    "training_impact"
+   ]
+  },
   "right:edit_pipelines": {
    "rights": [
     "edit_pipelines"
@@ -255,11 +272,14 @@
     "create_dataset_reference_list",
     "dataset_model_impact",
     "discard_dataset_model_draft",
+    "list_dataset_releases",
     "make_dataset_model_live",
     "open_dataset_model_draft",
     "read_dataset_model",
     "read_dataset_model_versions",
     "read_dataset_reference_lists",
+    "read_probable_match_rules",
+    "read_training",
     "revert_dataset_model",
     "save_dataset_model_draft"
    ]
@@ -337,6 +357,7 @@
    "answered_hidden": [
     "admin_remove_site_plan_route",
     "admin_site_plans_route",
+    "build_basemap_route",
     "maps_admin_add_approved_route",
     "maps_admin_add_provider_route",
     "maps_admin_areas_route",
@@ -348,7 +369,8 @@
     "maps_admin_remove_provider_route",
     "maps_admin_schedule_route",
     "maps_admin_set_key_route",
-    "maps_admin_view_route"
+    "maps_admin_view_route",
+    "verify_map_route"
    ]
   },
   "right:manage_models": {
@@ -370,14 +392,17 @@
     "models_admin_set_key_route",
     "models_admin_test_route",
     "models_admin_usage_route",
-    "models_admin_view_route"
+    "models_admin_view_route",
+    "models_admin_wrong_route"
    ]
   },
   "right:manage_ontology": {
    "rights": [
     "manage_ontology"
    ],
-   "places": [],
+   "places": [
+    "admin"
+   ],
    "answered_hidden": []
   },
   "right:manage_organisation": {
@@ -385,7 +410,11 @@
     "manage_organisation"
    ],
    "places": [],
-   "answered_hidden": []
+   "answered_hidden": [
+    "dataset_move_preview_route",
+    "dataset_move_route",
+    "person_move_preview_route"
+   ]
   },
   "right:manage_people": {
    "rights": [
@@ -500,7 +529,8 @@
    ],
    "places": [],
    "answered_hidden": [
-    "list_held_rows"
+    "list_held_rows",
+    "list_run_held_rows"
    ]
   },
   "right:read_report_feed": {
@@ -565,7 +595,9 @@
     "revert_loads"
    ],
    "places": [],
-   "answered_hidden": []
+   "answered_hidden": [
+    "undo_run"
+   ]
   },
   "right:review_promotions": {
    "rights": [
@@ -594,6 +626,7 @@
    "places": [],
    "answered_hidden": [
     "add_dataset_gazetteer_route",
+    "allow_run_size",
     "read_pipeline_quota",
     "recipe_runs_route",
     "remove_dataset_gazetteer_route",
@@ -646,6 +679,15 @@
     "verify_submitted"
    ],
    "places": [],
+   "answered_hidden": []
+  },
+  "right:watch_ask": {
+   "rights": [
+    "watch_ask"
+   ],
+   "places": [
+    "admin"
+   ],
    "answered_hidden": []
   },
   "right:work_cases": {

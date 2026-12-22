@@ -6,7 +6,7 @@
  * page always reads. What the list keeps is said in words, with a way back to all of them, so nothing is left out unsaid (rule 2).
  *
  * Which test fails if it is broken (rule 12):
- *  - the bar's Search outside a case not a GET to the case list with `q`, its label unseen, or its button not secondary -> CQ1
+ *  - the bar's Search outside a case not a GET to the case list with `q`, its label or placeholder missing, or its Search grey -> CQ1
  *  - the words not sent to the Conduit's filter, the page narrowing on its own, or a second read                        -> CQ2
  *  - what the filter kept not said, or no way back to all your cases                                                    -> CQ2
  *  - no case matching drawn as an empty table rather than said                                                          -> CQ3
@@ -39,16 +39,21 @@ const clean = (text: string | null | undefined): string => (text ?? "").replace(
 const rowsOf = (doc: Document): string[] => Array.from(doc.querySelectorAll("main table tbody tr")).map((tr) => clean(tr.querySelector("th, td")?.querySelector("a")?.textContent));
 
 describe("Search outside a case: a search of your cases", () => {
-  it("CQ1: Home's service navigation searches your cases (FE1, R96): a GET to /cases, its words box labelled where it is seen, its button secondary", async () => {
-    const doc = dom((await openPage("/", { recording: "home" })).html);
-    const form = doc.querySelector(".govuk-service-navigation form[role='search']");
+  it("CQ1: the row under the navigation searches your cases outside a case (v9, adviser 045; before, FE1's navigation row): a GET to /cases, its words box labelled, its placeholder shown, its Search green and attached (v9, adviser 046)", async () => {
+    // Your account, a page outside a case: Home's own search is the page's since v9's search-first Home (adviser 045 item 3; `home.test.ts`
+    // HV1, HV2), so its row holds none.
+    const doc = dom((await openPage("/account", { recording: "account" })).html);
+    const form = doc.querySelector(".app-context-bar form[role='search']");
     expect(form?.getAttribute("action")).toBe("/cases");
     expect((form?.getAttribute("method") ?? "").toLowerCase()).toBe("get");
     const input = form?.querySelector("input[name='q']");
     const label = doc.querySelector(`label[for='${input?.id}']`);
     expect(clean(label?.textContent)).toBe("Search your cases");
-    expect(label?.className ?? "").not.toContain("govuk-visually-hidden");
-    expect(form?.querySelector("button")?.className).toContain("govuk-button--secondary");
+    // Adviser 046 (v9's joined control): the label for a screen reader alone, the placeholder saying what the box searches, and the
+    // green Search attached. Outside a case the search is of the cases' names alone, so it does not say "or the help".
+    expect(label?.className ?? "").toContain("govuk-visually-hidden");
+    expect(input?.getAttribute("placeholder")).toBe("Search your cases or the help");
+    expect(form?.querySelector("button")?.className).not.toContain("govuk-button--secondary");
   });
 
   it("CQ2: the words go to the Conduit's filter, what it keeps is said with a way back to all, and nothing more is asked", async () => {
@@ -65,7 +70,7 @@ describe("Search outside a case: a search of your cases", () => {
     expect(page.calls.filter((c) => c.startsWith("GET /v1/investigations"))).toEqual(["GET /v1/investigations"]);
     expect(page.calls.length).toBe(all.calls.length);
     // The frame's search keeps the words, so the person sees what was searched.
-    expect(doc.querySelector<HTMLInputElement>(".govuk-service-navigation input[name='q']")?.getAttribute("value")).toBe("LIGHTS");
+    expect(doc.querySelector<HTMLInputElement>(".app-context-bar input[name='q']")?.getAttribute("value")).toBe("LIGHTS");
   });
 
   it("CQ3: words no case holds are said in a sentence, with no table", async () => {

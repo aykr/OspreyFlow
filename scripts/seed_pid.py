@@ -597,22 +597,42 @@ def _is_released_copy(root: Path, file: str) -> bool:
     return held.is_file() and held.read_bytes() == (listed_folder(root) / file).read_bytes()
 
 
+#: A run in these outcomes has the file's load, or is making it: the release stands.
+_RUN_STANDS = frozenset({"succeeded", "running", "waiting"})
+
+
 async def withdraw_untaken_releases(
-    root: Path, taken: Callable[[str], Awaitable[set[str]]]
+    root: Path,
+    taken: Callable[[str], Awaitable[set[str]]],
+    ran: Callable[[str], Awaitable[Sequence[Any]]],
 ) -> list[str]:
     """A chapter 9 or 12 file already in the listed folder when the seed sets the watches, that no
-    run of its pipeline ever took, is a leftover (a deployment uninstalled and installed again
-    keeps the host's ingest folder): a watch takes only a file that arrives after it is set, so the
-    chapter's release, finding the same bytes there, would change nothing and the watch would
-    never run (the `sweep` reinstall of 13 December 2026). Removed, so the release writes it again.
-    A file a run took stays: that release stands. `taken` is the pipeline's watched files
-    (`RecipeRunStore.watched_files`), each identity holding the file's name."""
+    run of its pipeline ever loaded, is a leftover (a deployment uninstalled and installed again
+    keeps the host's ingest folder): a watch takes only a file that arrives after it is set, and
+    never again one it has taken (by name, size and modification time, whatever came of the run),
+    so the chapter's release, finding the same bytes there, would change nothing and no run would
+    start (the `sweep` reinstall of 13 December 2026; a failed first attempt, 20 December 2026,
+    when the replay waited 1,800 s). Removed, so the release writes it again, a new identity: when
+    no run took it, and when every run that took it failed, was refused or was blocked. A file a
+    run loaded, or is loading, stays: that release stands. `taken` is the pipeline's watched files
+    (`RecipeRunStore.watched_files`), each identity holding the file's name; `ran` its runs
+    (`RecipeRunStore.for_recipe`), each with the identity it took and its outcome."""
     said: list[str] = []
     for recipe_id, file in [*chapter_9_watches(), *chapter_12_watches()]:
         leftover = listed_folder(root) / file
         if not leftover.is_file():
             continue
-        if any(file in identity for identity in await taken(recipe_id)):
+        took = [identity for identity in await taken(recipe_id) if file in identity]
+        if took:
+            runs = [r for r in await ran(recipe_id) if file in (r.source_file or "")]
+            if any(r.outcome in _RUN_STANDS for r in runs):
+                continue
+            leftover.unlink()
+            said.append(
+                f"put back {file} in the listed folder: the run of its pipeline that took it "
+                "did not load it, and a watch never takes a file twice, so its chapter's "
+                "release writes it again for a fresh run"
+            )
             continue
         leftover.unlink()
         said.append(
@@ -3145,7 +3165,9 @@ async def _seed_into(
         return moment, await run_demo_checks(resources.graph, principal, plan, moment)
 
     async def watches(principal: Principal) -> None:
-        for line in await withdraw_untaken_releases(root, resources.recipe_runs.watched_files):
+        for line in await withdraw_untaken_releases(
+            root, resources.recipe_runs.watched_files, resources.recipe_runs.for_recipe
+        ):
             print(f"  {line}")
         now = datetime.now(UTC)
         for line in [

@@ -139,7 +139,8 @@ describe("the empty graph's compact list (P4, R223 7b)", () => {
     const stage = d.querySelector(".live-graph__stage");
     const order = Array.from(stage?.children ?? []).map((c) => c.id || c.className.split(" ")[0]);
     // izi 033, 038: the corner card (Where to start, a folded tab over a full graph; the module shows it only while the graph holds items) is the stage's first child; the legend is still drawn, after the zoom.
-    expect(order.slice(0, 3)).toEqual(["live-graph-corner", "canvas-zoom", "live-graph-legend"]);
+    // UX09e (3815bc438): Find on the graph draws its opener and its panel first in the stage, ahead of the corner card.
+    expect(order.slice(0, 5)).toEqual(["live-graph-find-open", "live-graph-find", "live-graph-corner", "canvas-zoom", "live-graph-legend"]);
     expect(Array.from(stage?.querySelectorAll(".live-graph__zoom button") ?? []).map((b) => b.getAttribute("aria-label"))).toEqual(["Zoom out", "Zoom in", "Fit to view", "Full screen"]);
     expect(stage?.querySelector('.live-graph__zoom [data-action="full-screen"]')?.hasAttribute("hidden")).toBe(true);
     expect(stage?.querySelector(".live-graph__zoom")?.getAttribute("aria-label")).toBe("Zoom");

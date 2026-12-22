@@ -145,6 +145,32 @@ describe("Admin › Roles (the govuk tree)", () => {
     expect(w.conduit.calls.map((c) => c.url)).toEqual(["/v1/admin/roles", "/v1/me/rights", "/v1/me/rights", "/v1/handling-scheme"]);
   });
 
+  // 072 (the owner's p78 review: "Where is the Make a new role button?"): v9's green primary button under the intro, above the roles, to
+  // the new role's form; the one way there, so the link it replaces under Custom roles is gone. The section's own right check is AR2's.
+  it("AR26: Make a new role is v9's green primary button under the intro, above the roles, the one link to the new role's form", async () => {
+    const w = await world();
+    const main = mainOf((await getAs(w, ROLES)).text);
+    const anchors = [...main.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map((m) => ({
+      attrs: m[1] ?? "",
+      href: (/\bhref="([^"]*)"/.exec(m[1] ?? "")?.[1] ?? "").replace(/&amp;/g, "&"),
+      text: textOf(m[2] ?? ""),
+      at: m.index ?? -1,
+    }));
+    const make = anchors.find((a) => a.text === "Make a new role");
+    expect(make, "the button").toBeDefined();
+    expect(make?.attrs).toMatch(/\bclass="[^"]*\bgovuk-button\b/);
+    expect(make?.attrs).not.toContain("govuk-button--secondary");
+    expect(make?.href).toBe(`${ROLES}&role=new`);
+    // Under the intro, above the first of the roles' tables.
+    expect(make?.at ?? -1).toBeGreaterThan(main.indexOf(ADMIN_ROLES_WORDS.intro));
+    expect(make?.at ?? Infinity).toBeLessThan(main.indexOf("<table"));
+    // One way to the form: no other link to it (a copy's link carries `&copy=`).
+    expect(anchors.filter((a) => a.href === `${ROLES}&role=new`)).toHaveLength(1);
+    expect(textOf(main)).not.toMatch(/\bNew role\b/);
+    // It opens the form AR4 reads.
+    expect(textOf(/<h1>([\s\S]*?)<\/h1>/.exec((await getAs(w, make?.href ?? ROLES)).text)?.[1] ?? "")).toBe("New role");
+  });
+
   // 0.7.5 batch 5 (slice A11; REQ-044): a refusal for want of a right now names the right (rightRefusalProblems); "the 404 page" in this
   // title stays true only for an item the person may not see, a write the section has not, or a refusal that is not the right's.
   it("AR2: access control: a reader the Conduit refuses gets the 404 page, and the side navigation never offers Roles to them", async () => {

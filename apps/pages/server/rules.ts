@@ -24,6 +24,7 @@ import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
 import { identifier } from "./plainName.js";
+import { atLeast, levelOfPerson, mayDo, rightsOfPerson } from "./mayDo.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import { answerRefusal } from "./rulesRefused.js";
 import { FILTERED, RULES_PATH, RULES_WORDS, filtered, readLists, readSources, rulesHref } from "./views/rulesWords.js";
@@ -148,13 +149,19 @@ async function rulesGet(req: Request, res: Response): Promise<void> {
     row.about = about[at];
     row.cells.about = about[at] ?? "";
   });
+  // RR1-F4 (D-225): *Write a new rule* only to the case's Author holding author_rules (the draft route's own right and
+  // `InvestigationAuthorDep`); rights or a level unread offer it to no one. Read once, after the page's own reads.
+  const rights = await rightsOfPerson(conduit);
+  const level = rights === "ended" ? "ended" : await levelOfPerson(conduit, caseId);
+  if (rights === "ended" || level === "ended") return draw(res, 401, { kind: "ended", ended: refusalWords(401, undefined, "") });
+  const writes = mayDo(rights, "author_rules") && atLeast(level, "author");
   const filters = filtersOf(req);
   const watches = servedPaths(req).has("/watches") ? `/watches?case=${encodeURIComponent(caseId)}` : undefined;
   const shown = filtered(rows, filters).map((row) => ({ ...row, href: row.isWatch ? watches : ruleHref(caseId, row.id) }));
   draw(res, 200, {
     kind: "inventory",
     caseId,
-    newRuleHref: newRuleHref(caseId),
+    newRuleHref: writes ? newRuleHref(caseId) : undefined,
     action: RULES_PATH,
     filters: FILTERED.map(({ key, label }) => ({ key, label: RULES_WORDS.filterLabel(label), value: filters[key] ?? "" })),
     filtering: Object.keys(filters).length > 0,

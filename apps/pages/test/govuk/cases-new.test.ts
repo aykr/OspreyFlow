@@ -80,7 +80,7 @@ const SAID = {
   chooseDataset: "Choose the dataset this case reads",
   datasetRefused: "That dataset cannot be used for a new case",
   made: "Case made.",
-  question: "Which dataset does this case read?",
+  question: "Which dataset is this case about?",
   noDataset: "Your unit has no dataset yet. A data engineer loads data in Load data; then you can start a case on it.",
   unit: (unit: string): string => `Unit: ${unit}`,
   caseName: "Case name",
@@ -560,7 +560,7 @@ describe("New case on the GOV.UK tree (scenario CS)", () => {
     expect(res.status).toBe(422);
     expect(errorProblems(res.text, SAID.chooseDataset)).toEqual([]);
     expect(keptProblems(res.text, pairs)).toEqual([]);
-    expect(calls(w.conduit)).toEqual(["GET /v1/datasets"]);
+    expect(calls(w.conduit)).toEqual(["GET /v1/datasets", "GET /v1/units/display-names?unit=harbour-unit"]);
     expect(madeNothingProblems(w.conduit, before)).toEqual([]);
   });
 
@@ -584,7 +584,8 @@ describe("New case on the GOV.UK tree (scenario CS)", () => {
       const list = await getAs(creator, LIST);
       expect(list.status).toBe(200);
       expect(offeredProblems(list.text, true)).toEqual([]);
-      expect(calls(creator.conduit)).toEqual(["GET /v1/investigations", "GET /v1/me/rights", ...FRAME_READS]);
+      // Hand-off 051: the reader's unit and its display name, for the intro, after the rights.
+      expect(calls(creator.conduit)).toEqual(["GET /v1/investigations?page=1", "GET /v1/me/rights", "GET /v1/me", `GET /v1/units/display-names?unit=${UNIT}`, ...FRAME_READS]);
       const other = await world({ levels, rights: ["investigate", "work_cases"] });
       const without = await getAs(other, LIST);
       expect(without.status).toBe(200);

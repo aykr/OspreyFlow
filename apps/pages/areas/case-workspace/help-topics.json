@@ -1,0 +1,46 @@
+{
+  "//": "Case workspace's help topics (ADR-160 decision 5; D-112): read by the shell's help index as data, never imported. Each topic: slug, title, audience (who it is for), keywords (words search matches, with the title), summary (one sentence) and link (the page or guide section it opens, a path). Kept by the area's owner.",
+  "area": "case-workspace",
+  "topics": [
+    {
+      "slug": "how-probable-matches-work",
+      "title": "How probable matches work",
+      "audience": "Analysts",
+      "keywords": "probable match matching same person splink score strictness balanced strict broad duplicate",
+      "summary": "What the dashed link means, how sure a match is, and why nothing is ever merged.",
+      "link": "/how-this-works#analyst"
+    },
+    {
+      "slug": "confirm-or-reject-a-probable-match",
+      "title": "Confirm or reject a probable match",
+      "audience": "Analysts",
+      "keywords": "confirm reject not the same probable match same as verify",
+      "summary": "Open the link's provenance, choose Confirm or Not the same, and give a reason.",
+      "link": "/how-this-works#analyst"
+    },
+    {
+      "slug": "add-an-item-to-a-sketch",
+      "title": "Add an item to a sketch",
+      "audience": "Analysts",
+      "keywords": "sketch field intelligence board add item link new data submit",
+      "summary": "Make new data in a sketch under Field intelligence; another analyst verifies it.",
+      "link": "/how-this-works#analyst"
+    },
+    {
+      "slug": "find-how-two-items-are-connected",
+      "title": "Find how two items are connected",
+      "audience": "Analysts",
+      "keywords": "connected path analyse link relationship how are these connected",
+      "summary": "Use the Analyse panel on the graph, or Ask AI.",
+      "link": "/how-this-works#analyst"
+    },
+    {
+      "slug": "build-a-dossier-or-a-report",
+      "title": "Build a dossier or a report",
+      "audience": "Analysts",
+      "keywords": "dossier report hypothesis evidence publish cite",
+      "summary": "Record a hypothesis with evidence for and against, then publish it.",
+      "link": "/how-this-works#analyst"
+    }
+  ]
+}

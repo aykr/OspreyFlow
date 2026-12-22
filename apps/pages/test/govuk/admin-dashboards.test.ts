@@ -80,10 +80,11 @@ interface World {
   store: MemorySessionStore;
 }
 
-async function world(options: Partial<Omit<DashboardsConduitOptions, "readers" | "dashboards">> & { rights?: string[]; clearance?: string } = {}): Promise<World> {
+async function world(options: Partial<Omit<DashboardsConduitOptions, "readers" | "dashboards">> & { rights?: string[]; clearance?: string; units?: string[] } = {}): Promise<World> {
   const token = bearer();
-  const { rights, clearance, ...rest } = options;
-  const conduit = await dashboardsConduit({ readers: [{ token, rights: rights ?? [MANAGE_DASHBOARDS], clearance: clearance ?? "SECRET", unit: "North unit" }], dashboards: WORLD, ...rest });
+  const { rights, clearance, units, ...rest } = options;
+  const reader = { token, rights: rights ?? [MANAGE_DASHBOARDS], clearance: clearance ?? "SECRET", ...(units === undefined ? { unit: "North unit" } : { units }) };
+  const conduit = await dashboardsConduit({ readers: [reader], dashboards: WORLD, ...rest });
   conduits.push(conduit);
   const logs: string[] = [];
   const store = new MemorySessionStore({ clock: testClock() });
@@ -133,7 +134,7 @@ describe("Admin › Dashboard identities (the govuk tree)", () => {
     ]);
     expect(mainOf(res.text)).toContain("<code>svc-orders-0001</code>");
     expect(mainOf(res.text)).toContain(`<a href="/admin?section=dashboards&amp;remove=osprey-dashboard-orders">Remove osprey-dashboard-orders</a>`);
-    expect(asked(w.conduit)).toEqual(["GET /v1/admin/dashboards", "GET /v1/me/rights", ...FRAME_READS]);
+    expect(asked(w.conduit)).toEqual(["GET /v1/admin/dashboards", "GET /v1/units/display-names?unit=North+unit&unit=South+unit", "GET /v1/me/rights", ...FRAME_READS]);
     expect(navLabels((await getAs(w, "/admin")).text)).toContain("Dashboards");
   });
 
@@ -152,7 +153,7 @@ describe("Admin › Dashboard identities (the govuk tree)", () => {
     const holder = await world();
     const res = await getAs(holder, NEW);
     expect(res.status).toBe(200);
-    expect(asked(holder.conduit)).toEqual(["GET /v1/admin/dashboards/sign-in", "GET /v1/handling-scheme", "GET /v1/me/rights", ...FRAME_READS]);
+    expect(asked(holder.conduit)).toEqual(["GET /v1/admin/dashboards/sign-in", "GET /v1/markings", "GET /v1/me", "GET /v1/units/display-names?unit=North+unit", "GET /v1/me/rights", ...FRAME_READS]);
     expect(choicesOf(res.text, "clearance").map((c) => c.value)).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"]);
   });
 
@@ -215,7 +216,10 @@ describe("Admin › Dashboard identities (the govuk tree)", () => {
       expect(textOf(mainOf(res.text)), code).toContain(words);
       expect(res.text, code).not.toContain(code);
       expect(res.text, code).not.toContain(FAKE_DASHBOARD_SECRET);
-      expect(mainOf(res.text), code).toContain(`value="${fields["unit"] ?? "North unit"}"`);
+      // The answers kept: the name typed; and the unit among the person's own alone (5.11), the one sent kept chosen when it is
+      // theirs; another unit sent by hand is never offered back.
+      expect(mainOf(res.text), code).toContain(`value="${fields["name"] ?? "Supplier figures"}"`);
+      expect(choicesOf(res.text, "unit").map((c) => [c.value, c.checked]), code).toEqual([["North unit", fields["unit"] === undefined]]);
     }
   });
 
@@ -270,9 +274,50 @@ describe("Admin › Dashboard identities (the govuk tree)", () => {
     // Themes (slice AD4b) is the GOV.UK tree's own section, with no React twin (T-5 (a)): the one section here that the place does not hold.
     // Menu (0.7.5 lane B2, FC13; R101, which retired Places and views), Organisation and units (R89) and Cases (R90) are the GOV.UK
     // tree's own, with no React twin, as Themes is. Sign-in and access (0.7.5, sol2 019) is the same.
-    const govukOnly = ["themes", "menu", "units", "cases", "sign-in-access"];
+    // Markings and grading (ADR-157, hand-off 039) is the pages' own, as units and cases are.
+    // System map (0.7.6 item WM-1, D-186) is the pages' own too.
+    const govukOnly = ["themes", "menu", "units", "cases", "sign-in-access", "markings", "api-reference", "ask-safeguards", "system-map"];
     expect([...SECTIONS.map((s) => s.id)].filter((id) => !govukOnly.includes(id)).sort()).toEqual([...built].sort());
     expect(SECTIONS.map((s) => s.id)).toContain("themes");
+  });
+
+  it("DI12: 5.11 (v8): the unit is chosen among the registrar's own units, never typed: one unit is offered chosen; a person in several is offered each, none chosen until they choose", async () => {
+    const one = await world();
+    const form = (await getAs(one, NEW)).text;
+    expect(choicesOf(form, "unit").map((c) => [c.value, c.checked])).toEqual([["North unit", true]]);
+    const two = await world({ units: ["North unit", "East unit"] });
+    const both = (await getAs(two, NEW)).text;
+    expect(choicesOf(both, "unit").map((c) => [c.value, c.checked])).toEqual([["North unit", false], ["East unit", false]]);
+    // Not chosen: the form's own words, and nothing is sent.
+    const res = await register(two, { unit: "" });
+    expect(res.status).toBe(422);
+    expect(textOf(mainOf(res.text))).toContain(W.unitMissing);
+    expect(writes(two.conduit)).toEqual([]);
+    // Another unit, sent by hand, is still the Conduit's refusal (rule 3: the store's check, not the page's).
+    const elsewhere = await register(two, { unit: "South unit" });
+    expect(textOf(mainOf(elsewhere.text))).toContain("You can register a dashboard only for your own unit (South unit asked).");
+  });
+
+  it("DI13: 5.11 (v8): the clearances offered are at or below the registrar's own, lowest first, with the hint Not above your own clearance", async () => {
+    const w = await world({ clearance: "OFFICIAL-SENSITIVE" });
+    const form = (await getAs(w, NEW)).text;
+    expect(choicesOf(form, "clearance").map((c) => c.value)).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE"]);
+    expect(textOf(mainOf(form))).toContain(W.clearanceHint);
+    // Above it, sent by hand, is still the Conduit's refusal.
+    const above = await register(w, { clearance: "SECRET" });
+    expect(textOf(mainOf(above.text))).toContain("A dashboard cannot read above your own clearance (SECRET asked).");
+  });
+
+  it("DI14: 5.11 (v8): the secret's page ends with Now choose its cases, to that dashboard's cases; one's own units unreadable is words, and the form is not drawn", async () => {
+    const w = await world();
+    const main = mainOf((await register(w)).text);
+    expect(main).toContain(`href="${(LIST + "&cases=osprey-dashboard-supplier-figures").replace(/&/g, "&amp;")}"`);
+    expect(textOf(main)).toContain(W.chooseCasesNow);
+    const down = await world({ meFails: true });
+    const res = await getAs(down, NEW);
+    expect(res.status).toBe(502);
+    expect(textOf(mainOf(res.text))).toContain(W.meUnread);
+    expect(choicesOf(res.text, "unit")).toEqual([]);
   });
 
   it("DI11: the table, the register form, the secret's page and the confirmation have no script; each choice is radios in a fieldset with its legend; no field is a password field", async () => {
@@ -282,7 +327,10 @@ describe("Admin › Dashboard identities (the govuk tree)", () => {
     const form = mainOf((await getAs(w, NEW)).text);
     const served = (await getAs(w, NEW)).text;
     expect(legendOf(served, "clearance")).toBe("Reads at clearance");
-    expect([fieldOf(served, "name")?.label, fieldOf(served, "unit")?.label]).toEqual([W.name, W.unit]);
+    expect(fieldOf(served, "name")?.label).toBe(W.name);
+    // 5.11 (v8): the unit is chosen among one's own, radios in a fieldset; never typed.
+    expect(legendOf(served, "unit")).toBe(W.unit);
+    expect(form).not.toMatch(/<input[^>]*type="text"[^>]*name="unit"|<input[^>]*name="unit"[^>]*type="text"/);
     expect(buttonsIn(served)).toEqual([{ words: "Register", kind: "main" }]);
     expect(form).not.toMatch(/type="password"/);
     expect(buttonsIn((await getAs(w, REMOVE_ORDERS)).text)).toEqual([{ words: "Remove osprey-dashboard-orders", kind: "warning" }]);

@@ -14,6 +14,7 @@ import { reportTabStops } from "../../support/placeTree.js";
 import { expect, test } from "@playwright/test";
 
 import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
+import { resizeStops } from "../resizeStops.js";
 import type { Assets } from "../helpServer.js";
 import { MemorySessionStore } from "../../../server/sessionStore.js";
 import { main } from "../../../server/start.js";
@@ -39,11 +40,11 @@ const TAB_ORDER = [
   // The frame's place for this reader (HM2).
   "a: Analyse networks",
   // Rules and alerts: this reader can open a Reports page, a page of it (the owner's answer of 5 December 2026, 12:21, point 3).
-  // R223 (P2): the frame's plain Search link (this world draws no pack stylesheet, so it and the box are both stops).
-  "a: Search",
-  "input: ", "button: Search", "a: Your account", "button: Sign out",
+  "a: Your account", "button: Sign out",
   // R223 (P2): the case chosen, Where you are's place is a parent crumb; no Ask AI, as this reader holds no right to investigate (R121).
   "a: Analyse networks",
+  // The frame's Search, in the row under the navigation since v9 (adviser 045 item 2): this reader's, Search your cases.
+  "input: ", "button: Search",
   // GR6a1: the Published place, for the Reports Viewer, once its page is served. Batch 9: the places are Rules and alerts' tree, Figures
   // current, the Reports leaves this reader's rights hold (Dashboards merged with the dashboards builder).
   // the case's Reports tab row (owner, 5 December 2026, 14:55: Reports is the case's, not Rules and alerts').
@@ -54,7 +55,15 @@ const TAB_ORDER = [
   // (batch 4 REQ-006, izi 019) are inside it and are stops once it is open (AK2 and AK4).
   "summary: Choose the rule and the period",
   // izi 042 (cowork 060): each scrolling table frame is a named group and a stop.
-  "a: Download the figures (CSV)", "div: Open alerts by source and age", "div: Alerts raised each week", "div: Alerts raised by rule", "div: Alerts closed by outcome", "div: Alerts closed by time taken", "div: Team view by rule", "div: Held rows by what became of them",
+  // Hand-off 059 (8a6a94a9e; 096): with scripts on, each table's column handles are stops right after its frame (`resizeStops.ts`).
+  "a: Download the figures (CSV)",
+  "div: Open alerts by source and age", ...resizeStops(["Source", "Under a day", "1 to 7 days", "7 to 30 days", "Over 30 days"]),
+  "div: Alerts raised each week", ...resizeStops(["Week starting", "Alerts raised"]),
+  "div: Alerts raised by rule", ...resizeStops(["Rule", "Alerts raised"]),
+  "div: Alerts closed by outcome", ...resizeStops(["Outcome", "Alerts closed"]),
+  "div: Alerts closed by time taken", ...resizeStops(["Time taken", "Alerts closed"]),
+  "div: Team view by rule", ...resizeStops(["Rule", "Unassigned", "Mine", "Older than 7 days", "Closed as not of interest"]),
+  "div: Held rows by what became of them", ...resizeStops(["What became of them", "Rows"]),
   // The newest alerts are words, and there is no way to the queue, for this reader, who holds no Rules and alerts gate (hold review S3).
   "a: Back to Home",
   ...FOOTER_TAB_STOPS,
@@ -105,7 +114,7 @@ test.describe("the alert monitoring page with scripts", () => {
     await withPage(async (base) => {
       await page.goto(`${base}/session/sign-in`);
       await page.goto(`${base}/reports?case=${CASE}`);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Figures");
+      await expect(page.getByRole("heading", { level: 2, name: "Figures", exact: true })).toBeVisible();
       expect(await tabOrder(page)).toEqual(TAB_ORDER);
     });
   });

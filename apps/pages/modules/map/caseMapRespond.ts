@@ -22,6 +22,7 @@
 // look; MapLibre places the popup), no colour of its own.
 import { showPane } from "./caseMapTabs.js";
 import { SITE_PLAN_LAYER } from "./sitePlanLayer.js";
+import { motion } from "../reducedMotion.js";
 import { Popup } from "maplibre-gl";
 import type { GeoJSONSource, MapGeoJSONFeature, MapMouseEvent, SymbolLayerSpecification } from "maplibre-gl";
 
@@ -175,7 +176,7 @@ export function wireRespond(context: CaseMapContext): void {
     open = i;
     container.setAttribute("data-detail", String(i));
     mark(i, how.fromMap);
-    if (how.move === "ease") map.easeTo({ center: [place.lng, place.lat], duration: 300 });
+    if (how.move === "ease") map.easeTo({ center: [place.lng, place.lat], ...motion("mapSelect") });
     else if (how.move === "jump") map.jumpTo({ center: [place.lng, place.lat] });
     showCard(i);
     address(i);
@@ -223,8 +224,8 @@ export function wireRespond(context: CaseMapContext): void {
       hideCard();
       void (map.getSource(PLACES_SOURCE) as GeoJSONSource | undefined)
         ?.getClusterExpansionZoom(group.id)
-        .then((zoom) => map.easeTo({ center: group.at, zoom: zoom + 0.01, duration: 400 }))
-        .catch(() => map.easeTo({ center: group.at, zoom: map.getZoom() + 2, duration: 400 }));
+        .then((zoom) => map.easeTo({ center: group.at, zoom: zoom + 0.01, ...motion("mapSelect") }))
+        .catch(() => map.easeTo({ center: group.at, zoom: map.getZoom() + 2, ...motion("mapSelect") }));
       return;
     }
     openDetail(Number(f.properties["i"]), { move: "none", fromMap: true });

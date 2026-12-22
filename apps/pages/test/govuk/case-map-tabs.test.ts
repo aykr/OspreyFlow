@@ -98,7 +98,8 @@ describe("the case map's seven side-column tabs (0.7.5 group 3)", () => {
   it("MT8: the Throw-overs pane's four steps lead to the tool each names: Hotspots, Boundary, Trail and the case's graph", async () => {
     const d = doc((await openTrail(MAP)).html);
     const steps = Array.from(d.querySelectorAll("#case-map-pane-throwovers .case-map-steps li a")).map((a) => ({ name: (a.textContent ?? "").trim(), href: (a.getAttribute("href") ?? "").replace(/&amp;/g, "&") }));
-    expect(steps.map((s) => s.name)).toEqual(["Where and when", "Who was near", "Play one morning", "Who is behind it"]);
+    // 073 (v9's Throw-overs): numbered step buttons.
+    expect(steps.map((s) => s.name)).toEqual(["1. Where and when", "2. Who was near", "3. Play one morning", "4. Who is behind it"]);
     expect(steps[0]?.href).toMatch(/tab=hotspots/);
     expect(steps[1]?.href).toMatch(/tab=boundary/);
     expect(steps[2]?.href).toMatch(/tab=trail/);

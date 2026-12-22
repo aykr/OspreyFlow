@@ -55,6 +55,8 @@ export function onDate(iso: string): string | null {
 export const SOURCE_PAGE_WORDS = {
   title: "Load data · Source",
   back: "Back to sources",
+  /** Hand-off 088: the fold that keeps what v9's "A source and its settings" does not draw (an addition: v9 draws no fold). */
+  more: "More about this source",
   version: (n: number) => `version ${n}`,
   reprofile: "Re-profile",
   openInPipeline: "Open in a pipeline",

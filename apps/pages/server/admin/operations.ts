@@ -30,8 +30,9 @@ import type { Request } from "express";
 
 import { ConduitUnreachable, v1 } from "../conduit.js";
 import type { Call, Conduit, Reply } from "../conduit.js";
-import { ADMIN_OPERATIONS_WORDS, WINDOWS, ageingView, rollupView, runsView, schedulesView } from "../views/adminOperationsWords.js";
+import { ADMIN_OPERATIONS_WORDS, WINDOWS, ageingView, rollupUnitsOf, rollupView, runsView, schedulesView } from "../views/adminOperationsWords.js";
 import { refusalWords } from "../views/studioWords.js";
+import { unitNamesFor } from "../unitNames.js";
 import { ask, refused } from "./section.js";
 import type { Access, AdminSection, SectionOutcome } from "./section.js";
 
@@ -118,7 +119,9 @@ async function operationsGet(req: Request, access: Access): Promise<SectionOutco
   const listed = judged(await ask(conduit, v1("admin", "schedules")));
   if (stops(listed)) return listed;
   const ageingDrawn = ageingView(ageing.json);
-  const rollupDrawn = rollupView(rollup.json);
+  // D-208: the units the rollup names by their display names, one read for them all.
+  const rollupUnits = await unitNamesFor(conduit, rollupUnitsOf(rollup.json));
+  const rollupDrawn = rollupView(rollup.json, (u) => rollupUnits.shown(u));
   const schedules = schedulesView(listed.json);
   if (ageingDrawn === undefined || rollupDrawn === undefined || schedules === undefined) return unreadable();
   // What the last write did, said once, and only by this view.

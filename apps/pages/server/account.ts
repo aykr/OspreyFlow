@@ -17,8 +17,9 @@ import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
 import type { Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
-import { ACCOUNT_PATH, ACCOUNT_WORDS, accountView, readMe } from "./views/accountWords.js";
+import { ACCOUNT_PATH, ACCOUNT_WORDS, accountView, codeNamesOf, readMe } from "./views/accountWords.js";
 import { listingsOf } from "./views/casesWords.js";
+import { AS_KEYS, unitNamesFor } from "./unitNames.js";
 import { refusalWords } from "./views/studioWords.js";
 
 interface Settings {
@@ -73,7 +74,25 @@ async function accountGet(req: Request, res: Response): Promise<void> {
   } catch (error) {
     if (error instanceof SessionEnded) throw error;
   }
-  res.render("account", { title: ACCOUNT_WORDS.title, page: "account", words: ACCOUNT_WORDS, view: { ...accountView(auth.displayName, me), cases, signInAccount: req.app.locals["signInAccount"] as string | undefined } });
+  // D-208: the person's unit by its display name, read for that one key; unread, the key as before.
+  let units = AS_KEYS;
+  // 082 (p07): each handling code by its name in the deployment's scheme (`GET /v1/handling-scheme`, which the frame's marking strip
+  // reads too: it reuses this answer, so the scheme is read once in the render); a code it does not name, or a scheme unread, as itself.
+  let codeNames = new Map<string, string>();
+  try {
+    const conduit = await conduitFor(settings.forward, auth, settings.log);
+    const [named, scheme] = await Promise.all([unitNamesFor(conduit, [me.org_unit]), conduit({ path: v1("handling-scheme") })]);
+    units = named;
+    if (scheme.status === 200) codeNames = codeNamesOf(scheme.json);
+  } catch (error) {
+    if (error instanceof SessionEnded) throw error;
+  }
+  res.render("account", {
+    title: ACCOUNT_WORDS.title,
+    page: "account",
+    words: ACCOUNT_WORDS,
+    view: { ...accountView(auth.displayName, me, (key) => units.shown(key), (code) => codeNames.get(code) ?? code), cases, signInAccount: req.app.locals["signInAccount"] as string | undefined },
+  });
 }
 
 export const accountPage: PageModule = {

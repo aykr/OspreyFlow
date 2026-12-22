@@ -7,7 +7,8 @@
       "body": [
         {
           "id": "case-b4",
-          "name": "Harbour inquiry"
+          "name": "Harbour inquiry",
+          "level": "author"
         }
       ]
     },
@@ -171,94 +172,149 @@
       "request": "GET /v1/investigations/case-b4/reports",
       "status": 200,
       "body": {
-        "alerts_by_week": [],
         "alerts_total": 0,
         "as_of": "2026-11-23",
         "drawing": null,
         "generated_at": "2026-11-23T09:00:00Z",
+        "groups": [],
         "held": {
           "held": 2,
           "rejected": 1,
           "released": 5
         },
+        "hotlist_matches": 0,
         "kyc": null,
-        "monitoring": {
-          "closed_by_outcome": [],
-          "hotlist_matches": [],
-          "open_by_source": [],
-          "raised_by_rule": [],
-          "team": [],
-          "time_to_close": [
-            {
-              "label": "under a day",
-              "value": 0
-            },
-            {
-              "label": "1 to 7 days",
-              "value": 0
-            },
-            {
-              "label": "7 to 30 days",
-              "value": 0
-            },
-            {
-              "label": "over 30 days",
-              "value": 0
-            }
-          ]
-        },
-        "open_by_age": [
-          {
-            "label": "under a day",
-            "value": 0
-          },
-          {
-            "label": "1 to 7 days",
-            "value": 0
-          },
-          {
-            "label": "7 to 30 days",
-            "value": 0
-          },
-          {
-            "label": "over 30 days",
-            "value": 0
-          }
-        ],
-        "outcomes": [],
+        "open": 0,
         "period_weeks": 12,
         "pole": {
-          "classes": [
-            {
-              "pole_class": "person",
-              "total": 0,
-              "types": []
-            },
-            {
-              "pole_class": "object",
-              "total": 0,
-              "types": []
-            },
-            {
-              "pole_class": "location",
-              "total": 0,
-              "types": []
-            },
-            {
-              "pole_class": "event",
-              "total": 0,
-              "types": []
-            },
-            {
-              "pole_class": "organisation",
-              "total": 0,
-              "types": []
-            }
-          ],
           "counted_at": "2026-11-23T09:00:00Z",
-          "links": 0,
-          "other": []
-        }
+          "links": 0
+        },
+        "raised": 0,
+        "rule": null,
+        "tables": [
+          {
+            "id": "open",
+            "page": 1,
+            "page_size": 100,
+            "rows": [],
+            "total": 0
+          },
+          {
+            "id": "week",
+            "page": 1,
+            "page_size": 100,
+            "rows": [],
+            "total": 0
+          },
+          {
+            "id": "rule",
+            "page": 1,
+            "page_size": 100,
+            "rows": [],
+            "total": 0
+          },
+          {
+            "id": "outcome",
+            "page": 1,
+            "page_size": 100,
+            "rows": [],
+            "total": 0
+          },
+          {
+            "id": "time",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  0
+                ],
+                "label": "under a day",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "1 to 7 days",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "7 to 30 days",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "over 30 days",
+                "typology": ""
+              }
+            ],
+            "total": 4
+          },
+          {
+            "id": "team",
+            "page": 1,
+            "page_size": 100,
+            "rows": [],
+            "total": 0
+          },
+          {
+            "id": "pole",
+            "page": 1,
+            "page_size": 100,
+            "rows": [
+              {
+                "counts": [
+                  0
+                ],
+                "label": "person",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "object",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "location",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "event",
+                "typology": ""
+              },
+              {
+                "counts": [
+                  0
+                ],
+                "label": "organisation",
+                "typology": ""
+              }
+            ],
+            "total": 5
+          },
+          {
+            "id": "pole_types",
+            "page": 1,
+            "page_size": 100,
+            "rows": [],
+            "total": 0
+          }
+        ]
       }
     },
     {
@@ -271,7 +327,21 @@
     {
       "request": "POST /v1/investigations/case-b4/rules/sentence/compile",
       "status": 200,
-      "body": {"pattern": {"nodes": [{"var": "subject", "entity_type": "Person", "node_id": null, "where": {}}], "edges": [], "limit": 50000}, "words": "When a Person, raise a medium-severity alert for the case team, after each load commits."}
+      "body": {
+        "pattern": {
+          "nodes": [
+            {
+              "var": "subject",
+              "entity_type": "Person",
+              "node_id": null,
+              "where": {}
+            }
+          ],
+          "edges": [],
+          "limit": 50000
+        },
+        "words": "When a Person, raise a medium-severity alert for the case team, after each load commits."
+      }
     }
   ]
 }

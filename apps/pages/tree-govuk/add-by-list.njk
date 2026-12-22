@@ -40,6 +40,9 @@
 <div class="govuk-error-summary" role="alert"><p>{{ view.says }}</p></div>
 <p class="govuk-body"><a class="govuk-link" href="{{ view.again }}">{{ words.startAgain }}</a></p>
 <p class="govuk-body"><a class="govuk-link" href="{{ view.toGraph }}">{{ words.toGraph }}</a></p>
+{% elif view.kind == "none" %}
+<p class="govuk-body">{{ view.says }}</p>
+<p class="govuk-body"><a class="govuk-link" href="{{ view.toGraph }}">{{ words.toGraph }}</a></p>
 {% elif view.kind == "ended" %}
 <div class="govuk-error-summary" role="alert"><p>{{ ended }}</p></div>
 {% else %}

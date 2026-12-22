@@ -45,6 +45,8 @@ const PATH = "/cases";
 const NOWHERE = "/nothing-is-served-here";
 const pageOf = (id: string): string => `${PATH}?case=${encodeURIComponent(id)}`;
 const settingsOf = (id: string): string => `${pageOf(id)}&settings=1`;
+/** Hand-off 052 (D-223): the change of what a case reads is a step of its own, behind "Change" on the "Reads dataset" row. */
+const stepOf = (id: string): string => `${settingsOf(id)}&edit=dataset`;
 
 // ------------------------------------------------------------------------------------------------ the world (synthetic throughout)
 
@@ -146,7 +148,7 @@ const calls = (c: CasesConduit): string[] => c.calls.map((call) => `${call.metho
 const writes = (c: CasesConduit): string[] => calls(c).filter((call) => !call.startsWith("GET "));
 /** 0.7.5 group 7: the settings page also reads the purpose, the dossiers and the saved results, after the rights. */
 const PURPOSE_READS = (id: string): string[] => [`GET /v1/investigations/${id}/purpose`, `GET /v1/investigations/${id}/dossiers`, `GET /v1/investigations/${id}/results`];
-const FIVE = (id: string): string[] => [`GET /v1/investigations/${id}`, "GET /v1/investigations", `GET /v1/investigations/${id}/datasets`, `GET /v1/investigations/${id}/access`, `GET /v1/investigations/${id}/access/history`, "GET /v1/me/rights"];
+const FIVE = (id: string): string[] => [`GET /v1/investigations/${id}`, "GET /v1/investigations", `GET /v1/investigations/${id}/datasets`, `GET /v1/investigations/${id}/access`, `GET /v1/investigations/${id}/access/history`, "GET /v1/units/display-names?unit=harbour-unit", "GET /v1/me/rights"];
 
 // ------------------------------------------------------------------------------------------------ reading a page
 
@@ -340,11 +342,37 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
     expect(statusOf((await getAs(w4, s4, settingsOf("c-home"))).text)).toBeUndefined();
   });
 
+  it("CS-052 (hand-off 052; D-223): no change section on the settings page; Change on the Reads dataset row opens the step, its Cancel back; a refusal drawn on the step", async () => {
+    const w = await world();
+    const s = await w.as("author");
+    const page = await getAs(w, s, settingsOf("c-harbour"));
+    expect(page.status).toBe(200);
+    expect(formsOf(page.text)).toEqual([]);
+    expect(headings(mainOf(page.text)).map((h) => h.text)).not.toContain(SETTINGS_WORDS.changeHeading);
+    const row = /<dt class="govuk-summary-list__key">\s*Reads dataset\s*<\/dt>[\s\S]*?<\/div>/.exec(mainOf(page.text))?.[0] ?? "";
+    expect(row).toContain(`href="${stepOf("c-harbour").replace(/&/g, "&amp;")}"`);
+    expect(tidy(unescape(textOf(/<dd class="govuk-summary-list__actions">([\s\S]*?)<\/dd>/.exec(row)?.[1] ?? "")))).toBe(`${SETTINGS_WORDS.change} ${SETTINGS_WORDS.changeDatasetHidden}`);
+    const step = await getAs(w, s, stepOf("c-harbour"));
+    expect(step.status).toBe(200);
+    expect(formProblems(step.text, "c-harbour", OFFERED, OFFERED_IDS, "ds-quay")).toEqual([]);
+    expect(/<title>[^<]*/.exec(step.text)?.[0]).toContain(SETTINGS_WORDS.changeHeading);
+    const cancel = [...mainOf(step.text).matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].find((m) => tidy(textOf(m[2] as string)) === SETTINGS_WORDS.cancel);
+    expect(unescape(cancel?.[1] ?? "")).toBe(settingsOf("c-harbour"));
+    // A refusal is drawn on the step, the choice kept, not on the settings page.
+    const refused = await postAs(w, s, changeOf(undefined));
+    expect(refused.status).toBe(422);
+    expect(headings(mainOf(refused.text)).find((h) => h.level === 1)?.text).toBe(SETTINGS_WORDS.changeHeading);
+    expect(formsOf(refused.text)).toHaveLength(1);
+    // The step is the settings page's alone: not without settings=1, and not with a filter.
+    expect((await getAs(w, s, `${pageOf("c-harbour")}&edit=dataset`)).status).toBe(404);
+    expect((await getAs(w, s, `${stepOf("c-harbour")}&kind=data`)).status).toBe(404);
+  });
+
   it("CS75b (uxf 012): two datasets of one name are told apart by their ids, and only those two; no other name carries one", async () => {
     const twin = { id: ULID, name: "Quay ledger", owning_unit: UNIT } as UnitDataset;
     const body = [...DATASETS.filter((d) => d.owning_unit === UNIT && d.kind !== "drawn" && d.kind !== "composite"), twin].map(datasetOf);
     const w = await world({ datasets_answer: { status: 200, body } });
-    const res = await getAs(w, await w.as("author"), settingsOf("c-harbour"));
+    const res = await getAs(w, await w.as("author"), stepOf("c-harbour"));
     const labels = formsOf(res.text)[0]?.radios.map((r) => r.label) ?? [];
     expect(labels).toEqual(expect.arrayContaining(["Quay ledger · ds-quay", "Quay ledger · …" + ULID.slice(-5), "Harbour logs 2026", "Home ledger"]));
     expect(labels.filter((l) => l.includes(" · "))).toHaveLength(2);
@@ -353,18 +381,18 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
   it("CS75: one radio for each dataset sent, in its order, by datasetLabel, the current one checked, the id in a value alone", async () => {
     const w = await world();
     const s = await w.as("author");
-    const res = await getAs(w, s, settingsOf("c-harbour"));
+    const res = await getAs(w, s, stepOf("c-harbour"));
     expect(res.status).toBe(200);
     expect(formProblems(res.text, "c-harbour", OFFERED, OFFERED_IDS, "ds-quay")).toEqual([]);
     expect(idProblems(res.text, OFFERED_IDS)).toEqual([]);
     // Any order the route sends is kept: here the reverse of the store's.
     const reversed = [...OFFERED_IDS].reverse().map((id) => datasetOf(DATASETS.find((d) => d.id === id) as UnitDataset));
     const w2 = await world({ datasets_answer: { status: 200, body: reversed } });
-    const again = await getAs(w2, await w2.as("author"), settingsOf("c-harbour"));
+    const again = await getAs(w2, await w2.as("author"), stepOf("c-harbour"));
     expect(formProblems(again.text, "c-harbour", [...OFFERED].reverse(), [...OFFERED_IDS].reverse(), "ds-quay")).toEqual([]);
     // No dataset to choose: said, and no form.
     const w3 = await world({ datasets_answer: { status: 200, body: [] } });
-    const none = await getAs(w3, await w3.as("author"), settingsOf("c-harbour"));
+    const none = await getAs(w3, await w3.as("author"), stepOf("c-harbour"));
     expect(formsOf(none.text)).toEqual([]);
     expect(mainText(none.text)).toContain(SETTINGS_WORDS.noneToChoose);
   });
@@ -393,7 +421,7 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
     expect(mainText(res.text)).not.toContain("holds the dataset's reports");
     expect(mainText(res.text)).not.toContain("home_case_kept");
     expect(formsOf(res.text)[0]?.radios.filter((r) => r.checked).map((r) => r.value)).toEqual(["ds-quay"]);
-    expect(readsOf(res.text)).toEqual(["Home ledger"]);
+    expect(readsOf((await getAs(w, s, settingsOf("c-home"))).text)).toEqual(["Home ledger"]);
   });
 
   it("CS78: the dataset refusal and any refusal the page did not foresee are said in its words, never as could not be read", async () => {
@@ -422,7 +450,7 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
   it("CS79: the domain models are never offered here, nor said (the prototype's screen: the case's About page says them); no call carries domains", async () => {
     const w = await world();
     const s = await w.as("author");
-    const res = await getAs(w, s, settingsOf("c-harbour"));
+    const res = await getAs(w, s, stepOf("c-harbour"));
     expect(mainText(res.text)).not.toContain(SETTINGS_WORDS.domainsFrom);
     expect(mainOf(res.text)).not.toMatch(/name="domains?"|value="(fibo|niem|stix)"/);
     for (const form of formsOf(res.text)) expect(Object.keys(form.hidden)).not.toContain("domains");
@@ -437,6 +465,8 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
       const page = await getAs(w, s, settingsOf("c-harbour"));
       expect(page.status, who).toBe(200);
       expect(formsOf(page.text), who).toEqual([]);
+      expect(mainOf(page.text), who).not.toContain("edit=dataset");
+      expect((await getAs(w, s, stepOf("c-harbour"))).status, who).toBe(404);
       w.conduit.calls.splice(0);
       const res = await postAs(w, s, changeOf("ds-logs"));
       expect(res.status, who).toBe(403);
@@ -450,6 +480,7 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
       const res = await getAs(wr, await wr.as("author"), settingsOf("c-harbour"));
       expect(res.status, JSON.stringify(answers)).toBe(200);
       expect(formsOf(res.text)).toEqual([]);
+      expect(mainOf(res.text)).not.toContain("edit=dataset");
       expect(mainText(res.text)).toContain(SETTINGS_WORDS.rightsUnread);
       expect(calls(wr.conduit)).not.toContain("GET /v1/datasets");
     }
@@ -510,18 +541,24 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
     expect(CASES[0]?.datasets.map((d) => d.id)).toEqual(["ds-quay"]);
   });
 
-  it("CS83: the settings page asks the rights once, then GET /v1/datasets once only when the change is offered; failures are said", async () => {
+  it("CS83: the settings page asks the rights once and no datasets (052); its change step reads GET /v1/datasets once; failures are said", async () => {
     const w = await world();
     const author = await w.as("author");
     await getAs(w, author, settingsOf("c-harbour"));
-    expect(calls(w.conduit)).toEqual([...FIVE("c-harbour"), ...PURPOSE_READS("c-harbour"), "GET /v1/datasets", ...FRAME_READS]);
+    // Hand-off 052: no datasets read on the settings page; the History (050) after its record.
+    expect(calls(w.conduit)).toEqual([...FIVE("c-harbour"), ...PURPOSE_READS("c-harbour"), "GET /v1/investigations/c-harbour/case-history", ...FRAME_READS]);
+    w.conduit.calls.splice(0);
+    await getAs(w, author, stepOf("c-harbour"));
+    expect(calls(w.conduit)).toEqual([...FIVE("c-harbour"), "GET /v1/datasets", ...FRAME_READS]);
+    w.conduit.calls.splice(0);
     const editor = await w.as("editor");
     await getAs(w, editor, settingsOf("c-harbour"));
-    expect(calls(w.conduit)).toEqual([...FIVE("c-harbour"), ...PURPOSE_READS("c-harbour"), ...FRAME_READS]);
+    // Hand-off 050 item 4: the settings page also reads the case's whole History, once, after its record.
+    expect(calls(w.conduit)).toEqual([...FIVE("c-harbour"), ...PURPOSE_READS("c-harbour"), "GET /v1/investigations/c-harbour/case-history", ...FRAME_READS]);
     // A failed or unreadable datasets read: could not be read, with no form.
     for (const answers of [{ datasets_answer: { status: 500, body: "boom" } }, { datasets_no_answer: true }, { datasets_answer: { status: 200, body: [{ id: "ds-logs" }] } }]) {
       const wf = await world(answers);
-      const res = await getAs(wf, await wf.as("author"), settingsOf("c-harbour"));
+      const res = await getAs(wf, await wf.as("author"), stepOf("c-harbour"));
       expect(res.status, JSON.stringify(answers)).toBe(502);
       expect(mainText(res.text)).toContain(SETTINGS_WORDS.unreadable);
       expect(formsOf(res.text)).toEqual([]);
@@ -530,7 +567,7 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
     for (const answers of [{ datasets_answer: { status: 401, body: { detail: "Not authenticated" } } }, { rights_answer: { status: 401, body: { detail: "Not authenticated" } } }, { change_answer: { status: 401, body: { detail: "Not authenticated" } } }]) {
       const wf = await world(answers);
       const s = await wf.as("author");
-      const res = "change_answer" in answers ? await postAs(wf, s, changeOf("ds-logs")) : await getAs(wf, s, settingsOf("c-harbour"));
+      const res = "change_answer" in answers ? await postAs(wf, s, changeOf("ds-logs")) : await getAs(wf, s, stepOf("c-harbour"));
       expect(res.status, JSON.stringify(answers)).toBe(401);
       expect(mainText(res.text)).toContain(ended);
     }
@@ -545,21 +582,23 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
     }
   });
 
-  it("CS84: the settings page with the form has no script, handler or inline style, every radio its label in a fieldset, its stops in order", async () => {
+  it("CS84: the change step has no script, handler or inline style, every radio its label in a fieldset, its stops in order", async () => {
     const w = await world();
     const s = await w.as("author");
     const page = await getAs(w, s, settingsOf("c-harbour"));
     expect(pageProblems(page.text)).toEqual([]);
+    const step = await getAs(w, s, stepOf("c-harbour"));
+    expect(pageProblems(step.text)).toEqual([]);
+    expect(headings(mainOf(step.text)).map((h) => `${h.level} ${h.text}`)).toEqual([`1 ${SETTINGS_WORDS.changeHeading}`]);
     const refused = await postAs(w, s, changeOf(undefined));
     expect(pageProblems(refused.text)).toEqual([]);
     expect(headings(mainOf(page.text)).map((h) => `${h.level} ${h.text}`)).toEqual([
-      // The prototype's screen (izi 032, 037): the summary under the heading, what the case is for (its questions under it), who can work it, the
-      // change form, the case record, then the history.
+      // The prototype's screen (izi 032, 037): the summary under the heading, what the case is for (its questions under it), who can work it,
+      // the case record, then the history. Hand-off 052 (D-223): no change section; v9 draws none.
       `1 ${SETTINGS_WORDS.title}`,
       "2 What this case is for",
       "3 Questions this case should answer",
       `2 ${SETTINGS_WORDS.whoHeading}`,
-      `2 ${SETTINGS_WORDS.changeHeading}`,
       "2 Case record",
       `2 ${SETTINGS_WORDS.historyHeading}`,
     ]);
@@ -569,7 +608,7 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
     it("CS85: the form, id, problem and page checks fail for a planted fault", async () => {
       const w = await world();
       const s = await w.as("author");
-      const real = (await getAs(w, s, settingsOf("c-harbour"))).text;
+      const real = (await getAs(w, s, stepOf("c-harbour"))).text;
       const ok = (html: string): string[] => formProblems(html, "c-harbour", OFFERED, OFFERED_IDS, "ds-quay");
       expect(ok(real)).toEqual([]);
       const radios = [...mainOf(real).matchAll(/<div class="govuk-radios__item">[\s\S]*?<\/div>/g)].map((m) => m[0]);
@@ -581,7 +620,7 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
       // store's own order is by name, so a sort could not show itself on it).
       expect(ok(real.replace(joined, [...radios].reverse().join("\n")))).not.toEqual([]);
       const w2 = await world({ datasets_answer: { status: 200, body: [...OFFERED_IDS].reverse().map((id) => datasetOf(DATASETS.find((d) => d.id === id) as UnitDataset)) } });
-      const other = (await getAs(w2, await w2.as("author"), settingsOf("c-harbour"))).text;
+      const other = (await getAs(w2, await w2.as("author"), stepOf("c-harbour"))).text;
       const okOther = (html: string): string[] => formProblems(html, "c-harbour", [...OFFERED].reverse(), [...OFFERED_IDS].reverse(), "ds-quay");
       expect(okOther(other)).toEqual([]);
       const otherRadios = [...mainOf(other).matchAll(/<div class="govuk-radios__item">[\s\S]*?<\/div>/g)].map((m) => m[0]);
@@ -612,7 +651,7 @@ describe("changing what a case reads on the GOV.UK tree (GR1f3)", () => {
       expect(pageProblems(real.replace(/<label class="govuk-label govuk-radios__label" for="dataset-2">/, '<label class="govuk-label govuk-radios__label">'))).not.toEqual([]);
       expect(pageProblems(real.replace(/<\/?fieldset\b[^>]*>/g, "").replace(/<legend\b[\s\S]*?<\/legend>/, ""))).not.toEqual([]);
       expect(pageProblems(real.replace('<input class="govuk-radios__input"', '<input tabindex="3" class="govuk-radios__input"'))).not.toEqual([]);
-      expect(pageProblems(real.replace(/<h2 id="change">([\s\S]*?)<\/h2>/, "<h4 id=\"change\">$1</h4>"))).not.toEqual([]);
+      expect(pageProblems(real.replace(/<h1>([\s\S]*?)<\/h1>/, "<h3>$1</h3>"))).not.toEqual([]);
     });
   });
 });

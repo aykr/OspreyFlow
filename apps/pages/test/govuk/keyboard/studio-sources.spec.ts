@@ -12,6 +12,7 @@ import {
   declaresTheDefaultMarking,
   editsTheGovernance,
   governancePerson,
+  opensASourceAsV9,
   opensSourcesByKeyboard,
   pausesWithWhyAndResumes,
   readsAgain,
@@ -19,6 +20,7 @@ import {
   registersAFileSource,
   registersThroughAConnection,
   reprofilesAndOpensInAPipeline,
+  setsTheMarkingFromTheLeaf,
   sourcePagePerson,
 } from "../studioSourcesWalk.js";
 
@@ -35,6 +37,8 @@ test.describe("the Studio's Sources on the GOV.UK tree by keyboard", () => {
     withStudio(assets, (base) => opensSourcesByKeyboard(page, base), SOURCES_PERSON));
   test("SN21: a source is opened from the list, re-profiled and opened in a pipeline by keyboard", async ({ page }) =>
     withStudio(assets, (base, conduit) => reprofilesAndOpensInAPipeline(page, base, conduit), sourcePagePerson()));
+  test("SN21 (hand-off 088, v9): a source's page is headed by its name over v9's list, its stops in order and the rest in a fold opened and closed by keyboard, at 1024 and 1440", async ({ page }) =>
+    withStudio(assets, (base) => opensASourceAsV9(page, base), sourcePagePerson()));
   test("SN21: a source's refresh is paused with why and resumed, by keyboard", async ({ page }) =>
     withStudio(assets, (base, conduit) => pausesWithWhyAndResumes(page, base, conduit), sourcePagePerson()));
   test("SN21: a connection's source is read again by keyboard", async ({ page }) =>
@@ -47,6 +51,10 @@ test.describe("A source's governance and default marking on the GOV.UK tree by k
     withStudio(assets, (base, conduit) => editsTheGovernance(page, base, conduit), governancePerson()));
   test("SN31: a source's default marking is declared by keyboard, and says who declared it", async ({ page }) =>
     withStudio(assets, (base, conduit) => declaresTheDefaultMarking(page, base, conduit), governancePerson()));
+  test("SN31 (hand-off 088, v9): Markings and handling codes is one short form, the marking for items from the source and Save, by keyboard", async ({ page }) =>
+    withStudio(assets, (base, conduit) => setsTheMarkingFromTheLeaf(page, base, conduit, false), governancePerson()));
+  test("SN31 (hand-off 088, D-219): under one marking the leaf draws no marking select, and Save sends the single marking, by keyboard", async ({ page }) =>
+    withStudio(assets, (base, conduit) => setsTheMarkingFromTheLeaf(page, base, conduit, true), governancePerson(), { OSPREY_PAGES_MARKINGS_MODE: "off" }));
 });
 
 // Registering a source (slice IS5b4; scenario SN44): React's register case and its six connector cases

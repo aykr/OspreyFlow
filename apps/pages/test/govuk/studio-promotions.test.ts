@@ -108,10 +108,10 @@ describe("Analyst promotions on the GOV.UK tree (Scenario RP)", () => {
     expect(wide(css.replace(/\.studio-promotions-list td:nth-child\(2\)[^}]*\}/, ""))).toBe(false);
   });
 
-  it("RP21 (hand-off 057, p55 at 320 px): the table, 762 px wide, scrolls in a named region that the keyboard can stop on", async () => {
+  it("RP21 (hand-off 057, p55 at 320 px): the table, 762 px wide, scrolls in a named region that the keyboard can stop on (the frame also carries the column-width pattern's data attributes, D-239)", async () => {
     const w = await make();
     const res = await w.get(LIST);
-    expect(placeOf(res.text)).toMatch(/<div class="app-list-table" role="group" tabindex="0" aria-label="Promotions table">\s*<table class="govuk-table studio-promotions-list"/);
+    expect(placeOf(res.text)).toMatch(/<div class="app-list-table" role="group" tabindex="0"[^>]*aria-label="Promotions table"[^>]*>\s*<table class="govuk-table studio-promotions-list"/);
   });
 
   it("RP1: the promotions are a table with React's columns; one's own has the reason and Details, never Review", async () => {

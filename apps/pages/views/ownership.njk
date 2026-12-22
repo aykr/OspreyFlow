@@ -13,6 +13,7 @@
 {% from "ui/problem.njk" import problem %}
 {% from "ui/summaryList.njk" import summaryList %}
 {% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% from "ui/textField.njk" import textField %}
 {% from "ui/warning.njk" import warning %}
 {% macro thresholdForm(words, caseId, node, type, threshold, said) %}
@@ -57,7 +58,7 @@
 {% if kyc.documents.length %}
 {% set head = [] %}{% for column in words.documentColumns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for d in kyc.documents %}{% set rows = (rows.push([{ text: d.title }, { text: d.kind }, { text: d.expires }, { text: d.state }]), rows) %}{% endfor %}
-{{ table({ caption: words.documentsCaption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame(none, { keep: "ownership-documents" }) %}{{ table({ framed: true, caption: words.documentsCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% else %}
 <p>{{ words.noDocuments }}</p>
 {% endif %}
@@ -74,7 +75,7 @@
 {% if trace.rows.length %}
 {% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for r in trace.rows %}{% set chains %}<ul>{% for chain in r.chains %}<li>{{ chain }}</li>{% endfor %}</ul>{% endset %}{% set rows = (rows.push([{ text: r.name }, { text: r.type }, { text: r.share }, { text: r.notes }, { html: chains }]), rows) %}{% endfor %}
-{{ table({ caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame(none, { keep: "ownership-trace" }) %}{{ table({ framed: true, caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% else %}
 <p>{{ words.noOwners }}</p>
 {% endif %}

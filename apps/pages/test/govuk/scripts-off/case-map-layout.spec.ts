@@ -42,6 +42,8 @@ test("PO1: the panel takes the width; trail and boundary whole, layers and key n
     await page.locator('#case-map-tabs a[data-tab="places"]').click();
     await expect(page.locator("#case-map-places")).toBeVisible();
     await page.locator('#case-map-tabs a[data-tab="boundary"]').click();
+    // UX11a: the tables under the dock are hidden until the button, a link with scripts off, shows them.
+    await page.locator("#case-map-below-toggle").click();
     const fold = page.locator("details:has(#find-heading)");
     await expect(page.locator("#case-map-find")).toBeHidden();
     await fold.locator("> summary").click();

@@ -58,6 +58,14 @@
  * It is the GOV.UK tree's alone for now: a service started for the Default tree answers `/cases/boards` as a path nothing serves. GET
  * and POST are the only methods it answers, and it has no script. Its id is the `drawing-boards` row's, whose route stays empty until
  * the function is whole (drawing, the drawn watches and promotion are later slices').
+ *
+ * **Add to this sketch** (D-322, hand-off 107; scenario SKP): `GET /cases/boards?case=<id>&board=<id>&find=<words>` is the sketch with the
+ * case's own search beside it, `POST /v1/investigations/{id}/search` (`search_route`, the one the frame's *Search this case* sends,
+ * `search.ts`), asked once, as the person, after the rest. The route scopes it to the case and the reader's rights and clearance (rules 3
+ * and 4); the page filters and counts nothing of its own. It is offered, and asked, only on a sketch the reader may draw on (`view.draw`:
+ * its creator, holding `submit_data`, at the case's Editor level), since only they may place on it: hidden, not disabled (D-225). Each
+ * result is a `POST` form of FC9's chooser (`boardsFromGraph.ts`, `action=choose-board`) naming this sketch, which places it by
+ * `POST …/boards/{board}/references`. No other route or read is asked.
  */
 import type { Request, Response } from "express";
 
@@ -67,6 +75,7 @@ import type { BoardUndo } from "./boardsArrange.js";
 import { ARRANGE_LAYOUTS } from "./views/boardArrange.js";
 import { CANVAS_ZOOM_CONTROL_WORDS } from "./views/canvasZoomWords.js";
 import { DRAW_ACTIONS, drawGet, drawPost, drawingAsked } from "./boardsDraw.js";
+import { MARKINGS_PATH, markingChoicesOf } from "./views/markingChoiceWords.js";
 import { FROM_GRAPH_ACTION, chooserGet, chooserPost, evidenceFormAsked, evidenceGet, evidencePost, fromGraphAsked } from "./boardsFromGraph.js";
 import type { FromGraph, ListContext } from "./boardsFromGraph.js";
 import { FROM_GRAPH_WORDS } from "./views/boardsFromGraphWords.js";
@@ -74,15 +83,18 @@ import type { DrawContext } from "./boardsDraw.js";
 import { decideGet, decidePost, decidingAsked } from "./boardsMatches.js";
 import { choosePost, pictureAsked, pictureGet, uploadPost } from "./boardsPictures.js";
 import { formKind } from "./csrf.js";
+import { atLeast, levelOfPerson } from "./mayDo.js";
 import { drainBody } from "./upload.js";
 import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
-import { BOARDS_WORDS, boardHref, boardRowsOf, cannotView, boardView, boardsHref, limitView, listView, madeBoardId, matchesView, mayMakeBoards, meIdOf, missingMakeRight, withStands, nameFits, newBoardForm, picturesView, promotionsView, refusesTheName, rightRequired, watchesOf, withWatches } from "./views/boardsWords.js";
+import { BOARDS_WORDS, boardChoices, boardHref, boardRowsOf, cannotView, boardView, boardsHref, limitView, listView, madeBoardId, matchesView, mayMakeBoards, meIdOf, missingMakeRight, withStands, nameFits, newBoardForm, picturesView, promotionsView, refusesTheName, rightRequired, watchesOf, withWatches } from "./views/boardsWords.js";
 import type { BoardView, NewBoardForm } from "./views/boardsWords.js";
 import { rowsOf, submittedHref, tabStateOf } from "./views/submittedWords.js";
 import { suggestedFor } from "./boardsSuggested.js";
+import { NO_DATE, readResponse, requestBody, resultsView } from "./views/searchWords.js";
+import type { Chosen } from "./views/searchWords.js";
 import { documentsHref } from "./views/caseDocumentsWords.js";
 import { caseGraphHref, caseHref } from "./views/casesWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
@@ -158,7 +170,7 @@ function refusedRead(res: Response, caseId: string, reply: Reply): void {
 }
 
 /** One board read and drawn as a view, or `undefined` once the page has answered that it cannot be (a 404, the cap's 409, a 502, a 401). */
-async function readBoard(conduit: Conduit, res: Response, caseId: string, boardId: string, unreadable: (status?: number) => void, ended: (body?: unknown) => void): Promise<BoardView | undefined> {
+async function readBoard(conduit: Conduit, res: Response, caseId: string, boardId: string, unreadable: (status?: number) => void, ended: (body?: unknown) => void, atLevel = false): Promise<BoardView | undefined> {
   const back = { toCase: caseHref(caseId), toBoards: boardsHref(caseId) };
   const opened = await ask(conduit, { path: v1("investigations", caseId, "boards", boardId) });
   if (opened === undefined) return void unreadable();
@@ -171,9 +183,31 @@ async function readBoard(conduit: Conduit, res: Response, caseId: string, boardI
     return undefined;
   }
   if (refused(opened)) return void refusedRead(res, caseId, opened);
-  const view = opened.status === 200 ? boardView(caseId, boardId, opened.json) : undefined;
+  // RR1-F4 (D-225): a board's own controls (share, delete, drawing, the module) are its creator's writes at the Editor level
+  // (`InvestigationEditorDep`); `may_draw` says creator and `submit_data` alone, so a creator who is now a Viewer of the case is drawn
+  // the board as any reader is. Read, once the board is, for a page that draws (`atLevel`); a level unread offers no control.
+  let body = opened.json;
+  if (atLevel && opened.status === 200 && typeof body === "object" && body !== null && (body as Record<string, unknown>)["may_draw"] === true) {
+    const level = await levelOfPerson(conduit, caseId);
+    if (level === "ended") return void ended();
+    if (!atLeast(level, "editor")) body = { ...(body as Record<string, unknown>), may_draw: false };
+  }
+  const view = opened.status === 200 ? boardView(caseId, boardId, body) : undefined;
   if (view === undefined) return void unreadable();
   return view;
+}
+
+/** A board form's marking choices (UX21 M8; ADR-157 decision 7): `GET /v1/markings` read once, as the person, strictly, and narrowed to
+ * the board's own markings (`boardChoices`), set on `view.draw.choices`. "ended" for a 401; `false` when unread or not the route's shape,
+ * and no list of the page's own is guessed (rule 2). Nothing is asked of a board the reader may not draw on. */
+async function readChoices(conduit: Conduit, view: BoardView): Promise<boolean | "ended"> {
+  if (view.draw === undefined) return true;
+  const reply = await ask(conduit, { path: MARKINGS_PATH });
+  if (reply?.status === 401) return "ended";
+  const offered = reply?.status === 200 ? markingChoicesOf(reply.json) : undefined;
+  if (offered === undefined) return false;
+  view.draw.choices = boardChoices(view.draw.markings, offered);
+  return true;
 }
 
 /** What the drawing pages and writes are given (`boardsDraw.ts`, slice GG4d). */
@@ -185,6 +219,12 @@ function drawContext(req: Request, res: Response, conduit: Conduit, caseId: stri
     boardId,
     ask: (call) => ask(conduit, call),
     read: () => readBoard(conduit, res, caseId, boardId, unreadable, ended),
+    choose: async (view) => {
+      const read = await readChoices(conduit, view);
+      if (read === "ended") ended();
+      else if (!read) unreadable();
+      return read === true;
+    },
     render: (title, view, status = 200) => void res.status(status).render("boards", context(title, view, { toBoard: boardHref(caseId, boardId) })),
     notFound: () => notFound(res),
     unreadable,
@@ -230,6 +270,9 @@ async function boardsGet(req: Request, res: Response): Promise<void> {
   if (fromGraph === undefined || evidence === undefined) return notFound(res);
   if (evidence !== null && (drawing !== null || deciding !== null || picture !== null || asked !== undefined)) return notFound(res);
   if (fromGraph !== null && (drawing !== null || asked !== undefined)) return notFound(res);
+  // D-322: the search, the sketch's own and on no other page of it; named once, as text.
+  const find = req.query["find"];
+  if (find !== undefined && (!oneBoard || typeof find !== "string" || drawing !== null || deciding !== null || picture !== null || evidence !== null || asked !== undefined)) return notFound(res);
   const { back, unreadable, ended } = answers(res, oneBoard ? BOARDS_WORDS.about : BOARDS_WORDS.listTitle, caseId, oneBoard);
   const conduit = await conduitAs(req, unreadable);
   if (conduit === undefined) return;
@@ -253,7 +296,12 @@ async function boardsGet(req: Request, res: Response): Promise<void> {
     // Asked once the list is the reader's to see. Rights that cannot be read offer nothing, and the page says so.
     const rights = await ask(conduit, { path: v1("me", "rights") });
     if (rights?.status === 401) return ended(rights.json);
-    const mayMake = rights?.status === 200 ? mayMakeBoards(rights.json) : undefined;
+    const holds = rights?.status === 200 ? mayMakeBoards(rights.json) : undefined;
+    // RR1-F4 (D-225): a new board is the case's Editor's (`InvestigationEditorDep`), so a Viewer holding both rights is drawn no form
+    // (hidden, not disabled); the level is read only for a holder of both, and a level unread offers nothing.
+    const level = holds === true ? await levelOfPerson(conduit, caseId) : undefined;
+    if (level === "ended") return ended();
+    const mayMake = holds === true ? atLeast(level, "editor") : holds;
     // FC1 (the owner's R96; the conductor's ruling C-0154, Q1 (a)): a new board starts blank, and no saved view is read for it (REQ-071's
     // choice of a view went with the views).
     const make: NewBoardForm | undefined = mayMake === true ? newBoardForm(caseId, { name: "" }) : undefined;
@@ -267,7 +315,7 @@ async function boardsGet(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const view = await readBoard(conduit, res, caseId, boardId as string, unreadable, ended);
+  const view = await readBoard(conduit, res, caseId, boardId as string, unreadable, ended, true);
   if (view === undefined) return;
   if (drawing !== null) return drawGet(drawContext(req, res, conduit, caseId, boardId as string, unreadable, ended), view, drawing);
   if (deciding !== null) return decideGet(drawContext(req, res, conduit, caseId, boardId as string, unreadable, ended), view, deciding);
@@ -296,6 +344,9 @@ async function boardsGet(req: Request, res: Response): Promise<void> {
   // last. A list that cannot be read, or is not the route's, is said, and no item is marked as Added for want of one (rule 2).
   const standsRead = await ask(conduit, { path: v1("investigations", caseId, "submissions") });
   if ([matchesRead, watchesRead, meRead, picturesRead, promotionsRead, standsRead].some((r) => r?.status === 401)) return ended();
+  // FE3's drop form, drawn for the reader's own items with the module (UX21 M8): its marking choices, once, after the rest. Unread, the
+  // drop form is not drawn (each item's picture page says so) and the rest of the board is.
+  if (view.module && view.draw && view.draw.mine.length > 0 && (await readChoices(conduit, view)) === "ended") return ended();
   const submitted = standsRead?.status === 200 ? rowsOf(standsRead.json) : undefined;
   const standOf = new Map((submitted ?? []).map((r) => [r.itemId, tabStateOf(r)]));
   const standsUnread = submitted === undefined || withStands(view, (itemId) => standOf.get(itemId));
@@ -303,6 +354,9 @@ async function boardsGet(req: Request, res: Response): Promise<void> {
   // Suggested from documents (B2): the case's documents, then the findings of its five most recent; each once, last.
   const suggested = await suggestedFor(conduit, caseId);
   if (suggested.kind === "ended") return ended(suggested.body);
+  // D-322: the case's own search, offered, and asked, only on a sketch the reader may draw on (`view.draw`); once, last.
+  const found = view.draw !== undefined && typeof find === "string" ? await findOnSketch(conduit, caseId, find) : undefined;
+  if (found?.kind === "ended") return ended();
   const promotions = promotionsRead?.status === 200 ? promotionsView(promotionsRead.json, boardId as string) : undefined;
   const pictures = picturesRead?.status === 200 ? picturesView(caseId, boardId as string, picturesRead.json, view) : undefined;
   const matches = matchesRead?.status === 200 ? matchesView(caseId, boardId as string, matchesRead.json, view) : undefined;
@@ -315,7 +369,37 @@ async function boardsGet(req: Request, res: Response): Promise<void> {
     req.session.dropping = { board: `${caseId}\n${boardId as string}`, labels: Object.fromEntries(view.draw.mine.map((m) => [m.elementId, m.label])) };
   }
   req.session.lastBoard = { ...(req.session.lastBoard ?? {}), [caseId]: boardId as string };
-  res.render("boards", context(view.name, { ...withWatches(view, watches, me), ...back }, { said: saying, matches, standsUnread, suggested, submittedHref: submittedHref(caseId), documentsHref: documentsHref(caseId), matchesUnread: matches === undefined, pictures, picturesUnread: pictures === undefined, promotions, promotionsUnread: promotions === undefined, ...moduled, saidMore: said?.board === `${caseId}\n${boardId as string}` ? said.more : undefined, saidList: said?.board === `${caseId}\n${boardId as string}` ? said.list : undefined, arranged: req.session.boardArranged?.[`${caseId}\n${boardId as string}`], undo: undoSaid(view, req.session.boardUndo?.[`${caseId}\n${boardId as string}`]), caseHeading: true }));
+  res.render("boards", context(view.name, { ...withWatches(view, watches, me), ...back }, { said: saying, findAt: view.draw === undefined ? undefined : { caseId, boardId: boardId as string }, found, matches, standsUnread, suggested, submittedHref: submittedHref(caseId), documentsHref: documentsHref(caseId), matchesUnread: matches === undefined, pictures, picturesUnread: pictures === undefined, promotions, promotionsUnread: promotions === undefined, ...moduled, saidMore: said?.board === `${caseId}\n${boardId as string}` ? said.more : undefined, saidList: said?.board === `${caseId}\n${boardId as string}` ? said.list : undefined, arranged: req.session.boardArranged?.[`${caseId}\n${boardId as string}`], undo: undoSaid(view, req.session.boardUndo?.[`${caseId}\n${boardId as string}`]), caseHeading: true }));
+}
+
+/** The most results *Add to this sketch* lists: the route counts the rest, and the case's own search shows them (rule 2). */
+const FIND_SIZE = 5;
+
+export type Found =
+  | { kind: "ended" }
+  | { kind: "error"; words: string; error: string }
+  | { kind: "unread"; words: string }
+  | { kind: "results"; words: string; summary: string | undefined; nothing: string | undefined; rows: { name: string; type: string; placeAt: string }[]; all: { href: string; text: string } | undefined };
+
+/** D-322: one search of the case (`search_route`), as the person, for *Add to this sketch*; words left empty ask nothing. */
+async function findOnSketch(conduit: Conduit, caseId: string, words: string): Promise<Found> {
+  const q = words.trim();
+  if (q === "") return { kind: "error", words, error: BOARDS_WORDS.findEmpty };
+  const chosen: Chosen = { q, group: "", types: [], where: "everything", datasets: [], from: NO_DATE, to: NO_DATE, page: "" };
+  const reply = await ask(conduit, { method: "POST", path: v1("investigations", caseId, "search"), json: { ...requestBody(chosen), page_size: FIND_SIZE } });
+  if (reply?.status === 401) return { kind: "ended" };
+  if (reply?.status === 422) return { kind: "error", words, error: BOARDS_WORDS.findRefused };
+  const response = reply?.status === 200 ? readResponse(reply.json) : undefined;
+  if (response === undefined) return { kind: "unread", words };
+  const shown = resultsView(caseId, chosen, response);
+  return {
+    kind: "results",
+    words,
+    summary: shown.rows.length > 0 ? BOARDS_WORDS.findCount(shown.count, q) : undefined,
+    nothing: shown.nothing,
+    rows: shown.rows.map((r) => ({ name: r.name, type: r.type, placeAt: `${boardsHref(caseId)}&place=${encodeURIComponent(r.node)}` })),
+    all: response.more ? { href: `/cases/search?${new URLSearchParams({ case: caseId, q }).toString()}`, text: BOARDS_WORDS.findAll(shown.count) } : undefined,
+  };
 }
 
 /** What the board's Undo says it will take back, offered only to one who may draw on the board and only while there is a step kept. */

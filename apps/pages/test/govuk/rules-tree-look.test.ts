@@ -11,7 +11,8 @@
  *  - Reports in the tree, or a Reports page not Analyse networks' with its tab row (owner, 14:55)                    -> RT5
  *  - Figures linking alerts or the queue for a reader the alert pages refuse (hold review S3)                        -> RT7
  *  - the queue's lede not the prototype's, or "Watched pattern" left over (R52)                                       -> RT8
- *  - a tree page's crumb not naming its leaf after the place (S2; the final prototype: "Rules and alerts › Open alerts") -> RT6
+ *  - a tree page's crumb going past the case where one is chosen (adviser 054: "Rules and alerts › ‹case›"), or not naming its leaf
+ *    after the place where none is (S2; the final prototype: "Rules and alerts › Open alerts")                       -> RT6
  */
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
@@ -35,9 +36,18 @@ const withRights = (name: string, rights: string[]): Recording => {
 };
 
 describe("Reports out of Rules and alerts (owner, 5 December 2026, 14:55; the final prototype's reports screen)", () => {
-  it("RT5: the tree has no Reports group; a Reports page is Analyse networks', with the Reports pages as a tab row, Figures current", async () => {
+  it("RT5 (hand-off 055 item 3; D-233; v9 rules.html): the tree's third group is v9's Reports, its leaves linking to the case's Reports pages; a Reports page stays Analyse networks', with its tab row, Figures current", async () => {
     const queue = doc((await openPage("/alert-queue?case=case-b4", { recording: "b4-queue-one-alert" })).html);
-    expect(groups(queue)).toEqual(["Alert rules", "Alerts"]);
+    // v9: [['Alert rules',[…]],['Alerts',['Open alerts','Closed alerts']],['Reports',['Figures','Trends','Packs','Published','Data feeds','Dashboards']]].
+    // Packs has no page here, and Dashboards left in 0.7.5 (ADR-156): the four with pages.
+    expect(groups(queue)).toEqual(["Alert rules", "Alerts", "Reports"]);
+    const reportsList = nav(queue)?.querySelector("ul[aria-labelledby='" + (Array.from(nav(queue)?.querySelectorAll("[id^='side-nav-group-']") ?? []).find((g) => words(g) === "Reports")?.id ?? "") + "']");
+    expect(Array.from(reportsList?.querySelectorAll("a") ?? []).map((a) => [words(a), a.getAttribute("href")])).toEqual([
+      ["Figures", "/reports?case=case-b4"],
+      ["Trends", "/reports/trends?case=case-b4"],
+      ["Published", "/reports/published?case=case-b4"],
+      ["Data feeds", "/reports/data-feeds?case=case-b4"],
+    ]);
     const page = await openPage("/reports?case=case-wing", { recording: "reports-figures" });
     const d = doc(page.html);
     expect(words(d.querySelector(".govuk-service-navigation__item--active"))).toBe("Analyse networks");
@@ -79,12 +89,16 @@ describe("R52's words, as the final prototype says them", () => {
 
 describe("Where you are on a page of the tree (hold review S2; the final prototype's rules screen)", () => {
   const crumb = (d: Document): string => words(d.querySelector(".app-context-bar__where"));
-  it("RT6: a tree page's crumb names the place, a link to its first page, then the page's own leaf; a page that is no leaf names the place alone", async () => {
+  // Adviser hand-off 054 item 2 (D-215): with a case chosen the crumb stops at the case, as adviser 051's rule inside a case of Analyse
+  // networks (v9's one context row); the leaf is the page's h1 and the tree's current item. With no case chosen the leaf stays (RT1's page).
+  it("RT6: a tree page's crumb names the place, a link to its first page, then the case, and stops there; with no case, the page's own leaf; a page that is no leaf names the place alone", async () => {
     const queue = doc((await openPage("/alert-queue?case=case-b4", { recording: "b4-queue-one-alert" })).html);
-    expect(crumb(queue)).toBe("Where you are: Rules and alerts › Harbour inquiry › Open alerts");
+    expect(crumb(queue)).toBe("Where you are: Rules and alerts › Harbour inquiry");
     expect(queue.querySelector(".app-context-bar__where a")?.getAttribute("href")).toBe("/alert-queue");
     const rules = doc((await openPage("/rules?case=case-b9", { recording: "b9-rules" })).html);
-    expect(crumb(rules)).toBe("Where you are: Rules and alerts › Perimeter inquiry › All alert rules");
+    expect(crumb(rules)).toBe("Where you are: Rules and alerts › Perimeter inquiry");
+    const all = doc((await openPage("/alert-queue", { recording: "b4-queue-one-alert" })).html);
+    expect(crumb(all)).toBe("Where you are: Rules and alerts › Open alerts");
     // An alert is no leaf of the tree: the place alone, not a link.
     const alert = doc((await openPage("/alerts?alert=alert-b9-s1", { recording: "b9-alert" })).html);
     // R223 (P2): the case an alert is in flows through (`frameCase`), so the crumb names it.

@@ -6,14 +6,8 @@
 {% from "studio/pipeline-editor-macros.njk" import choice, carried with context %}
 <section class="pipeline-editor" id="editor" tabindex="-1" aria-labelledby="editor-heading">
 {% if not ed.side %}{% include "studio/pipeline-editor-summary.njk" %}{% endif %}
-<h2 class="govuk-heading-m" id="editor-heading">{% if ed.side %}{{ ew.formHeading }}{% else %}{{ ed.heading }}{% endif %}</h2>
-{#- 0.7.5 group 1: the editor's Guided/Expert switch (spec/09 §1.5). Plain links, so it works with no script; the open mode is marked and not a
-    link. A link opens the saved pipeline in that mode: an unsaved working copy is not carried by an address, and the page says so. -#}
-<nav class="pipeline-mode" aria-label="{{ ew.modeLabel }}" data-mode="{{ ed.mode }}"{% if ed.keep.chosen %} data-chosen{% endif %}{% if ed.keep.restoreHref and ed.changes == 0 %} data-restore="{{ ed.keep.restoreHref }}"{% endif %}><p class="govuk-body"><span class="pipeline-mode__label">{{ ew.modeLabel }}:</span>
-{% if ed.mode == "guided" %}<strong class="pipeline-mode__current" aria-current="true">{{ ew.modeGuided }}</strong>{% else %}<a class="govuk-link" href="{{ ed.modeLinks.guided }}">{{ ew.modeGuided }}</a>{% endif %}
-·
-{% if ed.mode == "expert" %}<strong class="pipeline-mode__current" aria-current="true">{{ ew.modeExpert }}</strong>{% else %}<a class="govuk-link" href="{{ ed.modeLinks.expert }}">{{ ew.modeExpert }}</a>{% endif %}</p>
-<p class="govuk-hint">{% if ed.mode == "guided" %}{{ ew.modeGuidedHint }}{% else %}{{ ew.modeExpertHint }}{% endif %}{% if ed.changes > 0 %} {{ ew.modeUnsaved }}{% endif %}</p></nav>
+<h2 class="{% if ed.side %}govuk-visually-hidden{% else %}govuk-heading-m{% endif %}" id="editor-heading">{% if ed.side %}{{ ew.formHeading }}{% else %}{{ ed.heading }}{% endif %}</h2>
+{% if not ed.side %}{% include "studio/pipeline-mode-nav.njk" %}{% endif %}
 {% if not ed.side %}<p class="govuk-body"><a class="govuk-link" href="{{ ed.backToMapHref }}">{{ ew.backToMap }}</a></p>
 {% endif %}<div class="pipeline-actions" id="actions">
 <h3 class="govuk-heading-s">{{ aw.heading }}</h3>
@@ -25,6 +19,9 @@
 <!-- actions -->
 <p class="govuk-body">{{ ew.lede }}</p>
 {% if not ed.side %}<p class="govuk-body"><strong class="govuk-tag govuk-tag--yellow">{{ ed.notSaved }}</strong></p>
+{#- D-205: in Guided, v9's "Use the suggested mapping" and its before and after here, as the bar draws them in Expert. -#}
+{% if ed.suggestOffered %}<form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="suggest">{{ sgw.button }}</button></form>
+{% endif %}{% if ed.suggestion %}{% include "studio/pipeline-suggestion.njk" %}{% endif %}
 {% endif %}{% if ed.targets.writesNothing %}<div class="govuk-warning-text"><span class="govuk-warning-text__icon" aria-hidden="true">!</span><strong class="govuk-warning-text__text"><span class="govuk-visually-hidden">Warning</span> {{ tw.writesNothing }}</strong></div>
 {% endif %}
 {% if ed.said %}<div class="govuk-inset-text" role="status"{% if ed.focus == "said" %} tabindex="-1" autofocus{% endif %}>{{ ed.said }}</div>
@@ -34,16 +31,16 @@
 {% elif ed.gate.kind == "notAsked" %}<p class="govuk-body">{{ ew.gateNotAsked }}</p>
 {% else %}<p class="govuk-body">{{ ew.gateNone }}</p>
 {% endif %}{% endif %}{% if ed.map %}{% include "studio/map-step.njk" %}{% endif %}
-{#- dfl 021: in Expert the canvas is the editor, so its long twin by form is folded into one closed details; in Guided it is the editor, whole. -#}
-{% if ed.side %}<details class="govuk-details pipeline-editor__forms" id="pipeline-forms"><summary class="govuk-details__summary"><span class="govuk-details__summary-text">{{ ew.formsFold }}</span></summary><div class="govuk-details__text">
-{% endif %}<h3 class="govuk-heading-s">{{ ew.stepsHeading }}</h3>
+{#- UX06: in Expert the whole twin by form, from the steps' grid down, is folded in `pipelines.njk` under one "Change the pipeline by form" details; in Guided it is the editor, whole. -#}
+<h3 class="govuk-heading-s">{{ ew.stepsHeading }}</h3>
 <ol class="govuk-list pipeline-editor__steps">
-{% for step in ed.steps %}<li id="edit-{{ step.slug }}" tabindex="-1"><form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="{{ step.action }}">{{ step.heading }} {{ step.name }}{% if step.kindShown %} <span class="pipeline-step__kind">{{ step.kindShown }}</span>{% endif %}</button></form></li>
+{#- D-254 (p50): each entry is a native details, open unless its box is folded on the drawing; its Collapse or Expand is a button with aria-expanded, a plain POST that carries the working copy, drawn before the details so a folded entry still shows it (062). -#}
+{% for step in ed.steps %}<li id="edit-{{ step.slug }}" tabindex="-1"><form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="toggle:{{ step.toggle }}" aria-expanded="{{ 'false' if step.folded else 'true' }}">{{ ew.expand if step.folded else ew.collapse }}<span class="govuk-visually-hidden"> {{ step.name }}</span></button></form><details class="pipeline-box"{% if not step.folded %} open{% endif %}><summary class="pipeline-box__summary">{{ step.heading }} {{ step.name }}</summary><form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="{{ step.action }}">{{ step.heading }} {{ step.name }}{% if step.kindShown %} <span class="pipeline-step__kind">{{ step.kindShown }}</span>{% endif %}</button></form></details></li>
 {% endfor %}</ol>
 <h3 class="govuk-heading-s">{{ tw.heading }}</h3>
 <p class="govuk-body">{{ ed.targets.table }}</p>
 <ol class="govuk-list pipeline-editor__targets">
-{% for t in ed.targets.things %}<li id="edit-{{ t.slug }}" tabindex="-1"><form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="{{ t.action }}">{{ t.heading }} {{ t.kind }} {{ t.name }}</button></form></li>
+{% for t in ed.targets.things %}<li id="edit-{{ t.slug }}" tabindex="-1"><form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="toggle:{{ t.toggle }}" aria-expanded="{{ 'false' if t.folded else 'true' }}">{{ ew.expand if t.folded else ew.collapse }}<span class="govuk-visually-hidden"> {{ t.name }}</span></button></form><details class="pipeline-box"{% if not t.folded %} open{% endif %}><summary class="pipeline-box__summary">{{ t.heading }} {{ t.kind }} {{ t.name }}</summary><form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="{{ t.action }}">{{ t.heading }} {{ t.kind }} {{ t.name }}</button></form></details></li>
 {% endfor %}</ol>
 {% if not ed.side %}{% include "studio/pipeline-editor-drawers.njk" %}
 <details class="govuk-details" id="pipeline-how-to"><summary class="govuk-details__summary"><span class="govuk-details__summary-text">{{ ew.howTo }}</span></summary><div class="govuk-details__text"><ol class="govuk-list govuk-list--number">{% for step in ew.howToSteps %}<li>{{ step }}</li>{% endfor %}</ol><p class="govuk-hint">{{ ew.howToHint }}</p></div></details>{% endif %}
@@ -71,8 +68,7 @@
 <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="line">{{ ew.lineAdd }}</button>
 </fieldset>
 </form>
-{% if ed.side %}</div></details>
-{% endif %}{% if not ed.side %}<form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}
+{% if not ed.side %}<form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}
 <div class="govuk-button-group"><button type="submit" class="govuk-button" data-module="govuk-button" name="action" value="save">{{ ew.save }}</button><a class="govuk-link" href="{{ ed.discardHref }}">{{ ew.discard }}</a></div>
 </form>
 {#- The prototype's Finish (dfl 006): the same save, then the dataset map; its readiness line is the canvas's own count. -#}

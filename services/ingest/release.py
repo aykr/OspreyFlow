@@ -32,6 +32,7 @@ from typing import Any
 
 import yaml
 from pydantic import ValidationError
+from services.ingest.csv_cells import guard, unguard
 
 from schemas.dataset_model import ReferenceList, TargetModel
 from schemas.ingest import PipelineGraph, PipelineNodeKind, StudioRecipeDraft
@@ -125,11 +126,21 @@ def _csv(rows: Sequence[Mapping[str, object]]) -> bytes:
     for row in rows:
         columns.extend(c for c in row if c not in columns)
     out = io.StringIO()
-    writer = csv.DictWriter(out, fieldnames=columns, lineterminator="\n")
-    writer.writeheader()
+    # 005 B5-5: every cell, the header's too, guarded against a spreadsheet's formulas;
+    # `read_list_rows` undoes it exactly, so the import reads each value as it went.
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow([guard(c) for c in columns])
     for row in rows:
-        writer.writerow({c: "" if row.get(c) is None else str(row.get(c)) for c in columns})
+        writer.writerow([guard("" if row.get(c) is None else str(row.get(c))) for c in columns])
     return out.getvalue().encode()
+
+
+def read_list_rows(data: bytes) -> list[dict[str, str]]:
+    """A release's reference-list rows as `_csv` wrote them, each cell's guard undone (005 B5-5).
+    Raises `UnicodeDecodeError` or `csv.Error` for a file that is not such a CSV."""
+    reader = csv.reader(io.StringIO(data.decode("utf-8")))
+    header = [unguard(c) for c in next(reader, [])]
+    return [dict(zip(header, (unguard(c) for c in line), strict=False)) for line in reader]
 
 
 def _pipeline_of(draft: StudioRecipeDraft) -> ReleasedPipeline:
@@ -437,7 +448,7 @@ def read_bundle(files: Mapping[str, bytes]) -> Bundle:
             problems.append(f"the list {item.name!r}'s rows are not named by their checksum")
             continue
         try:
-            rows = list(csv.DictReader(io.StringIO(files[item.rows].decode("utf-8"))))
+            rows = read_list_rows(files[item.rows])
         except (UnicodeDecodeError, csv.Error):
             problems.append(f"the list {item.name!r}'s rows are not a CSV that can be read")
             continue
@@ -466,3 +477,70 @@ def pipeline_for(released: ReleasedPipeline, dataset_id: str) -> PipelineGraph |
         if node.kind is PipelineNodeKind.LOAD:
             node.config["dataset_id"] = dataset_id
     return graph
+
+
+#: 0.7.6 item 8.16: the one-file form's kind (`schemas.release.DatasetReleaseFile`).
+RELEASE_FILE_KIND = "DatasetReleaseFile"
+_NOT_A_RELEASE_FILE = (
+    "the file is not a release file: it must be the YAML Export gives as one file, "
+    "with apiVersion ospreyflow.io/v1, kind DatasetReleaseFile, its metadata and its files"
+)
+
+
+class _Literal(str):
+    """A file's text, written as a YAML literal block so the one file reads as the bundle does."""
+
+
+def _literal(dumper: yaml.SafeDumper, text: _Literal) -> yaml.Node:
+    return dumper.represent_scalar("tag:yaml.org,2002:str", str(text), style="|")
+
+
+class _FileDumper(yaml.SafeDumper):
+    pass
+
+
+_FileDumper.add_representer(_Literal, _literal)
+
+
+def pack_release_file(files: Mapping[str, bytes], *, name: str, version: str) -> str:
+    """The bundle `files` as one YAML file (`DatasetReleaseFile`): every file's text by its path,
+    the manifest and its checksums unchanged, so it unpacks to the same bundle."""
+    texts = {}
+    for path in sorted(files):
+        text = files[path].decode("utf-8")
+        texts[path] = _Literal(text) if "\n" in text else text
+    document = {
+        "apiVersion": "ospreyflow.io/v1",
+        "kind": RELEASE_FILE_KIND,
+        "metadata": {"name": name, "version": version},
+        "files": texts,
+    }
+    return yaml.dump(document, Dumper=_FileDumper, sort_keys=False, allow_unicode=True, width=100)
+
+
+def unpack_release_file(text: str) -> dict[str, str]:
+    """The bundle's files from one release file, by path, refused in words (`ReleaseRefused`) when
+    it is not one, or when its metadata is not its manifest's. The files are then read and checked
+    as any bundle's are (`read_bundle`): a changed file is refused there, by its checksum."""
+    from schemas.release import DatasetRelease, DatasetReleaseFile
+
+    if len(text.encode("utf-8")) > MAX_BUNDLE_BYTES:
+        raise ReleaseRefused([f"the file is larger than {MAX_BUNDLE_BYTES // (1024 * 1024)} MB"])
+    try:
+        held = DatasetReleaseFile.model_validate(yaml.safe_load(text))
+    except (yaml.YAMLError, ValueError) as exc:
+        raise ReleaseRefused([_NOT_A_RELEASE_FILE]) from exc
+    manifest_text = held.files.get(MANIFEST)
+    if manifest_text is None:
+        raise ReleaseRefused([f"the file holds no {MANIFEST}"])
+    try:
+        manifest = DatasetRelease.model_validate(yaml.safe_load(manifest_text))
+    except (yaml.YAMLError, ValueError) as exc:
+        raise ReleaseRefused([f"the file's {MANIFEST} is not a release manifest"]) from exc
+    said, named = held.metadata, manifest.metadata
+    if (said.name, said.version) != (named.name, named.version):
+        raise ReleaseRefused([
+            f"the file says it is version {said.version} of {said.name}, but its manifest says "
+            f"version {named.version} of {named.name}"
+        ])  # fmt: skip
+    return dict(held.files)

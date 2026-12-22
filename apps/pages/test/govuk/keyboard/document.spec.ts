@@ -13,6 +13,7 @@ import { assertAllCovered, registerCovered } from "../../../../provedActions.js"
 import { READER_ACTIONS } from "@ospreyflow/glass-shared";
 import { NOT_YET_OFFERED } from "./pageRegistries.js";
 import { PNG } from "../documentConduit.js";
+import { withResizeStops } from "../resizeStops.js";
 import { ADD_TAB_ORDER, CASE_ID, DOCUMENT_TAB_ORDER, PHOTO_TAB_ORDER, markByKeyboard, findingsByKeyboard, scanByKeyboard, placeByKeyboard, showByKeyboard, dismissByKeyboard, FILM_TAB_ORDER, KEPT_TAB_ORDER, namedTabOrder, openDocument, tabOrderPastControls, withDocuments } from "../documentServer.js";
 
 let assets: Assets;
@@ -33,7 +34,8 @@ test.describe("the reader page with scripts", () => {
       await expect(table.getByRole("columnheader")).toHaveText(["Words", "Type", "How it was marked"]);
       await expect(table.getByRole("rowheader")).toHaveText(["Ada Quill", "Harbour Board"]);
       await expect(table.getByRole("row").nth(2)).toContainText("Proposed by a model, not yet confirmed");
-      expect(await tabOrder(page)).toEqual(DOCUMENT_TAB_ORDER);
+      // 071 (D-239): with scripts on, the marked words' table puts a resize handle on each column, right after its frame.
+      expect(await tabOrder(page)).toEqual(withResizeStops(DOCUMENT_TAB_ORDER, "div: Words marked in the document's text", ["Words", "Type", "How it was marked"]));
     });
   });
 
@@ -70,7 +72,7 @@ test.describe("the reader page with scripts", () => {
       await page.getByRole("link", { name: "Back to Home" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/$`));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
     });
   });
 
@@ -94,10 +96,13 @@ test.describe("the reader page with scripts", () => {
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/document\\?case=${CASE_ID}&add=1$`));
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add a file to the case");
       expect(await namedTabOrder(page)).toEqual(ADD_TAB_ORDER);
-      // The marking by Space, the legal basis by typing, the file chosen (a browser's own chooser, given its file), then Enter on Add the file.
+      // The marking, the legal basis by typing, the file chosen (a browser's own chooser, given its file), then Enter on Add the file.
+      // The marking drop-down (UX18 M5) shows "Choose a marking" chosen (no marking chosen for the person; proposed, seat 5); by
+      // keyboard it is reached and the person's own marking chosen with the arrow key.
       await page.locator("#marking").focus();
-      await page.keyboard.press("Space");
-      await expect(page.locator("#marking")).toBeChecked();
+      await expect(page.locator("#marking")).toHaveValue("");
+      await page.keyboard.press("ArrowDown");
+      await expect(page.locator("#marking")).toHaveValue("OFFICIAL");
       await page.locator("#legal-basis").focus();
       await page.keyboard.type("Synthetic: a made-up power, for this test alone");
       await page.locator("#file-to-add").setInputFiles({ name: "gate-photo.png", mimeType: "image/png", buffer: PNG });

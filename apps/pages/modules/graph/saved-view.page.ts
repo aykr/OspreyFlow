@@ -8,7 +8,8 @@
 // Matrix and says why in words; it never leaves a blank canvas. Once read, it hands the items, in the route's order, to the Matrix module
 // as a `saved-view:read` event, so the Matrix can name them by the reader's own label choice without asking anything more.
 //
-// What it offers is read-only (the brief's item 5; `OFFERED_ACTIONS`): zoom in and out, fit to view, focus that starts at the first item,
+// What it offers is read-only (the brief's item 5; `OFFERED_ACTIONS`): zoom in and out, fit to view and full screen in the shared frame
+// (0.7.6 item 5.25: `sigma-camera.ts`, with Alt and an arrow to move the view and Ctrl and the wheel to zoom), focus that starts at the first item,
 // Tab out of the canvas, Ctrl and an arrow key within the selection, Ctrl, Shift and an arrow key over every item, the arrow walk along a
 // link, and the focused item said in a live region and shown in the panel. Nothing here writes.
 //
@@ -19,7 +20,7 @@ import type { OpenedRead } from "../../server/views/savedViewWords.js";
 import { mountGraph } from "./index.js";
 import type { GraphHandle } from "./index.js";
 import { announcement, arrowStep, cycle, latestAnswerWins, linkCount } from "./savedViewLogic.js";
-import { motionMs } from "../reducedMotion.js";
+import { mountSigmaCamera } from "./sigma-camera.js";
 
 interface PageData {
   page: string;
@@ -118,15 +119,22 @@ function wire(region: HTMLElement, canvas: HTMLElement, handle: GraphHandle, ope
     show();
   });
 
-  // Sigma 4's camera has `animate` alone (no zoom helpers): a step of 1.5, as Sigma 3's helpers and the workspace's zoom cluster take,
-  // and the fit back to the whole graph at its first framing.
-  const ZOOM_STEP = 1.5;
-  const zoomIn = (): void => void camera.animate({ ratio: camera.getBoundedRatio(camera.ratio / ZOOM_STEP) }, { duration: motionMs(150) });
-  const zoomOut = (): void => void camera.animate({ ratio: camera.getBoundedRatio(camera.ratio * ZOOM_STEP) }, { duration: motionMs(150) });
-  const fit = (): void => void camera.animate({ x: 0.5, y: 0.5, ratio: 1, angle: 0 }, { duration: motionMs(150) });
-  for (const button of Array.from(region.querySelectorAll<HTMLButtonElement>("button[data-action]"))) {
-    const action = button.getAttribute("data-action");
-    button.addEventListener("click", () => (action === "zoom-in" ? zoomIn() : action === "zoom-out" ? zoomOut() : fit()));
+  // The shared frame and camera (0.7.6 item 5.25, `sigma-camera.ts`): the row's −, +, fit and full screen, + − F and 0 on the canvas,
+  // Alt and an arrow to move the view, the wheel and a drag Sigma's own. Esc in full screen clears the selection first, then leaves.
+  const group = region.querySelector<HTMLElement>("[data-canvas-zoom]");
+  if (group) {
+    mountSigmaCamera({
+      group,
+      region,
+      canvas,
+      renderer: handle.renderer,
+      clearSelection: () => {
+        if (ring.length === 0) return false;
+        ring = [];
+        show();
+        return true;
+      },
+    });
   }
 
   // Tab is never taken here: it leaves the canvas like any other control (`tab-leaves-the-canvas`).
@@ -134,16 +142,7 @@ function wire(region: HTMLElement, canvas: HTMLElement, handle: GraphHandle, ope
     const ctrl = event.ctrlKey || event.metaKey;
     const across = event.key === "ArrowRight" || event.key === "ArrowLeft";
     const back = event.key === "ArrowLeft" || event.key === "ArrowUp";
-    if ((event.key === "+" || event.key === "=") && !ctrl) {
-      event.preventDefault();
-      zoomIn();
-    } else if (event.key === "-" && !ctrl) {
-      event.preventDefault();
-      zoomOut();
-    } else if ((event.key === "f" || event.key === "F") && !ctrl && !event.altKey) {
-      event.preventDefault();
-      fit();
-    } else if (across && ctrl && event.shiftKey) {
+    if (across && ctrl && event.shiftKey) {
       event.preventDefault();
       focused = cycle(ids, focused, back);
       show();
@@ -153,7 +152,7 @@ function wire(region: HTMLElement, canvas: HTMLElement, handle: GraphHandle, ope
         focused = cycle(ring, focused, back);
         show();
       }
-    } else if ((event.key.startsWith("Arrow")) && !ctrl && !event.shiftKey && focused !== null) {
+    } else if (event.key.startsWith("Arrow") && !ctrl && !event.shiftKey && !event.altKey && focused !== null) {
       event.preventDefault();
       const next = arrowStep(opened.edges, focused, back);
       if (next !== null) {

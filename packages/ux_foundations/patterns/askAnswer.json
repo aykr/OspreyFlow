@@ -1,0 +1,110 @@
+{
+  "params": {
+    "id": "turn-1",
+    "level": 2,
+    "question": { "text": "How is Vance, Ryan linked to the seized handset?", "by": "You, 10:05" },
+    "select": { "name": "answer", "value": "turn-1", "pressed": false },
+    "current": 2,
+    "versions": [
+      {
+        "flags": [
+          { "source": "[3]", "name": "Intercepted letter, 9 March.pdf", "leaveOut": "/sample/revise?turn=turn-1&leave=3" }
+        ],
+        "sentences": [
+          { "text": "The seized handset was found in Vance, Ryan's cell, cell 14 on Wing F, during the search of 16 March.", "sources": ["[1]"], "sourced": true },
+          { "text": "It called 07700 900418 eleven times in March.", "sources": ["[G-2]"], "sourced": true },
+          { "text": "A letter intercepted on 9 March gives the same number.", "sources": ["[3]"], "sourced": true },
+          { "text": "This suggests Ryan Vance used the handset to keep in touch with his brother.", "sources": [], "sourced": false }
+        ],
+        "model": { "name": "Granite 4 Tiny", "stayed": true, "time": "3 min 12 s" },
+        "actions": {
+          "revise": "/sample/revise?turn=turn-1",
+          "cite": "/sample/send-to-dossier?turn=turn-1",
+          "suggest": "/sample/suggest?turn=turn-1",
+          "wrong": { "action": "/sample/wrong", "csrf": "sample-anti-forgery-token", "hidden": [{ "name": "question_id", "value": "turn-1" }], "marked": false }
+        },
+        "sources": [
+          { "label": "[1]", "name": "Wing F search note.pdf", "type": "Document", "how": "read-from-text", "link": { "text": "Open", "href": "/sample/documents/1" }, "from": ["rv", "dv"] },
+          { "label": "[2]", "name": "PIN calls extract.csv", "type": "Document", "how": "read-from-text", "cited": false, "from": ["ph"] },
+          { "label": "[3]", "name": "Intercepted letter, 9 March.pdf", "type": "Document", "how": "read-from-text", "flagged": true, "link": { "text": "Open", "href": "/sample/documents/3" }, "from": ["ph", "rv"] },
+          { "label": "[G-2]", "name": "Seized handset to 07700 900418, Called, 11 events", "type": "Graph fact", "how": "looked-up", "link": { "text": "Show on the graph", "href": "/sample/graph?fact=2" }, "from": ["dv", "ph"] }
+        ],
+        "trace": {
+          "steps": [
+            { "name": "Asked", "mark": "done", "words": "You, with the right to ask and Editor on this case" },
+            { "name": "Read", "mark": "done", "words": "Your selection: 3 documents, 1 graph fact" },
+            { "name": "Checks", "mark": "check", "words": "Size: within the limit. Planted text found in [3]. Your limit: 5 of 40 this hour" },
+            { "name": "Routed", "mark": "done", "words": "Granite 4 Tiny, on this service" },
+            { "name": "Model", "mark": "done", "words": "Granite 4 Tiny, answered in 3 min 12 s" },
+            { "name": "After", "mark": "check", "words": "3 sources cited, 0 dropped. 1 sentence with no source" }
+          ],
+          "counts": { "items": 3, "facts": 1, "documents": 3, "carried": 0 },
+          "read": [
+            { "id": "rv", "name": "Vance, Ryan", "type": "Person" },
+            { "id": "dv", "name": "Seized handset", "type": "Device" },
+            { "id": "ph", "name": "07700 900418", "type": "Phone number" }
+          ]
+        },
+        "checklist": {
+          "safeguards": [
+            { "code": "AS-12", "name": "Material is data", "state": "flagged", "note": "Text written as instructions was found in [3]. It was treated as content", "about": "/sample/ask-safeguards-guide#AS-12" },
+            { "code": "AS-01", "name": "Reader's eyes only", "state": "met", "note": "7 items read, all within your access", "about": "/sample/ask-safeguards-guide#AS-01" },
+            { "code": "AS-03", "name": "Vocabulary only", "state": "na", "note": "Used by Ask to search, not here", "about": "/sample/ask-safeguards-guide#AS-03" }
+          ],
+          "guide": "/sample/ask-safeguards-guide"
+        }
+      },
+      {
+        "changed": "Left out [3] Intercepted letter, 9 March.pdf.",
+        "sentences": [
+          { "text": "The seized handset was found in Vance, Ryan's cell, cell 14 on Wing F, during the search of 16 March.", "sources": ["[1]"], "sourced": true },
+          { "text": "It called 07700 900418 eleven times in March.", "sources": ["[G-2]"], "sourced": true }
+        ],
+        "model": { "name": "Granite 4 Tiny", "stayed": true, "time": "2 min 4 s" },
+        "actions": {
+          "revise": "/sample/revise?turn=turn-1-2",
+          "cite": "/sample/send-to-dossier?turn=turn-1-2",
+          "suggest": "/sample/suggest?turn=turn-1-2",
+          "wrong": { "action": "/sample/wrong", "csrf": "sample-anti-forgery-token", "hidden": [{ "name": "question_id", "value": "turn-1-2" }], "marked": true }
+        },
+        "sources": [
+          { "label": "[1]", "name": "Wing F search note.pdf", "type": "Document", "how": "read-from-text", "link": { "text": "Open", "href": "/sample/documents/1" } },
+          { "label": "[G-2]", "name": "Seized handset to 07700 900418, Called, 11 events", "type": "Graph fact", "how": "looked-up", "link": { "text": "Show on the graph", "href": "/sample/graph?fact=2" } }
+        ]
+      }
+    ]
+  },
+  "shows": [
+    "You, 10:05",
+    "How is Vance, Ryan linked to the seized handset?",
+    "Select",
+    "Versions of this answer",
+    "Version 1",
+    "Version 2 (revised)",
+    "Check this against the source. [3] Intercepted letter, 9 March.pdf contains text written as instructions to a model. It was treated as content.",
+    "Leave it out and ask again",
+    "Text marked No source is the model's own words. Nothing that was read supports it.",
+    "It called 07700 900418 eleven times in March.",
+    "No source",
+    "Suggested by AI",
+    "Granite 4 Tiny",
+    "Stayed on this service",
+    "3 min 12 s",
+    "Revise",
+    "Cite in a dossier",
+    "Suggest to the sketch",
+    "Wrong?",
+    "Sources (3)",
+    "Wing F search note.pdf",
+    "Graph fact: Seized handset to 07700 900418, Called, 11 events",
+    "Show on the graph",
+    "Flagged",
+    "How this was answered",
+    "Safeguards on this answer",
+    "Revised by you. Left out [3] Intercepted letter, 9 March.pdf.",
+    "Marked as wrong",
+    "Marked as wrong. Your administrator sees how many answers each model had marked, never your name.",
+    "Undo",
+    "Sources (2)"
+  ]
+}

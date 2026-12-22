@@ -13,6 +13,8 @@ export const ADMIN_GRADING_WORDS = {
     `This deployment grades in ${scheme}. Every drawn item's grade is one of these, and a board's grade fields offer them. It is read-only here.`,
   caption: (scheme: string): string => `The grades of ${scheme}`,
   columns: ["Part", "Grades, in order"],
+  // D-219 question 1 (b): the one line saying grading is chosen at install alone in this release.
+  setAtInstall: "Set at install in this release.",
   changing: "Changing the grading scheme",
   changeNote:
     `The scheme is changed on the machine ${SERVICE} runs on, never from this page. Run the dry run first: it reports how many items each line of your mapping moves and gives the token the change needs. The change itself is made with the Conduit stopped.`,

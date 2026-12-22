@@ -40,6 +40,7 @@ from typing import Any
 import yaml
 
 from harness import page_addresses, pages_service
+from harness.access_token_sign_in import initial_people_environment
 from harness.cloud_platform.settings import (
     KUBE_API,
     PlatformSettings,
@@ -74,28 +75,32 @@ NOT_RENDERED = frozenset(
 #: roles in the deployment's own store) and the realm's public address (Amendment 8).
 REALM_SETTINGS = frozenset(
     {"OIDC_TOKEN_EXCHANGE_URL", "OIDC_TOKEN_EXCHANGE_CLIENT_ID", "OIDC_ADMIN_USERS_URL",
-     "OSPREY_IDENTITY_ORIGIN",
-     # Superset's sign-in through the realm (ADR-148 Amendment 9 replaces it with Entra ID's).
-     "SUPERSET_IDP_INTERNAL", "SUPERSET_IDP_PUBLIC", "SUPERSET_IDP_ISSUER"}
+     "OSPREY_IDENTITY_ORIGIN"}
 )  # fmt: skip
 #: Our Secret's keys only the realm, or the Conduit's exchange with it, reads.
 REALM_SECRETS = frozenset(
     {"OSPREY_KEYCLOAK_ADMIN", "OSPREY_KEYCLOAK_ADMIN_PASSWORD", "OSPREY_KEYCLOAK_DB_PASSWORD",
-     "OIDC_TOKEN_EXCHANGE_CLIENT_SECRET",
-     # The page service's client in the realm (ADR-152 decision 4): this profile has no realm, so
-     # the secret is not made (only its session secret is: `pages_service.service_environment`).
-     "OSPREY_PAGES_CLIENT_SECRET"}
+     "OIDC_TOKEN_EXCHANGE_CLIENT_SECRET"}
 )  # fmt: skip
+#: The page service's client secret in our Secret (ADR-148 Amendment 25): given by a person.
+PAGES_CLIENT_SECRET = "OSPREY_PAGES_CLIENT_SECRET"
+#: Why the namespace's Terraform refuses it, when it is not given or too short to be Entra's.
+PAGES_SECRET_REFUSED = (
+    "the page service's client secret (osprey_pages_client_secret) is missing or under 32 "
+    "characters: register the app as Web and give it a secret, then give that secret here "
+    "(ADR-148 Amendment 25)"
+)
+
 #: The realm's own files (its export and its login theme), which only Keycloak mounts.
 REALM_FILES = ("realm.json", "theme--")
 
 #: What reads the managed stores' details: only these are given them (a pod that reads the whole
 #: env, as the workspace's nginx does, is not handed the database's password for that).
-READERS = frozenset({"api", "worker", "report-sync", "superset"})
+READERS = frozenset({"api", "worker", "report-sync"})
 
 #: Decision 5: one of each in development.
 DEVELOPMENT_REPLICAS = {
-    "pages": 1, "api": 1, "report-sync": 1, "superset": 1, "worker": 1,
+    "pages": 1, "api": 1, "report-sync": 1, "worker": 1,
     "arcadedb": 1, "clickhouse": 1, "clickhouse-keeper": 1,
 }  # fmt: skip
 
@@ -184,14 +189,6 @@ def _refuse(config: OspreyConfig) -> None:
             "cloud_platform.claims (the tenant, the Glass's and the API's app registrations, where "
             "each claim comes from and the first administrators)"
         )
-    if config.reporting.superset and claims.superset_client_id is None:
-        # ADR-148 Amendment 9: Superset signs people in as its own app registration.
-        raise CloudPlatformNotRenderable(
-            "reporting.superset is on, and people sign in to Superset with Entra ID as its own app "
-            "registration: name it in cloud_platform.claims.superset_client_id (its application "
-            "id; "
-            "INSTALL.md says how to register it)"
-        )
     from principal_auth import ClaimMapping
 
     try:
@@ -238,7 +235,7 @@ def _refuse(config: OspreyConfig) -> None:
 
 
 def entra_settings(config: OspreyConfig) -> dict[str, str]:
-    """What the Conduit, the workers and Superset read to sign people in with Entra ID (ADR-148
+    """What the Conduit and the workers read to sign people in with Entra ID (ADR-148
     Amendment 8): the issuer, audience and keys of the API's tokens, the claim mapping
     (`OSPREY_CLAIM_MAPPING`, `principal_auth.ClaimMapping`) and the first administrators."""
     claims = _cp(config).claims
@@ -260,26 +257,18 @@ def entra_settings(config: OspreyConfig) -> dict[str, str]:
             if claims.first_administrator_access
             else {}
         ),
-        "SUPERSET_SIGN_IN": "entra",
         **_reporting_on_entra(config, claims),
+        # D-216: the install's initial people, by object id, added once by the Conduit.
+        **initial_people_environment(config),
     }
 
 
 def _reporting_on_entra(config: OspreyConfig, claims: EntraSignInConfig) -> dict[str, str]:
-    """ADR-148 Amendment 9: Superset signs people in as its own app registration, at the tenant's
-    own v2.0 endpoints, asking for the API's delegated scope, and reads who signed in from the
-    Conduit. The report sync's dashboard identities ask the tenant's token endpoint for the API's
-    application permissions (`.default`; Amendment 10, admin's step)."""
+    """The report sync's dashboard identities ask the tenant's token endpoint for the API's
+    application permissions (`.default`; ADR-148 Amendment 10, admin's step). Superset's own sign-in
+    (Amendment 9) left with Superset in 0.7.6 (ADR-156)."""
     tenant = f"https://login.microsoftonline.com/{claims.tenant_id}"
     settings: dict[str, str] = {}
-    if config.reporting.superset:
-        assert claims.superset_client_id is not None  # `_refuse`
-        settings |= {
-            "SUPERSET_ENTRA_TENANT": claims.tenant_id,
-            "SUPERSET_OIDC_CLIENT_ID": claims.superset_client_id,
-            "SUPERSET_ENTRA_API_SCOPE": f"{claims.id_uri}/{claims.scope}",
-            "SUPERSET_CONDUIT_URL": "http://api:8000",
-        }
     if config.reporting.sync:
         settings |= {
             "REPORT_SYNC_TOKEN_URL": f"{tenant}/oauth2/v2.0/token",
@@ -410,12 +399,12 @@ def person_given(config: OspreyConfig) -> set[str]:
     given = set(model_key_variables(config).values()) | set(connection_secret_variables(config))
     if config.mail is not None and config.mail.username:
         given.add("OSPREY_SMTP_PASSWORD")
-    # ADR-148 Amendment 11: Superset's client secret is the one the client's Entra administrator
-    # makes for its registration, never one minted here; and the report sync's dashboard identities
-    # (each an Entra registration's application id and secret, Amendment 10) are given as they are
-    # registered, so a later apply writes the list given, never a fixed `[]` over it.
-    if config.reporting.superset:
-        given.add("SUPERSET_OIDC_CLIENT_SECRET")
+    # ADR-148 Amendment 11: the report sync's dashboard identities (each an Entra registration's
+    # application id and secret, Amendment 10) are given as they are registered, so a later apply
+    # writes the list given, never a fixed `[]` over it.
+    # D-117 (ADR-148 Amendment 25): the page service's client secret is the Glass's one Web
+    # registration's, made by the client's Entra administrator, never minted here.
+    given.add(PAGES_CLIENT_SECRET)
     if config.reporting.sync:
         given.add("REPORT_SYNC_DASHBOARDS")
     return given
@@ -1291,10 +1280,6 @@ def render_cloud_platform(
     # Entra ID's, last, so nothing the cluster's realm wrote stands (ADR-148 Amendment 8).
     environment.update(entra_settings(config))
     environment.update(opensearch_settings(config, platform))
-    # Superset's rate limits in the managed cache, over TLS with its password (ADR-148 Amendment
-    # 11): `superset_config.py` builds the address from VALKEY_*, which the cache's secret gives;
-    # the cluster's `redis://valkey:6379/5` names a Valkey this profile does not run.
-    environment.pop("SUPERSET_RATELIMIT_STORAGE", None)
     sources = _cp(config).connector_sources
     if _cp(config).connector_hosts or sources.declared():
         # The Conduit's own allow-list, from the lists the egress policy allows (one list, both).
@@ -1367,6 +1352,8 @@ def render_cloud_platform(
             # The deployment's own configuration, as it was written, not the cluster's shape.
             "osprey.yaml": yaml.safe_dump(_as_written(config), sort_keys=False),
         },
+        # The cluster's, as they are: ArcadeDB's MCP mask (0.7.6 item 5.13).
+        "binaryFiles": values["binaryFiles"],
         "workloads": workloads,
         "jobs": jobs,
     }

@@ -641,8 +641,8 @@ describe("the Model step (Scenario MS)", () => {
     expect(tablesOf(res.text)).toHaveLength(2);
     // The page's two GET forms (Organise, Inspect) change nothing and carry no token: they are the diagram's, tested in model-diagram-page.
     const forms = formsOf(res.text).filter((f) => f.method === "post");
-    // The starting point's tick boxes are a save of their own (batch 1, slice 15).
-    expect(forms.map((f) => f.hidden["action"]).sort()).toEqual(["add-entity-type", "add-link-type", "discard", "save", "save-starting-point"]);
+    // Built on's tick boxes are a save of their own (batch 1, slice 15); the entity type has v9's one line and the folded full form (izi 074).
+    expect(forms.map((f) => f.hidden["action"]).sort()).toEqual(["add-entity-type", "add-entity-type", "add-link-type", "discard", "save", "save-starting-point"]);
     for (const form of forms) {
       expect(form.method).toBe("post");
       expect(form.action).toBe("/studio/model");
@@ -736,9 +736,12 @@ describe("the Model step (Scenario MS)", () => {
     // 0.7.5 (the prototype's Domain model screen): See the impact and Make live (the same page, which reads the impact first), Add a list
     // from CSV, the version history and the three Add buttons (anchors to the forms on the page): no other link, no select or script.
     const hrefs = [...placeOf(res.text).matchAll(/<a\b[^>]*\bhref="([^"]*)"/g)].map((m) => (m[1] ?? "").replace(/&amp;/g, "&"));
-    for (const href of hrefs) expect(href).toMatch(/^(?:\/studio\/model\?dataset=[^&"]+&view=(?:make-live|versions|lists)|#[a-z-]+)$/);
+    // Hand-off 079: and Remove on each type the draft adds, a link to the confirm step on this page.
+    for (const href of hrefs) expect(href).toMatch(/^(?:\/studio\/model\?dataset=[^&"]+&(?:view=(?:make-live|versions|lists)|remove=[^&"#]+#remove-type)|#[a-z-]+)$/);
     for (const view of ["make-live", "versions", "lists"]) expect(hrefs).toContain(`/studio/model?dataset=${DATASET}&view=${view}`);
-    expect(placeOf(res.text)).not.toMatch(/<(?:select|textarea)\b/i);
+    // izi 074 (p44): v9's one-line adds draw selects (Sits under, From, To), each marked as a drop-down by design (data-filter-select).
+    expect(placeOf(res.text)).not.toMatch(/<textarea\b/i);
+    for (const m of placeOf(res.text).matchAll(/<select\b([^>]*)>/gi)) expect(m[1]).toContain("data-filter-select");
     // Text fields and radios: the add-type form's (batch 1, slice 1); tick boxes: the starting point's (slice 15). One dataset offers
     // no switch (slice 14).
     expect(placeOf(res.text)).not.toMatch(/<input\b(?![^>]*type="hidden")(?![^>]*type="(?:text|radio|checkbox)")/i);

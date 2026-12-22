@@ -13,6 +13,11 @@ import { patternTabOrder as tabOrder } from "../patternsServer.js";
 import type { Assets } from "../helpServer.js";
 import { CASE_ID, ENTITY_TAB_ORDER, FIND_TAB_ORDER, FOUND_TAB_ORDER, openCasePage, withOwnership } from "../ownershipServer.js";
 
+import { withResizeStops } from "../resizeStops.js";
+
+// Rule 13 (070 item 2): with scripts on, a resize handle for each column follows the trace table's frame; the scripts-off walk keeps its list.
+const OWNER_COLUMNS = ["Party", "Type", "Cumulative share", "Notes", "Chains"];
+
 let assets: Assets;
 test.beforeAll(async () => {
   assets = await buildScratchAssets();
@@ -50,7 +55,7 @@ test.describe("the Ownership page with scripts", () => {
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/ownership\\?case=${CASE_ID}&node=n-trust&type=Organisation$`));
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Aegean Fiduciary Trust");
       await expect(page.getByText("Beneficial owners at 25%: A. Petrov (100%)")).toBeVisible();
-      expect(await tabOrder(page)).toEqual(ENTITY_TAB_ORDER);
+      expect(await tabOrder(page)).toEqual(withResizeStops(ENTITY_TAB_ORDER, "div: Every owner and controller", OWNER_COLUMNS));
       // Halcyon Shipping at 40: the field's own value replaced by typing, and the form sent by Enter.
       await page.goto(`${base}/cases/ownership?case=${CASE_ID}&node=n-halcyon&type=Organisation`);
       await expect(page.getByRole("table", { name: "Every owner and controller" }).getByRole("row")).toHaveCount(8);

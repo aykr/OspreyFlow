@@ -8,6 +8,7 @@
 {% from "ui/inset.njk" import inset %}
 {% from "ui/problem.njk" import problem %}
 {% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% from "ui/textField.njk" import textField %}
 {% block content %}
 {% if view.kind == "find" %}
@@ -30,7 +31,7 @@
 {{ inset({ text: words.yours }) }}
 {% if view.rows.length %}
 {% set rows = [] %}{% for row in view.rows %}{% set rows = (rows.push([{ text: row.name }, { text: row.hops, numeric: true }, { text: row.contribution, numeric: true }, { text: row.summaries }]), rows) %}{% endfor %}
-{{ table({ caption: words.caption, firstCellIsHeader: true, head: [{ text: words.entity }, { text: words.away, numeric: true }, { text: words.contribution, numeric: true }, { text: words.alerts }], rows: rows }) }}
+{% call listTableFrame(none, { keep: "risk" }) %}{{ table({ framed: true, caption: words.caption, firstCellIsHeader: true, head: [{ text: words.entity }, { text: words.away, numeric: true }, { text: words.contribution, numeric: true }, { text: words.alerts }], rows: rows }) }}{% endcall %}
 {% else %}
 <p>{{ words.noAlerts }}</p>
 {% endif %}

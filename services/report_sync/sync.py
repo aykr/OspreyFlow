@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 
 import asyncpg
 import httpx
+from services.ingest.csv_cells import unguard
 from valkey.asyncio import Valkey
 
 from .mart import DashboardRemoved, FigureRow, Mart
@@ -94,10 +95,14 @@ class TokenSource:
 
 
 def parse_feed(text: str) -> list[FigureRow]:
+    """The feed's CSV, each text cell's formula guard undone (005 B5-5), so the mart holds the
+    labels as the case names them."""
     rows = list(csv.DictReader(io.StringIO(text)))
     return [
-        (r["section"], r["label"], r["typology"], r["week_start"], int(r["value"])) for r in rows
-    ]
+        (unguard(r["section"]), unguard(r["label"]), unguard(r["typology"]),
+         unguard(r["week_start"]), int(r["value"]))
+        for r in rows
+    ]  # fmt: skip
 
 
 def _removed(board: Dashboard, summary: Summary) -> None:

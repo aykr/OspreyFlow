@@ -524,6 +524,11 @@ class LinkChangeService:
         )
         await self._store.add(change)
         await self._notes.rekey(investigation_id, old.id, replacement_id)
+        if new_handling.classification != old.handling.classification:
+            # A marking newly given: used from the follower's next refresh (ADR-157 decision 5).
+            from services.api.markings import note_used
+
+            note_used([new_handling.classification])
         return LinkChangeResult(edge=new, delta=delta, change=change)
 
     def _wanted_handling(
@@ -546,6 +551,15 @@ class LinkChangeService:
             lower = merge_handling(wanted, old, self._scheme) != wanted
         except HandlingSchemeError as exc:
             raise InvalidChangeError(str(exc)) from exc
+        if wanted.classification != old.classification and not self._scheme.offers(
+            wanted.classification
+        ):
+            # UX21 M8 (ADR-157 decision 7): a retired marking is newly given to no link. One the
+            # link already holds is not asked, so its other details can still be changed.
+            raise InvalidChangeError(
+                f"{wanted.classification} is retired: no link is newly given it. "
+                "Choose another marking"
+            )
         if not principal_may_view(wanted, principal, self._scheme):
             raise InvalidChangeError(
                 "A link cannot be marked above your own clearance or handling: you could not see "

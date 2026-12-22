@@ -4,28 +4,21 @@
     carries the anti-forgery token, the case and the version and revision the copy was read at: complete without a script. Each
     field shows its own message (REQ-008). Written against the pack's named components (the seam check). -#}
 {% from "ui/textField.njk" import textField %}
-{% from "ui/radios.njk" import radios %}
 {% from "ui/select.njk" import select %}
 {% from "ui/button.njk" import button %}
-<section aria-labelledby="link-add-heading">
-<h2 id="link-add-heading">{{ linkWords.heading }}</h2>
-<p>{{ linkWords.intro }}</p>
+{#- v9's one line (izi 074, p44): the name, From, To and Add; the ends as selects with the first end chosen, as v9 draws them. -#}
 {% if linkEnds.unread %}<p role="alert">{{ linkWords.endsUnread }}</p>{% endif %}
-<form method="post" action="/studio/model" novalidate>
+<form class="studio-model-add-line" method="post" action="/studio/model" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
 <input type="hidden" name="action" value="add-link-type">
 <input type="hidden" name="expected_version" value="{{ mv.draft.version }}">
 <input type="hidden" name="expected_revision" value="{{ mv.draft.revision }}">
-{{ textField({ name: "link_name", label: linkWords.name, hint: linkWords.nameHint, value: addLink.typed.link_name, error: addLink.errors.link_name, width: "medium" }) }}
-{% for end in [{ name: "from_type", label: linkWords.from }, { name: "to_type", label: linkWords.to }] %}
+{{ textField({ id: "link_name", name: "link_name", label: pageWords.quickLink, value: addLink.typed.link_name, error: addLink.errors.link_name, width: "medium" }) }}
+{% for end in [{ name: "from_type", label: pageWords.quickFrom }, { name: "to_type", label: pageWords.quickTo }] %}
 {%- set items = [] -%}
-{%- if linkEnds.names.length >= 7 -%}{%- set items = (items.push({ value: "", text: "", selected: not addLink.typed[end.name] }), items) -%}{%- endif -%}
-{%- for n in linkEnds.names -%}{%- set items = (items.push({ value: n, text: n, checked: addLink.typed[end.name] == n, selected: addLink.typed[end.name] == n }), items) -%}{%- endfor -%}
-{% if linkEnds.names.length >= 7 %}{{ select({ name: end.name, label: end.label, items: items, error: addLink.errors[end.name] }) }}
-{% else %}{{ radios({ name: end.name, legend: end.label, items: items, error: addLink.errors[end.name] }) }}
-{% endif %}
+{%- for n in linkEnds.names -%}{%- set items = (items.push({ value: n, text: n, selected: addLink.typed[end.name] == n }), items) -%}{%- endfor -%}
+{{ select({ id: end.name, name: end.name, label: end.label, items: items, error: addLink.errors[end.name], filter: true }) }}
 {% endfor %}
-{{ button({ text: linkWords.add }) }}
+{{ button({ html: pageWords.quickAddLink, kind: "secondary" }) }}
 </form>
-</section>

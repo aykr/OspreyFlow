@@ -18,7 +18,9 @@ describe("the Case tab's here survives the rights filter (izi 039)", () => {
     const rights = new Set(["investigate"]);
     expect(caseTabsForRights(withCaseHere(caseTabsFor("/cases/patterns", "c1", SERVED), true), rights).caseHere).toBe(true);
     expect(caseTabsForRights(caseTabsFor("/cases/case-history", "c1", SERVED), rights).caseHere).toBe(true);
-    expect(caseTabsForRights(caseTabsFor("/cases/ask", "c1", SERVED), null).caseHere).toBe(true);
+    expect(caseTabsForRights(caseTabsFor("/cases/case-history", "c1", SERVED), null).caseHere).toBe(true);
+    // 0.7.6 P1 (item 7.7): Ask is no longer one of the frame's list: no tab is current there, with rights read or not.
+    expect(caseTabsForRights(caseTabsFor("/cases/ask", "c1", SERVED), null).caseHere).toBeFalsy();
     // A page that says nothing still does not mark Case.
     expect(caseTabsForRights(caseTabsFor("/cases/graph", "c1", SERVED), rights).caseHere).toBeFalsy();
   });

@@ -4,6 +4,8 @@
     and a description as the chart's text alternative, and no `style` attribute, script, library or outside address. A column header is a
     th with scope col, the first cell of a row a th with scope row (the pack's table). Nothing is drawn that the route did not send: a
     section the route sent no figure for says so in words, and a report past its bound is a sentence and the links to a shorter period.
+    D-204 (hand-off 043): a table of more than 100 rows is one page of them, the Conduit's, with the library's pagination under it ("Showing
+    101 to 200 of N", Previous, the numbers, Next); each table pages by its own address parameter, every link keeping the others' pages.
 
     The review's rules (REQ-072): the rule filter is radios under seven choices and a select from seven up (REQ-006), with Show its one main
     button (REQ-002); nothing raised links to what raises alerts in the case, and nothing closed to the alert queue (REQ-040). A reader
@@ -11,7 +13,7 @@
     (REQ-044; the owner's ruling R25 of 3 December 2026, ADR-152 invariant I15 amended), drawn with the pack's problem component; a case
     that is not there or one the reader may not see stays the one 404 page. Every other action on the page is a link. -#}
 {% extends "layout.njk" %}
-{% from "ui/sideNav.njk" import sideNav %}
+{% from "reports-parts.njk" import reportsFrame %}
 {% from "ui/segmentedChoice.njk" import segmentedChoice %}
 {% from "ui/filtersPanel.njk" import filtersPanel %}
 {% from "ui/button.njk" import button %}
@@ -21,19 +23,23 @@
 {% from "ui/radios.njk" import radios %}
 {% from "ui/select.njk" import select %}
 {% from "ui/table.njk" import table %}
+{% from "ui/pagination.njk" import pagination %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% macro figureTable(caption, columns, rows) -%}
 {% set head = [] %}{% for column in columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set body = [] %}{% for row in rows %}{% set cells = [{ text: row.head }] %}{% for cell in row.cells %}{% set cells = (cells.push({ text: cell }), cells) %}{% endfor %}{% set body = (body.push(cells), body) %}{% endfor %}
-{{ table({ caption: caption, head: head, rows: body, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: caption, head: head, rows: body, firstCellIsHeader: true }) }}{% endcall %}
 {%- endmacro %}
 {% block content %}
 {#- Batch 9: Rules and alerts' tree (the pack's side navigation, `server/views/reportsNav.ts`) with the page beside it, on the views where batch 4 drew the Reports places. -#}
-{% call sideNav(view.places) %}
+{% set reportsHead = { caseName: framePlaces.where.caseName if (framePlaces and framePlaces.where) else none, csrf: csrfToken } %}
+{#- The Reports frame (hand-off 088 item 3; v9 `reports.html`): the case's name, the h1 Reports, Create a new report and the tab row, then the tab headed by its h2 "Figures", each figure an h3 under it. -#}
+{% call reportsFrame(view.places, reportsHead) %}
 {% if view.kind == "right" %}
 <h1>{{ view.title }}</h1>
 {{ problem(view.needed) }}
 {% else %}
-<h1>{{ words.title }}</h1>
+<h2>{{ words.title }}</h2>
 {% if view.from %}{% set fromHtml %}<p>{{ words.from.says }}</p>
 <p><a href="/alerts?alert={{ view.from | urlencode }}">{{ words.from.back }}</a></p>{% endset %}{{ inset({ html: fromHtml }) }}
 {% endif %}{% if view.kind == "limit" %}
@@ -64,7 +70,7 @@
 {% endif %}{% if view.nothing %}{{ emptyState({ text: view.nothing, next: { text: words.nothingNext, href: "/rules?case=" + (caseId | urlencode) } }) }}
 {% endif %}
 {% for figure in view.figures %}<section aria-labelledby="{{ figure.id }}">
-<h2 id="{{ figure.id }}">{{ figure.heading }}</h2>
+<h3 id="{{ figure.id }}">{{ figure.heading }}</h3>
 {% if figure.says %}<p>{{ figure.says }}</p>
 {% endif %}{% if figure.empty %}{% if figure.empty == words.noClosed %}{{ emptyState({ text: figure.empty, next: { text: words.noClosedNext, href: "/alert-queue?case=" + (caseId | urlencode) } }) }}{% elif figure.empty == words.noAlerts %}{{ emptyState({ text: figure.empty, next: { text: words.nothingNext, href: "/rules?case=" + (caseId | urlencode) } }) }}{% else %}{{ emptyState({ text: figure.empty }) }}{% endif %}
 {% endif %}{% if figure.chart %}<svg class="figure-chart" role="img" aria-labelledby="{{ figure.id }}-title {{ figure.id }}-desc" viewBox="{{ figure.chart.viewBox }}">
@@ -75,9 +81,11 @@
 <text class="figure-chart__value" x="{{ bar.valueX }}" y="{{ bar.textY }}">{{ bar.value }}</text>
 {% endfor %}</svg>
 {% endif %}{% if figure.rows.length > 0 %}{{ figureTable(figure.caption, figure.columns, figure.rows) }}
-{% endif %}{% for more in figure.more %}{{ figureTable(more.caption, more.columns, more.rows) }}
-{% endfor %}{% for note in figure.notes %}<p>{{ note }}</p>
-{% endfor %}{% if figure.newest %}{% if figure.newest.rows.length > 0 %}<h3>{{ words.newest.heading }}</h3>
+{% if figure.pager %}{{ pagination(figure.pager) }}
+{% endif %}{% endif %}{% for more in figure.more %}{{ figureTable(more.caption, more.columns, more.rows) }}
+{% if more.pager %}{{ pagination(more.pager) }}
+{% endif %}{% endfor %}{% for note in figure.notes %}<p>{{ note }}</p>
+{% endfor %}{% if figure.newest %}{% if figure.newest.rows.length > 0 %}<h4>{{ words.newest.heading }}</h4>
 <ul aria-label="Newest alerts">
 {% for row in figure.newest.rows %}<li>{% if row.href %}<a href="{{ row.href }}">{{ row.words }}</a>{% else %}{{ row.words }}{% endif %} <span>{{ row.age }}</span>{% if row.graph %} · <a href="{{ row.graph }}">{{ words.newest.showOnGraph }}<span class="visually-hidden"> for {{ row.words }}</span></a>{% endif %}</li>
 {% endfor %}</ul>

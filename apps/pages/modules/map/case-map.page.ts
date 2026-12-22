@@ -28,18 +28,20 @@
 // A failure keeps the tables and says why in place of the map; it never leaves a blank map. No inline style attribute and no markup
 // written as a string (decision 3): text is set with `textContent`, and this module makes no CSSOM write of its own: the map's size and its
 // least height are the stylesheet's (`packages/design/caseMap.css`, batch 7 piece 3) (MapLibre places its own layers by CSSOM).
-import { Map as MapLibreMap } from "maplibre-gl";
+import { Map as MapLibreMap, ScaleControl } from "maplibre-gl";
 import type { LngLatBoundsLike, MapGeoJSONFeature, StyleSpecification } from "maplibre-gl";
 
 import { BASEMAP_SOURCE, BUILDINGS_3D_LAYER, BUILDINGS_FLAT_LAYER, GLYPH_SOURCE, archiveCentre, basemapLayers, boundsOf } from "./caseMapLogic.js";
 import { BOUNDARY_SOURCE_ID, boundaryStyle } from "./boundaryLayer.js";
 import { CLUSTERS_LAYER, LINKS_LAYER, PLACES_LAYER, SHAPES_3D_LAYER, SHAPES_LAYER, caseLayers, groupedPlaces, iconId, iconParts } from "./caseMapLayers.js";
 import type { CaseMapContext, CaseMapData, CaseMapPart } from "./caseMapContext.js";
-import { mountCanvasZoom } from "../canvas-zoom.js";
+import { mountCanvasCamera } from "../canvas-camera.js";
+import { caseLayoutPath, mapViewEngine, mountSavedView, pageCsrf } from "../canvas-view.js";
 import { mountMapSideColumn } from "./map-side-column.js";
 import { mountPlacesFilter } from "./caseMapFilter.js";
 import { SITE_PLAN_SOURCE, sitePlanOf, sitePlanStyle } from "./sitePlanLayer.js";
 import { mountMapTabs } from "./caseMapTabs.js";
+import { mountMapBelow } from "./caseMapBelow.js";
 import { mountDock } from "../timelineDock.js";
 import type { DockData } from "../timelineDock.js";
 import { MAP_STRIP_WORDS } from "../../server/views/caseMapStripWords.js";
@@ -52,7 +54,7 @@ import { wireMapMarks } from "./caseMapMarks.js";
 import { DOCK_WORDS } from "../../server/views/timelineDockWords.js";
 import { HEAT_SOURCE_ID, heatStyle } from "./heatLayer.js";
 import { ERROR_VALUE, READY_ATTRIBUTE, READY_VALUE, prepareMap, watchReady } from "./index.js";
-import { motionMs } from "../reducedMotion.js";
+import { MOTION_MS, mapMotion, motion } from "../reducedMotion.js";
 
 /** The parts drawn on the map once it has loaded, each a file of its own (batch 7, pieces 3 to 5). */
 const PARTS: readonly CaseMapPart[] = [wireRespond, wireDraw, wireTrail, wireMapMarks];
@@ -132,6 +134,7 @@ async function preflight(source: string): Promise<Preflight> {
 
 function say(status: HTMLElement, words: string, alert: boolean): void {
   status.textContent = words;
+  status.classList.remove("visually-hidden");
   if (alert) status.setAttribute("role", "alert");
   else status.removeAttribute("role");
 }
@@ -270,8 +273,10 @@ function setThreeD(map: MapLibreMap, container: HTMLElement, button: HTMLButtonE
 }
 
 function draw(region: HTMLElement, container: HTMLElement, status: HTMLElement, data: CaseMapData, style: StyleSpecification, archive: { lng: number; lat: number; zoom: number } | undefined): void {
-  const map = new MapLibreMap({ container, style, attributionControl: false, maxPitch: TILT_3D });
+  const map = new MapLibreMap({ container, style, attributionControl: false, maxPitch: TILT_3D, ...mapMotion() });
   watchReady(container, map);
+  // 081 (v9's `.scale`): MapLibre's own scale bar at the map's bottom left, metric, in the pack's colours (`caseMap.css`).
+  map.addControl(new ScaleControl({ maxWidth: 120, unit: "metric" }), "bottom-left");
   const canvas = map.getCanvas();
   canvas.tabIndex = 0;
   canvas.setAttribute("aria-label", data.words["mapLabel"] ?? "");
@@ -317,8 +322,8 @@ function draw(region: HTMLElement, container: HTMLElement, status: HTMLElement, 
     framedOnSite = true;
     const padding = fitPadding();
     if (data.centre) map.jumpTo({ center: [data.centre.lng, data.centre.lat], zoom: data.centre.zoom });
-    else if (first && siteBox) map.fitBounds(siteBox, { padding, maxZoom: FIT_MAX_ZOOM, duration: motionMs(0) });
-    else if (box) map.fitBounds(box, { padding, maxZoom: FIT_MAX_ZOOM, duration: animate ? 300 : 0 });
+    else if (first && siteBox) map.fitBounds(siteBox, { padding, maxZoom: FIT_MAX_ZOOM, duration: 0 });
+    else if (box) map.fitBounds(box, { padding, maxZoom: FIT_MAX_ZOOM, ...(animate ? motion("mapFit") : { duration: 0 }) });
     else if (archive) map.jumpTo({ center: [archive.lng, archive.lat], zoom: archive.zoom });
   };
   const threeD = region.querySelector<HTMLButtonElement>('button[data-action="three-d"]');
@@ -336,19 +341,19 @@ function draw(region: HTMLElement, container: HTMLElement, status: HTMLElement, 
       const at = goalOf();
       if (action === "zoom-in" || action === "zoom-out") {
         goal = { ...at, zoom: at.zoom + (action === "zoom-in" ? 1 : -1) };
-        map.zoomTo(goal.zoom, { duration: motionMs(200) });
+        map.zoomTo(goal.zoom, motion("mapStep"));
       } else if (action === "turn-left" || action === "turn-right") {
         goal = { ...at, bearing: at.bearing + (action === "turn-right" ? TURN_STEP : -TURN_STEP) };
-        map.rotateTo(goal.bearing, { duration: motionMs(200) });
+        map.rotateTo(goal.bearing, motion("mapTurn"));
       }
       else if (action === "north-up") {
         on3d = false;
         setThreeD(map, container, threeD, false);
-        map.easeTo({ bearing: 0, pitch: 0, duration: motionMs(300) });
+        map.easeTo({ bearing: 0, pitch: 0, ...motion("mapNorth") });
       } else if (action === "three-d") {
         on3d = !on3d;
         setThreeD(map, container, threeD, on3d);
-        map.easeTo({ pitch: on3d ? TILT_3D : 0, duration: motionMs(400) });
+        map.easeTo({ pitch: on3d ? TILT_3D : 0, ...motion("mapTilt") });
       } else if (action === "fit") fit(true);
     });
   }
@@ -358,19 +363,40 @@ function draw(region: HTMLElement, container: HTMLElement, status: HTMLElement, 
   const zoomGroup = region.querySelector<HTMLElement>("[data-canvas-zoom]");
   if (zoomGroup) {
     let base: number | undefined;
-    const control = mountCanvasZoom({
+    const fitButton = zoomGroup.querySelector<HTMLButtonElement>('[data-action="fit"]');
+    // 0.7.6 UX01 (the shared camera, `canvas-camera.ts`): MapLibre zooms on the wheel about the pointer, drags, and moves on the arrows and
+    // + − itself; the shared module keeps a plain wheel from it (the page scrolls: UX-12a, D-190), adds Alt and an arrow, and F or 0
+    // (Fit to the places), and full screen keeps the zoom and the middle: the map is told its new size and nothing refits (UX-1).
+    const control = mountCanvasCamera({
       group: zoomGroup,
       region: document.getElementById("case-map-layout") ?? region,
       canvas,
+      surface: map.getContainer(),
       clearSelection: () => false,
       sideColumn: document.getElementById("sidecol"),
-      onChange: () => {
-        window.setTimeout(() => {
+      wheel: "engine",
+      drag: false,
+      buttons: false,
+      keys: { arrows: "engine", zoom: false, fit: true },
+      describe: "pan",
+      camera: {
+        percent: () => (base === undefined ? 100 : 100 * 2 ** (map.getZoom() - base)),
+        zoomTo: (percent) => {
+          if (base !== undefined) map.zoomTo(base + Math.log2(percent / 100), motion("mapStep"));
+        },
+        panBy: (dx, dy) => {
+          map.panBy([-dx, -dy], { duration: 0 });
+        },
+        fit: () => fitButton?.click(),
+        hold: () => ({ center: map.getCenter(), zoom: map.getZoom() }),
+        keep: (held) => {
+          const { center, zoom } = held as { center: ReturnType<typeof map.getCenter>; zoom: number };
           map.resize();
-          fit(false);
-        }, 60);
+          map.jumpTo({ center, zoom });
+        },
+        size: () => ({ width: canvas.clientWidth, height: canvas.clientHeight }),
       },
-    });
+    }).control;
     const showPercent = (): void => {
       if (base !== undefined) control.setPercent(Math.round(100 * 2 ** (map.getZoom() - base)));
     };
@@ -380,9 +406,19 @@ function draw(region: HTMLElement, container: HTMLElement, status: HTMLElement, 
     };
     map.on("zoom", showPercent);
     map.once("idle", rebase);
-    zoomGroup.querySelector('[data-action="fit"]')?.addEventListener("click", () => {
+    // The person's saved view of the map (D-190): the level as 100 * 2^level and the centre as lng and lat, never `percent()` (measured
+    // against the zoom set on each load, above), put back with `jumpTo` once the map has settled and `rebase` has measured the fit as 100%.
+    // What the address asked for (a place, a name, a search, a cell, a boundary, a trail step, a site plan) is not restored over.
+    const address = new URL(window.location.href).searchParams;
+    const mapCase = address.get("case");
+    if (mapCase) {
+      const asked = Boolean(data.centre) || ["at", "name", "find", "cell", "boundary", "inside", "trail_at", "place", "site"].some((key) => address.has(key));
+      const saved = mountSavedView({ path: caseLayoutPath(mapCase, "map"), csrf: pageCsrf(), engine: mapViewEngine(map), region: document.getElementById("case-map-layout") ?? region, asked, page: window });
+      map.once("idle", () => void saved.restore());
+    }
+    fitButton?.addEventListener("click", () => {
       map.once("moveend", rebase);
-      window.setTimeout(rebase, 450);
+      window.setTimeout(rebase, MOTION_MS.mapFit + 150);
     });
   }
   // `]` and `[` step from place to place; MapLibre's own keyboard handler does the arrows, `+`, `-` and Shift with an arrow.
@@ -395,7 +431,7 @@ function draw(region: HTMLElement, container: HTMLElement, status: HTMLElement, 
     at = event.key === "]" ? (at + 1) % n : (at - 1 + n) % n;
     const place = data.places[at];
     if (!place) return;
-    map.easeTo({ center: [place.lng, place.lat], duration: motionMs(200) });
+    map.easeTo({ center: [place.lng, place.lat], ...motion("mapSelect") });
     if (said) said.textContent = place.name;
     event.preventDefault();
   });
@@ -421,6 +457,8 @@ function draw(region: HTMLElement, container: HTMLElement, status: HTMLElement, 
       measure(container, map);
       container.setAttribute(LAYERS_ATTRIBUTE, READY_VALUE);
       say(status, shows(data, data.places.length), false);
+      // 073 (v9): the places are said in the line above the map; drawn, this line is for a screen reader alone (a failure stays seen).
+      status.classList.add("visually-hidden");
       // The colour painted at the first place, for the colour test (MP30), read inside the next frame.
       const first = data.places[0];
       if (first) {
@@ -459,8 +497,11 @@ async function start(): Promise<void> {
     // A case over a year is drawn a bar a week (`server/caseMapStrip.ts`): a bar longer than a day is named by its week.
     titleOf: (p) => (p.end - p.start > 86_400_000 ? MAP_STRIP_WORDS.barWeek : MAP_STRIP_WORDS.bar)(dateWords(new Date(p.start).toISOString().slice(0, 10)), p.count),
     storageKey: `ospreyflow.timeline-zoom.${caseId}`,
+    // D-296 (07:14): the map's strip arrives open, as v9's map; the person's own fold is kept for the tab and wins on the next visit, as
+    // the graph's does (its own key: the two pages' first states differ).
+    foldKey: `ospreyflow.map-timeline-fold.${caseId}`,
   });
-  // The owner's ruling of 12 December 2026: Play and Select what is shown on the map's dock, from the map's own read for the dates.
+  // The owner's ruling of 12 December 2026 (0.7.6 item 6.2): Play and Select what is shown on the map's dock, Play from one read of its steps.
   const stripData = (data as unknown as { strip?: { periods: [number, number, number][]; step?: number } } | undefined)?.strip;
   const datesData = (data as unknown as { dates?: { from: string; to: string; lit: number[] } } | undefined)?.dates;
   const isoOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
@@ -500,8 +541,9 @@ async function start(): Promise<void> {
   // F04b (review): the map is shown, and the layout leaves the page's column for the two-column one, only once it is known drawable. Until
   // the preflight has answered, the map and its buttons stay hidden (the server draws them shown), so a basemap not built never shows a
   // full-width layout for a moment and then jumps back.
-  // The camera's buttons and the shared zoom control (ADR-155 decision 6) go and come together.
-  const controlSets = Array.from(region.querySelectorAll<HTMLElement>(".case-map__controls, .case-map__canvas-zoom"));
+  // The camera's buttons, the shared zoom control (ADR-155 decision 6) and the map's key go and come together: the key, placed over the map,
+  // would otherwise sit over the page's own sentences when no map is drawn (layout tracker, 19 December 2026).
+  const controlSets = Array.from(region.querySelectorAll<HTMLElement>(".case-map__controls, .case-map__canvas-zoom, .case-map__legend"));
   const showControls = (shown: boolean): void => controlSets.forEach((el) => (el.hidden = !shown));
   container.hidden = true;
   showControls(false);
@@ -534,6 +576,7 @@ async function start(): Promise<void> {
   // 0.7.5 N2 (R243): the side column's Narrow and Hide, and Show over the map, once a map is drawn.
   mountMapSideColumn();
   mountMapTabs();
+  mountMapBelow();
   mountPlacesFilter();
   try {
     const style = prepareMap(styleOf(data, window.location.origin), { workerUrl: data.worker }) as StyleSpecification;

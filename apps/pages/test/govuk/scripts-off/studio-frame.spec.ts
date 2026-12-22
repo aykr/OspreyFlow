@@ -137,7 +137,8 @@ test.describe("the GOV.UK Studio frame with scripts switched off", () => {
         await expect(page.getByRole("heading", { name: "Choose a source" })).toBeVisible();
         await page.getByRole("link", { name: "Call records 2026", exact: true }).click();
         await expect(page.locator("#source-edit-lede")).toContainText("Every item a pipeline loads gets a marking");
-        await page.getByRole("button", { name: "Save the governance" }).click();
+        // Hand-off 088 (v9): the leaf's one button is "Save".
+        await page.getByRole("button", { name: "Save", exact: true }).click();
         await expect(page.locator("main")).toContainText("Saved as version");
       },
       { sources: LEAF_SOURCES },
@@ -149,7 +150,7 @@ test.describe("the GOV.UK Studio frame with scripts switched off", () => {
       await openStudio(page, base);
       await page.locator("a.app-dataset-bar__access").click();
       await expect(page.getByRole("heading", { name: "Who can work on this dataset", level: 1 })).toBeVisible();
-      await expect(page.locator("#dataset-access")).toContainText("Every Analyst, Data engineer or Reports viewer in the unit");
+      await expect(page.locator("#dataset-access")).toContainText("Every Analyst, Data Engineer or Reports Viewer in the unit");
     });
   });
 

@@ -38,8 +38,9 @@
 <input type="hidden" name="pipeline" value="{{ xv.pipelineId }}">
 <div class="govuk-form-group"><label class="govuk-label" for="external-client">{{ xw.clientLabel }}</label>
 <input class="govuk-input govuk-input--width-20" id="external-client" name="client" type="text" spellcheck="false" value="{{ xv.client }}"></div>
-<button type="submit" class="govuk-button" name="action" value="mark"{% if xv.why %} disabled aria-describedby="why-mark"{% endif %}>{{ xw.mark }}</button>
-{% if xv.why %}<p id="why-mark" class="govuk-hint" data-why-not>{{ xv.why }}</p>{% endif %}
+{#- D-229: a missing right leaves Mark out; a reason from the pipeline's state (a schedule, not deployed) keeps it, disabled. -#}
+{% if not (xv.why and xv.why.noRight) %}<button type="submit" class="govuk-button" name="action" value="mark"{% if xv.why %} disabled aria-describedby="why-mark"{% endif %}>{{ xw.mark }}</button>
+{% if xv.why %}<p id="why-mark" class="govuk-hint" data-why-not>{{ xv.why }}</p>{% endif %}{% endif %}
 </form>
 {% endif %}
 {% endif %}

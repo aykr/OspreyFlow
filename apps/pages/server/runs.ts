@@ -15,18 +15,30 @@
  * A load's revert (slice IS5d2) is the operator's command, never a button, as React's screen has it: under a day's run that made a
  * load, to a person whose rights hold `revert_loads`, the command as text and React's sentence. Anyone else is told which right they
  * need, and the page holds no command and no load id; rights that could not be read show no command either.
+ *
+ * **Undo this run** (0.7.6 item 8.14p; ADR-127 Amendment 50; the prototype's "One run, and undoing it"): on one run's page, a button
+ * that posts, drawn for a run that made a load, is not undone and whose counts the Conduit gave, to a person whose rights hold
+ * `revert_loads`. Presentation only: `POST /v1/datasets/{d}/runs/{run}/undo` decides who may (the right, and the run ledger's own query,
+ * rule 3). The operator's command stays, folded under the button, for operators.
+ *
+ *   POST /studio/runs   dataset, pipeline, run[, view=run]   only a run of the list the person reads now is sent; 303 back to the
+ *                                                            run's page saying it was undone, or what stopped it, in the page's words;
+ *                                                            the revert's own refusals (words, no count, no id) are drawn on the page
  */
 import type { Request, Response } from "express";
 
 import { ConduitUnreachable, v1 } from "./conduit.js";
+import { NOT_FOUND } from "./views/notFoundWords.js";
 import type { PageModule } from "./pages.js";
 import { heldHref, heldRunHref } from "./heldRows.js";
 import { context, loadFrame, one } from "./studio.js";
 import type { Frame } from "./studio.js";
 import { mapRows } from "./views/datasetMapWords.js";
-import { GRID_DAYS, ONE_RUN_WORDS, RUNS_WORDS, RUN_LIST_WORDS, STATE_WORDS, dayInWords, lastDays, listOf, oneRunRows, readRun, revertCommand, rowCells, runLine } from "./views/runsWords.js";
+import { identifier } from "./plainName.js";
+import { GRID_DAYS, ONE_RUN_WORDS, RUNS_WORDS, RUN_LIST_WORDS, STATE_WORDS, dayInWords, isUndone, lastDays, listOf, oneRunHeading, oneRunRows, oneRunSummary, oneRunTitle, readRun, readRunHeld, revertCommand, rowCells, runLine } from "./views/runsWords.js";
+import type { RunHeldLine } from "./views/runsWords.js";
 import type { DayCell, RunListRow, RunRow, Tone } from "./views/runsWords.js";
-import { isDeployed, refusalWords, whyNot } from "./views/studioWords.js";
+import { isDeployed, refusalWords, whyNot, type Why } from "./views/studioWords.js";
 import type { Pipeline } from "./views/studioWords.js";
 
 const PATH = "/studio/runs";
@@ -62,7 +74,7 @@ interface RunsView {
     /** `held`: for a run that held rows, the way to them (WP-DS item 3, Q1: released in Load data > the dataset > Runs > the run). */
     lines: { text: string; command: string | null; held: string | null }[];
     empty: string | null;
-    revert: { sentence: string | null; why: string | null };
+    revert: { sentence: Why; why: Why };
   } | null;
   readAgain: string;
   /** Runs as a list (0.7.5 group 1): every run of the deployed pipelines, newest first, each a link to its own page; null for `one`. */
@@ -76,21 +88,41 @@ interface RunsView {
 interface ListRowView {
   name: string;
   label: string;
+  numbered: boolean;
   href: string;
   pipeline: string;
   when: string;
-  items: string;
-  links: string;
-  held: { text: string; href: string | null };
+  added: string;
+  changed: string;
+  removed: string;
   startedBy: string;
   result: { text: string; tone: Tone };
 }
 
 interface OneView {
   heading: string;
+  /** 088 (D-314): When, What and the Pipeline, open; `rows` are Technical details, folded below Undo. */
+  summary: { key: string; value: string }[];
   rows: { key: string; value: string }[];
   held: string | null;
-  undo: { what: string | null; noLoad: string | null; who: string | null; command: string | null; sentence: string | null; why: string | null };
+  /** 0.7.6 item 8.23p: the rows the run held, inside the run; null for a run that held none. */
+  heldRows: RunHeldView | null;
+  undo: {
+    what: { strong: string; rest: string } | null;
+    noLoad: string | null;
+    who: string | null;
+    command: string | null;
+    sentence: string | null;
+    why: Why;
+    /** 0.7.6 item 8.14p: the button's form, for a holder of Revert loads and a run it may undo; null otherwise. */
+    form: { action: string; dataset: string; pipeline: string; run: string; view: string | null } | null;
+    /** The run is undone already: said, and nothing offered. */
+    undone: string | null;
+    /** The run's counts were withheld from the reader: the route would refuse them, so the page says so and offers no button. */
+    withheld: string | null;
+  };
+  /** What an undo said, after the button: done, or what stopped it (the revert's own reasons listed). */
+  said: { done: string | null; problem: string | null; reasons: string[]; reason?: { problem: string | null; kept: string } } | null;
   back: string;
   backText: string;
 }
@@ -125,8 +157,81 @@ function bare(frame: Frame, kind: RunsView["kind"], problem: string | null = nul
 }
 
 function render(req: Request, res: Response, frame: Frame, view: RunsView, status = 200): void {
-  res.status(status).render("studio/runs", context(req, frame, { title: one(req.query["view"]) === "run" ? ONE_RUN_WORDS.title : RUNS_WORDS.title, rv: view, rw: RUNS_WORDS, lw: RUN_LIST_WORDS, ow: ONE_RUN_WORDS }));
+  const viewed = req.method === "POST" ? text(req.body, "view") : one(req.query["view"]);
+  // 088 (D-314; v9 screen 25): one run's page is headed by the run, with All runs as the back link above it.
+  const oneRun = view.kind === "one" && view.one !== null ? { heading: view.heading, studioBack: { href: view.one.back, text: view.one.backText } } : {};
+  res.status(status).render("studio/runs", context(req, frame, { title: viewed === "run" ? ONE_RUN_WORDS.title : RUNS_WORDS.title, rv: view, rw: RUNS_WORDS, lw: RUN_LIST_WORDS, ow: ONE_RUN_WORDS, ...oneRun }));
 }
+
+const text = (body: unknown, name: string): string | undefined => {
+  const value = typeof body === "object" && body !== null ? (body as Record<string, unknown>)[name] : undefined;
+  return typeof value === "string" ? value : undefined;
+};
+
+/**
+ * `POST /studio/runs`: Undo this run (8.14p). The run must be one of the list the person reads now, by the frame's own reads, and
+ * stand; anything else is sent nowhere. The Conduit decides; its answer is said in the page's words, never its own, except the
+ * revert's reasons, which are words already (no count, no id: ADR-127 Amendment 50, point 3).
+ */
+/** 077 (D-284): the longest reason an undo is given, as the route takes it. */
+const UNDO_REASON_MAX = 500;
+
+async function runsPost(req: Request, res: Response): Promise<void> {
+  const pipeline = identifier(text(req.body, "pipeline"));
+  const run = identifier(text(req.body, "run"));
+  const viewRun = text(req.body, "view") === "run";
+  if (pipeline === undefined || run === undefined) return notFound(res);
+  const frame = await loadFrame(req, res, { path: PATH, place: "runs", dataset: text(req.body, "dataset") });
+  if (frame === "sent") return;
+  if (frame.datasetId === null || frame.conduit === undefined) return notFound(res);
+  const datasetId = frame.datasetId;
+  const back = (tail: Record<string, string>): void =>
+    res.redirect(303, pageHref(datasetId, { ...(viewRun ? { view: "run" } : {}), pipeline, run, ...tail }));
+  // Only a run of the list as the person reads it now: a deployed pipeline of the dataset, its runs read, the run among them, standing.
+  const deployed = frame.registry?.list === undefined ? [] : mapRows(frame.registry.list.filter(isDeployed), datasetId).filter((row) => row.deployed);
+  if (!deployed.some((row) => row.id === pipeline)) return notFound(res);
+  const answered = frame.runsByPipeline?.[pipeline];
+  const runs = answered?.status === 200 && answered.list !== undefined ? answered.list.map(readRun) : undefined;
+  const found = runs?.find((r) => r?.run_id === run);
+  if (found === undefined || found.load_id === null || isUndone(found)) return back({ problem: "moved" });
+  // 077 (D-284): why, trimmed, 1 to 500 characters, as the route takes it; else said on the run's page with the box kept, nothing sent.
+  const typed = text(req.body, "reason") ?? "";
+  const reason = typed.trim();
+  const again = (): Promise<void> =>
+    draw(req, res, frame, { view: viewRun ? "run" : undefined, pipeline, day: undefined, run, choose: undefined }, { done: null, problem: null, reasons: [], reason: { problem: ONE_RUN_WORDS.reasonProblem, kept: typed.slice(0, 2000) } }, 422);
+  if (reason.length < 1 || reason.length > UNDO_REASON_MAX) return again();
+  let sent;
+  try {
+    sent = await frame.conduit({ method: "POST", path: v1("datasets", datasetId, "runs", run, "undo"), json: { reason } });
+  } catch (error) {
+    if (error instanceof ConduitUnreachable) return back({ problem: "notConfirmed" });
+    throw error;
+  }
+  if (sent.status === 200) return back({ done: "undone" });
+  const detail = field(sent.json, "detail");
+  const error = field(detail, "error") ?? field(sent.json, "error");
+  if (sent.status === 401) return back({});
+  if (sent.status === 422 && error === "undo_reason") return again();
+  if (sent.status === 403 && error === "undo_needs_clearance") return back({ problem: "clearance" });
+  if (sent.status === 403) return back({ problem: "right" });
+  if (sent.status === 409 && error === "undo_while_running") return back({ problem: "busy" });
+  if (sent.status === 409 && (error === "composite_read_only" || error === "drawn_not_loaded")) return back({ problem: "composite" });
+  if (sent.status === 503 && error === "undo_incomplete") return back({ problem: "incomplete" });
+  if (sent.status === 404) return back({ problem: "moved" });
+  if (sent.status === 409 && error === "undo_refused") {
+    const listed = field(detail, "problems");
+    const reasons = Array.isArray(listed) ? listed.filter((r): r is string => typeof r === "string" && r.length <= 300).slice(0, 20) : [];
+    // The run's page again, as it stands, with the revert's reasons: nothing was undone.
+    return draw(req, res, frame, { view: viewRun ? "run" : undefined, pipeline, day: undefined, run, choose: undefined }, { done: null, problem: ONE_RUN_WORDS.refusedBecause, reasons }, 409);
+  }
+  return back({ problem: "notConfirmed" });
+}
+
+function field(body: unknown, name: string): unknown {
+  return typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>)[name] : undefined;
+}
+
+const notFound = (res: Response): void => void res.status(404).render("error", { ...NOT_FOUND });
 
 /**
  * The link to merge a drawn dataset (slice IS5d4), as React's Runs tab draws its panel: only when the route answers this reader's
@@ -150,6 +255,23 @@ const isScheduled = (p: Pipeline): boolean => {
   return Boolean(raw["schedule_cron"] || raw["schedule_watch"]) && raw["schedule_paused"] !== true;
 };
 
+/** What the page is asked to draw: from the address on a GET, from the form on a refused undo. */
+interface Asked {
+  view: string | undefined;
+  pipeline: string | undefined;
+  day: string | undefined;
+  run: string | undefined;
+  choose: string | undefined;
+}
+
+const askedOf = (q: Record<string, unknown>): Asked => ({
+  view: one(q["view"]),
+  pipeline: one(q["pipeline"]),
+  day: one(q["day"]),
+  run: one(q["run"]),
+  choose: one(q["choose"]),
+});
+
 async function runsGet(req: Request, res: Response): Promise<void> {
   const frame = await loadFrame(req, res, {
     path: PATH,
@@ -157,6 +279,15 @@ async function runsGet(req: Request, res: Response): Promise<void> {
     dataset: one(req.query["dataset"]),
   });
   if (frame === "sent") return;
+  // What an undo said (8.14p): only the page's own words, by a key it knows; anything else is drawn as nothing.
+  const done = one(req.query["done"]) === "undone";
+  const problem = one(req.query["problem"]);
+  const known = problem !== undefined && Object.hasOwn(ONE_RUN_WORDS.problems, problem) ? (ONE_RUN_WORDS.problems[problem] as string) : null;
+  await draw(req, res, frame, askedOf(req.query), done || known !== null ? { done: done ? ONE_RUN_WORDS.done : null, problem: known, reasons: [] } : null);
+}
+
+/** The runs' page for what was asked, from the runs the frame read (`said`: what an undo said, drawn on one run's page). */
+async function draw(req: Request, res: Response, frame: Frame, asked: Asked, said: OneView["said"], status = 200): Promise<void> {
   if (frame.datasetId === null) {
     render(req, res, frame, bare(frame, "none"));
     return;
@@ -195,8 +326,8 @@ async function runsGet(req: Request, res: Response): Promise<void> {
   }
   const clock = (req.app.locals["studio"] as { clock?: () => number } | undefined)?.clock ?? Date.now;
   const days = lastDays(new Date(clock()), GRID_DAYS);
-  const askedPipeline = one(req.query["pipeline"]);
-  const askedDay = one(req.query["day"]);
+  const askedPipeline = asked.pipeline;
+  const askedDay = asked.day;
   const picked: { chosen: RunsView["chosen"] } = { chosen: null };
   const rows: RowView[] = deployed.map((row) => {
     const header = RUNS_WORDS.rowHeader(row.name, row.version, row.status);
@@ -249,22 +380,23 @@ async function runsGet(req: Request, res: Response): Promise<void> {
   const asList = (r: RunListRow): ListRowView => ({
     name: r.name,
     label: r.label,
+    numbered: r.numbered,
     // From the One run leaf's list the leaf stays open on the run chosen (sol2 006).
-    href: pageHref(datasetId, one(req.query["view"]) === "run" ? { view: "run", pipeline: r.pipelineId, run: r.runId } : { pipeline: r.pipelineId, run: r.runId }),
+    href: pageHref(datasetId, asked.view === "run" ? { view: "run", pipeline: r.pipelineId, run: r.runId } : { pipeline: r.pipelineId, run: r.runId }),
     pipeline: r.pipeline,
     when: r.when,
-    items: r.items,
-    links: r.links,
-    held: { text: r.held.text, href: r.held.count > 0 ? heldFor(datasetId, r.loadId, r.pipelineId, r.runId, mayRevertAll) : null },
+    added: r.added,
+    changed: r.changed,
+    removed: r.removed,
     startedBy: r.startedBy,
     result: r.result,
   });
   // One run, opened from the list: only a run of the list is drawn, and nothing asked for is echoed (the same as a day of the table).
-  const askedRun = one(req.query["run"]);
+  const askedRun = asked.run;
   // sol2 006: the One run leaf (`view=run`) opens straight on the latest run's record (the list's first: newest first); "Choose another
   // run" (`choose=1`) is the list. Only a run of the list is drawn either way.
-  const viewRun = one(req.query["view"]) === "run";
-  const latest = viewRun && askedRun === undefined && one(req.query["choose"]) !== "1" ? listRows[0] : undefined;
+  const viewRun = asked.view === "run";
+  const latest = viewRun && askedRun === undefined && asked.choose !== "1" ? listRows[0] : undefined;
   const runPipeline = latest?.pipelineId ?? askedPipeline;
   const runWanted = latest?.runId ?? askedRun;
   const found = runWanted === undefined || runPipeline === undefined ? undefined : parsed.find((p) => p.pipeline.id === runPipeline)?.runs?.find((r) => r.run_id === runWanted);
@@ -275,35 +407,47 @@ async function runsGet(req: Request, res: Response): Promise<void> {
     const W = ONE_RUN_WORDS.rows;
     const rows = oneRunRows(found, pipelineName, mayRevert);
     const countOf = (key: string): string => rows.find((r) => r.key === key)?.value ?? "";
+    const undone = isUndone(found);
+    // The button: a run that made a load, stands, and whose counts were given, for a holder of the right (the route decides all the same).
+    const offered = made && mayRevert && !undone && !found.withheld;
+    // 0.7.6 item 8.23p: the rows the run held, inside the run, read only for a run that held some.
+    const heldRows = (found.rows_held ?? 0) > 0 ? await runHeld(frame, datasetId, found.run_id) : null;
     render(req, res, frame, {
       ...bare(frame, "one"),
-      heading: ONE_RUN_WORDS.heading(found.run_id),
+      // 088 (D-314): the run itself is the page's h1.
+      heading: oneRunTitle(found, pipelineName),
       one: {
-        heading: ONE_RUN_WORDS.heading(found.run_id),
+        heading: oneRunHeading(found, pipelineName),
+        summary: oneRunSummary(found, pipelineName),
         rows,
         held: (found.rows_held ?? 0) > 0 ? heldFor(datasetId, found.load_id, runPipeline, found.run_id, mayRevert) : null,
+        heldRows,
         undo: {
-          what: made ? ONE_RUN_WORDS.undoWhat(`${countOf(W.items)} items`, `${countOf(W.links)} links`) : null,
+          what: made && !undone ? ONE_RUN_WORDS.undoWarning(`${countOf(W.items)} items`, `${countOf(W.links)} links`) : null,
           noLoad: made ? null : ONE_RUN_WORDS.noLoad,
           // sol2 012: one line on who can undo a run, for a reader without the right (or whose rights are not known).
-          who: made && !mayRevert ? ONE_RUN_WORDS.whoUndoes : null,
+          who: made && !undone && !mayRevert ? ONE_RUN_WORDS.whoUndoes : null,
           // The command, as on the day's list: only for a reader whose rights are read and hold revert_loads, and no load id otherwise.
-          command: made && mayRevert ? revertCommand(datasetId, found.load_id as string, null) : null,
-          sentence: made && mayRevert ? RUNS_WORDS.revertIsACommand : null,
-          why: !made || mayRevert ? null : frame.rights === null ? RUNS_WORDS.revertRightsUnknown : whyNot(frame.rights, ["revert_loads"]),
+          command: made && mayRevert && !undone ? revertCommand(datasetId, found.load_id as string, null) : null,
+          sentence: made && mayRevert && !undone ? RUNS_WORDS.revertIsACommand : null,
+          why: !made || undone || mayRevert ? null : frame.rights === null ? RUNS_WORDS.revertRightsUnknown : whyNot(frame.rights, ["revert_loads"]),
+          form: offered ? { action: PATH, dataset: datasetId, pipeline: runPipeline, run: found.run_id, view: viewRun ? "run" : null } : null,
+          undone: made && undone ? ONE_RUN_WORDS.alreadyUndone : null,
+          withheld: made && mayRevert && !undone && found.withheld ? ONE_RUN_WORDS.withheld : null,
         },
+        said,
         back: viewRun ? pageHref(datasetId, { view: "run", choose: "1" }) : pageHref(datasetId),
         backText: viewRun ? ONE_RUN_WORDS.chooseAnother : ONE_RUN_WORDS.back,
       },
       readAgain: pageHref(datasetId, viewRun ? { view: "run", pipeline: runPipeline, run: found.run_id } : { pipeline: runPipeline, run: found.run_id }),
-    });
+    }, status);
     return;
   }
   // Only a day of the table is echoed back; anything else asked for is drawn as nothing.
   const valid = picked.chosen !== null && askedPipeline !== undefined && askedDay !== undefined && DAY.test(askedDay);
   render(req, res, frame, {
     ...bare(frame, "runs"),
-    choose: one(req.query["view"]) === "run",
+    choose: asked.view === "run",
     list: { rows: listRows.map(asList), unread: unreadNames.length > 0 ? RUN_LIST_WORDS.unreadSome(unreadNames) : null },
     drawnMerge: await drawnMergeLink(frame),
     days: days.map(dayInWords),
@@ -315,12 +459,47 @@ async function runsGet(req: Request, res: Response): Promise<void> {
   });
 }
 
+/** What a run's page says of the rows it held (0.7.6 item 8.23p). */
+interface RunHeldView {
+  lines: RunHeldLine[];
+  /** One sentence, in place of rows or after them: rows left out, the right missing, a refusal or a failure. */
+  said: string | null;
+}
+
+/**
+ * The rows a run held, read as the person through 8.23's read of that run (`GET /v1/datasets/{d}/runs/{run}/held-rows`), which filters by
+ * marking and unit in its store and says only yes or no for what it left out. Asked only of a reader holding `read_held_rows` (the route
+ * decides all the same); anyone else is told which right. A refusal or failure is one sentence; nothing of the route's words is drawn.
+ */
+async function runHeld(frame: Frame, datasetId: string, runId: string): Promise<RunHeldView> {
+  const W = ONE_RUN_WORDS.held;
+  if (frame.rights === null) return { lines: [], said: W.rightsUnknown };
+  const why = whyNot(frame.rights, ["read_held_rows"]);
+  if (why !== null) return { lines: [], said: why.text };  // a read, not an action: the right is said (D-229 hides actions)
+  if (frame.conduit === undefined) return { lines: [], said: W.unreadable };
+  let reply: { status: number; json?: unknown };
+  try {
+    reply = await frame.conduit({ path: v1("datasets", datasetId, "runs", runId, "held-rows") });
+  } catch (error) {
+    if (error instanceof ConduitUnreachable) return { lines: [], said: W.unreadable };
+    throw error;
+  }
+  if (reply.status >= 500) return { lines: [], said: W.unreadable };
+  if (reply.status >= 400) return { lines: [], said: refusalWords(reply.status, undefined, W.readWhat) };
+  const read = reply.status === 200 ? readRunHeld(reply.json) : undefined;
+  if (read === undefined) return { lines: [], said: W.unreadable };
+  return { lines: read.lines, said: read.withheld ? (read.lines.length > 0 ? W.someWithheld : W.allWithheld) : null };
+}
+
 export const studioRuns: PageModule = {
   id: "studio-runs",
   path: "/studio/runs",
-  methods: ["GET"],
-  // The GOV.UK tree's alone (slice IS5d1; the Default twin is owed for 0.7.5): its Runs place.
+  methods: ["GET", "POST"],
+  // The GOV.UK tree's alone (slice IS5d1; the Default twin is owed for 0.7.5): its Runs place. POST is Undo this run (8.14p).
   trees: ["govuk"],
   place: { area: "studio", id: "runs" },
-  handler: runsGet,
+  handler: async (req, res) => {
+    if (req.method === "POST") await runsPost(req, res);
+    else await runsGet(req, res);
+  },
 };

@@ -11,6 +11,7 @@ import { assertAllCovered, registerCovered } from "../../../../provedActions.js"
 import { OFFERED_PATTERN_ACTIONS } from "../../../server/views/patternsWords.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
+import { withResizeStops } from "../resizeStops.js";
 import { ASKED, EMPTY_TAB_ORDER, openBuilder, patternTabOrder, withPatterns } from "../patternsServer.js";
 
 let assets: Assets;
@@ -92,7 +93,8 @@ test.describe("the query builder with scripts", () => {
     await withPatterns(assets, async (base) => {
       await openBuilder(page, base);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Query builder: Northgate deliveries");
-      expect(await patternTabOrder(page)).toEqual(EMPTY_TAB_ORDER);
+      // Hand-off 059: a resize handle on each column of the saved patterns.
+      expect(await patternTabOrder(page)).toEqual(withResizeStops(EMPTY_TAB_ORDER, "div: Your saved patterns", ["Name", "Version", "Saved", "Load"]));
       await page.goto(page.url());
       await addPart(page, "P");
       await expect(parts(page)).toHaveText(["a"]);

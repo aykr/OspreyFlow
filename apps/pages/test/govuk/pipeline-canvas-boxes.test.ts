@@ -6,7 +6,7 @@
  *  - a source not listing its columns one to a row, each with its dot on the right edge                                   -> BX1
  *  - an item not titled "ref: Type" with its match line, or a link not saying its ends                                    -> BX2
  *  - a transformation without its name and what it is, or a Join without a row for each of its two inputs                 -> BX3
- *  - a box not 182 wide, a height not following its rows, or a line not leaving from the title row's dot                  -> BX4
+ *  - a box not 170 wide (v9.2, hand-off 097), a height not following its rows, or a line not leaving from the title row's dot -> BX4
  */
 import { describe, expect, it } from "vitest";
 
@@ -50,7 +50,7 @@ describe("the pipeline canvas's boxes (izi 069)", () => {
     expect(b.head).toBe("Orders");
     expect(b.columns.map((c) => c.text)).toEqual(["order_id", "supplier", "quantity"]);
     expect(b.columns.every((c) => c.dot)).toBe(true);
-    expect(b.columns.map((c, i) => (i === 0 ? 0 : c.y - (b.columns[i - 1]?.y ?? 0)))).toEqual([0, 24, 24]);
+    expect(b.columns.map((c, i) => (i === 0 ? 0 : c.y - (b.columns[i - 1]?.y ?? 0)))).toEqual([0, 20, 20]);
     expect(b.columns[0]?.y ?? 0).toBeGreaterThan(b.ruleY);
     expect(b.notes, "a source with columns says nothing else under them").toEqual([]);
   });
@@ -77,20 +77,22 @@ describe("the pipeline canvas's boxes (izi 069)", () => {
     expect(join.sides).toBe(true);
   });
 
-  it("BX4: boxes are 182 wide and as tall as their rows (30 + 24 a row + 8); the line out of a box leaves its title row, and a Join's two lines enter its two rows", () => {
+  it("BX4: boxes are 170 wide and as tall as their rows (30 + 20 a row + 8; v9.2, hand-off 097); the line out of a box leaves its title row, and a Join's two lines enter its two rows", () => {
     const view = drawn();
-    for (const b of view.boxes) expect(b.w, b.key).toBe(182);
+    for (const b of view.boxes) expect(b.w, b.key).toBe(170);
     const orders = box(view, "step:orders");
-    expect(orders.h).toBe(30 + 3 * 24 + 8);
+    expect(orders.h).toBe(30 + 3 * 20 + 8);
     const join = box(view, "step:join_s");
-    expect(join.h).toBe(30 + 2 * 24 + 8);
+    // In the editor its name, too long for a title row beside v9.2's fold button, takes two lines (sol2 017's 46).
+    expect(join.headH).toBe(46);
+    expect(join.h).toBe(46 + 2 * 20 + 8);
     const into = view.lines.filter((l) => l.to === "step:join_s");
     expect(into).toHaveLength(2);
     const ys = (d: string): number[] => (d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
     const first = ys(into[0]?.d ?? "");
     const second = ys(into[1]?.d ?? "");
     expect(first[1], "the line leaves the source's title row").toBe(box(view, into[0]?.from ?? "").y + 15);
-    expect(first.at(-1), "the first line enters the left row").toBe(join.y + 30 + 12);
-    expect(second.at(-1), "the second enters the right row").toBe(join.y + 30 + 36);
+    expect(first.at(-1), "the first line enters the left row").toBe(join.y + join.headH + 10);
+    expect(second.at(-1), "the second enters the right row").toBe(join.y + join.headH + 30);
   });
 });

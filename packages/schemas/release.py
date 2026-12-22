@@ -18,9 +18,10 @@ stays a person's audited step.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .dataset_model import ModelExtension, ReferenceListKind
 from .monitoring import ListSchedule
@@ -191,12 +192,104 @@ class ReleaseImportPlan(BaseModel):
     own_draft_version: int | None = Field(default=None, ge=1)
 
 
-class ReleaseBundleInput(BaseModel):
-    """A bundle sent to the import route: each file's text by its path (`release.yaml` the
-    manifest). Bounded so an upload cannot be unbounded."""
+class ModelPackChange(BaseModel):
+    """A starter pack the release carries at another version than the live model's."""
 
     model_config = ConfigDict(extra="forbid")
 
+    pack: str
+    from_version: int
+    to_version: int
+
+
+class ModelChanges(BaseModel):
+    """0.7.6 item 8.16: what importing a release would change in the domain model, against the live
+    one (the import makes a draft of the release's packs and types; nothing goes live)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    #: The live model's version here; `None` when the dataset has no live model yet.
+    live_version: int | None = None
+    #: The version the release was exported at, in the environment it came from.
+    exported_version: int
+    packs_added: dict[str, int] = Field(default_factory=dict)
+    packs_removed: list[str] = Field(default_factory=list)
+    packs_changed: list[ModelPackChange] = Field(default_factory=list)
+    #: Types and properties in force in the release and not here (a property as `Type.property`).
+    types_added: list[str] = Field(default_factory=list)
+    #: Types and properties in force here that the release does not carry: the draft would not
+    #: have them.
+    types_gone: list[str] = Field(default_factory=list)
+
+
+class PipelineHere(BaseModel):
+    """A pipeline of the same name already in the dataset, as the reader may see it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+    status: str
+
+
+class PipelineChange(BaseModel):
+    """A pipeline the release carries: it lands as a new draft. `already_here` names the version of
+    one of the same name the reader may see in the dataset; `None` when there is none they may see
+    (never said apart from one they may not: rule 3)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    exported_version: int
+    already_here: PipelineHere | None = None
+
+
+class ReleasePreview(BaseModel):
+    """0.7.6 item 8.16: `POST …/release/preview`, what an import of the bundle would change, judged
+    as the import judges it and written nowhere. `refused` names in words why it could not be
+    imported (the import's own words); empty when it could."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    release: ReleaseMetadata | None = None
+    model: ModelChanges | None = None
+    pipelines: list[PipelineChange] = Field(default_factory=list)
+    #: The dataset's own reference lists the import would add, by name.
+    lists: list[str] = Field(default_factory=list)
+    refused: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+    missing_connections: list[str] = Field(default_factory=list)
+
+
+class ReleaseBundleInput(BaseModel):
+    """A bundle sent to the import route: each file's text by its path (`release.yaml` the
+    manifest), or (0.7.6 item 8.16) the release as one file (`DatasetReleaseFile`), never both.
+    Bounded so an upload cannot be unbounded."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    files: dict[str, str] = Field(default_factory=dict, max_length=500)
+    #: The release as one file, as `GET …/release/file` gives it: unpacked to its bundle.
+    file: str | None = Field(default=None, max_length=64 * 1024 * 1024)
+
+    @model_validator(mode="after")
+    def _one_or_the_other(self) -> ReleaseBundleInput:
+        if self.file is not None and self.files:
+            raise ValueError("send the release as its files or as one file, not both")
+        return self
+
+
+class DatasetReleaseFile(BaseModel):
+    """0.7.6 item 8.16: a release as one YAML file, to download and to import. It holds the bundle
+    exactly as Export writes it, each file's text by its path, the manifest (`release.yaml`) with
+    its checksums among them; so it unpacks to that bundle, which is then read and checked as any
+    bundle is. Its `metadata` repeats the manifest's, so a file can be named and checked without
+    opening it."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    api_version: Literal["ospreyflow.io/v1"] = Field(alias="apiVersion")
+    kind: Literal["DatasetReleaseFile"]
+    metadata: ReleaseMetadata
     files: dict[str, str] = Field(max_length=500)
 
 
@@ -215,6 +308,12 @@ class ReleaseExport(BaseModel):
 
 
 ALL_MODELS: list[type[BaseModel]] = [
+    DatasetReleaseFile,
+    ModelPackChange,
+    ModelChanges,
+    PipelineHere,
+    PipelineChange,
+    ReleasePreview,
     ReleaseMetadata,
     ReleaseFile,
     ReleaseSpec,
@@ -229,3 +328,51 @@ ALL_MODELS: list[type[BaseModel]] = [
     ReleaseBundleInput,
     ReleaseExport,
 ]
+
+
+ReleaseDirection = Literal["exported", "imported"]
+
+
+class ReleasedPipelineName(BaseModel):
+    """A pipeline in a release, as the list of releases names it: its label and its version."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    version: int = Field(ge=1)
+
+
+class DatasetReleaseRecord(BaseModel):
+    """0.7.6 item 8.15: one release exported from a dataset or imported into it, as the list of the
+    dataset's releases keeps it (`services/api/release_ledger.py`). What the release was (its name
+    and version, the domain model's version, the pipelines in it), who and when, and where it came
+    from in words. `marking` is the highest of its pipelines' markings (`None` when it holds no
+    pipeline), by which a reader is filtered (rule 3)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    dataset_id: str
+    direction: ReleaseDirection
+    name: str
+    version: str
+    recorded_by: str
+    recorded_at: datetime
+    #: For an export, the live model's version it carried; for an import, the version the bundle
+    #: was exported at.
+    model_version: int | None = None
+    pipelines: list[ReleasedPipelineName] = Field(default_factory=list)
+    origin: str
+    marking: str | None = None
+
+
+class DatasetReleaseList(BaseModel):
+    """`GET /v1/datasets/{d}/releases`: the dataset's releases the reader may see, newest first, and
+    whether any was left out, as a yes or no, never how many (rule 7)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    releases: list[DatasetReleaseRecord] = Field(default_factory=list)
+    withheld: bool = False
+
+ALL_MODELS.extend([ReleasedPipelineName, DatasetReleaseRecord, DatasetReleaseList])

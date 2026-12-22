@@ -67,7 +67,7 @@ class ServiceImage:
     #: False for the components a reduced or smaller profile drops.
     always: bool = True
     #: Set for an owned image built from a folder of its own, not from the checkout's root
-    #: (Superset's and Laurium's way, and the model gateway's: the root's `.dockerignore` leaves
+    #: (Laurium's way, and the model gateway's: the root's `.dockerignore` leaves
     #: `deploy/` out of a root context): the folder, relative to the checkout. `dockerfile` stays
     #: the checkout-relative path (it names the image everywhere), and the Dockerfile is that file
     #: read from inside this folder. `None` for an image built from the root.

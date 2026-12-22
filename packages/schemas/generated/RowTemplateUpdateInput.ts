@@ -37,7 +37,7 @@ export type Field3 = string;
 export type Action = "ignore";
 export type Note = string | null;
 export type UnmappedFields = UnmappedField[];
-export type AppliedVia = "build_next_pipeline" | null;
+export type AppliedVia = ("build_next_pipeline" | "use_suggested_mapping") | null;
 
 /**
  * Body of `PUT /v1/ingest/recipes/{id}/row-template` — Map's save,

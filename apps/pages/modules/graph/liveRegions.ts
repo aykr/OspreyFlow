@@ -31,6 +31,14 @@ export interface RegionWords {
   folded: string;
 }
 
+/** A box on the canvas, in its pixels. */
+export interface PlaceBox {
+  l: number;
+  t: number;
+  r: number;
+  b: number;
+}
+
 /** The screen position and size of an item; `null` for one not drawn. */
 export type Locate = (id: string) => { x: number; y: number; r: number } | null;
 
@@ -50,6 +58,36 @@ function setRegionLayerBox(layer: Element): void {
 
 const SVG = "http://www.w3.org/2000/svg";
 
+/** The gap kept between a chip and an item's label (the labels' own clearance, `LABEL_CLEARANCE_PX`). */
+const CHIP_CLEARANCE_PX = 3;
+
+/**
+ * Where a community's chip goes (D-299, hand-off 103: no item's label is drawn under a chip): the index in `spots` (its boundary's top left
+ * first, the place it has always had) of the first spot where a chip of `size` lies clear of every box in `avoid` (the items' labels drawn,
+ * and the chips already placed). The spot it holds now (`current`) is kept while it is clear, so a chip does not jump back and forth as the
+ * labels are chosen again; where no spot is clear, the one over the fewest (the first of those), and the labels under it give way.
+ */
+export function chipSpot(spots: readonly { x: number; y: number }[], size: { w: number; h: number }, avoid: readonly PlaceBox[], current: number | undefined): number {
+  const covered = (i: number): number => {
+    const at = spots[i];
+    if (!at) return Infinity;
+    const box = { l: at.x, t: at.y, r: at.x + size.w, b: at.y + size.h };
+    return avoid.filter((o) => box.l < o.r + CHIP_CLEARANCE_PX && o.l < box.r + CHIP_CLEARANCE_PX && box.t < o.b + CHIP_CLEARANCE_PX && o.t < box.b + CHIP_CLEARANCE_PX).length;
+  };
+  if (current !== undefined && covered(current) === 0) return current;
+  let best = 0;
+  let least = Infinity;
+  for (let i = 0; i < spots.length; i++) {
+    const n = covered(i);
+    if (n === 0) return i;
+    if (n < least) {
+      least = n;
+      best = i;
+    }
+  }
+  return best;
+}
+
 export interface Regions {
   set(regions: readonly Region[]): void;
   /** Redraws now (the page calls it after it moves items itself). */
@@ -57,7 +95,8 @@ export interface Regions {
   destroy(): void;
 }
 
-export function mountRegions(container: HTMLElement, locate: Locate, words: RegionWords, onFrame: (listener: () => void) => () => void): Regions {
+/** `avoid`: the boxes a community's chip is kept clear of where its boundary has room (the items' labels drawn, in the container's pixels). */
+export function mountRegions(container: HTMLElement, locate: Locate, words: RegionWords, onFrame: (listener: () => void) => () => void, avoid: () => readonly PlaceBox[] = () => []): Regions {
   const doc = container.ownerDocument;
   const svg = doc.createElementNS(SVG, "svg");
   svg.setAttribute("class", "live-graph__regions");
@@ -74,6 +113,9 @@ export function mountRegions(container: HTMLElement, locate: Locate, words: Regi
   let regions: readonly Region[] = [];
   let queued = 0;
   const chipFor = new Map<string, HTMLButtonElement>();
+  /** Each chip's spot (its index among the spots tried) and its size, read again only when its words change. */
+  const spotFor = new Map<string, number>();
+  const sizeFor = new Map<string, { text: string; w: number; h: number }>();
 
   const draw = (): void => {
     queued = 0;
@@ -82,6 +124,7 @@ export function mountRegions(container: HTMLElement, locate: Locate, words: Regi
     svg.setAttribute("viewBox", "0 0 " + width + " " + height);
     const shapes: SVGElement[] = [];
     const seen = new Set<string>();
+    const kept: PlaceBox[] = [...avoid()];
     for (const region of regions) {
       const points = region.ids.flatMap((id) => {
         const at = locate(id);
@@ -126,8 +169,6 @@ export function mountRegions(container: HTMLElement, locate: Locate, words: Regi
       box.setAttribute("data-region", region.key);
       if (region.tint) box.setAttribute("fill", region.tint);
       shapes.push(box);
-      chipX = left + 6;
-      chipY = top + 5;
       let chip = chipFor.get(region.key);
       if (!chip) {
         chip = doc.createElement("button");
@@ -142,12 +183,40 @@ export function mountRegions(container: HTMLElement, locate: Locate, words: Regi
       chip.setAttribute("aria-expanded", String(!current.folded));
       // The handler is the current region's, so the chip (and the focus on it) stays put across a fold.
       chip.onclick = () => current.onToggle?.();
+      const text = chip.textContent ?? "";
+      let size = sizeFor.get(region.key);
+      if (!size || size.text !== text) {
+        size = { text, w: chip.offsetWidth, h: chip.offsetHeight };
+        sizeFor.set(region.key, size);
+      }
+      const boxRight = left + Math.max(40, right - left);
+      const boxBottom = top + Math.max(30, bottom - top);
+      const spots = [
+        { x: left + 6, y: top + 5 },
+        { x: boxRight - 6 - size.w, y: top + 5 },
+        { x: left + 6, y: boxBottom - 5 - size.h },
+        { x: boxRight - 6 - size.w, y: boxBottom - 5 - size.h },
+        { x: left + 6, y: top - size.h - 2 },
+        { x: left + 6, y: boxBottom + 2 },
+        { x: boxRight - 6 - size.w, y: top - size.h - 2 },
+        { x: boxRight - 6 - size.w, y: boxBottom + 2 },
+        { x: (left + boxRight - size.w) / 2, y: top - size.h - 2 },
+        { x: (left + boxRight - size.w) / 2, y: boxBottom + 2 },
+      ];
+      const spot = chipSpot(spots, size, kept, spotFor.get(region.key));
+      spotFor.set(region.key, spot);
+      const at = spots[spot] as { x: number; y: number };
+      chipX = at.x;
+      chipY = at.y;
+      kept.push({ l: chipX, t: chipY, r: chipX + size.w, b: chipY + size.h });
       setRegionChipPlace(chip, chipX, chipY);
     }
     for (const [key, chip] of chipFor) {
       if (seen.has(key) && regions.find((r) => r.key === key)?.kind === "community") continue;
       chip.remove();
       chipFor.delete(key);
+      spotFor.delete(key);
+      sizeFor.delete(key);
     }
     svg.replaceChildren(...shapes);
     container.setAttribute("data-regions", String(seen.size));

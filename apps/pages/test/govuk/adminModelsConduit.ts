@@ -95,11 +95,15 @@ const local = (name: string, jobs: string[], over: Record<string, unknown>): Rec
   publisher: party("Synthetic Labs", "GB"),
   origin: party("Synthetic Labs", "GB"),
   licence: "Apache-2.0",
+  // 0.7.6 item 3.7: the catalogue's description, the words analysts see; synthetic, and each its model's own.
+  description: `Synthetic words saying what ${name} is for.`,
   context_tokens: jobs.includes("ask") ? 32768 : null,
   needs_gpu_gb: null,
   jobs,
   used_for: [],
   may_answer_ask: jobs.includes("ask"),
+  // D-157: a model for Ask carries its state, ready here unless told; a helper none (`LocalModelEntry.ask_state`).
+  ask_state: jobs.includes("ask") ? "ready" : null,
   ask_runs_on: false,
   ask_default: false,
   ...over,

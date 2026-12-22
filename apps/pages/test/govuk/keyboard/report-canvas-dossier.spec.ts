@@ -45,9 +45,9 @@ for (const scripts of [true, false]) {
       await withReportCanvas(assets, async (base) => {
         await page.goto(`${base}/session/sign-in`);
         await page.goto(`${base}${WING}`);
-        await tabTo(page, page.locator('input[name="dossier"]:checked'));
+        await tabTo(page, page.locator('input[name="dossier"][type="radio"]:checked'));
         await page.keyboard.press("ArrowDown");
-        await expect(page.locator('input[name="dossier"][value="d-callum"]')).toBeChecked();
+        await expect(page.locator('input[name="dossier"][type="radio"][value="d-callum"]')).toBeChecked();
         await tabTo(page, page.getByRole("button", { name: "Add the dossier" }));
         await page.keyboard.press("Enter");
         await expect(page.getByText("The block is on the report.")).toBeVisible();
@@ -65,7 +65,8 @@ for (const scripts of [true, false]) {
         // The read has no form and, with the script, no gesture: the blocks are not focusable.
         await expect(page.locator("main form")).toHaveCount(0);
         await expect(page.locator("section.report-block[tabindex]")).toHaveCount(0);
-        await tabTo(page, page.getByRole("link", { name: "Edit Throw-over weeks" }));
+        // Hand-off 112 (RCE1): the read view's Edit is v9's button in the title row (a link drawn as a button).
+        await tabTo(page, page.getByRole("button", { name: "Edit Throw-over weeks" }));
         await page.keyboard.press("Enter");
         await expect(page.getByRole("button", { name: "Tidy", exact: true })).toBeVisible();
       }, "alex", reportsSeed());

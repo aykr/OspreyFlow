@@ -1,5 +1,5 @@
 /**
- * *Promote…* from a board, scripts off, and *Promotions from this board*, GOV.UK tree (slice GG4f3; ADR-143 decisions 8 and 10; ADR-145
+ * *Promote…* from a board, scripts off, and *Promotions from this sketch*, GOV.UK tree (slice GG4f3; ADR-143 decisions 8 and 10; ADR-145
  * decision 8; ADR-152 decisions 5, 6 and 12; FUNCTIONS row `drawing-boards`; scenario BD86 onward, written first from GG4f3's draft on the
  * owner's standing (a), D274, and his ruling on its question 8b: the deployment's highest marking is never named).
  *
@@ -46,7 +46,7 @@ export const PROMOTION_STUB_CONFORMS_TO_THE_PACKAGE: [
   Conforms<typeof Real.startingTicks, typeof Stub.startingTicks>,
 ] = [true, true, true];
 
-const NONE_YET = "Nothing has been promoted from this board yet.";
+const NONE_YET = "Nothing has been promoted from this sketch yet.";
 
 const PATH = "/cases/boards";
 const NOWHERE = "/nothing-is-served-here";
@@ -131,9 +131,9 @@ const unescape = (s: string): string => s.replace(/&#39;/g, "'").replace(/&quot;
 const mainOf = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(strip(html))?.[1] ?? "";
 const mainText = (html: string): string => unescape(textOf(mainOf(html)));
 const withoutNonce = (html: string): string => html.replace(/nonce="[^"]*"/g, 'nonce="N"');
-/** The *Promotions from this board* table's rows: what it added, its status, the dataset, when. */
+/** The *Promotions from this sketch* table's rows: what it added, its status, the dataset, when. */
 const promotionRows = (html: string): string[][] => {
-  const table = /<caption\b[^>]*>Promotions from this board<\/caption>([\s\S]*?)<\/table>/.exec(mainOf(html))?.[1] ?? "";
+  const table = /<caption\b[^>]*>Promotions from this sketch<\/caption>([\s\S]*?)<\/table>/.exec(mainOf(html))?.[1] ?? "";
   return [...table.matchAll(/<tr\b[^>]*>\s*<th scope="row"[^>]*>([\s\S]*?)<\/th>([\s\S]*?)<\/tr>/g)].map((r) => [unescape(textOf(r[1] as string)).trim(), ...[...(r[2] as string).matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map((c) => unescape(textOf(c[1] as string)).trim())]);
 };
 const notFoundProblems = (res: { status: number; text: string }, unknown: { status: number; text: string }): string[] =>
@@ -152,7 +152,7 @@ function promotionsProblems(html: string): string[] {
 
 // ------------------------------------------------------------------------------------------------ the cases
 
-describe("Promotions from this board, GOV.UK tree (scenario BD, slice GG4f3; FC8)", () => {
+describe("Promotions from this sketch, GOV.UK tree (scenario BD, slice GG4f3; FC8)", () => {
   it("BD95: the board's promotions, for any reader, in the route's order: what, status, dataset, when; no name, reason, command or id", async () => {
     const w = await world({ as: BLAKE });
     const res = await getAs(w, boardOf());
@@ -190,7 +190,7 @@ describe("Promotions from this board, GOV.UK tree (scenario BD, slice GG4f3; FC8
     }
     expect(found).toEqual([]);
     expect(Object.keys(PROMOTION_CENSUS)).toEqual(["Promotion", "LeftOut"]);
-    expect(await pageOf({ promotions_answer: { status: 200, body: { promotions: [{ status: "committed" }] } } })).toContain("The promotions from this board could not be read just now.");
+    expect(await pageOf({ promotions_answer: { status: 200, body: { promotions: [{ status: "committed" }] } } })).toContain("The promotions from this sketch could not be read just now.");
   }, 30_000);
 
   it("BD100: the fixture refuses as the routes do: the sheet's path is the router's 404 and a post the router's 405; the list asks investigate and lists only what the reader is cleared for", async () => {

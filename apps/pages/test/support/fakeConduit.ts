@@ -61,11 +61,12 @@
  * wrote, or no answer at all, in place of the rules above, after the bearer is checked. It shows what a page does with an answer it
  * must not draw (slice IS4a).
  */
+import { asTheRouteAnswers } from "./pagedList.js";
 import { createServer } from "node:http";
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { answerLoadRules } from "../govuk/loadRulesConduit.js";
+import { answerDatasetLoadRules, answerLoadRules } from "../govuk/loadRulesConduit.js";
 import { answerPublish, seedOf } from "../govuk/publishConduit.js";
 import { answerPreview, answerSchedule } from "../govuk/scheduleConduit.js";
 import { answerPromotions } from "../govuk/promotionsConduit.js";
@@ -74,7 +75,7 @@ import { answerRemovedLayers } from "../govuk/removedLayersConduit.js";
 import { answerExternal } from "../govuk/externalConduit.js";
 import { answerVerify } from "../govuk/verifyConduit.js";
 import { answerSources } from "../govuk/studioSourcesConduit.js";
-import { SCHEME, answerGovernance } from "../govuk/sourceGovernanceConduit.js";
+import { SCHEME, answerGovernance, markingChoicesFor } from "../govuk/sourceGovernanceConduit.js";
 import { answerRegister } from "../govuk/sourceRegisterConduit.js";
 import { answerLists } from "../govuk/screeningConduit.js";
 import { answerManage } from "../govuk/screeningManageConduit.js";
@@ -82,6 +83,8 @@ import { answerConnect, connectWorldOf } from "../govuk/connectConduit.js";
 import { answerLists as answerModelLists, answerMakeLive, freshLists, freshMakeLive } from "./modelLiveConduit.js";
 import type { FakeLists, FakeMakeLive } from "./modelLiveConduit.js";
 import { answerProposals } from "./modelProposalsConduit.js";
+import { answerProbableMatchRules } from "./probableMatchConduit.js";
+import type { FakeTypeRules } from "./probableMatchConduit.js";
 import type { FakeProposal } from "./modelProposalsConduit.js";
 
 export interface CaseRow {
@@ -96,6 +99,8 @@ export interface CaseRow {
 }
 
 export interface Person {
+  /** 080: the types the dataset holds items (or links) of, as this person can see them; a live type among them is not retired. */
+  typeItems?: string[];
   /** The bearer this person's sessions carry. */
   token: string;
   /** The principal id the Conduit resolves for them (`GET /v1/me`); a draft's creator is this. */
@@ -109,11 +114,33 @@ export interface Person {
    * out, the first dataset of each of the person's cases, once each, so a test written before FC14 keeps its data.
    */
   unitDatasets?: { id: string; name: string }[];
+  /** Hand-off 061 (U-01): the person's own units (`GET /v1/me`'s `org_units`); one, "unit-1", when left out. */
+  orgUnits?: string[];
+  /** D-208: the units' display names (`GET /v1/units/display-names`); a unit with none is answered as its own key. */
+  unitNames?: Record<string, string>;
   /** The proposals the Conduit counts for this person, as it counted them (never above their clearance). */
   proposals?: { dataset_id: string; dataset_name: string; to_decide: number }[];
   pipelines?: Record<string, unknown>[];
   runs?: Record<string, unknown[]>;
+  /**
+   * 0.7.6 item 8.14p: what `POST /v1/datasets/{d}/runs/{run}/undo` answers for a run, by run id, after the route's own checks (the
+   * right, the dataset, the run of the dataset, its markings): the revert's own refusals, which only a real revert can make. When
+   * left out, a run that stands is undone: marked with who and when, as the ledger marks it.
+   */
+  undo?: Record<string, { status: number; json: unknown }>;
+  /**
+   * 0.7.6 item 8.23p: what `GET /v1/datasets/{d}/runs/{run}/held-rows` answers this person, by run id, after the route's own checks (the
+   * right `read_held_rows`, the dataset, a run of the dataset). The real store filters by marking in its own query and says only yes or
+   * no for what it left out; here the answer is the person's already. When left out, no row and nothing withheld.
+   */
+  runHeldRows?: Record<string, { rows: unknown[]; withheld: boolean }>;
   sources?: Record<string, unknown>[];
+  /**
+   * 0.7.6 item 8.15p: what `GET /v1/datasets/{d}/releases` answers this person, by dataset, after the route's own checks (the right,
+   * then the dataset). The real ledger filters by marking in its own query; here the answer is the person's already, with its yes/no
+   * `withheld`. When left out, no release and nothing withheld.
+   */
+  releases?: Record<string, { releases: unknown[]; withheld: boolean }>;
   /** The version of this person's own in-progress model draft: an import refuses to replace it until confirmed. */
   ownDraft?: number;
   /**
@@ -165,6 +192,11 @@ export interface Person {
   datasetKind?: "composite" | "drawn";
   /** The person's clearance as `GET /v1/me` answers it (slice IS5b3); OFFICIAL when not given. */
   clearance?: string;
+  /** UX21 M8: the managed list's retired markings: `GET /v1/markings` offers none, and every write that takes a marking refuses one
+   * newly chosen, as the real routes do. */
+  retiredMarkings?: string[];
+  /** UX21 M8: `GET /v1/markings` answering this in place of the person's choices (a failure, or a body not of the route's shape). */
+  markingsAnswer?: { status: number; body: unknown };
   /** The handling codes the person may receive, as `GET /v1/me` answers them (ADR-140 Amendment 28); none when not given. */
   receivableCodes?: string[];
 }
@@ -269,6 +301,51 @@ function linkEndRefusal(live: Record<string, unknown>[], given: Record<string, u
   return null;
 }
 
+/**
+ * Hand-off 079, as the store refuses it (`target_models._refuse_removing_a_type_in_use`, its words copied): a type the draft held that the
+ * save leaves out, while a pipeline of the dataset writes it (the person's own, at their latest version, and the deployed ones: here, every
+ * pipeline of the person's not superseded), a link type of the draft in force goes from or to it, or a property is on it.
+ */
+function typeInUseRefusal(
+  before: Record<string, unknown>[],
+  given: Record<string, unknown>[],
+  pipelines: Record<string, unknown>[],
+  version = 0,
+  populated: readonly string[] = [],
+): { detail: string; reasons: string[] } | null {
+  const kept = new Set(given.map((e) => String(e["name"])));
+  const removed = before.filter((e) => (e["kind"] === "entity_type" || e["kind"] === "link_type") && !kept.has(String(e["name"]))).map((e) => String(e["name"]));
+  // 080: a live type retired in this draft (its removal: ADR-140 decision 4), on the same terms, and not while the dataset holds items of it.
+  const was = new Map(before.map((e) => [String(e["name"]), e]));
+  const retired = given
+    .filter((e) => (e["kind"] === "entity_type" || e["kind"] === "link_type") && e["retired_in"] === version && was.has(String(e["name"])) && was.get(String(e["name"]))?.["retired_in"] == null)
+    .map((e) => String(e["name"]));
+  const kinds = new Map(before.map((e) => [String(e["name"]), e["kind"]]));
+  const gone = [...new Set([...removed, ...retired])].sort();
+  const writes = (p: Record<string, unknown>, name: string): boolean => {
+    const t = (p["row_template"] ?? {}) as { entities?: { type?: unknown }[]; edges?: { type?: unknown }[] };
+    return [...(t.entities ?? []), ...(t.edges ?? [])].some((e) => e.type === name);
+  };
+  const said: string[] = [];
+  const reasons: string[] = [];
+  for (const name of gone) {
+    const labels = [...new Set(pipelines.filter((p) => p["status"] !== "superseded" && writes(p, name)).map((p) => String(p["label"])))].sort();
+    const why = labels.map((label) => `The pipeline "${label}" writes ${name}.`);
+    for (const e of given) {
+      if (e["retired_in"] != null) continue;
+      if (e["kind"] === "link_type" && e["from_type"] === name) why.push(`The link type ${String(e["name"])} goes from ${name}.`);
+      else if (e["kind"] === "link_type" && e["to_type"] === name) why.push(`The link type ${String(e["name"])} goes to ${name}.`);
+      else if (e["kind"] === "property" && e["on_type"] === name) why.push(`The property ${String(e["name"])} is on ${name}.`);
+    }
+    if (retired.includes(name) && populated.includes(name)) why.push(`This dataset holds ${kinds.get(name) === "link_type" ? "links" : "items"} of ${name}.`);
+    if (why.length > 0) {
+      said.push(`${name} cannot be removed while anything depends on it. ${why.join(" ")}`);
+      reasons.push(...why);
+    }
+  }
+  return said.length === 0 ? null : { detail: `${said.join(" ")} Remove or change those first.`, reasons };
+}
+
 /** The words the store gives (`services/api/target_models.py`), copied so a change there is a change here. */
 export const MODEL_WORDS = {
   second: (version: number) => `this dataset already has a draft, version ${version}: save or discard it first`,
@@ -358,6 +435,8 @@ export interface FakeConduit {
   failNextOrderSave: boolean;
   /** Each dataset's proposed link types (slice IS2d), which the proposals routes list and decide: a test seeds them and reads them back. */
   proposals: Map<string, FakeProposal[]>;
+  /** 0.7.6 item P.B: each dataset's probable-match rules, by type, which the rules routes read and save (`probableMatchConduit.ts`). */
+  matchRules: Map<string, FakeTypeRules[]>;
   /** *Make live* (slice IS2b): each dataset's impact seed, who already has owners, the teams, and each Make live carried out. */
   makeLive: FakeMakeLive;
   /** A dataset's own reference lists, its subscriptions and its files (slice IS2c2). */
@@ -456,6 +535,7 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
     orders: new Map(),
     failNextOrderSave: false,
     proposals: new Map(),
+    matchRules: new Map(),
     makeLive: freshMakeLive(),
     lists: freshLists(),
     loads: new Map(),
@@ -531,7 +611,33 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
       });
     }
     if (path === "/v1/me" && method === "GET") {
-      return json(res, 200, { id: person.id ?? "analyst-1", clearance: person.clearance ?? "OFFICIAL", org_unit: "unit-1", roles: person.roles ?? [], receivable_handling_codes: person.receivableCodes ?? [] });
+      const units = person.orgUnits ?? ["unit-1"];
+      return json(res, 200, { id: person.id ?? "analyst-1", clearance: person.clearance ?? "OFFICIAL", org_unit: units[0] ?? "unit-1", org_units: units, roles: person.roles ?? [], receivable_handling_codes: person.receivableCodes ?? [] });
+    }
+    // D-208: the units' display names, each key asked, as itself where none is set (an unnamed deployment answers so).
+    if (path === "/v1/units/display-names" && method === "GET") {
+      return json(res, 200, { names: Object.fromEntries(target.searchParams.getAll("unit").map((k) => [k, person.unitNames?.[k] ?? k])) });
+    }
+    // Hand-off 061 (U-01): `create_dataset_route`, refusing as the real route does, in its order (rule 15): the right
+    // (`require_right(edit_pipelines)`), the body (a name), the declared unit (R89: none here when the person has no unit), then the unit
+    // (`unit_to_choose` for a person in several units who named none, `unit_not_yours` for a unit not theirs); then 201 and the dataset,
+    // which the person's unit list holds from then on.
+    if (path === "/v1/datasets" && method === "POST") {
+      if (!person.rights.includes("edit_pipelines")) return json(res, 403, { detail: "Missing right: edit_pipelines" });
+      let sent: { name?: unknown; unit?: unknown } = {};
+      try {
+        sent = JSON.parse(body) as typeof sent;
+      } catch {
+        return json(res, 422, { detail: [{ type: "json_invalid", loc: ["body"], msg: "JSON decode error" }] });
+      }
+      if (typeof sent.name !== "string" || sent.name === "") return json(res, 422, { detail: [{ type: "string_too_short", loc: ["body", "name"], msg: "String should have at least 1 character" }] });
+      const units = person.orgUnits ?? ["unit-1"];
+      if (units.length === 0) return json(res, 422, { detail: { error: "unit_not_on_the_list", message: "your unit is not on the organisation's list of units" } });
+      if (sent.unit === undefined && units.length > 1) return json(res, 422, { detail: { error: "unit_to_choose", message: `choose which of your units the dataset is for: ${units.join(", ")}` } });
+      if (sent.unit !== undefined && !units.includes(String(sent.unit))) return json(res, 422, { detail: { error: "unit_not_yours", message: "the dataset's unit must be one of yours" } });
+      const made = { id: `ds-new-${(person.unitDatasets ?? unitDatasetsOf(person)).length + 1}`, name: sent.name };
+      person.unitDatasets = [...unitDatasetsOf(person), made];
+      return json(res, 201, { ...made, owning_unit: typeof sent.unit === "string" ? sent.unit : units[0], created_at: "2026-12-20T00:00:00Z", created_by: person.id ?? "analyst-1", egress: "none", kind: "source", members: [], layer_of: null, highest_marking: null, promotion_policy: "author_promotes" });
     }
     if (path === "/v1/me/rights" && method === "GET") return json(res, 200, { rights: [...person.rights].sort() });
     // The deployment's ontology (`GET /v1/ontology`): any signed-in person, as the real route (batch 1: the Model step's link form).
@@ -558,7 +664,8 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
       const own = person.ownTypes?.[dataset];
       return json(res, 200, own === undefined ? FAKE_ONTOLOGY : { ...FAKE_ONTOLOGY, entity_types: [...FAKE_ONTOLOGY.entity_types, ...own.entity_types], edge_types: [...FAKE_ONTOLOGY.edge_types, ...own.edge_types] });
     }
-    if (path === "/v1/investigations" && method === "GET") return json(res, 200, person.cases);
+    // D-202: a page when one is asked, as the route pages the person's whole list (`pagedList.ts`).
+    if (path === "/v1/investigations" && method === "GET") return json(res, 200, asTheRouteAnswers(path, target.searchParams, 200, person.cases));
     // The datasets of the person's unit (`list_datasets_route`): Load data's list to open on (FC14, R102).
     if (path === "/v1/datasets" && method === "GET") {
       return json(
@@ -593,6 +700,14 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
           : recipes.filter((r) => r["dataset_id"] === undefined || r["dataset_id"] === null || reach.has(String(r["dataset_id"]))),
       );
     }
+    // 0.7.6 item 8.15 (`list_dataset_releases`), in the real route's order: the right (its dependency), then the dataset's gate.
+    found = /^\/v1\/datasets\/([^/]+)\/releases$/.exec(path);
+    if (found && method === "GET") {
+      if (!has("edit_target_model")) return json(res, 403, { detail: { error: "right_required", right: "edit_target_model" } });
+      const dataset = decodeURIComponent(found[1] as string);
+      if (!visibleCase(dataset)) return json(res, 404, { detail: "not_found" });
+      return json(res, 200, person.releases?.[dataset] ?? { releases: [], withheld: false });
+    }
     found = /^\/v1\/datasets\/([^/]+)\/ingest\/recipes\/([^/]+)\/runs$/.exec(path);
     if (found && method === "GET") {
       if (!has("run_pipelines")) return json(res, 403, { detail: "Missing right: run_pipelines" });
@@ -603,6 +718,60 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
       if (!(person.pipelines ?? []).some((r) => r["recipe_id"] === pipeline)) return json(res, 404, { error: "studio_recipe_not_found" });
       return json(res, 200, person.runs?.[pipeline] ?? []);
     }
+    // 0.7.6 item 8.14 (`undo_run`), in the real route's order: the right (its dependency), then the dataset, then the composite, then
+    // the run ledger's own query (a run of the dataset and unit, else 404; a run whose counts are withheld, 403 in words).
+    // 0.7.6 item 8.23 (`list_run_held_rows`), in the real route's order: the right, the dataset, then a run of the dataset (else 404).
+    found = /^\/v1\/datasets\/([^/]+)\/runs\/([^/]+)\/held-rows$/.exec(path);
+    if (found && method === "GET") {
+      if (!has("read_held_rows")) return json(res, 403, { detail: { error: "right_required", right: "read_held_rows" } });
+      const dataset = decodeURIComponent(found[1] as string);
+      if (!visibleCase(dataset)) return json(res, 404, { detail: "not_found" });
+      const runId = decodeURIComponent(found[2] as string);
+      const inDataset = new Set((person.pipelines ?? []).filter(inUnit).filter((r) => r["dataset_id"] === undefined || r["dataset_id"] === dataset).map((r) => String(r["recipe_id"])));
+      const known = Object.entries(person.runs ?? {}).filter(([pipeline]) => inDataset.has(pipeline)).flatMap(([, list]) => list as Record<string, unknown>[]).some((r) => r["run_id"] === runId);
+      if (!known) return json(res, 404, { detail: "not_found" });
+      return json(res, 200, { run_id: runId, ...(person.runHeldRows?.[runId] ?? { rows: [], withheld: false }) });
+    }
+    found = /^\/v1\/datasets\/([^/]+)\/runs\/([^/]+)\/undo$/.exec(path);
+    if (found && method === "POST") {
+      if (!has("revert_loads")) return json(res, 403, { detail: { error: "right_required", right: "revert_loads" } });
+      const dataset = decodeURIComponent(found[1] as string);
+      if (!visibleCase(dataset)) return json(res, 404, { detail: "not_found" });
+      const runId = decodeURIComponent(found[2] as string);
+      // 077 (D-284): the reason, trimmed, 1 to 500 characters, before the ledger is asked; else one 422 in the route's own words.
+      let asked: unknown;
+      try {
+        asked = JSON.parse(body);
+      } catch {
+        asked = undefined;
+      }
+      const given = typeof asked === "object" && asked !== null ? (asked as Record<string, unknown>)["reason"] : undefined;
+      const reason = typeof given === "string" ? given.trim() : "";
+      if (reason.length < 1 || reason.length > 500) {
+        return json(res, 422, { detail: { error: "undo_reason", detail: "Say why you are undoing this run, in 500 characters or fewer." } });
+      }
+      const inDataset = new Set((person.pipelines ?? []).filter(inUnit).filter((r) => r["dataset_id"] === undefined || r["dataset_id"] === dataset).map((r) => String(r["recipe_id"])));
+      const run = Object.entries(person.runs ?? {})
+        .filter(([pipeline]) => inDataset.has(pipeline))
+        .flatMap(([, list]) => list as Record<string, unknown>[])
+        .find((r) => r["run_id"] === runId);
+      if (run === undefined) return json(res, 404, { detail: "not_found" });
+      if (run["withheld"] === true) {
+        return json(res, 403, { detail: { error: "undo_needs_clearance", detail: "This run loaded rows marked above your clearance, or restricted to another unit, so it can be undone only by someone who may read all of them." } });
+      }
+      const scripted = person.undo?.[runId];
+      if (scripted !== undefined) return json(res, scripted.status, scripted.json);
+      if (typeof run["undone_at"] === "string") {
+        return json(res, 409, { detail: { error: "undo_refused", problems: ["it has already been undone"] } });
+      }
+      run["undone_by"] = person.id ?? "engineer-1";
+      run["undone_at"] = "2026-12-18T10:00:00Z";
+      run["undo_reason"] = reason;
+      return json(res, 200, { run_id: runId, undone_at: run["undone_at"], words: "The run was undone." });
+    }
+    // The dataset's own load rules (0.7.6 item 8.13), read and set, in the real routes' order.
+    found = /^\/v1\/datasets\/([^/]+)\/load-rules$/.exec(path);
+    if (found && answerDatasetLoadRules(res, { method, caseId: decodeURIComponent(found[1] as string), body, person, has, visibleCase })) return;
     found = /^\/v1\/datasets\/([^/]+)\/ingest\/recipes\/([^/]+)\/checks$/.exec(path);
     // A pipeline's load rules, read and saved, in the real routes' order (slice CK1).
     if (
@@ -618,6 +787,27 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
       })
     )
       return;
+    // 0.7.6 item 8.21 (`rename_pipeline`), in the real route's order: the right, the dataset, a pipeline of it the person may see (else
+    // 404), a name of one line of 1 to 200 characters (else 422), then a draft (else 409); the label stored.
+    found = /^\/v1\/datasets\/([^/]+)\/ingest\/recipes\/([^/]+)\/label$/.exec(path);
+    if (found && method === "PUT") {
+      if (!has("edit_pipelines")) return json(res, 403, { detail: { error: "right_required", right: "edit_pipelines" } });
+      const dataset = decodeURIComponent(found[1] as string);
+      if (!visibleCase(dataset)) return json(res, 404, { detail: "not_found" });
+      const recipe = (person.pipelines ?? []).find((r) => r["recipe_id"] === decodeURIComponent(found?.[2] as string) && (r["dataset_id"] === undefined || r["dataset_id"] === dataset));
+      if (recipe === undefined) return json(res, 404, { detail: "not_found" });
+      let sent: unknown;
+      try {
+        sent = JSON.parse(body);
+      } catch {
+        sent = undefined;
+      }
+      const label = typeof (sent as { label?: unknown } | undefined)?.label === "string" ? (sent as { label: string }).label.trim() : "";
+      if (label === "" || label.length > 200 || /[\r\n]/.test(label)) return json(res, 422, { detail: [{ loc: ["body", "label"], msg: "not one line" }] });
+      if (recipe["status"] !== "draft") return json(res, 409, { detail: { error: "not_a_draft" } });
+      recipe["label"] = label;
+      return json(res, 200, { recipe_id: recipe["recipe_id"], version: recipe["version"], label });
+    }
     // A pipeline's Test, in the real route's order (slice IS5g1).
     found = /^\/v1\/datasets\/([^/]+)\/ingest\/recipes\/([^/]+)\/verify$/.exec(path);
     if (
@@ -756,6 +946,35 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
       return;
     // The handling scheme (any signed-in person), and a source's governance edit and default marking, in the real routes' order (IS5b3).
     if (path === "/v1/handling-scheme" && method === "GET") return json(res, 200, SCHEME);
+    // `GET /v1/markings` (UX21 M8, `markings_route`): any signed-in person; the list's markings not retired, at or below their clearance.
+    if (path === "/v1/markings" && method === "GET") {
+      if (person.markingsAnswer !== undefined) return json(res, person.markingsAnswer.status, person.markingsAnswer.body);
+      return json(res, 200, { markings: markingChoicesFor(person.clearance ?? "OFFICIAL", person.retiredMarkings ?? []) });
+    }
+    // 0.7.6 item 8.20 (`add_pipeline_from_source`), in the real route's order: the right, then the dataset, then a source of the dataset
+    // the person may read (else 404, as a missing one), then a profiled one (409 in the route's words); a draft's id and label answered.
+    found = /^\/v1\/datasets\/([^/]+)\/sources\/([^/]+)\/pipelines$/.exec(path);
+    if (found && method === "POST") {
+      if (!has("edit_pipelines")) return json(res, 403, { detail: { error: "right_required", right: "edit_pipelines" } });
+      const dataset = decodeURIComponent(found[1] as string);
+      if (!visibleCase(dataset)) return json(res, 404, { detail: "not_found" });
+      const sourceId = decodeURIComponent(found[2] as string);
+      const source = (person.sources ?? []).find((s) => s["id"] === sourceId && (s["dataset_id"] === undefined || s["dataset_id"] === dataset));
+      if (source === undefined) return json(res, 404, { detail: "not_found" });
+      if (typeof source["profiled_at"] !== "string") {
+        return json(res, 409, { detail: { error: "source_not_profiled", detail: "Open the source and read its profile, then add a pipeline from it." } });
+      }
+      // The body is the request's text (hand-off 043: a string is no `{ label }`; `tsc --noEmit` said so): parsed, as 8.21's route does.
+      let sent: unknown;
+      try {
+        sent = JSON.parse(body);
+      } catch {
+        sent = undefined;
+      }
+      const given = (sent as { label?: unknown } | undefined)?.label;
+      const label = typeof given === "string" ? given : String(source["name"] ?? "New pipeline");
+      return json(res, 201, { recipe_id: "r-added", version: 1, label });
+    }
     found = /^\/v1\/datasets\/([^/]+)\/sources\/([^/]+)\/(governance|default-marking)$/.exec(path);
     if (
       found &&
@@ -767,6 +986,7 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
         body,
         person,
         clearance: person.clearance ?? "OFFICIAL",
+        retired: person.retiredMarkings ?? [],
         has,
         visibleDataset,
         compositeWords: COMPOSITE_WORDS,
@@ -1010,6 +1230,9 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
         res.end();
         return;
       }
+      // Before the ends' check, as the store orders its rules: an entity type removed from under a link type is named as in use.
+      const inUse = typeInUseRefusal(draft.extensions, content.extensions as Record<string, unknown>[], (person.pipelines ?? []).filter((p) => p["dataset_id"] === dataset), Number(draft.version), person.typeItems ?? []);
+      if (inUse !== null) return json(res, 409, { error: "model_refused", ...inUse });
       const endWords = linkEndRefusal(state.live?.extensions ?? [], content.extensions as Record<string, unknown>[]);
       if (endWords !== null) return refuse(endWords);
       state.draft = { ...draft, revision: freshRevision(), packs: content.packs as Record<string, number>, extensions: content.extensions as Record<string, unknown>[], reference_lists: content.reference_lists as string[] };
@@ -1118,6 +1341,8 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
       json,
     };
     if (answerProposals(res, asked)) return;
+    // 0.7.6 item P.B: the probable-match rules, refused in the real routes' order: `probableMatchConduit.ts`.
+    if (answerProbableMatchRules(res, { ...asked, matchRules: fake.matchRules })) return;
     // *Make live* (slice IS2b), refused in the real routes' order: `modelLiveConduit.ts`.
     if (answerMakeLive(res, { ...asked, models: fake.models, live: fake.makeLive })) return;
     // A dataset's reference lists (slice IS2c2), refused in the real routes' order: `modelLiveConduit.ts`.
@@ -1190,13 +1415,16 @@ export async function fakeConduit(people: Person[]): Promise<FakeConduit> {
       if (!["7d", "30d", "all"].includes(period)) return json(res, 422, { detail: [{ type: "literal_error", loc: ["query", "period"] }] });
       return json(res, 200, person.provenance?.[period] ?? { period, since: null, sources: [], total_items: 0, runs: [] });
     }
-    // FC4's per-item history (B1's route, as agreed at 08:20): answered only when the dataset is one of the item's own and the reader
-    // may read it; a dataset the reader may not read, an item of another dataset and one that does not exist are one 404 no_such_item.
+    // FC4's per-item history, as the real route answers (0.7.6 item 5.15, `dataset_item_history_route`): `edit_pipelines` first (its
+    // dependency), then the dataset's gate (404, as every Load data route's), then the item: one hidden from the reader, one of another
+    // dataset and one that does not exist are one 404 no_such_item.
     found = /^\/v1\/datasets\/([^/]+)\/items\/([^/]+)\/provenance$/.exec(path);
     if (found && method === "GET") {
+      if (!has("edit_pipelines")) return json(res, 403, { detail: { error: "right_required", right: "edit_pipelines" } });
       const dataset = decodeURIComponent(found[1] as string);
       const item = decodeURIComponent(found[2] as string);
-      const history = visibleDataset(dataset) ? person.itemHistories?.[dataset]?.[item] : undefined;
+      if (!visibleDataset(dataset)) return json(res, 404, { detail: "not_found" });
+      const history = person.itemHistories?.[dataset]?.[item];
       if (history === undefined) return json(res, 404, { detail: "no_such_item" });
       return json(res, 200, history);
     }

@@ -46,7 +46,11 @@ const PLACES = (current: string): [string, string | null][] =>
       ["All alert rules", RULES],
       ["Open alerts", QUEUE],
       ["Closed alerts", `${QUEUE}&status=closed`],
-      // Reports left the place: it belongs to the case, under Analyse networks (owner, 5 December 2026, 14:55).
+      // Hand-off 055 item 3 (D-233; v9 rules.html): Reports, the tree's third group again, a way to the case's Reports pages.
+      ["Figures", "/reports?case=case-b4"],
+      ["Trends", "/reports/trends?case=case-b4"],
+      ["Published", "/reports/published?case=case-b4"],
+      ["Data feeds", "/reports/data-feeds?case=case-b4"],
     ] as [string, string][]
   ).map(([text, href]) => [text, text === current ? null : href]);
 

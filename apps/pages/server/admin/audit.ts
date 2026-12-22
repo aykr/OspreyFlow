@@ -30,8 +30,20 @@ const KEYS = new Set(["section", "offset", ...Object.keys(FIELDS)]);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const RECORDS = new Set(AUDIT_RECORDS.map((r) => r.value as string));
 
+/**
+ * The rights each record's route declares (RR-1 F4; D-225, D-228): a record is offered only to a person whose rights open its route
+ * (`page.ts`'s `mayDo`). The rules record's route also asks an administrator's role by name (`require_admin_role`), which no right
+ * says: seat 3's rights map, finding 5b, for the owner; the page offers by rights alone.
+ */
+const RECORD_RIGHTS: Record<string, readonly string[]> = {
+  case_and_admin: ["read_audit"],
+  rules: ["read_audit", "read_rule_audit"],
+  models: ["read_audit", "manage_models"],
+};
+const RECORDS_OFFERED = AUDIT_RECORDS.map((r) => ({ ...r, needs: RECORD_RIGHTS[r.value as string] ?? [] }));
+
 function page(status: number, view: Record<string, unknown>, frame: boolean, extra: Record<string, unknown> = {}): SectionOutcome {
-  const context = { title: ADMIN_AUDIT_WORDS.title, page: "admin-audit", words: ADMIN_AUDIT_WORDS, records: AUDIT_RECORDS, kinds: AUDIT_KINDS, view, ...extra };
+  const context = { title: ADMIN_AUDIT_WORDS.title, page: "admin-audit", words: ADMIN_AUDIT_WORDS, records: RECORDS_OFFERED, kinds: AUDIT_KINDS, view, ...extra };
   return { kind: "page", status, template: "admin/audit", context, frame };
 }
 
@@ -76,6 +88,9 @@ function formPage(status: number, form: AuditForm, extra: Record<string, unknown
   return page(status, { kind: "audit", form, people: [], ...extra }, true, "error" in extra || "kindError" in extra ? { errorTitle: true } : {});
 }
 
+/** Admin › Ask safeguards' address, written here and not imported: the section scan follows an import, and would count that section's routes as Audit's. */
+const ASK_SAFEGUARDS_HREF = "/admin?section=ask-safeguards";
+
 async function auditGet(req: Request, access: Access): Promise<SectionOutcome> {
   const asked = formOf(req);
   if (asked === undefined) return { kind: "not-found" };
@@ -107,6 +122,7 @@ async function auditGet(req: Request, access: Access): Promise<SectionOutcome> {
     newer: view.offset > 0 ? hrefOf(form, Math.max(0, view.offset - AUDIT_PAGE)) : null,
     older: shownTo < view.total ? hrefOf(form, view.offset + AUDIT_PAGE) : null,
     sectionHref: SECTION_HREF,
+    askHref: form.kind === "ask_safeguards" ? ASK_SAFEGUARDS_HREF : null,
   }, true);
 }
 

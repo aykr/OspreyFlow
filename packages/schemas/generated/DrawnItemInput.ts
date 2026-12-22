@@ -1,6 +1,6 @@
 // AUTO-GENERATED — do not edit by hand.
 // Source: packages/schemas/domain.py, analytics.py, ingest.py, profile.py, model.py and compute.py, via generate_ts.py
-export type Label = string;
+export type Label = string | null;
 export type Marking = string;
 export type GradingSchemeName = string;
 export type GradeSource = string;
@@ -18,9 +18,9 @@ export type Y = number;
  * analyst knows them (each checked against the type), placed where it was dropped.
  */
 export interface DrawnItemInput {
-  label: Label;
+  label?: Label;
   marking: Marking;
-  grading: Grading;
+  grading?: Grading | null;
   source_note?: SourceNote;
   source_document?: DocumentId | null;
   type: Type;

@@ -36,7 +36,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from harness.backup import BackupFailed, _compose, _env_value, arcadedb_request
+from harness.backup import (
+    BackupFailed,
+    _compose,
+    _env_value,
+    arcadedb_password_input,
+    arcadedb_request,
+)
 
 #: ADR-035 §C5's own three. Not a range and not a parameter: these are the values Fixture Corp is
 #: built to separate, so a projection that stopped differing between them would itself be a finding.
@@ -71,11 +77,12 @@ def _query(compose_file: Path, database: str, sql: str) -> list[dict[str, Any]]:
             "arcadedb",
             "sh",
             "-c",
-            arcadedb_request(password, f"/api/v1/query/{database}", body),
+            arcadedb_request(f"/api/v1/query/{database}", body),
         ],
         capture_output=True,
         text=True,
         check=False,
+        input=arcadedb_password_input(password),  # S-01: on stdin, in no argv
     )
     if completed.returncode != 0:
         raise BackupFailed("snapshot", (completed.stderr or completed.stdout).strip()[:400])
@@ -109,11 +116,12 @@ def server_is_ready(compose_file: Path) -> bool:
             "arcadedb",
             "sh",
             "-c",
-            arcadedb_request(password, "/api/v1/databases"),
+            arcadedb_request("/api/v1/databases"),
         ],
         capture_output=True,
         text=True,
         check=False,
+        input=arcadedb_password_input(password),  # S-01: on stdin, in no argv
     )
     return completed.returncode == 0 and "result" in completed.stdout
 
@@ -141,10 +149,11 @@ def database_names(compose_file: Path) -> list[str]:
     password = _env_value(compose_file.parent / "deployment.env", "OSPREY_ARCADEDB_PASSWORD")
     completed = subprocess.run(  # noqa: S603
         _compose(compose_file)
-        + ["exec", "-T", "arcadedb", "sh", "-c", arcadedb_request(password, "/api/v1/databases")],
+        + ["exec", "-T", "arcadedb", "sh", "-c", arcadedb_request("/api/v1/databases")],
         capture_output=True,
         text=True,
         check=False,
+        input=arcadedb_password_input(password),  # S-01: on stdin, in no argv
     )
     if completed.returncode != 0:
         raise BackupFailed("graph", (completed.stderr or completed.stdout).strip()[:400])

@@ -10,7 +10,7 @@ import { CANVAS_ACTIONS } from "@ospreyflow/glass-shared";
 import { GROUP_LIVE_ACTIONS, NOT_OFFERED_LIVE_ACTIONS, OFFERED_LIVE_ACTIONS } from "../../modules/graph/liveActions.js";
 import { buildScratchAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
-import { READY, edgeOf, nodeOf, openLive, withLive } from "./liveGraphServer.js";
+import { READY, edgeOf, nodeOf, openLive, withLive, openMore, moreTool, pressTool } from "./liveGraphServer.js";
 import type { LiveServer } from "./liveGraphServer.js";
 
 let assets: Assets;
@@ -62,7 +62,9 @@ function run(body: (page: Page, server: LiveServer) => Promise<void>) {
 }
 
 async function findGroups(page: Page): Promise<void> {
-  const button = page.getByRole("button", { name: "Communities" });
+  // 083 step 5 (v9's toolbar): the display group is in Tools.
+  await openMore(page);
+  const button = moreTool(page, "communities");
   await button.focus();
   await page.keyboard.press("Enter");
   await expect(button).toHaveAttribute("aria-pressed", "true");
@@ -141,7 +143,8 @@ test.describe("groups on the live graph", () => {
         await openLive(casey, base);
         await expect(casey.locator(READY)).toHaveCount(1);
         for (const p of [alex, casey]) {
-          const button = p.getByRole("button", { name: "Communities" });
+          await openMore(p);
+          const button = moreTool(p, "communities");
           await button.focus();
           await p.keyboard.press("Enter");
         }
@@ -185,8 +188,8 @@ test.describe("groups on the live graph", () => {
     await expect(canvas).toHaveAttribute("data-groups-painted", "6");
     // Said where the canvas is, not only in the list under it (the owner saw a click that did nothing).
     await expect(page.locator("#live-graph-notice")).toContainText("Communities colour the items by the groups they form.");
-    const button = page.getByRole("button", { name: "Communities" });
-    await page.keyboard.press("Enter");
+    const button = moreTool(page, "communities");
+    await pressTool(page, "communities");
     await expect(button).toHaveAttribute("aria-pressed", "false");
     await expect(canvas).toHaveAttribute("data-groups-painted", "0");
     await expect(canvas).toHaveAttribute("data-group-colours", "");
@@ -218,7 +221,8 @@ test.describe("groups on the live graph", () => {
         await page.route(/communities-worker/, (route) => route.abort());
         await openLive(page, server.base);
         await expect(page.locator(READY)).toHaveCount(1);
-        const button = page.getByRole("button", { name: "Communities" });
+        await openMore(page);
+        const button = moreTool(page, "communities");
         await button.focus();
         await page.keyboard.press("Enter");
         await expect(page.locator("#live-graph-notice")).toContainText("The groups could not be found just now.");

@@ -14,7 +14,8 @@
           "citations": [
             {
               "document_id": "doc-ledger",
-              "title": "Quay ledger, March"
+              "title": "Quay ledger, March",
+              "classification": "OFFICIAL"
             }
           ],
           "candidates": [],
@@ -25,7 +26,18 @@
           "model": "old-model-test",
           "read": null,
           "search_citations": [],
-          "in_dataset": []
+          "in_dataset": [],
+          "flagged": [],
+          "sentences": [{"start": 0, "end": 20, "sourced": true}],
+          "marked_wrong": false,
+          "read_names": null,
+          "help_citations": [],
+          "trace": null,
+          "conversation_id": "q-old",
+          "carried": 0,
+          "revision_of": null,
+          "version": 1,
+          "revision": null
         },
         {
           "id": "q-documents",
@@ -36,11 +48,13 @@
           "citations": [
             {
               "document_id": "doc-ledger",
-              "title": "Quay ledger, March"
+              "title": "Quay ledger, March",
+              "classification": "OFFICIAL"
             },
             {
               "document_id": "doc-untitled",
-              "title": null
+              "title": null,
+              "classification": "OFFICIAL"
             }
           ],
           "candidates": [
@@ -169,7 +183,18 @@
             "more": false
           },
           "search_citations": [],
-          "in_dataset": []
+          "in_dataset": [],
+          "flagged": [],
+          "sentences": [{"start": 0, "end": 32, "sourced": true}, {"start": 33, "end": 65, "sourced": true}],
+          "marked_wrong": false,
+          "read_names": null,
+          "help_citations": [],
+          "trace": null,
+          "conversation_id": "q-documents",
+          "carried": 0,
+          "revision_of": null,
+          "version": 1,
+          "revision": null
         },
         {
           "id": "q-graph-in",
@@ -192,7 +217,8 @@
               "link_ids": [
                 "l-assoc"
               ],
-              "about": "VANCE, Callum, associate of, MARCHBANK, Lewis"
+              "about": "VANCE, Callum, associate of, MARCHBANK, Lewis",
+              "classification": "OFFICIAL"
             }
           ],
           "engine": "anthropic",
@@ -213,7 +239,18 @@
             "more": false
           },
           "search_citations": [],
-          "in_dataset": []
+          "in_dataset": [],
+          "flagged": [],
+          "sentences": [{"start": 0, "end": 41, "sourced": true}],
+          "marked_wrong": false,
+          "read_names": null,
+          "help_citations": [],
+          "trace": null,
+          "conversation_id": "q-graph-in",
+          "carried": 0,
+          "revision_of": null,
+          "version": 1,
+          "revision": null
         },
         {
           "id": "q-secret",
@@ -224,7 +261,8 @@
           "citations": [
             {
               "document_id": "doc-debrief",
-              "title": "Harbour master's debrief"
+              "title": "Harbour master's debrief",
+              "classification": "SECRET"
             }
           ],
           "candidates": [],
@@ -249,7 +287,18 @@
             "more": false
           },
           "search_citations": [],
-          "in_dataset": []
+          "in_dataset": [],
+          "flagged": [],
+          "sentences": [{"start": 0, "end": 38, "sourced": true}],
+          "marked_wrong": false,
+          "read_names": null,
+          "help_citations": [],
+          "trace": null,
+          "conversation_id": "q-secret",
+          "carried": 0,
+          "revision_of": null,
+          "version": 1,
+          "revision": null
         },
         {
           "id": "q-case",
@@ -288,10 +337,22 @@
               "why": "Sounds like 'Kestrel'",
               "node_ids": [
                 "n-vance"
-              ]
+              ],
+              "classification": "OFFICIAL"
             }
           ],
-          "in_dataset": []
+          "in_dataset": [],
+          "flagged": [],
+          "sentences": [{"start": 0, "end": 35, "sourced": true}],
+          "marked_wrong": false,
+          "read_names": null,
+          "help_citations": [],
+          "trace": null,
+          "conversation_id": "q-case",
+          "carried": 0,
+          "revision_of": null,
+          "version": 1,
+          "revision": null
         }
       ]
     },
@@ -368,7 +429,8 @@
         "citations": [
           {
             "document_id": "doc-lease",
-            "title": "Lease ledger, March"
+            "title": "Lease ledger, March",
+            "classification": null
           }
         ],
         "candidates": [
@@ -436,10 +498,22 @@
             "why": "Named 'unit seven'",
             "node_ids": [
               "n-holdings"
-            ]
+            ],
+            "classification": null
           }
         ],
-        "in_dataset": []
+        "in_dataset": [],
+        "flagged": [],
+        "sentences": [{"start": 0, "end": 85, "sourced": true}],
+        "marked_wrong": false,
+        "read_names": null,
+        "help_citations": [],
+        "trace": null,
+        "conversation_id": "q-asked",
+        "carried": 0,
+        "revision_of": null,
+        "version": 1,
+        "revision": null
       }
     },
     {
@@ -661,6 +735,7 @@
       }
     },
     { "request": "GET /v1/investigations/c-harbour/working-set/members", "status": 200, "body": { "nodes": [], "edges": [] } },
-    { "request": "GET /v1/investigations/c-harbour/explore/most-connected", "status": 200, "body": { "nodes": [], "total": 0, "offset": 0, "computed_at": null } }
+    { "request": "GET /v1/investigations/c-harbour/explore/most-connected", "status": 200, "body": { "nodes": [], "total": 0, "offset": 0, "computed_at": null } },
+    { "request": "GET /v1/investigations/c-harbour/models/engines", "status": 200, "body": { "engines": [{ "name": "local", "label": "The deployment’s own model", "roles": ["extraction", "ask"], "default_for": ["extraction", "ask"], "privacy_contract": false, "available": true, "reason": null }], "no_model_ready": false } }
   ]
 }

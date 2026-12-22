@@ -13,8 +13,8 @@
 {% if view.kind == "list" %}
 <h1>{{ words.heading }}</h1>
 {% if view.done %}<div class="govuk-notification-banner govuk-notification-banner--success" role="status"><p>{{ view.done }}</p></div>
-{% endif %}<p>{{ words.hint }}</p>
-<p><a href="{{ view.boardHref }}">{{ words.toBoard }}</a> · <a href="/how-this-works#analyst">{{ words.howItWorks }}</a></p>
+{% endif %}<p>{{ words.hint }} <a href="/how-this-works#analyst">{{ words.howItWorks }}</a></p>
+<p><a href="{{ view.boardHref }}">{{ words.toBoard }}</a></p>
 {% if view.needsRight %}<p>{{ words.needsVerifyRight }}</p>
 {% endif %}{{ subTabs({ label: words.filtersLabel, groups: [{ heading: words.filtersLabel, items: view.filters }] }) }}
 {% if view.rows.length %}

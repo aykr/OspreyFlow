@@ -92,8 +92,10 @@ def _row(
 #: holder (R101: "finer rights stay on the role's page"). C3: Manage the organisation, which no
 #: built-in role holds and only its holder gives, so Work on Admin in the grid never hands it out.
 #: FS1 (R94): Verify and Merge, the finer rights the prototype names as the roles page's own.
+#: ADR-112 Amendment 17 (AS-16, ruling 7): the Ask watch's right is given alone, to a named person,
+#: on their own page or a custom role's, never by a level in the grid.
 ON_THE_ROLES_PAGE: frozenset[Right] = frozenset(
-    {R.MANAGE_ORGANISATION, R.VERIFY_SUBMITTED, R.MERGE_SUBMITTED}
+    {R.MANAGE_ORGANISATION, R.VERIFY_SUBMITTED, R.MERGE_SUBMITTED, R.WATCH_ASK}
 )
 
 MENU_ROWS: tuple[MenuRow, ...] = (
@@ -145,6 +147,8 @@ MENU_ROWS: tuple[MenuRow, ...] = (
             R.EDIT_TARGET_MODEL,
             R.WRITE_SQL_TRANSFORMS,
             R.READ_STORE_COMMANDS,
+            # 0.7.6 item P.B: a dataset's probable-match rules, on the Domain model screen.
+            R.EDIT_MATCHING_RULES,
             # ADR-112 Amendment 13 (R128): held rows are a dataset's, so Load data's.
             R.READ_HELD_ROWS,
             R.DECIDE_HELD_ROWS,

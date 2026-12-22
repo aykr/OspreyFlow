@@ -34,8 +34,9 @@ import { assertedFields } from "./boardsDraw.js";
 import { ConduitDeadline, ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
-import { BOARDS_WORDS, boardHref, boardRowsOf, boardView, boardsHref, meIdOf } from "./views/boardsWords.js";
+import { BOARDS_WORDS, boardChoices, boardHref, boardRowsOf, boardView, boardsHref, meIdOf } from "./views/boardsWords.js";
 import { documentHref } from "./views/documentWords.js";
+import { MARKING_CHOICE_WORDS, MARKINGS_PATH, markingChoicesOf } from "./views/markingChoiceWords.js";
 import { FINDINGS_WORDS, MAX_REASON, editorOf, findingsOf, findingsPostOf, holdsRight, plainId, reasonLength, readerTextOf } from "./views/documentFindingsWords.js";
 import type { FindingRow, FindingsPost } from "./views/documentFindingsWords.js";
 import { CASE_DOCUMENTS_WORDS, caseDocumentsOf, dayOf } from "./views/caseDocumentsWords.js";
@@ -219,7 +220,13 @@ async function placeForm(c: Ctx, loaded: Loaded, finding: FindingRow, kept: Kept
   const view = opened?.status === 200 ? boardView(c.caseId, first.id, opened.json) : undefined;
   const drawing = view?.draw;
   if (drawing === undefined || drawing.grades === undefined) return draw(c, 502, { kind: "boards-unread" });
-  const fields = assertedFields("place", drawing, kept, drawing.markings, problems, "", "").filter((f) => f.kind === "radios" || f.kind === "grades");
+  // UX21 M8 (ADR-157 decision 7): the marking is the shared drop-down, `GET /v1/markings`' choices narrowed to the board's own. Unread
+  // or not its shape: said, and no form (rule 2).
+  const markingsRead = await ask(c.conduit, { path: MARKINGS_PATH });
+  if (markingsRead?.status === 401) return ended(c);
+  const offered = markingsRead?.status === 200 ? markingChoicesOf(markingsRead.json) : undefined;
+  if (offered === undefined) return draw(c, 502, { kind: "markings-unread", said: MARKING_CHOICE_WORDS.unreadable });
+  const fields = assertedFields("place", drawing, kept, boardChoices(drawing.markings, offered), problems, "", "").filter((f) => f.kind === "marking" || f.kind === "grades");
   const said = (field: string): string | undefined => problems.find((p) => p.field === field)?.text;
   const at: Record<string, string> = { board: "#place-board", marking: "#place-marking", grade: "#place-grade-source" };
   const heading = FINDINGS_WORDS.placeTitle(finding.name);

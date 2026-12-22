@@ -49,11 +49,12 @@ async function ask(conduit: Conduit, path: string, query?: Record<string, string
 export type Finder = (conduit: Conduit, datasetId: string, text: string) => Promise<{ id: string; label: string }[] | undefined>;
 
 /**
- * FC15 part 1's switch (the owner's ruling of 6 December 2026, 08:01): One item reads FC4's route, which lands with C2. Off, the page
- * has no One item and never asks the route: absent, never drawn disabled. `find` is the lookup still with the adviser; without it the
- * history is reached by the item's id alone (`?item=`, as the graph's link or a lookup's choice gives it), and no box is drawn.
+ * FC15 part 1's switch (the owner's ruling of 6 December 2026, 08:01): One item reads FC4's route. Off, the page has no One item and
+ * never asks the route: absent, never drawn disabled. **On since 0.7.6 item 5.15**, which built the route
+ * (`GET /v1/datasets/{dataset}/items/{item}/provenance`). `find` is the lookup still with the adviser; without it the history is
+ * reached by the item's id alone (`?item=`, as the graph's link or a lookup's choice gives it), and no box is drawn.
  */
-export const ITEM_HISTORY: { on: boolean; find: Finder | undefined } = { on: false, find: undefined };
+export const ITEM_HISTORY: { on: boolean; find: Finder | undefined } = { on: true, find: undefined };
 
 interface OneView {
   status: number;
@@ -90,7 +91,9 @@ async function oneItem(req: Request, conduit: Conduit, datasetId: string, period
   const itemId = one(req.query["item"]);
   const view: OneView = { status: 200, box: find === undefined ? null : { period, value: text ?? "" } };
   if (itemId !== undefined && itemId !== "") return { ...view, ...(await historyOf(conduit, datasetId, itemId)) };
-  if (find === undefined || text === undefined || text === "") return view;
+  // 0.7.6 item 5.15: with no lookup and no item asked for, nothing is drawn (no empty One item heading).
+  if (find === undefined) return undefined;
+  if (text === undefined || text === "") return view;
   const found = await find(conduit, datasetId, text);
   if (found === undefined) return { ...view, status: 502, said: W.historyUnread };
   if (found.length === 0) return { ...view, said: W.noMatch(text) };

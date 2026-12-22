@@ -19,6 +19,9 @@ import type { ForwardSettings } from "./config.js";
 import { cardsFor, needsYouView } from "./home.js";
 import { SessionEnded } from "./accessToken.js";
 import { refusalWords } from "./views/studioWords.js";
+import { rightsOfPerson } from "./mayDo.js";
+import { roleNamesOf, startsFor } from "./views/welcomeWords.js";
+import type { StartId } from "./views/welcomeWords.js";
 
 export interface WelcomeSettings {
   /** `welcome.about`: the About section, on unless the deployment turns it off. */
@@ -55,29 +58,30 @@ export const FRONT_DOOR_WORDS = {
   again: "This page shows the first time you sign in. You can open it again from Help.",
 } as const;
 
-/** The Welcome's three things to start with, for each role it knows, in the final prototype's words and order (cowork 019, p03). */
-export const START_STEPS: readonly { role: string; name: string; steps: readonly { title: string; text: string; link: string; href: string }[] }[] = [
-  { role: "analyst", name: "Analyst", steps: [
+/** The Welcome's three things to start with, for each set the person's rights may open (`startsFor`, RR1-F4: by rights, never by
+ * role), in the final prototype's words (cowork 019, p03). */
+export const START_STEPS: Readonly<Record<StartId, readonly { title: string; text: string; link: string; href: string }[]>> = {
+  cases: [
     { title: "Open a case or start one", text: "Your cases are every case on your unit's datasets. A case reads one dataset and has its own purpose and questions.", link: "Your cases", href: "/cases" },
     { title: "Find how things connect", text: "On the graph, expand items, ask how two or more are connected, and see where each fact came from.", link: "Open a case's graph", href: "/cases" },
     { title: "Test a hypothesis", text: "Gather the evidence for and against in a dossier, cite charts from a report, and record your conclusion.", link: "Open a case's dossiers", href: "/cases" },
-  ] },
-  { role: "data_engineer", name: "Data engineer", steps: [
+  ],
+  data: [
     { title: "Load data into a dataset", text: "Connect a source, map it to the domain model, and test the pipeline before it loads.", link: "Sources and pipelines", href: "/studio/sources" },
     { title: "Review submitted data", text: "Analysts' additions reach you after a second analyst verifies them. Dry run, then merge or reject.", link: "Review submitted data", href: "/studio/review-submitted" },
     { title: "See where the data came from", text: "The provenance report shows each dataset's sources, changes and runs.", link: "Provenance reports", href: "/studio/provenance" },
-  ] },
-  { role: "reports_viewer", name: "Reports viewer", steps: [
+  ],
+  reports: [
     { title: "Read published reports", text: "Charts and tables built by analysts, frozen when published.", link: "Reports", href: "/reports" },
     { title: "Read published dossiers", text: "Hypotheses with the evidence and the conclusion, as published.", link: "Published", href: "/reports/published" },
     { title: "Know what you can see", text: "You see what your unit, clearance and handling codes allow. Nothing hints at the rest.", link: "How access works", href: "/how-this-works" },
-  ] },
-  { role: "osprey-admin", name: "Administrator", steps: [
+  ],
+  admin: [
     { title: "Set up the organisation", text: "Declare the units, then invite people and give each a role and units.", link: "Admin", href: "/admin" },
     { title: "Choose who can do what", text: "Built-in roles are fixed; make your own roles from their rights.", link: "Roles and rights", href: "/admin?section=roles" },
     { title: "Read how access works", text: "Units, roles, clearance and handling codes, in one page.", link: "How access works", href: "/how-this-works" },
-  ] },
-];
+  ],
+};
 
 interface Settings {
   forward: ForwardSettings | undefined;
@@ -104,26 +108,34 @@ export function signInHelpGet(req: Request, res: Response): void {
   res.render("sign-in-help", { title: SIGN_IN_HELP_WORDS.title, page: "sign-in-help", words: SIGN_IN_HELP_WORDS, welcome, frameSignedOut: req.session?.auth === undefined });
 }
 
-/** The Welcome. Signed out it reads nothing. Signed in (cowork 019, p03), it reads the person's own `GET /v1/me`, as them, once, and
- * greets them by name and role with three things to start with; their role's steps alone, and none for a role it does not know. */
+/** The Welcome. Signed out it reads nothing. Signed in (cowork 019, p03), it reads the person's own `GET /v1/me` and `GET /v1/me/rights`,
+ * as them, once each, and greets them by name and role with three things to start with: the first set their rights open (RR1-F4), and
+ * none where their rights open none or could not be read. */
 export async function welcomeGet(req: Request, res: Response): Promise<void> {
   const welcome = (req.app.locals["welcome"] as WelcomeSettings | undefined) ?? { about: true };
   const base = { title: FRONT_DOOR_WORDS.welcomeTitle, page: "welcome", words: FRONT_DOOR_WORDS, welcome };
   const auth = req.session?.auth;
-  if (auth === undefined) return void res.render("welcome", base);
+  // Adviser 054 item 2 (v9's welcome): signed out it is the signed-out frame, as Sign-in help: no context row, so no Search.
+  if (auth === undefined) return void res.render("welcome", { ...base, frameSignedOut: true });
   const me = await read(await conduitOf(req), v1("me"));
   if (me === "ended") return void res.status(401).render("error", { title: FRONT_DOOR_WORDS.welcomeTitle, message: refusalWords(401, {}, "") });
   const body = typeof me === "object" && me !== null ? (me as { roles?: unknown; clearance?: unknown }) : undefined;
   const roles = Array.isArray(body?.roles) ? body.roles.filter((r): r is string => typeof r === "string") : null;
-  const known = roles === null ? undefined : START_STEPS.find((s) => roles.includes(s.role));
+  // RR1-F4 (D-228): the steps are the first set the person's rights open (the frame's own read, `rightsOfPerson`), never their role's;
+  // their role names them alone. Rights unread open none.
+  const conduit = roles === null ? undefined : await conduitOf(req);
+  const rights = conduit === undefined ? null : await rightsOfPerson(conduit);
+  if (rights === "ended") return void res.status(401).render("error", { title: FRONT_DOOR_WORDS.welcomeTitle, message: refusalWords(401, {}, "") });
+  const start = startsFor(rights)[0];
+  const name = roles === null ? undefined : roleNamesOf(roles)[0];
   const clearance = typeof body?.clearance === "string" && body.clearance !== "" ? body.clearance : null;
   res.render("welcome", {
     ...base,
     signedIn: {
       hello: FRONT_DOOR_WORDS.hello(auth.displayName),
-      as: known === undefined ? undefined : FRONT_DOOR_WORDS.signedInAs(known.name, clearance),
-      said: roles === null ? FRONT_DOOR_WORDS.meUnread : known === undefined ? FRONT_DOOR_WORDS.noRole : undefined,
-      tiles: known === undefined ? [] : known.steps.map((s) => ({ title: s.title, text: s.text, guide: { text: s.link, href: s.href } })),
+      as: name === undefined ? undefined : FRONT_DOOR_WORDS.signedInAs(name, clearance),
+      said: roles === null ? FRONT_DOOR_WORDS.meUnread : start === undefined ? FRONT_DOOR_WORDS.noRole : undefined,
+      tiles: start === undefined ? [] : START_STEPS[start].map((s) => ({ title: s.title, text: s.text, guide: { text: s.link, href: s.href } })),
     },
   });
 }

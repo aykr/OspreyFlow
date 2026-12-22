@@ -35,17 +35,17 @@ describe("Whiteboards (R50 C, words only)", () => {
     const d = new JSDOM(page.html).window.document;
     // FE1 (the owner's ruling (b)): the case's name is the view's h1; the page's own name its h2, after the case's header.
     // Since the last UX round (item 6) the case's header is a band and the page's own content its own column after it.
-    expect(words(d.querySelector("main .app-case-body h2"))).toBe("Whiteboards in this case");
-    expect(d.title.startsWith("Whiteboards in this case")).toBe(true);
+    expect(words(d.querySelector("main .app-case-body h2"))).toBe("Sketches in this case");
+    expect(d.title.startsWith("Sketches in this case")).toBe(true);
     expect(page.text).not.toMatch(/drawing board/i);
     await checkPage(page);
   });
 
   it("B8W2: the case's parts list says whiteboards (FC1: the saved views' part, and its boards sentence, are gone)", () => {
-    expect(casePartLinks("c-quay", new Set(["/cases/boards"])).flatMap((g) => g.links)).toEqual([expect.objectContaining({ href: "/cases/boards?case=c-quay", text: "Whiteboards in this case" })]);
-    expect(CASES_WORDS.boards).toBe("Whiteboards in this case");
+    expect(casePartLinks("c-quay", new Set(["/cases/boards"])).flatMap((g) => g.links)).toEqual([expect.objectContaining({ href: "/cases/boards?case=c-quay", text: "Sketches in this case" })]);
+    expect(CASES_WORDS.boards).toBe("Sketches in this case");
     expect(Object.keys(VIEWS_WORDS)).not.toContain("boards");
-    expect(BOARDS_WORDS.newTitle).toBe("New whiteboard");
+    expect(BOARDS_WORDS.newTitle).toBe("New sketch");
   });
 
   it("B8W3: the glossary's Whiteboard replaces drawing board, so a page still saying it is flagged", () => {

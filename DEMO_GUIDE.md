@@ -16,7 +16,7 @@ instruction that will fail.
 <!-- walkthrough:begin -->
 ## Part 1 — Walkthrough: the Prison Intelligence demo
 
-This walkthrough steps through OspreyFlow 0.7.5 with the Prison Intelligence demo. The data is synthetic.
+This walkthrough steps through OspreyFlow 0.7.6 with the Prison Intelligence demo. The data is synthetic.
 
 Each step says:
 - **who** does it;
@@ -30,7 +30,7 @@ The numbers in a step match the numbered boxes on its picture. Where the product
 The demo accounts are the administrator (`osprey-demo-admin`), the analyst (`osprey-demo-analyst`) and the data engineer (`osprey-demo-engineer`).
 The install makes them, with their passwords in the deployment's settings (the administration guide's §11 and its table of first sign-ins).
 
-Ask AI is not part of 0.7.5. Where a page shows *Ask about these*, it arrives in the next release.
+Ask AI is beside Search on every page, for people who may ask the model.
 
 <a id="walkthrough-part-1"></a>
 
@@ -297,8 +297,8 @@ Ask AI is not part of 0.7.5. Where a page shows *Ask about these*, it arrives in
 - **Who:** the data engineer (`osprey-demo-engineer`)
 - **Where:** Load data › Runs and schedules › Runs
 - **Do:** Read the runs, then open **One run, and undoing it**
-- **See:** 23 or more runs, succeeded; no rows held. One run opens on the latest run's record, with **Choose another run** at the top; undoing a run is the operator's command, shown to a holder of the right
-- **If it isn't there:** Undo of a run is the operator's command in 0.7.5
+- **See:** 23 or more runs, succeeded; no rows held. One run opens on the latest run's record, with **Choose another run** at the top; undoing the run is on that page too, for a holder of the Revert loads right, who gives a reason (recorded in the audit and shown to the analysts)
+- **If it isn't there:** Undo of a run is on its own page (Load data › Runs and schedules › One run, and undoing it), and the person gives a reason. The operator's command (`python -m scripts.revert_load`, run with the Conduit stopped) still works as a second route.
 
 ![Load data › Runs and schedules › Runs. 1: the runs. 2: One run, and undoing it. 3: Run now and schedules.](docs/images/walkthrough/p2-runs.png)
 
@@ -948,6 +948,46 @@ by eye. Fixture Corp is built and structurally proven, and its resolution thresh
 demonstrable, but the rest of it cannot be shown in the Glass at all until it gains a searchable
 identifier or the query builder gains a way to load its results. an internal rehearsal log
 has the honest state of what has, and has not, actually been driven through a browser.
+
+### Probable matches (synthetic), with Fixture Corp
+
+Seeded with Fixture Corp (`ospreyflow demo add fixture-corp`, through `scripts.seed_probable_matches`;
+0.7.6 hand-offs 009 and 011). Every name, date and address is invented by a seeded generator. Two
+datasets: **"Probable matches (synthetic demo)"**, read by its own case and by "Property seizures
+review (synthetic demo)", and **"Probable matches, small (synthetic demo)"**, read by one case.
+
+- **The large dataset's own rules** compare family names and given names (Jaro-Winkler), the date of
+  birth and the **address**, which its own domain model adds to Person (ADR-021 Amendment 3). Prison
+  records and property seizures carry an address; phone subscriber records do not.
+- **As seeded, the links are scored with the default weights.** Each band has its examples: probable
+  (95% and over, drawn as a dashed link), possible (80% to 95%, found by search alone) and below 80%
+  (never shown). "Vance, Ryan" (prison records) and "R Vance" (phone subscribers) score 98.1%;
+  "Ryan VANCE" (property seizures, seized at another address) scores 99.97%, the address being the one
+  field that lowers him; a namesake born on another day scores 76.6% and is never grouped.
+- **Trained figures appear after training** (the prototype shows about 89% and 97%, measured under Splink
+  3.9.9; under Splink 5.0.0 they are a little lower, 0.7.6 item P.U). The large dataset is over the
+  training floor (500 records, 10,000 compared pairs). Train the Person weights as one holder of Edit
+  matching rules, then publish them as a second (ADR-021 Amendment 2; today through the Conduit's
+  routes, `POST /v1/datasets/probable-matches/probable-match-rules/Person/training` and `…/{version}/publish`:
+  the Domain model page's controls are not built yet): the dataset is scored again
+  in the background, and Ryan VANCE moves to **84.6%** (the other address now lowers him by about 3)
+  and R Vance to **95.8%**. Each open case reading the dataset says "Probable matches were updated on"
+  that day.
+- **The small dataset** has 60 records, under the floor: training it is refused with "This dataset has
+  60 of the 500 records needed to train."
+- **Two decisions** are in the first case: a pair confirmed the same (added by one analyst, verified by
+  a second) and a pair marked not the same, with its reason.
+
+### The walkthrough mode: a complete demo with the reader's own steps left to do
+
+`ospreyflow demo --name <deployment> add prison-intelligence --complete --walkthrough` (or
+`--examples-only --walkthrough` on a demo pack already added) plays every worked example **except the
+steps Part 1's walkthrough asks a person to do**, so each is there to do (0.7.6 item 8.40):
+**1.3** the default map is not made (Make this the default map); **2.2** and **2.4** the domain
+model's version 4 is not made (add an entity type and a link type, then Make live); **7.1** the
+three verified items are not merged (Dry run, Merge, Reject). Everything the walkthrough only reads
+is played. The table is `WALKTHROUGH_LEFT` in `scripts/pid_examples.py`, held to this guide's
+headings by a test.
 
 ---
 

@@ -133,14 +133,14 @@ export function rightSays(right: string): string {
 export const LEVEL_WORDS = {
   viewer: { name: "Viewer", says: "Reads the case. Changes nothing in it." },
   editor: { name: "Editor", says: "Works the case: adds, links, confirms and works its alerts, as their role allows." },
-  author: { name: "Author", says: "Answers for the case: gives levels, and may remove it. A dataset's Authors are its home case's Authors." },
+  author: { name: "Author", says: "Answers for the case: gives levels, and may remove it. A dataset's Authors are the Authors of the dataset's case." },
 } as const;
 
 /** Teams, leads and a dataset's Authors (ADR-112 Amendment 5; ADR-145 Amendment 4 decision 3). */
 export const TEAM_WORDS = {
   team: "A team is a set of people. A level or a rule's alerts given to a team reach every member while they are in it, and not after.",
   lead: "A team's lead may give a team alert to a named member, take one back, and hold one until a date. A lead may name someone to cover while away.",
-  authors: "A dataset's Authors answer for it: they are the Authors of its home case. Owning is not acting: reviewing a promotion or accepting a type also needs that right.",
+  authors: "A dataset's Authors answer for it: they are the Authors of the dataset's case. Owning is not acting: reviewing a promotion or accepting a type also needs that right.",
   through: (team: string) => `through ${team}`,
 } as const;
 

@@ -70,7 +70,7 @@ export const CASE_PART_GROUPS: readonly { heading: string; parts: readonly CaseP
   {
     heading: "Record what you find",
     parts: [
-      { path: "/cases/boards", text: "Whiteboards in this case", hint: "Draw what the data does not yet say." },
+      { path: "/cases/boards", text: "Sketches in this case", hint: "Draw what the data does not yet say." },
       { path: "/cases/dossiers", text: "Dossiers", hint: "Hypotheses tested against the evidence for and against, with every version kept." },
       { path: "/cases/assessment", text: "The case's assessment", hint: "Write the case's assessment, and export it with its graph." },
       { path: "/cases/documents", text: "The case's documents", hint: "The files added to the case, newest first, each with what a read of it found." },
@@ -120,8 +120,11 @@ export const ONE_THING_PAGES: readonly OneThingPage[] = [
 export const OTHER_PLACES: readonly OtherPlace[] = [
   { path: "/cases", reachedFrom: "the navigation's Analyse networks: the case list, and the case page itself" },
   { path: "/help", reachedFrom: "the footer" },
+  { path: "/help/roles", reachedFrom: "Help's landing, Roles, teams and rights (068, D-272), and every link to a role, a level or a right" },
   { path: "/help/walkthrough", reachedFrom: "Help and How this works (D1: the demo guide's walkthrough)" },
   { path: "/help/walkthrough/picture", reachedFrom: "the walkthrough's own pictures" },
+  { path: "/help/ask", reachedFrom: "the frame's Ask AI outside a case, beside Search on every page, and Home's (hand-off 053, D-218)" },
+  { path: "/help/ask-safeguards", reachedFrom: "the case bar's Ask safeguards guide, and the Ask page's checklist and How Ask AI is kept safe (0.7.6 P2, F4)" },
   { path: "/start", reachedFrom: "home, after a first sign-in, and Help (FC16: the Welcome page)" },
   { path: "/accessibility-statement", reachedFrom: "the footer" },
   { path: "/account", reachedFrom: "the header" },

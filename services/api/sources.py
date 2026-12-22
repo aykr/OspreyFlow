@@ -15,26 +15,55 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 from typing import Any, Protocol
 
 import asyncpg
+from services.api.ingest_sources import UPLOAD_SUBDIR, ingest_root
 from services.ingest.ceiling import DeploymentCeiling
 
 from conduit_common.identity import new_id
 from ontology.handling import HandlingScheme
 from schemas.domain import Principal
+from schemas.rights import Right, rights_for
 from schemas.sources import (
+    AthenaRead,
     Connection,
     ConnectionInput,
     RegisterSourceInput,
     SourceGovernanceInput,
     SourceRefresh,
     SourceTable,
+    SqlRead,
 )
+from schemas.units import unit_among
 
 #: The deployment's own Files connection: the ingest root (`OSPREY_INGEST_ROOT`).
 FILES_CONNECTION_ID = "files"
 FILES_CONNECTION_NAME = "Files: the ingest root"
+#: 0.7.6 item UX04 (D-190): the sources list's group for a source with neither a folder of its own
+#: nor a table's schema.
+UNGROUPED = "Ungrouped"
+
+
+def source_group(source: SourceTable) -> str:
+    """0.7.6 item UX04 (D-045; D-190, hand-off 041): the group the dataset map's outline puts a
+    source in. A file source's is the folder its file is in, by the folder's own name alone; a file
+    directly in the ingest root or its `uploaded/` folder is in no folder of its own. A SQL source's
+    is its table's schema, and an Athena table's its database (Athena's schema). Any other source
+    (an API, a JSON pattern, an S3 folder, an Athena named query) is "Ungrouped": its location is
+    its own name in the dataset's folder, not a folder anyone chose. Never the root's own path, and
+    nothing of the connection (rule 7): its name, host, database, login or secret's name."""
+    read = source.read
+    if read is None:
+        folder = PurePosixPath(source.location).parent
+        root = PurePosixPath(ingest_root())
+        if folder.name in ("", ".") or folder in (root, root / UPLOAD_SUBDIR):
+            return UNGROUPED
+        return folder.name
+    if isinstance(read, SqlRead | AthenaRead) and read.table:
+        return read.table.split(".", 1)[0]
+    return UNGROUPED
 
 
 class SourceAlreadyRegisteredError(Exception):
@@ -58,6 +87,11 @@ class SourceMarkingChangedError(Exception):
     """The source's marking is no longer the one the edit was judged against: another edit of it
     landed first (SE2, round 4). Nothing was written; the edit is judged again against what is now
     stored."""
+
+
+class PipelineRightRequiredError(PermissionError):
+    """0.7.6 item 8.20: a source is read for a new pipeline only by a holder of `edit_pipelines`.
+    The route refuses first, in words; the store asks too."""
 
 
 class _Unguarded:
@@ -100,6 +134,21 @@ class SourceStore(Protocol):
     async def set_refresh_paused(
         self, source_id: str, *, paused: bool, reason: str | None
     ) -> None: ...
+    async def get_for_pipeline(
+        self, dataset_id: str, source_id: str, principal: Principal, scheme: HandlingScheme
+    ) -> SourceTable:
+        """0.7.6 item 8.20: the source, for `principal` to add a pipeline reading it. Rule 3 in the
+        read: the route's dataset (one they reach), a marking they are cleared for (an unmarked
+        source reads as the scheme's highest), and a restricted handling code only when they
+        receive it and the rows are their unit's. Anything else is `SourceNotFoundError`; no
+        `edit_pipelines` is `PipelineRightRequiredError`."""
+        ...
+
+    async def record_profile(self, dataset_id: str, source_id: str, column_count: int) -> None:
+        """0.7.6 item 8.19: the column count a profile of the source found, and when. The dataset
+        is in the write's `WHERE` (rule 3): a source of another dataset is `SourceNotFoundError`,
+        as one that does not exist. Not an edit: no new version."""
+        ...
 
 
 def _now() -> datetime:
@@ -226,8 +275,11 @@ def received_code_problems(
     )
     if (
         code in (principal.receivable_handling_codes or [])
-        and principal.org_unit in (handling.get("owning_unit"), handling.get("originator"))
-        and all(u == principal.org_unit for u in column_units)
+        and (
+            unit_among(handling.get("owning_unit"), principal)
+            or unit_among(handling.get("originator"), principal)
+        )
+        and all(unit_among(u, principal) for u in column_units)
     ):
         return []
     return [
@@ -284,17 +336,21 @@ def marking_problems(
     lowering: str,
     own_name: str,
 ) -> list[str]:
-    """The three checks both routes share, in words (ADR-140 Amendment 19): `marking` is one of the
-    scheme's classifications; never above the person's own clearance (they would mark rows they
-    could not read) or the deployment's highest marking (ADR-148 decision 10); never below
-    `own`, the source's marking. `subject`, `lowering` and `own_name` word the sentences for the
-    route asking, so the default-marking route's are as they were."""
+    """The checks the source routes share, in words (ADR-140 Amendment 19): `marking` is one of the
+    scheme's classifications, and not retired (UX21 M8, ADR-157 decision 7); never above the
+    person's own clearance (they would mark rows they could not read) or the deployment's highest
+    marking (ADR-148 decision 10); never below `own`, the source's marking. `subject`, `lowering`
+    and `own_name` word the sentences for the route asking, so the default-marking route's are as
+    they were."""
     levels = list(scheme.classification)
     if marking not in levels:
         return [
             f"{marking!r} is not a classification of the {scheme.name} handling scheme: use one "
             f"of {', '.join(levels)}"
         ]
+    if not scheme.offers(marking):
+        # UX21 M8 (ADR-157 decision 7): a retired marking is given to nothing new.
+        return [f"{subject} {marking} is retired: choose another marking"]
     problems: list[str] = []
     if principal.clearance not in levels or levels.index(marking) > levels.index(
         principal.clearance
@@ -382,6 +438,23 @@ def _refresh_after(
     )
 
 
+def _pipeline_reader_checks(dataset_id: str, source_id: str, principal: Principal) -> None:
+    """What both stores ask before the read itself (0.7.6 item 8.20)."""
+    if Right.EDIT_PIPELINES not in rights_for(principal.roles):
+        raise PipelineRightRequiredError(source_id)
+    if principal.datasets is not None and dataset_id not in principal.datasets:
+        raise SourceNotFoundError(source_id)
+
+
+def _restricted_and_received(
+    scheme: HandlingScheme, principal: Principal
+) -> tuple[list[str], list[str]]:
+    restricted = sorted(
+        c for c, d in scheme.handling_codes.items() if d.dissemination == "restricted"
+    )
+    return restricted, [c for c in principal.receivable_handling_codes if c in restricted]
+
+
 class InMemorySourceStore:
     """The Postgres store's behaviour, refusals included (rule 15), for tests and a test app."""
 
@@ -427,9 +500,32 @@ class InMemorySourceStore:
         self._cursors[source_id] = cursor
 
     async def list_for(self, dataset_id: str) -> list[SourceTable]:
+        """Each with its group (UX04, D-190), as the Postgres store answers it."""
         return sorted(
-            (s for s in self._sources.values() if s.dataset_id == dataset_id), key=lambda s: s.name
+            (
+                s.model_copy(update={"group": source_group(s)})
+                for s in self._sources.values()
+                if s.dataset_id == dataset_id
+            ),
+            key=lambda s: s.name,
         )
+
+    async def get_for_pipeline(
+        self, dataset_id: str, source_id: str, principal: Principal, scheme: HandlingScheme
+    ) -> SourceTable:
+        _pipeline_reader_checks(dataset_id, source_id, principal)
+        found = await self.get(dataset_id, source_id)
+        handling = found.handling
+        marking = handling.get("classification") or scheme.classification[-1]
+        restricted, received = _restricted_and_received(scheme, principal)
+        code = handling.get("handling_code") or ""
+        units = (handling.get("owning_unit"), handling.get("originator"))
+        if marking not in scheme.cleared_by(principal.clearance) or (
+            code in restricted
+            and not (code in received and any(unit_among(u, principal) for u in units))
+        ):
+            raise SourceNotFoundError(source_id)
+        return found
 
     async def get(self, dataset_id: str, source_id: str) -> SourceTable:
         found = self._sources.get(source_id)
@@ -492,6 +588,12 @@ class InMemorySourceStore:
         )
         self._sources[source_id] = found.model_copy(update={"refresh": refresh})
 
+    async def record_profile(self, dataset_id: str, source_id: str, column_count: int) -> None:
+        found = await self.get(dataset_id, source_id)
+        self._sources[source_id] = found.model_copy(
+            update={"column_count": column_count, "profiled_at": _now()}
+        )
+
     async def adopt_refresh(self, source_id: str, refresh: SourceRefresh) -> None:
         """`scripts.migrate_sources` alone (ADR-110 Amendment 6 point 7): a pipeline's watch moved
         onto its source, with its owner, time and pause. Not a governance edit: the pipelines ran by
@@ -540,6 +642,10 @@ ALTER TABLE ingest_sources ADD COLUMN IF NOT EXISTS read JSONB;
 ALTER TABLE ingest_sources ADD COLUMN IF NOT EXISTS default_marking TEXT;
 ALTER TABLE ingest_sources ADD COLUMN IF NOT EXISTS default_marking_set_by TEXT;
 ALTER TABLE ingest_sources ADD COLUMN IF NOT EXISTS default_marking_set_at TIMESTAMPTZ;
+-- 0.7.6 item 8.19: the column count the source's last profile found, and when (a count only;
+-- the profile itself is never stored).
+ALTER TABLE ingest_sources ADD COLUMN IF NOT EXISTS column_count INTEGER;
+ALTER TABLE ingest_sources ADD COLUMN IF NOT EXISTS profiled_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS connector_cursors (
     source_id TEXT PRIMARY KEY REFERENCES ingest_sources (id) ON DELETE CASCADE,
     cursor TEXT
@@ -549,7 +655,7 @@ CREATE TABLE IF NOT EXISTS connector_cursors (
 _SOURCE_COLUMNS = (
     "id, dataset_id, connection_id, name, location, connector_profile, handling, legal_basis, "
     "refresh, version, created_by, created_at, updated_by, updated_at, read, default_marking, "
-    "default_marking_set_by, default_marking_set_at"
+    "default_marking_set_by, default_marking_set_at, column_count, profiled_at"
 )
 
 
@@ -657,12 +763,37 @@ class PostgresSourceStore:
         return made
 
     async def list_for(self, dataset_id: str) -> list[SourceTable]:
+        """The dataset's sources (the dataset in the `WHERE`: rule 3), each with its group (UX04,
+        D-190): its folder or its table's schema, worked out from the row the query read alone.
+        Nothing of its connection is read (the join UX-2 had is gone: the foreign key means it
+        never left a row out)."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"SELECT {_SOURCE_COLUMNS} FROM ingest_sources WHERE dataset_id = $1 ORDER BY name",
                 dataset_id,
             )
-        return [_source(r) for r in rows]
+        found = [_source(r) for r in rows]
+        return [s.model_copy(update={"group": source_group(s)}) for s in found]
+
+    async def get_for_pipeline(
+        self, dataset_id: str, source_id: str, principal: Principal, scheme: HandlingScheme
+    ) -> SourceTable:
+        _pipeline_reader_checks(dataset_id, source_id, principal)
+        restricted, received = _restricted_and_received(scheme, principal)
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                f"SELECT {_SOURCE_COLUMNS} FROM ingest_sources WHERE dataset_id = $1 AND id = $2 "
+                "AND COALESCE(handling ->> 'classification', $3) = ANY($4::text[]) "
+                "AND (NOT (COALESCE(handling ->> 'handling_code', '') = ANY($5::text[])) "
+                "OR (handling ->> 'handling_code' = ANY($6::text[]) "
+                "AND (handling ->> 'owning_unit' = ANY($7::text[]) "
+                "OR handling ->> 'originator' = ANY($7::text[]))))",
+                dataset_id, source_id, scheme.classification[-1],
+                scheme.cleared_by(principal.clearance), restricted, received, principal.units,
+            )  # fmt: skip
+        if row is None:
+            raise SourceNotFoundError(source_id)
+        return _source(row)
 
     async def get(self, dataset_id: str, source_id: str) -> SourceTable:
         async with self._pool.acquire() as conn:
@@ -689,12 +820,13 @@ class PostgresSourceStore:
                 await conn.execute(
                     f"INSERT INTO ingest_sources ({_SOURCE_COLUMNS}) VALUES "
                     "($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11, $12, $13, $14, "
-                    "$15::jsonb, $16, $17, $18)",
+                    "$15::jsonb, $16, $17, $18, $19, $20)",
                     made.id, made.dataset_id, made.connection_id, made.name, made.location,
                     made.connector_profile, json.dumps(made.handling), made.legal_basis,
                     made.refresh.model_dump_json(), made.version, made.created_by, made.created_at,
                     None, None, made.read.model_dump_json() if made.read else None,
                     made.default_marking, made.default_marking_set_by, made.default_marking_set_at,
+                    made.column_count, made.profiled_at,
                 )  # fmt: skip
             except asyncpg.UniqueViolationError as exc:
                 raise SourceAlreadyRegisteredError(body.location) from exc
@@ -781,6 +913,16 @@ class PostgresSourceStore:
                 "|| jsonb_build_object('paused', $2::boolean, 'paused_reason', $3::text) "
                 "WHERE id = $1",
                 source_id, paused, reason if paused else None,
+            )  # fmt: skip
+        if done.endswith(" 0"):
+            raise SourceNotFoundError(source_id)
+
+    async def record_profile(self, dataset_id: str, source_id: str, column_count: int) -> None:
+        async with self._pool.acquire() as conn:
+            done = await conn.execute(
+                "UPDATE ingest_sources SET column_count = $3, profiled_at = $4 "
+                "WHERE dataset_id = $1 AND id = $2",
+                dataset_id, source_id, column_count, _now(),
             )  # fmt: skip
         if done.endswith(" 0"):
             raise SourceNotFoundError(source_id)

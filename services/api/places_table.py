@@ -49,9 +49,11 @@ PLACE_RIGHTS: dict[str, frozenset[Right]] = {
         {
             R.ADMINISTER_SYSTEM,
             R.MANAGE_DASHBOARDS,
+            R.MANAGE_ONTOLOGY,  # RR-1 F3b (ce4ab8850; D-225): places.json's Admin gained it
             R.MANAGE_PEOPLE,
             R.OPERATE_SCHEDULES,
             R.READ_AUDIT,
+            R.WATCH_ASK,  # item 4.1 (f5052e31a): Admin › Ask safeguards
         }
     ),
 }

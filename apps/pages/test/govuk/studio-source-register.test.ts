@@ -86,6 +86,11 @@ const summaryOf = (html: string): string => textOf(/<div class="govuk-error-summ
 const bannerOf = (html: string): string => textOf(/<div class="govuk-notification-banner__content">([\s\S]*?)<\/div>/.exec(html.slice(html.indexOf("<main")))?.[1] ?? "");
 const currentStep = (html: string): string => textOf(/<li aria-current="step">([\s\S]*?)<\/li>/.exec(html)?.[1] ?? "");
 const radiosOf = (html: string, name: string): string[] => [...html.matchAll(new RegExp(`name="${name}" type="radio" value="([^"]*)"`, "g"))].map((m) => m[1] as string);
+/** UX21 M8: a marking is the shared drop-down: its options, by value and words, with which is chosen. */
+const optionsIn = (html: string, name: string): { value: string; selected: boolean; text: string }[] => {
+  const select = new RegExp(`<select\\b[^>]*name="${name}"[^>]*>([\\s\\S]*?)</select>`).exec(html)?.[1] ?? "";
+  return [...select.matchAll(/<option value="([^"]*)"([^>]*)>([^<]*)<\/option>/g)].map((m) => ({ value: m[1] as string, selected: /\sselected\b/.test(m[2] as string), text: (m[3] as string).trim() }));
+};
 const hiddenOf = (html: string): Record<string, string> =>
   Object.fromEntries([...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1] as string, (m[2] as string).replace(/&#39;/g, "'").replace(/&amp;/g, "&")]));
 const posts = (w: World) => w.conduit.calls.filter((c) => c.method === "POST" && c.path === `/v1/datasets/${DATASET}/sources`);
@@ -131,7 +136,8 @@ describe("Registering a source by form, step by step (Scenario SN)", () => {
     expect(currentStep(third.text)).toBe("Governance and refresh");
     // The name is the file's own until one is given, as React fills it.
     expect(third.text).toMatch(/id="register-name" name="name" type="text" spellcheck="false" value="calls_2026.csv"/);
-    expect(radiosOf(third.text, "classification")).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"]);
+    // UX21 M8: the shared drop-down, `GET /v1/markings`' choices by label after its empty first choice.
+    expect(optionsIn(third.text, "classification").map((o) => [o.value, o.text])).toEqual([["", "Choose a marking"], ["OFFICIAL", "Official"], ["OFFICIAL-SENSITIVE", "Official sensitive"], ["SECRET", "Secret"]]);
     const check = await w.get(step("check", FILE_ANSWERS));
     expect(check.status).toBe(200);
     const rows = [...placeOf(check.text).matchAll(/<dt class="govuk-summary-list__key">([^<]*)<\/dt><dd class="govuk-summary-list__value">([^<]*)<\/dd>/g)].map((m) => [m[1], textOf(m[2] as string)]);

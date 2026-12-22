@@ -20,12 +20,13 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import PurePath
 from typing import Any, Protocol
 
 import asyncpg
 
 from ontology.handling import HandlingScheme
-from schemas.domain import Handling, HeldRow, HeldRowStatus, Principal
+from schemas.domain import Handling, HeldRow, HeldRowStatus, Principal, RunHeldRow, RunHeldRows
 
 from .dataset_scope import reach_clause
 from .typology_rules import private_rule_sql
@@ -71,6 +72,11 @@ _COLUMNS = (
 )
 
 
+class RunNotFoundError(Exception):
+    """No run of that id in this dataset that the reader reaches (0.7.6 item 8.23): another
+    dataset's run answers as one that does not exist."""
+
+
 class HeldRowNotFoundError(Exception):
     """No such held row in this dataset that the reader may see — or it was already decided."""
 
@@ -80,9 +86,9 @@ def handling_sql(
 ) -> tuple[str, list[object]]:
     """`AND (...)` keeping a read to markings `principal` may read, parameters from `$position` —
     `adapters/analytics_duckdb/access_filter.py`'s predicate, for Postgres. An unknown clearance
-    reads nothing; a restricted code needs receiving and the reader's unit as owner or originator.
-    Returns three bound values; the caller passes `principal.org_unit` as the fourth, at the call
-    itself, so the principal is seen in the query (ADR-041's gate)."""
+    reads nothing; a restricted code needs receiving and one of the reader's units as owner or
+    originator (R92). Returns three bound values; the caller passes `principal.units` as the fourth,
+    at the call itself, so the principal is seen in the query (ADR-041's gate)."""
     order = scheme.classification
     allowed = order[: order.index(principal.clearance) + 1] if principal.clearance in order else []
     restricted = sorted(
@@ -94,7 +100,7 @@ def handling_sql(
         f" AND handling_classification = ANY(${p}::text[])"
         f" AND (NOT (handling_code = ANY(${p + 1}::text[]))"
         f" OR (handling_code = ANY(${p + 2}::text[])"
-        f" AND (owning_unit = ${p + 3} OR originator = ${p + 3})))"
+        f" AND (owning_unit = ANY(${p + 3}::text[]) OR originator = ANY(${p + 3}::text[]))))"
     )
     return clause, [allowed, restricted, receivable]
 
@@ -170,13 +176,16 @@ WITHHELD_RULE_REASON = "a rule of a case you cannot open held it"
 class RuleCases(Protocol):
     """What `named_for_reader` asks of the rule store (`TypologyRuleStore.rule_cases`)."""
 
-    async def rule_cases(self, rule_ids: Sequence[str]) -> dict[str, str | None]: ...
+    async def rule_cases(
+        self, rule_ids: Sequence[str], *, reader: Principal | None = None
+    ) -> dict[str, str | None]: ...
 
 
-async def named_for_reader(
-    held: list[HeldRow], reader: Principal, rules: RuleCases, investigations: Any
-) -> list[HeldRow]:
-    """`held` as `reader` may be told it (ADR-140 Amendment 26, draft, ruling (c); rule 7). Since
+async def named_for_reader[Held: (HeldRow, RunHeldRow)](
+    held: list[Held], reader: Principal, rules: RuleCases, investigations: Any
+) -> list[Held]:
+    """`held` (the dataset's held rows, or a run's: 0.7.6 item 8.23) as `reader` may be told it
+    (ADR-140 Amendment 26, draft, ruling (c); rule 7). Since
     a load is judged by the rules of every case reading its dataset, a row can be held by a rule of
     a case its reviewer may not open. That row is still listed and decided, as the dataset's, but
     its reason names no rule and its `rule_id` is emptied, by the same test as the run's notes: the
@@ -187,7 +196,8 @@ async def named_for_reader(
 
     if not held:
         return held
-    cases = await rules.rule_cases(sorted({h.rule_id for h in held}))
+    # 5.23 (R208): read for the reviewer, so another person's private rule is not read either.
+    cases = await rules.rule_cases(sorted({h.rule_id for h in held}), reader=reader)
     opens: dict[str, bool] = {}
     for case in sorted({c for c in cases.values() if c is not None}):
         try:
@@ -196,7 +206,7 @@ async def named_for_reader(
         except (InvestigationNotFoundError, InsufficientAccessError):
             opens[case] = False
 
-    def named(row: HeldRow) -> bool:
+    def named(row: Held) -> bool:
         if row.rule_id not in cases:
             return False
         case = cases[row.rule_id]
@@ -206,6 +216,12 @@ async def named_for_reader(
         h if named(h) else h.model_copy(update={"reason": WITHHELD_RULE_REASON, "rule_id": ""})
         for h in held
     ]
+
+
+def _for_the_run(held: HeldRow) -> RunHeldRow:
+    """A held row without its load id, and its file by its own name (rule 7)."""
+    data = held.model_dump(exclude={"load_id", "source", "dataset_id"})
+    return RunHeldRow(**data, file=PurePath(held.source).name)
 
 
 class HeldRowStore:
@@ -270,7 +286,7 @@ class HeldRowStore:
                 list(dataset_ids),
                 status,
                 *marking_params,
-                principal.org_unit,
+                principal.units,
                 *extra,
             )
             return await _without_finding_words(conn, [_row_to_held(r) for r in rows])
@@ -292,7 +308,7 @@ class HeldRowStore:
                 list(dataset_ids),
                 status,
                 *marking_params,
-                principal.org_unit,
+                principal.units,
                 *extra,
             )
         return row is not None and row["every"] > row["readable"]
@@ -307,13 +323,62 @@ class HeldRowStore:
                 held_id,
                 dataset_id,
                 *marking_params,
-                principal.org_unit,
+                principal.units,
                 *extra,
             )
             if row is None:
                 raise HeldRowNotFoundError(held_id)
             (held,) = await _without_finding_words(conn, [_row_to_held(row)])
         return held
+
+    async def list_for_run(self, run_id: str, dataset_id: str, principal: Principal) -> RunHeldRows:
+        """0.7.6 item 8.23: one run's held rows, every status, that `principal` may read, and
+        whether any were left out (a yes or no, never a count). The run is found by its run id in
+        the run ledger, in this dataset (and one the principal reaches), and its load id stays in
+        this query: it is never in the answer, which only a holder of `revert_loads` is told. The
+        rows are read with the same marking and reach clauses as `list_authorized`, on the dataset
+        as well as the load, in one query that also counts beside them whether any was left out,
+        so the two cannot be asked differently. A run of another dataset, or none, is
+        `RunNotFoundError`."""
+        if principal.datasets is not None and dataset_id not in principal.datasets:
+            raise RunNotFoundError(run_id)
+        marking, marking_params = handling_sql(self._scheme, principal, 3)
+        reach, extra = reach_clause(principal, 7)
+        async with self._pool.acquire() as conn:
+            run = await conn.fetchrow(
+                "SELECT load_id FROM recipe_runs WHERE run_id = $1 AND dataset_id = $2",
+                run_id,
+                dataset_id,
+            )
+            if run is None:
+                raise RunNotFoundError(run_id)
+            if run["load_id"] is None:
+                return RunHeldRows(run_id=run_id)
+            # The rows the reader may read, filtered in their own `WHERE`; beside them, from the
+            # same rows of the load, whether any is left out. A LEFT JOIN, so the flag comes back
+            # even when the reader may read none of them.
+            rows = await conn.fetch(
+                "WITH flag AS (SELECT count(*) FILTER (WHERE NOT (true"
+                f"{marking}{reach})) > 0 AS left_out FROM held_rows "
+                "WHERE load_id = $1 AND dataset_id = $2) "
+                "SELECT flag.left_out, h.* FROM flag LEFT JOIN LATERAL ("
+                f"SELECT {_COLUMNS} FROM held_rows WHERE load_id = $1 AND dataset_id = $2"
+                f"{marking}{reach}) AS h ON true ORDER BY h.row_index, h.held_at",
+                run["load_id"],
+                dataset_id,
+                *marking_params,
+                principal.units,
+                *extra,
+            )
+            held = await _without_finding_words(
+                conn, [_row_to_held(r) for r in rows if r["id"] is not None]
+            )
+        left_out = bool(rows) and bool(rows[0]["left_out"])
+        return RunHeldRows(
+            run_id=run_id,
+            rows=[_for_the_run(h) for h in held],
+            withheld=left_out,
+        )
 
     async def discard_for_load(self, load_id: str, *, discarded_by: str, at: datetime) -> int:
         """Rejects the rows of a load that are still held, because the load was reverted and a row
@@ -358,7 +423,7 @@ class HeldRowStore:
                 datetime.now(UTC),
                 reason,
                 *marking_params,
-                principal.org_unit,
+                principal.units,
                 *extra,
             )
             if len(rows) != len(set(held_ids)):
@@ -368,4 +433,4 @@ class HeldRowStore:
         return [_row_to_held(r) for r in rows]
 
 
-__all__ = ["HeldRowNotFoundError", "HeldRowStore", "handling_sql"]
+__all__ = ["HeldRowNotFoundError", "HeldRowStore", "RunNotFoundError", "handling_sql"]

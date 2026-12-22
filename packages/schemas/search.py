@@ -41,6 +41,9 @@ class SearchPageRequest(BaseModel):
     filters: SearchFilters = Field(default_factory=SearchFilters)
     page: int = Field(default=1, ge=1)
     page_size: int | None = Field(default=None, ge=1, le=50)
+    #: 0.7.6 item S.2: how records probably the same person are grouped. `case` is the case's own
+    #: strictness (Strict, or Balanced, a Broad case's too); the reader may ask for another.
+    strictness: Literal["case", "strict", "balanced", "none"] = "case"
 
 
 class PassagePart(BaseModel):
@@ -84,6 +87,9 @@ class SearchResult(BaseModel):
     on_graph: Literal["yes", "no", "added"] = "no"
     #: Whether the case's working set holds the record: what "Show" and "Add to the graph" turn on.
     held: bool = False
+    #: 0.7.6 item S.2: for records grouped as probably the same person, how sure the weakest match
+    #: among them is (0 to 1); `None` for a record alone.
+    how_sure: float | None = Field(default=None, ge=0, le=1)
 
 
 class SearchGroup(BaseModel):
@@ -125,6 +131,60 @@ class SearchPageResponse(BaseModel):
     page_size: int
     more: bool
     results: list[SearchResult]
+    #: 0.7.6 item S.2: the strictness the results were grouped at.
+    strictness: Literal["strict", "balanced", "none"] = "none"
+
+
+class EverythingSearchRequest(BaseModel):
+    """0.7.6 item S.1: Home's search and Search results' "Everything you can open": one search over
+    people, phones, vehicles, places and cases, across every case the reader may open (it replaces
+    R93's search of case names alone). Records probably the same person are grouped at the
+    request's strictness (D-113: across cases there is no one case to take it from)."""
+
+    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
+    #: The types ticked in "Show" (a type, or `mentions`); absent, every type.
+    groups: list[str] | None = Field(default=None, max_length=40)
+    page: int = Field(default=1, ge=1)
+    page_size: int | None = Field(default=None, ge=1, le=50)
+    strictness: Literal["strict", "balanced", "none"] = "balanced"
+
+
+class CaseNameMatch(BaseModel):
+    """A case the reader may open: one whose name holds the words, or one a record is in."""
+
+    id: str
+    name: str
+    #: The reader's own level on it ("viewer", "editor", "author"): the v8 page's "You are the
+    #: Author".
+    level: str | None = None
+    #: The names of the datasets it reads that the reader may see: the page's "reads ...".
+    reads: list[str] = Field(default_factory=list)
+
+
+class HelpTopicMatch(BaseModel):
+    """A help topic the words find (S.7, F1, builds the help index; none is offered until then)."""
+
+    slug: str
+    title: str
+
+
+class EverythingSearchResponse(BaseModel):
+    """`records` is the records' page, read as the reader across the datasets of every case they may
+    open, with their counts; `cases` the cases they may open whose names hold the words. Nothing of
+    a case they may not open is found, named or counted (rule 7)."""
+
+    query: str
+    strictness: Literal["strict", "balanced", "none"]
+    #: How many cases the reader may open: the search's reach, said as it is.
+    cases_searched: int
+    cases: list[CaseNameMatch]
+    records: SearchPageResponse
+    #: Which of the reader's own cases each returned record is in (the v8 page's "· in Fenwick Moor
+    #: throw-overs"), by node id: only records in `records`, only cases the reader may open.
+    record_cases: dict[str, list[CaseNameMatch]] = Field(default_factory=dict)
+    #: S.7's slot: empty, and `help_searched` false, until the help index exists.
+    help: list[HelpTopicMatch] = Field(default_factory=list)
+    help_searched: bool = False
 
 
 ALL_MODELS: list[type[BaseModel]] = [
@@ -138,4 +198,8 @@ ALL_MODELS: list[type[BaseModel]] = [
     DateSpan,
     OfferedFilters,
     SearchPageResponse,
+    EverythingSearchRequest,
+    CaseNameMatch,
+    HelpTopicMatch,
+    EverythingSearchResponse,
 ]

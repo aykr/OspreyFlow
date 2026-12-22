@@ -42,12 +42,20 @@ class RefreshRead:
 
     source_id: str
     mode: str = "snapshot"
-    dropped_rows: str = "keep"
+    #: `keep` (the source's own override, which since ADR-140 Amendment 31 keeps and marks),
+    #: `keep_and_mark` or `withdraw` (the dataset's rule, or a source's override); `None`, the
+    #: source follows its dataset's rule, which the executor puts in before the run reads.
+    dropped_rows: str | None = None
     watermark_column: str | None = None
 
     @property
     def withdraws(self) -> bool:
         return self.mode == "snapshot" and self.dropped_rows == "withdraw"
+
+    @property
+    def marks(self) -> bool:
+        """ADR-140 Amendment 31: a full snapshot that keeps its dropped rows marks them."""
+        return self.mode == "snapshot" and self.dropped_rows in ("keep", "keep_and_mark")
 
     @property
     def incremental(self) -> bool:

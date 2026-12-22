@@ -126,7 +126,7 @@ describe("Admin › Datasets: the linked cases (the govuk tree)", () => {
     expect(asked(w.conduit)).toEqual(["GET /v1/admin/datasets"]);
     const holder = await world();
     await getAs(holder, SUPPLIERS);
-    expect(asked(holder.conduit)).toEqual(["GET /v1/admin/datasets", "GET /v1/admin/datasets/ds-suppliers/authors", "GET /v1/admin/datasets/ds-suppliers/cases", "GET /v1/me/rights", ...FRAME_READS]);
+    expect(asked(holder.conduit)).toEqual(["GET /v1/admin/datasets", "GET /v1/units/display-names?unit=North+unit&unit=South+unit", "GET /v1/admin/datasets/ds-suppliers/authors", "GET /v1/admin/datasets/ds-suppliers/cases", "GET /v1/me/rights", ...FRAME_READS]);
     // Cases that cannot be read are said, never left out (rule 2).
     const failing = await world({ cases_fail: true });
     expect(textOf(mainOf((await getAs(failing, SUPPLIERS)).text))).toContain(W.casesUnread);
@@ -152,7 +152,7 @@ describe("Admin › Datasets: the linked cases (the govuk tree)", () => {
     const w = await world();
     const res = await getAs(w, SUPPLIERS);
     expect(casesOf(res.text)).toEqual([
-      ["Supplier records Home case", "Open", "10", "4", "2.0 kB", ""],
+      ["Supplier records The dataset's case", "Open", "10", "4", "2.0 kB", ""],
       ["Old orders review", "Removed", "5", "2", "700 bytes", "Merge Old orders review into the dataset (dry run) Delete Old orders review's layer (dry run)"],
       ["Joined review Through Joined orders", "Removed", "3", "1", "3.0 MB", "Read through Joined orders: deleted there, never merged"],
       ["Empty review", "Removed", "0", "0", "0 bytes", "Merge Empty review into the dataset (dry run) Delete Empty review's layer (dry run)"],
@@ -237,7 +237,7 @@ describe("Admin › Datasets: the linked cases (the govuk tree)", () => {
     const w = await world();
     for (const [res, words, code] of [
       [await dry(w, "ds-suppliers", "c-home", "delete"), "Only a removed case's layer can be merged or deleted: this case is still open.", "case_open"],
-      [await dry(w, "ds-orders", "c-old", "merge"), "Only one of the dataset's Authors may merge a removed case's layer into it, in the Ingest Studio's 4 Runs: an Author of its home case.", "not_an_author"],
+      [await dry(w, "ds-orders", "c-old", "merge"), "Only one of the dataset's Authors may merge a removed case's layer into it, in the Ingest Studio's 4 Runs: an Author of the dataset's case.", "not_an_author"],
     ] as const) {
       expect([409, 403], code).toContain(res.status);
       expect(errorSummaryOf(res.text)?.title, code).toBe("There is a problem");

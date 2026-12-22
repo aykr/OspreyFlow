@@ -60,6 +60,23 @@ def configured_marking(environ: Mapping[str, str] | None = None) -> str:
     return (env.get(CEILING_ENV) or "").strip() or profile_ceiling(env.get(PROFILE_ENV))
 
 
+#: The deployment's markings mode and its one marking's label (D-217, D-219), rendered as these
+#: two lines.
+MODE_ENV = "OSPREY_MARKINGS_MODE"
+LABEL_ENV = "OSPREY_MARKING_LABEL"
+
+
+def off_mode_label(environ: Mapping[str, str] | None = None) -> str:
+    """With markings off (D-219) every item is at the one label (default OFFICIAL): that label,
+    else "".
+    It is the ceiling itself, so a custom label the scheme does not know (PROTECT) is not above it
+    (065, D-236). With markings on, "": nothing changes."""
+    env = os.environ if environ is None else environ
+    if (env.get(MODE_ENV) or "").strip() != "off":
+        return ""
+    return (env.get(LABEL_ENV) or "").strip() or "OFFICIAL"
+
+
 class CeilingUnknown(ValueError):
     """`OSPREY_HIGHEST_MARKING` names no classification of the handling scheme: the Conduit does
     not start, rather than guess the deployment's limit."""
@@ -107,36 +124,51 @@ class DeploymentCeiling:
 
     marking: str
     scheme: HandlingScheme
+    #: With markings off, the one label every item is at (`off_mode_label`): it is the ceiling
+    #: itself, so it is never above it, known to the scheme or not. "" with markings on.
+    single_label: str = ""
 
     @classmethod
     def from_env(cls, scheme: HandlingScheme | None = None) -> DeploymentCeiling:
         """The rendered setting, in the scheme the Conduit loads (UK law enforcement,
         `services/api/run_resources.py`). Nothing set is the profile's own ceiling, else the
-        scheme's highest: no ceiling (`configured_marking`)."""
-        return cls.of(configured_marking(), scheme or load_uk_le_scheme())
+        scheme's highest: no ceiling (`configured_marking`). With markings off, the one label is
+        within it (`off_mode_label`)."""
+        return cls.of(
+            configured_marking(), scheme or load_uk_le_scheme(), single_label=off_mode_label()
+        )
 
     @classmethod
-    def of(cls, raw: str, scheme: HandlingScheme) -> DeploymentCeiling:
+    def of(cls, raw: str, scheme: HandlingScheme, single_label: str = "") -> DeploymentCeiling:
         """The ceiling a value names: none is the scheme's highest (a caller reading the
         environment passes `configured_marking()`, which has applied the profile's own first); an
-        unknown one is refused."""
+        unknown one is refused. With markings off (`single_label`) the ceiling is the one label,
+        whatever `raw` says (035, D-237: an install rendered before the label was the ceiling line
+        names its profile's top, which the one-marking scheme does not list). No ceiling named at
+        all is still none (a script, CI), as before."""
+        if single_label and raw:
+            return cls(marking=single_label, scheme=scheme, single_label=single_label)
         if not raw:
-            return cls(marking=scheme.classification[-1], scheme=scheme)
+            return cls(marking=scheme.classification[-1], scheme=scheme, single_label=single_label)
         if raw not in scheme.classification:
             raise CeilingUnknown(
                 f"{CEILING_ENV} {raw!r} is not a classification of the {scheme.name} handling "
                 f"scheme: use one of {', '.join(scheme.classification)}"
             )
-        return cls(marking=raw, scheme=scheme)
+        return cls(marking=raw, scheme=scheme, single_label=single_label)
 
     def above(self, classification: str) -> bool:
         """Whether `classification` is above the ceiling. One the scheme does not know is treated
-        as above it: the ceiling fails closed."""
+        as above it: the ceiling fails closed. With markings off every classification is the one
+        label, which is the ceiling, so none is above it."""
+        if self.single_label:
+            return False  # markings off (038, D-246): every classification reads as the one label
         if classification not in self.scheme.classification:
             return True
-        return self.scheme.classification.index(classification) > self.scheme.classification.index(
-            self.marking
-        )
+        # A one-marking label the scheme does not list stands at the scheme's lowest rank.
+        listed = self.marking in self.scheme.classification
+        ceiling = self.scheme.classification.index(self.marking) if listed else 0
+        return self.scheme.classification.index(classification) > ceiling
 
     @property
     def is_the_scheme_s_highest(self) -> bool:
@@ -168,10 +200,10 @@ def _row_classifications(
 ) -> tuple[set[str], bool]:
     """The classifications one row's elements would be written at, and whether any cannot be read.
     Classification alone is judged, element by element (an element whose `when` does not hold
-    writes nothing): a bound cell, or the element's default where the cell is empty, both kept, so
-    the stricter decides. A column the source lacks, or a value the scheme does not define, cannot
-    be read. A bad originator or code beside a readable classification is the engine's to reject,
-    with its cause; a conflict between units does not stop the row being judged."""
+    writes nothing): each element's own (its literal, else the recipe's default). D-213 (hand-off
+    049; ADR-127 Amendment 51): a bound cell is recorded, never the element's marking, so what a row
+    states takes no load over the ceiling and a value the scheme does not define is no refusal. A
+    bound column the source lacks still cannot be read: that is the pipeline's fault."""
     from .engine import _condition_holds
 
     defaults = recipe.defaults.handling
@@ -188,14 +220,6 @@ def _row_classifications(
         if column is None:
             continue
         if column not in row:
-            unreadable = True
-            continue
-        cell = (row[column] or "").strip()
-        if not cell:
-            continue
-        if cell in scheme.classification:
-            found.add(cell)
-        else:
             unreadable = True
     if not elements:
         found.add(str(defaults.get("classification") or ""))
@@ -238,9 +262,9 @@ def refuse_rows_above_the_ceiling(
 
 
 @functools.lru_cache(maxsize=8)
-def _ceiling_for(raw: str) -> DeploymentCeiling:
+def _ceiling_for(raw: str, single_label: str = "") -> DeploymentCeiling:
     """The ceiling a rendered value names, read once per value (the scheme is a file)."""
-    return DeploymentCeiling.of(raw, load_uk_le_scheme())
+    return DeploymentCeiling.of(raw, load_uk_le_scheme(), single_label=single_label)
 
 
 def refuse_writes_above_the_ceiling(writes: Iterable[_Marked]) -> None:
@@ -249,7 +273,7 @@ def refuse_writes_above_the_ceiling(writes: Iterable[_Marked]) -> None:
     path the engine's own check never sees (a demo seed writing the graph directly) cannot write
     above the ceiling either. The ceiling is the rendered setting, else the profile's own, read
     once per value."""
-    ceiling = _ceiling_for(configured_marking())
+    ceiling = _ceiling_for(configured_marking(), off_mode_label())
     if ceiling.is_the_scheme_s_highest:
         return
     if any(ceiling.above(write.handling.classification) for write in writes):

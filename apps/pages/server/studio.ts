@@ -17,6 +17,8 @@
  * right they do not hold. The release folder is held between steps by `staging.ts` and nowhere else: never rendered into a
  * page or its data block, never in a URL, a cookie or a log line.
  */
+import { RIGHT_NEEDED_WORDS } from "./views/rightNeededWords.js";
+import { RULES_REFUSED_WORDS } from "./views/rulesRefusedWords.js";
 import type { Request, Response } from "express";
 import { showAccess } from "./datasetAccess.js";
 
@@ -56,8 +58,7 @@ import {
   pageHeading,
   whyNot,
   studioHomeHref,
-  unitDatasets,
-} from "./views/studioWords.js";
+  unitDatasets, type Why } from "./views/studioWords.js";
 import type { Pipeline, Plan, PlanView, Run, Source, StudioPlace } from "./views/studioWords.js";
 import { TRACKER_WORDS, trackerOf } from "./views/studioTracker.js";
 import { domainModelOf, typesMapped } from "./views/datasetMapDrawing.js";
@@ -131,6 +132,10 @@ export interface Frame {
   roles: string[] | null;
   /** The person's own principal id (`GET /v1/me`), which a draft's creator is compared with to say whether the forms are theirs to use; null when it could not be read (the Conduit decides all the same). */
   meId: string | null;
+  /** Hand-off 061 (U-01): the person's own units (`GET /v1/me`'s `org_units`), for New dataset's unit choice; null when unread. */
+  orgUnits: string[] | null;
+  /** Hand-off 061 (D-225, D-229): New dataset is offered to a holder of `edit_pipelines`, or with the rights unread (the Conduit decides). */
+  mayNewDataset: boolean;
   proposed: number;
   needsUnread: boolean;
   strip: string[] | null;
@@ -143,6 +148,16 @@ export interface Frame {
   sourceIds: ReadonlyMap<string, string> | null;
   /** Each registered source's marking by its file (hand-off 079): line 2 of the map's source box. */
   sourceMarkings: ReadonlyMap<string, string> | null;
+  /** 0.7.6 item 8.19p: each profiled source's column count by its file (8.19's `column_count`): line 2 of the map's source box. */
+  sourceColumns: ReadonlyMap<string, number> | null;
+  /** 0.7.6 item 8.20p: the files of the sources profiled so far (8.19's `profiled_at`): only these are offered Add a pipeline in one step. */
+  sourceProfiled: ReadonlySet<string> | null;
+  /** 0.7.6 item UX04 (D-190): each registered source's group by its location, from the same read; the dataset map's outline. */
+  sourceGroups: ReadonlyMap<string, string> | null;
+  /** Hand-off 071 item 4 (D-255): each registered source's kind by its location, from the same read: `files` for a file source (no
+   * `read`), else its read's own kind (`sql`, `api`, `json`, `s3`, `athena`); the map's sources column is grouped by it. Never the read's
+   * table, path or folder (rule 7): the kind alone. */
+  sourceKinds: ReadonlyMap<string, string> | null;
   /** The pipelines read that did not work: a refusal says it is refused (a note, not an alert: it is the person's rights, not a fault), a failing Conduit says to try again (an alert); null when read. */
   pipelinesProblem: { words: string; refused: boolean } | null;
   /**
@@ -232,7 +247,7 @@ function unavailable(res: Response, status = 503): void {
 export async function loadFrame(
   req: Request,
   res: Response,
-  options: { path: string; place: Frame["place"]; dataset: string | undefined; opening?: string },
+  options: { path: string; place: Frame["place"]; dataset: string | undefined; opening?: string; withoutDataset?: boolean },
 ): Promise<Frame | "sent"> {
   const st = studioOf(req);
   const auth = req.session.auth;
@@ -258,12 +273,18 @@ export async function loadFrame(
     rights: null,
     roles: null,
     meId: null,
+    orgUnits: null,
+    mayNewDataset: false,
     proposed: 0,
     needsUnread: false,
     strip: null,
     sourceNames: null,
     sourceIds: null,
     sourceMarkings: null,
+    sourceColumns: null,
+    sourceProfiled: null,
+    sourceGroups: null,
+    sourceKinds: null,
     pipelinesProblem: null,
     registry: null,
     runsByPipeline: null,
@@ -272,7 +293,8 @@ export async function loadFrame(
     nav: null,
   };
   // A form that names no dataset is refused by its page with nothing read: a POST never opens on one it did not name.
-  if (asked === null && req.method !== "GET") return empty;
+  // Hand-off 061: a page whose form makes a dataset (`withoutDataset`) posts with none named, and still asks the Conduit; none is opened.
+  if (asked === null && req.method !== "GET" && options.withoutDataset !== true) return empty;
   let conduit: Conduit;
   try {
     conduit = await conduitFor(st.forward, auth, st.log);
@@ -299,6 +321,8 @@ export async function loadFrame(
   const rolesList = asList((meRaw as { roles?: unknown } | undefined)?.roles);
   const roles = rolesList ? rolesList.filter((r): r is string => typeof r === "string") : null;
   const meId = typeof (meRaw as { id?: unknown } | undefined)?.id === "string" ? (meRaw as { id: string }).id : null;
+  const unitsList = asList((meRaw as { org_units?: unknown } | undefined)?.org_units);
+  const orgUnits = unitsList ? unitsList.filter((u): u is string => typeof u === "string" && u !== "") : null;
   const needs = needsOf(needsRaw);
   const frame: Frame = {
     ...empty,
@@ -306,6 +330,8 @@ export async function loadFrame(
     rights,
     roles,
     meId,
+    orgUnits,
+    mayNewDataset: rights === null || rights.has("edit_pipelines"),
     needsUnread: needs === undefined,
     datasetsProblem: listed !== undefined ? null : datasetsReply?.status === 401 ? refusalWords(401, undefined, "") : STUDIO_WORDS.datasetsUnreadable,
   };
@@ -425,7 +451,16 @@ async function readStrip(frame: Frame, conduit: Conduit, datasetId: string, keep
     const names = new Map<string, string>();
     const ids = new Map<string, string>();
     const markings = new Map<string, string>();
-    for (const s of sources as { location?: unknown; name?: unknown; id?: unknown; handling?: unknown }[]) {
+    const columns = new Map<string, number>();
+    const profiled = new Set<string>();
+    const groups = new Map<string, string>();
+    const kinds = new Map<string, string>();
+    for (const s of sources as { location?: unknown; name?: unknown; id?: unknown; handling?: unknown; column_count?: unknown; profiled_at?: unknown; group?: unknown; read?: unknown }[]) {
+      const readKind = typeof s.read === "object" && s.read !== null ? (s.read as Record<string, unknown>)["kind"] : undefined;
+      if (typeof s.location === "string") kinds.set(s.location, typeof readKind === "string" && readKind !== "" ? readKind : "files");
+      if (typeof s.location === "string" && typeof s.profiled_at === "string" && s.profiled_at !== "") profiled.add(s.location);
+      if (typeof s.location === "string" && typeof s.group === "string" && s.group !== "") groups.set(s.location, s.group);
+      if (typeof s.location === "string" && typeof s.column_count === "number" && Number.isInteger(s.column_count) && s.column_count > 0) columns.set(s.location, s.column_count);
       const word = typeof s.handling === "object" && s.handling !== null ? (s.handling as Record<string, unknown>)["classification"] : undefined;
       if (typeof s.location === "string" && typeof word === "string" && word !== "") markings.set(s.location, word);
       if (typeof s.location === "string" && typeof s.name === "string" && s.name !== "") names.set(s.location, s.name);
@@ -434,6 +469,10 @@ async function readStrip(frame: Frame, conduit: Conduit, datasetId: string, keep
     frame.sourceNames = names;
     frame.sourceIds = ids;
     frame.sourceMarkings = markings;
+    frame.sourceColumns = columns;
+    frame.sourceProfiled = profiled;
+    frame.sourceGroups = groups;
+    frame.sourceKinds = kinds;
   }
   if (sourcesReply.status === 200 && Array.isArray(sources) && registry !== undefined) {
     const read = new Set(registry.filter((p) => p.status !== "superseded").map((p) => p.source_location).filter((l): l is string => typeof l === "string"));
@@ -545,6 +584,8 @@ export function context(req: Request, frame: Frame, extra: Record<string, unknow
     navWords: LOAD_DATA_NAV_WORDS,
     // The frame's heading names the place and the dataset (batch 1, slice 14; the design's row 2), and one line says where it stands.
     studioHeading: typeof extra["heading"] === "string" ? extra["heading"] : pageHeading(extra["title"]),
+    // Hand-off 061 (U-01): where New dataset goes, keeping the open dataset to come back to (the frame offers it by `mayNewDataset`).
+    newDatasetHref: `${NEW_DATASET_PATH}${frame.datasetId === null ? "" : `?${new URLSearchParams({ dataset: frame.datasetId }).toString()}`}`,
     // The bar's second crumb (FE9): "Load data › {dataset}", the dataset open (`places.ts`, `whereFor`).
     datasetName: frame.datasetId !== null && frame.datasetsProblem === null ? frame.datasetName : undefined,
     stateLine: frame.strip === null ? null : stateLine(frame.strip, frame.typesMapped),
@@ -577,6 +618,17 @@ export function context(req: Request, frame: Frame, extra: Record<string, unknow
 
 // --------------------------------------------------------------------------------------------------- the frame page
 
+/** 8.34: what a person refused Load data was trying to do, in the right-needed sentence. */
+const STUDIO_REFUSED_DOING = "work in Load data";
+
+/** 8.34: the rights that give a person work in Load data, the D group (D1 to D14) and the screening lists (L9), which live there. A
+ * person holding any one is drawn Load data as before, each page saying what their rights leave out (REQ-044); one holding none is
+ * refused at its address. */
+const LOAD_DATA_RIGHTS = [
+  "edit_pipelines", "verify_pipelines", "publish_pipelines", "run_pipelines", "schedule_pipelines", "add_ingest_files", "revert_loads",
+  "edit_target_model", "review_promotions", "accept_types", "merge_datasets", "merge_submitted", "load_screening_lists",
+] as const;
+
 export const studioFrame: PageModule = {
   id: "studio-frame",
   path: "/studio",
@@ -591,6 +643,18 @@ export const studioFrame: PageModule = {
       ...(one(req.query["opening"]) === undefined ? {} : { opening: one(req.query["opening"]) as string }),
     });
     if (frame === "sent") return;
+    // 0.7.6 item 8.34: a person holding none of Load data's rights (`LOAD_DATA_RIGHTS`), a Reports viewer among them, is told the
+    // right it most needs, as Rules and alerts says a missing right (REQ-044), and nothing of Load data is drawn. Rights that
+    // could not be read are not a missing right: the page's own reads decide, as before. Presentation only: the Conduit's reads give
+    // such a person nothing of a dataset already.
+    if (frame.rights !== null && !LOAD_DATA_RIGHTS.some((r) => frame.rights?.has(r))) {
+      res.status(403).render("rules-refused", {
+        title: RIGHT_NEEDED_WORDS.title,
+        page: "studio",
+        said: { happened: RIGHT_NEEDED_WORDS.happened("edit_pipelines", STUDIO_REFUSED_DOING), todo: RULES_REFUSED_WORDS.todo, help: RULES_REFUSED_WORDS.help },
+      });
+      return;
+    }
     // R125: Who can work on this dataset, a view of this page (`&view=access`), the leaf of This dataset.
     if (one(req.query["view"]) === "access") {
       await showAccess(req, res, frame);
@@ -616,15 +680,19 @@ export const studioFrame: PageModule = {
 
 /** sol2 001: the export and import moved here from Releases, which is now the list of releases (the frozen prototype's `R.publish`). */
 export const PUBLISH_EXPORT_PATH = "/studio/publish-export";
+/** Hand-off 061 (U-01): the page that makes a dataset (`server/newDataset.ts`). */
+export const NEW_DATASET_PATH = "/studio/new-dataset";
 
 /** What the Releases template draws beyond the frame. */
 interface ReleaseView {
   name: string;
   version: string;
+  /** The one Release field's words: the name and the version, as the person said them (p99). */
+  release: string;
   mayExport: boolean;
   mayImport: boolean;
-  whyExport: string | null;
-  whyImport: string | null;
+  whyExport: Why;
+  whyImport: Why;
   exported: { count: number; files: { path: string; href: string; download: string }[]; cli: string } | null;
   problem: string | null;
   staged: { count: number } | null;
@@ -644,6 +712,7 @@ function releaseView(frame: Frame, over: Partial<ReleaseView> = {}): ReleaseView
   return {
     name: releaseName(frame.datasetName),
     version: "1",
+    release: `${releaseName(frame.datasetName)} 1`,
     mayExport: has(EXPORT_NEEDS),
     mayImport: has(IMPORT_NEEDS),
     whyExport: whyNot(frame.rights, EXPORT_NEEDS),
@@ -660,7 +729,18 @@ function releaseView(frame: Frame, over: Partial<ReleaseView> = {}): ReleaseView
 }
 
 function renderReleases(req: Request, res: Response, frame: Frame, view: ReleaseView, status = 200): void {
-  res.status(status).render("studio/publish-export", context(req, frame, { title: `${STUDIO_WORDS.place} · Publish and export`, rel: view, refusal: view.problem, pePath: PUBLISH_EXPORT_PATH }));
+  // Hand-off 058 part 1: Promote to live is this page's import alone (`&view=promote`), its forms keeping the view.
+  const promote = one(req.query["view"]) === "promote";
+  res.status(status).render(
+    "studio/publish-export",
+    context(req, frame, {
+      title: `${STUDIO_WORDS.place} · ${promote ? RELEASE_WORDS.promoteTitle : "Publish and export"}`,
+      rel: view,
+      refusal: view.problem,
+      promote,
+      pePath: promote ? `${PUBLISH_EXPORT_PATH}?view=promote` : PUBLISH_EXPORT_PATH,
+    }),
+  );
 }
 
 /** The export, asked of the Conduit as the person: its files, or the words for why not. */
@@ -699,9 +779,17 @@ async function releasesGet(req: Request, res: Response): Promise<void> {
     return;
   }
   const datasetId = frame.datasetId;
-  const name = (one(req.query["name"]) ?? releaseName(frame.datasetName)).trim();
-  const version = (one(req.query["version"]) ?? "1").trim();
-  const view = releaseView(frame, { name, version });
+  // p99: the one Release field says the name and the version in one (`name version`: the version is its last word); the page's own
+  // links to a file still carry the two.
+  const said = (one(req.query["release"]) ?? "").trim();
+  const split = said === "" ? null : /^(.+)\s+(\S+)$/.exec(said);
+  const name = (split === null ? (one(req.query["name"]) ?? releaseName(frame.datasetName)) : (split[1] as string)).trim();
+  const version = (split === null ? (one(req.query["version"]) ?? "1") : (split[2] as string)).trim();
+  const view = releaseView(frame, { name, version, release: said === "" ? `${name} ${version}` : said });
+  if (said !== "" && split === null) {
+    renderReleases(req, res, frame, { ...view, problem: RELEASE_WORDS.releaseFormat }, 200);
+    return;
+  }
   const download = one(req.query["download"]);
   const asked = download !== undefined || one(req.query["export"]) === "1";
   if (!asked) {
@@ -710,8 +798,9 @@ async function releasesGet(req: Request, res: Response): Promise<void> {
   }
   // The right is checked in words before the Conduit is asked, so that a person without it is not sent to a refusal; the
   // Conduit refuses all the same.
+  // D-229: the page leaves Export out without its rights, so a forced address is said as the page's problem.
   if (!view.mayExport) {
-    renderReleases(req, res, frame, view, 403);
+    renderReleases(req, res, frame, { ...view, problem: RELEASE_WORDS.noExport }, 403);
     return;
   }
   const answer = await askExport(frame.conduit, datasetId, name, version);

@@ -200,6 +200,17 @@ describe("inviting a person (the govuk tree)", () => {
     expect(textOf(mainOf((await getAs(w, PEOPLE_PAGE)).text))).not.toContain("An email with a link");
   });
 
+  it("R92 (0.7.6 item 5.1): Invite offers Also in these units; a person invited into two is sent with every unit, the first first", async () => {
+    const w = await world({ mail: true, units: ["unit-north", "unit-south", "unit-east"] });
+    const form = await getAs(w, FORM);
+    const also = [...form.text.matchAll(/<input\b[^>]*name="also_units"[^>]*>/g)].map((m) => /value="([^"]*)"/.exec(m[0])?.[1]);
+    expect(also).toEqual(["unit-north", "unit-south", "unit-east"]);
+    const sent = await post(w, { ...VALID, email: "blake@example.org", also_units: ["unit-east", "unit-north"] });
+    expect(sent.status).toBe(303);
+    const body = JSON.parse(w.conduit.calls.filter((c) => c.method === "POST")[0]?.body ?? "{}") as Record<string, unknown>;
+    expect([body["org_unit"], body["org_units"]]).toEqual(["unit-north", ["unit-north", "unit-east"]]);
+  });
+
   it("AP17: a one-time code: the POST's own 200 page shows it once; never in the session, the address, a redirect or the log; not stored", async () => {
     const w = await world({ mail: false });
     const sent = await post(w, VALID);

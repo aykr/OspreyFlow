@@ -22,7 +22,8 @@ export function footerRulesMissing(css: string): string[] {
     ["a body that is a grid at least the window tall", /\.govuk-template__body\s*\{[^}]*display:\s*grid[^}]*min-height:\s*100(?:d)?vh/],
     ["a flexible row for the main wrapper, then the footer's", /\.govuk-template__body\s*\{[^}]*grid-template-rows:\s*repeat\(\d+,\s*auto\)\s*1fr\s*auto/],
     ["the main wrapper placed in the flexible row", /\.govuk-template__body\s*>\s*:has\(>\s*main\)[^{]*\{[^}]*grid-row:\s*\d+/],
-    ["the width container keeps its 960px, centred, as a grid item (its auto margins would shrink it to its content)", /@media\s*\(min-width:\s*1020px\)\s*\{[^}]*\.govuk-template__body\s*>\s*\.govuk-width-container:not\(\.app-width-container--full\)(?::not\(\.app-width-container--left\))?\s*\{[^}]*width:\s*960px/],
+    // Adviser 054: the frame's own columns (`.app-col`) compute their margins; a bare GOV.UK container keeps its 960px.
+    ["the width container keeps its 960px, centred, as a grid item (its auto margins would shrink it to its content)", /@media\s*\(min-width:\s*1020px\)\s*\{[^}]*\.govuk-template__body\s*>\s*\.govuk-width-container:not\(\.app-width-container--full\)(?::not\(\.app-(?:width-container--left|col)\))?\s*\{[^}]*width:\s*960px/],
     ["the footer placed in the last row", /\.govuk-template__body\s*>\s*footer\s*\{[^}]*grid-row:\s*\d+/],
   ];
   return need.filter(([, re]) => !re.test(css)).map(([name]) => name);

@@ -6,8 +6,11 @@
 # part came from.
 #
 # What keeps the commercial parts out, in the order the build meets them:
-#  1. the install names `litellm` and `litellm-proxy-extras` and holds every other package to the
-#     versions of `constraints.txt`, made from the pinned publisher image's own venv;
+#  1. the install is by hash (`requirements.txt`, `--require-hashes --no-deps`: every package, litellm
+#     and litellm-proxy-extras included, a file whose hash the lock holds, nothing PyPI holds on the
+#     day), compiled from `constraints.txt` (made from the pinned publisher image's own venv) with the
+#     two override files, which a hashed install cannot take (it resolves nothing, so it has no
+#     dependency to override);
 #  2. `overrides.txt` removes the one proprietary package the `proxy` extra would bring in;
 #  3. `licence_gate.py` reads what is installed, fails the build on that package, on any
 #     distribution declaring a proprietary licence and on the commercial folder, in the builder and
@@ -29,12 +32,19 @@ COPY --from=uvbin /uv /usr/local/bin/uv
 ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=0 PATH="/app/.venv/bin:${PATH}"
 
 COPY constraints.txt overrides.txt publisher-resolution.txt ./
-# The extras are the pinned image's own (trimming them is a later, measured choice).
+COPY requirements.txt ./
+# The extras are the pinned image's own (trimming them is a later, measured choice). Locked: every
+# package by hash, as the recogniser's are (`requirements.txt` says how it is made).
 RUN uv venv /app/.venv --python python3.13 \
-    && uv pip install --python /app/.venv/bin/python --constraint constraints.txt --override overrides.txt \
-        --override publisher-resolution.txt \
-        "litellm[proxy,proxy-runtime,extra_proxy,semantic-router,saml,bedrock-realtime]==1.101.3" \
-        "litellm-proxy-extras==0.4.94"
+    && uv pip install --python /app/.venv/bin/python --require-hashes --no-deps -r requirements.txt \
+        --constraint constraints.txt
+# 005 B5-3: --no-deps resolves nothing, so the installed set is checked here (`uv pip check`): a
+# dependency missing from the lock, or one at a version another refuses, fails the build, never the
+# gateway at its start. Only the publisher's own overrides (publisher-resolution.txt: langfuse's cap
+# on packaging, cryptography's series) are said and allowed; measured, the real build finds exactly
+# one, langfuse requiring packaging<25.0 beside the 26.2 the publisher's image carries.
+COPY dependency_check.py /tmp/dependency_check.py
+RUN python /tmp/dependency_check.py /app/.venv/bin/python publisher-resolution.txt
 
 # The gate, over what was just installed (it stops this build on the commercial package, or on any
 # distribution declaring a proprietary licence).

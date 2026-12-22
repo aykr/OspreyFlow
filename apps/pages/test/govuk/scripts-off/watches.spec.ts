@@ -2,12 +2,15 @@
 // a pattern watched and a schedule set as plain POST forms. `../keyboard/watches.spec.ts` is the same walk with scripts on.
 import { expect, test } from "@playwright/test";
 
-import { goldenConduit, goldenReaders } from "../../support/goldenConduit.js";
+import { goldenConduit, goldenReaders, offeredShell, homeFiguresAside } from "../../support/goldenConduit.js";
 import { startQueueService } from "../alertQueueServer.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 
 let assets: Assets;
+/** RR1-F4: an Analyst's rights at the Editor level of the case, so the page offers its writes (no golden records the shell's reads). */
+const WATCHER = offeredShell("case-watching", ["investigate", "keep_watches", "read_alert_queue", "triage_alerts"]);
+
 test.beforeAll(async () => {
   assets = await buildScratchAssets();
 });
@@ -19,7 +22,7 @@ test.use({ javaScriptEnabled: false });
 test.describe("watches with scripts switched off", () => {
   test("WHO1: the watches are whole, and a pattern watched and a schedule set work as plain forms", async ({ page }) => {
     const routes = ["watches-routes"];
-    const conduit = await goldenConduit(routes, Object.fromEntries(goldenReaders(routes).map((r, n) => [r, `tok-watch-off-${n}-${r}`])));
+    const conduit = await goldenConduit(routes, Object.fromEntries(goldenReaders(routes).map((r, n) => [r, `tok-watch-off-${n}-${r}`])), { shell: WATCHER, beside: homeFiguresAside });
     const service = await startQueueService(assets, conduit.url, conduit.tokens["watch-owner"] as string);
     try {
       await page.goto(`${service.base}/session/sign-in`);
@@ -45,7 +48,7 @@ test.describe("watches with scripts switched off", () => {
 
   test("WHO2: a hotlist kept and its audience changed as plain forms without a script (RM3b)", async ({ page }) => {
     const routes = ["hotlists-routes"];
-    const conduit = await goldenConduit(routes, Object.fromEntries(goldenReaders(routes).map((r, n) => [r, `tok-hot-off-${n}-${r}`])));
+    const conduit = await goldenConduit(routes, Object.fromEntries(goldenReaders(routes).map((r, n) => [r, `tok-hot-off-${n}-${r}`])), { shell: WATCHER, beside: homeFiguresAside });
     const service = await startQueueService(assets, conduit.url, conduit.tokens["watch-owner"] as string);
     try {
       await page.goto(`${service.base}/session/sign-in`);

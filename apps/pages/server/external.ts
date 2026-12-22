@@ -24,7 +24,7 @@ import { context, loadFrame, one } from "./studio.js";
 import type { Frame } from "./studio.js";
 import { mapRows } from "./views/datasetMapWords.js";
 import { CLIENT_ID, EXTERNAL_WORDS, quotaInWords, readQuotaUse } from "./views/externalWords.js";
-import { isDeployed, refusalWords, whyNot } from "./views/studioWords.js";
+import { isDeployed, refusalWords, whyNot, type Why } from "./views/studioWords.js";
 import type { Pipeline } from "./views/studioWords.js";
 
 declare module "express-session" {
@@ -48,7 +48,7 @@ interface View {
   noRight: boolean;
   owned: string | null;
   ownedProblem: string | null;
-  why: string | null;
+  why: Why;
   client: string;
   back: string;
   action: string;

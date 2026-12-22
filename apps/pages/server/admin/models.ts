@@ -195,7 +195,7 @@ async function askGet(req: Request, access: Access, model: string | null): Promi
   const choices = await askChoices(access.conduit);
   if ("kind" in choices) return choices;
   if (model === null) {
-    const items = choices.offered.map((m) => ({ value: m.name, text: m.name, hint: `${m.size}`, checked: m.name === choices.runsOn }));
+    const items = choices.offered.map((m) => ({ value: m.name, text: m.name, hint: `${m.size} · ${m.description}`, checked: m.name === choices.runsOn }));
     return page(200, { kind: "ask-pick", items, action: SECTION_HREF, sectionHref: SECTION_HREF }, true);
   }
   if (!choices.offered.some((m) => m.name === model)) return { kind: "not-found" };

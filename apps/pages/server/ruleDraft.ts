@@ -10,7 +10,8 @@
  *   POST /rules?case={case}&draft={rule id}        saved again (`PUT …/rules/{id}/draft`), then a 303 back to it
  *
  * Reads, as the person: the datasets a rule may be declared on (`GET …/rules/datasets`, which needs `author_rules`, the place and an
- * Author's level: any refusal of it is the unknown path's page, so a person who may not write a rule is drawn no form), the teams its
+ * Author's level: a person who may not write a rule is drawn no form; a refusal for the right or the place is named, one for the case's
+ * level names the level needed (0.7.6 item 8.27), and any other is the unknown path's page, `rulesRefused.ts`), the teams its
  * alerts may go to with each one's member count, said beside each team before anything is saved (ADR-146 decision 3; a count of people,
  * never of data), and for a draft the rules list (its dataset, which is never a choice) and its draft. **The page adds no access rule**: a
  * dataset or team is offered only as the routes offer it, and a save is the route's to refuse. The frame's own checks (a name, an hour for
@@ -50,6 +51,10 @@ import { editorParts, patternName, sentenceSaid } from "./ruleEditor.js";
 import { RULES_PATH, rulesHref } from "./views/rulesWords.js";
 import { refusalWords } from "./views/studioWords.js";
 import { answerRefusal } from "./rulesRefused.js";
+import { RULES_REFUSED_WORDS } from "./views/rulesRefusedWords.js";
+
+/** What a person reaching a rule's frame or draft is doing, for a refusal of the case's level ("write a rule", as for the right). */
+const WRITING = RULES_REFUSED_WORDS.doing["author_rules"] as string;
 
 export interface Settings {
   forward: ForwardSettings | undefined;
@@ -99,8 +104,9 @@ async function readOrAnswer(conduit: Conduit, caseId: string, path: string, res:
   const reply = await ask(conduit, { path });
   if (reply === undefined || reply.status >= 500) return void unreadable(res, settings);
   if (reply.status === 401) return void draw(res, 401, { kind: "ended", ended: refusalWords(401, undefined, "") });
-  // Batch 4, REQ-044: a refusal about the person names what is missing; any other is the page of a path nothing serves (rule 3).
-  if (reply.status >= 400) return void answerRefusal(res, reply.status, reply.json, { text: DRAFT_WORDS.back, href: rulesHref(caseId) });
+  // Batch 4, REQ-044: a refusal about the person names what is missing; 0.7.6 item 8.27: one for the case's level names the level a rule
+  // needs; any other is the page of a path nothing serves (rule 3).
+  if (reply.status >= 400) return void answerRefusal(res, reply.status, reply.json, { text: DRAFT_WORDS.back, href: rulesHref(caseId) }, WRITING);
   if (reply.status !== 200) return void unreadable(res, settings);
   return reply.json ?? null;
 }

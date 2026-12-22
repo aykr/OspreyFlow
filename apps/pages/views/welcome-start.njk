@@ -1,8 +1,10 @@
 {#- The Welcome page after a first sign-in (0.7.5 group 4, task FC16; R100; the final prototype's `welcome`), at `/start`, drawn on the
-    server and complete without a script (`server/welcome.ts`): the heading naming the service; who the person is; each of their roles'
-    three starting points, numbered, each a link where it begins; the way home; and that Help opens it again. The words are
+    server and complete without a script (`server/welcome.ts`): the heading naming the service; who the person is; the three starting points of each set their
+    rights open (RR1-F4, D-228: by rights, never by role), numbered, each a link where it begins; the way home; and that Help opens it again. The words are
     `server/views/welcomeWords.ts`'s. (`welcome.njk` is the signed-out front door's.) -#}
 {% extends "layout.njk" %}
+{#- 065 item 1 (p03): the page names itself, so the GOV.UK theme draws it with v9's numbers (`packages/themes/govuk/pages.css`). -#}
+{% set pageKey = "welcome-start" %}
 {% from "ui/button.njk" import button %}
 {% block content %}
 <h1>{{ words.title }}</h1>
@@ -12,10 +14,10 @@
 {% else %}
 <div class="welcome-intro">
 <p class="welcome-intro__purpose">{{ words.purpose }} <b>{{ words.purposeBold }}</b>.</p>
-<p>{% if view.name %}{{ words.hello(view.name) }} {% endif %}{% if view.who.length %}{{ words.signedInAs }} {% for w in view.who %}{{ w.article }} <b>{{ w.name }}</b>{% if not loop.last %} and {% endif %}{% endfor %} {{ words.inUnit(view.unit, view.clearance) }}{% else %}{{ words.noRole }}{% endif %}</p>
+<p>{% if view.name %}{{ words.hello(view.name) }} {% endif %}{% if view.who.length %}{{ words.signedInAs }} {% for w in view.who %}{{ w.article }} <b>{{ w.name }}</b>{% if not loop.last %} and {% endif %}{% endfor %} {{ words.inUnit(view.unit, view.clearance) }}{% elif view.roles.length %}{{ words.signedIn }} {{ words.inUnit(view.unit, view.clearance) }}{% endif %}{% if not view.roles.length %} {{ words.noRole }}{% endif %}</p>
 </div>
 <div class="welcome-start">
-{% if view.who.length %}<h2 class="welcome-start__heading">{{ words.startHeading }}</h2>{% endif %}
+{% if view.roles.length %}<h2 class="welcome-start__heading">{{ words.startHeading }}</h2>{% endif %}
 <div class="welcome-start__home">{{ button({ text: words.home, href: "/", attributes: { "data-welcome": "home" } }) }}</div>
 </div>
 {% for r in view.roles %}<section class="welcome-role"{% if view.several %} aria-labelledby="welcome-role-{{ loop.index }}"{% endif %}>

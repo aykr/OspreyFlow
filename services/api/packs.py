@@ -124,7 +124,7 @@ def marking_of(handlings: Sequence[Handling], scheme: HandlingScheme) -> str:
     """The highest classification the item rests on; an item resting on nothing (a trend that
     counted no event) is marked at the scheme's lowest."""
     return (
-        highest([h.classification for h in handlings], scheme.classification)
+        highest([h.classification for h in handlings], scheme.classification, fold=scheme.fold)
         or (scheme.classification[0])
     )
 
@@ -210,7 +210,7 @@ async def _still_visible(
 
 
 def highest_marking(items: Sequence[PackItem], scheme: HandlingScheme) -> str | None:
-    return highest([i.marking for i in items], scheme.classification)
+    return highest([i.marking for i in items], scheme.classification, fold=scheme.fold)
 
 
 def reorder_visible(current: Sequence[str], visible: set[str], wanted: Sequence[str]) -> list[str]:

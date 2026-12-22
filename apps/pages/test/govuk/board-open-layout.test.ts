@@ -71,3 +71,21 @@ describe("a board as it opens (hand-off 008)", () => {
     expect(p.items[0]?.label).toBe("Handset found in Win");
   });
 });
+
+// 0.7.6 items 7.8, 8.26 and 8.35 (the board: boxes touching, names cut): a stored layout whose items overlap, short of being piled on one
+// place (hand-off 008's case), drew one box over another, hiding both names. Now each item that would touch one already drawn is drawn at
+// the nearest free place to its right, then the rows below; an item clear of the others keeps its own place, and nothing is written.
+describe("no box drawn over another (0.7.6 items 7.8, 8.26, 8.35)", () => {
+  it("BO7.8: two stored places that overlap are drawn apart; a third, clear of both, keeps its own place", () => {
+    // Places are kept as fractions of the board (slice GG4e2): these two overlap by most of a box, short of being piled on one place.
+    const layout = { n0: { x: 0.2, y: 0.2 }, n1: { x: 0.25, y: 0.22 }, n2: { x: 0.8, y: 0.8 } };
+    const drawn = picture(boardPicture(nodes(3), [], layout));
+    expect(touching(drawn, 8)).toEqual([]);
+    const alone = picture(boardPicture(nodes(1).map((n) => ({ ...n, id: "n2" })), [], { n2: layout.n2 }));
+    const third = drawn.items[2];
+    expect([third?.x, third?.y]).toEqual([alone.items[0]?.x, alone.items[0]?.y]);
+    // The first item stored keeps its place too.
+    const first = picture(boardPicture(nodes(1), [], { n0: layout.n0 }));
+    expect([drawn.items[0]?.x, drawn.items[0]?.y]).toEqual([first.items[0]?.x, first.items[0]?.y]);
+  });
+});

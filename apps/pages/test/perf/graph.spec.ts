@@ -312,6 +312,8 @@ test("a sustained pan/zoom sweep holds a CI-appropriate minimum frame rate", asy
         el?.dispatchEvent(
           new WheelEvent("wheel", {
             deltaY: Math.sin(angle) * 50,
+            // UX-12a (D-190): a plain wheel scrolls the page; the zoom the sweep measures is Ctrl and the wheel (a pinch).
+            ctrlKey: true,
             clientX: cx + Math.cos(angle) * 50,
             clientY: cy + Math.sin(angle) * 50,
             bubbles: true,

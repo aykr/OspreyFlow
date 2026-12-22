@@ -12,10 +12,16 @@
  *
  * The cards are `placesFor`'s (the places' one table, HM2's move), each linked to its GOV.UK page when the tree serves one. Needs your
  * attention is slice NY1's. The rights unreadable: no card, said in words, and the recent cases still drawn if they were read.
+ *
+ * Since 0.7.6 the page is the frozen v9 prototype's search-first Home (adviser hand-off 045 item 3; D-151: only what v9 draws): the
+ * heading, its lead and the frame's search drawn large in the page (`homeSearch`, read by `views/frame-search.njk`; the row then draws
+ * none), the cards in v9's order with v9's sentences and one way on each, and one Recent line. The purpose paragraph, the identity line
+ * and the Welcome line went (v9 draws none of them; who is signed in is the account page's, and a first visit is still sent to Welcome).
+ * No read is added: every card's live line is from the reads above, made as the person, a refused read drawing no line.
  */
 import type { Request, Response } from "express";
 
-import { GUIDE_FOR_PLACE, HOME_CARD_WORDS, NEEDS_YOU_WORDS, PLACE_NAME, isOpenInQueue, loadHome, placesFor, summariseHome, whenLabel } from "@ospreyflow/glass-shared";
+import { GUIDE_FOR_PLACE, HOME_CARD_WORDS, NEEDS_YOU_WORDS, PLACE_NAME, isOpenInQueue, loadHome, placesFor, summariseHome } from "@ospreyflow/glass-shared";
 import type { HomeInputs, HomeSummary, PlaceId } from "@ospreyflow/glass-shared";
 
 import { SessionEnded } from "./accessToken.js";
@@ -28,7 +34,6 @@ import type { ForwardSettings } from "./config.js";
 import { PLACE_PAGES } from "./places.js";
 import { caseOpenHref } from "./views/casesWords.js";
 import { WELCOME_PATH, firstTimeOf } from "./welcomeFlag.js";
-import { WELCOME_WORDS } from "./views/welcomeWords.js";
 
 interface Settings {
   forward: ForwardSettings | undefined;
@@ -36,28 +41,41 @@ interface Settings {
 }
 
 export const HOME_WORDS = {
+  /** The page's title and its crumb in the row ("Where you are: Home"), as v9 names it. */
   title: "Home",
-  /** FE6 (R99): what the service is for, under the heading and before who is signed in; its aim in bold, the words Welcome uses. */
-  purpose: WELCOME_WORDS.purpose,
-  purposeBold: WELCOME_WORDS.purposeBold,
-  purposeRest:
-    ": records from many sources in one place, how people, places, phones, vehicles and events connect, and hypotheses tested in dossiers, with where every fact came from.",
-  /** 0.7.5 group 7: the way to Welcome, which a person who has not seen it is sent to once, from every later visit. */
-  welcomeLead: "New here?",
-  welcomeLink: "Read Welcome",
-  welcomeRest: "for what OspreyFlow is for and where to start.",
-  signedIn: (name: string, clearance: string | null): string => `Signed in as ${name}, with clearance ${clearance ?? "that could not be read"}.`,
+  /** v9's heading and lead, in words that are true of the search Home offers today: the frame's search, the case list, which finds your
+   * cases by their names and draws S.7's Help guides for the words (adviser 048 item 1). v9's "Find anyone or anything in your cases",
+   * "a name, a number, a place" and its Ask AI sentence wait for the everything search's page and an Ask outside a case (with the owner,
+   * 048 item 3). */
+  heading: "Search your cases",
+  leadSearch: "Search",
+  leadRest: "finds your cases by their names, and the help guides by their words.",
+  searchLandmark: "Your cases",
+  searchLabel: "Search your cases",
+  searchPlaceholder: "A case's name or a help topic",
+  searchHint: "Across every case you can open, and the help guides. Only what you may open is ever found.",
+  searchButton: "Search",
   noPlace: "Your account opens no place yet. Ask an administrator to give you a role.",
   rightsUnread: "What your account may open could not be read just now, so no place is offered. Sign in again, or try again shortly.",
-  recent: "Recent cases",
+  /** v9's one Recent line, the person's newest cases (v9's "Recent: Vance, Ryan · Fenwick Moor throw-overs · Seized handset"). */
+  recent: "Recent:",
+  recentCount: 3,
   noCases: "No cases to show yet.",
   startCase: "Start a case",
   casesUnread: "Your cases could not be read just now.",
-  columns: ["Case", "Your level", "Entities", "Created"],
   figureUnread: "Its figures could not be read just now.",
   needsYou: "Needs you",
   needsYouAll: "See everything that needs you",
   needsYouUnread: "What needs you could not be read.",
+} as const;
+
+/** The search's words as the frame reads them (`homeSearch`), and HV1's names for them. */
+export const HOME_SEARCH = {
+  landmark: HOME_WORDS.searchLandmark,
+  label: HOME_WORDS.searchLabel,
+  placeholder: HOME_WORDS.searchPlaceholder,
+  hint: HOME_WORDS.searchHint,
+  button: HOME_WORDS.searchButton,
 } as const;
 
 /** Where a *Needs you* row opens (slice NY1), each only once the tree serves the page: Admin's Operations section (AD3l) and the
@@ -183,7 +201,7 @@ export const CARD_WORDS = {
   healthyAll: (n: number): string => `All ${n} ${n === 1 ? "service" : "services"} healthy`,
   healthy: (ok: number, all: number): string => `${ok} of ${all} services healthy`,
   servicesUnread: "The services could not be asked just now.",
-  adminOnly: "Administrators only",
+  adminOnly: "administrators only",
   // Rules and alerts has no guide of its own: its chapter is the user guide's §7 (`docs/user-guide.md`), which the Conduit serves to
   // whoever opens Analyse networks (`services/api/guides.py`'s PLACE_RIGHTS), as every holder of Rules and alerts does: its needed
   // right, `read_alert_queue`, is one of Analyse networks'.
@@ -195,11 +213,25 @@ export const CARD_WORDS = {
   howAccess: "How access works",
 } as const;
 
+/** Each card's sentence as the frozen v9 prototype draws it (adviser 045 item 3; D-151), Home's own: the shared `HOME_CARD_WORDS`' longer
+ * sentences stay the React Home's and the launcher's. */
+const CARD_TEXT: Record<PlaceId, string> = {
+  glass: "Work a case on the graph, map and timeline.",
+  rules: "Work the alerts that rules and watches raise, in one queue.",
+  ingest: "Declare the domain model and sources, and build pipelines.",
+  admin: "People, roles, units and datasets.",
+};
+
+/** v9's order of Home's cards: Rules and alerts second (the prototype's note: "The cards sit below, Rules and alerts second"). The places
+ * are still only those the rights open (`placesFor`); this orders them and adds none. */
+const HOME_ORDER: readonly PlaceId[] = ["glass", "rules", "ingest", "admin"];
+export const inHomeOrder = (places: PlaceId[]): PlaceId[] => [...places].sort((a, b) => HOME_ORDER.indexOf(a) - HOME_ORDER.indexOf(b));
+
 /** The part of "How this works" each place's card links to, by the place; a place not here has no such link. */
 const HOW_FOR_PLACE: Partial<Record<PlaceId, { text: string; href: string }>> = {
-  glass: { text: CARD_WORDS.howCases, href: "/help#help-places" },
-  ingest: { text: CARD_WORDS.howData, href: "/help#help-places" },
-  admin: { text: CARD_WORDS.howAccess, href: "/help#help-roles" },
+  glass: { text: CARD_WORDS.howCases, href: "/help/roles#help-places" },
+  ingest: { text: CARD_WORDS.howData, href: "/help/roles#help-places" },
+  admin: { text: CARD_WORDS.howAccess, href: "/help/roles#help-roles" },
 };
 
 export interface SummaryLine {
@@ -345,14 +377,18 @@ export function homeTiles(places: PlaceId[], inputs: HomeInputs, summary: HomeSu
             : { figure: { value: CARD_WORDS.mapped(mapped.mapped, mapped.of), words: CARD_WORDS.mappedWords }, lines: [] }
           : { figure: null, lines: [] };
     const lines = place === "glass" ? rules.lines : place === "ingest" ? [...rules.lines, ...heldLines(inputs)] : place === "admin" ? adminLines(summary, inputs) : rules.lines;
+    // v9: one way on per card, its "How ..." link where it has one, else its guide (Rules and alerts').
+    const how = HOW_FOR_PLACE[place] ?? null;
     const own = GUIDE_FOR_PLACE[place];
     const guide =
-      own !== undefined
-        ? { text: own.words, href: `/v1/guides/${own.id}` }
-        : place === "rules" && places.includes("glass")
-          ? { text: CARD_WORDS.rulesGuide, href: "/v1/guides/user" }
-          : null;
-    return { title: card.name, href: card.href, label: place === "admin" ? CARD_WORDS.adminOnly : null, lead: card.who, text: card.what, figure: rules.figure, lines, guide, how: HOW_FOR_PLACE[place] ?? null };
+      how !== null
+        ? null
+        : own !== undefined
+          ? { text: own.words, href: `/v1/guides/${own.id}` }
+          : place === "rules" && places.includes("glass")
+            ? { text: CARD_WORDS.rulesGuide, href: "/v1/guides/user" }
+            : null;
+    return { title: card.name, href: card.href, label: place === "admin" ? CARD_WORDS.adminOnly : null, lead: card.who, text: CARD_TEXT[place], figure: rules.figure, lines, guide, how };
   });
 }
 
@@ -369,9 +405,10 @@ export function homeHandler(served: ReadonlySet<string>) {
       return;
     }
     const settings = req.app.locals["studio"] as Settings | undefined;
-    const base = { title: HOME_WORDS.title, page: "home", words: HOME_WORDS, displayName: auth.displayName, csrfToken: auth.csrfToken };
+    // `homeSearch`: the frame's search is drawn in the page, under the heading, and not in the row (`views/frame-search.njk`).
+    const base = { title: HOME_WORDS.title, page: "home", words: HOME_WORDS, homeSearch: HOME_SEARCH, displayName: auth.displayName, csrfToken: auth.csrfToken };
     if (!settings?.forward) {
-      res.render("home", { ...base, view: { identity: HOME_WORDS.signedIn(auth.displayName, null), cards: [], rightsUnread: true, recent: null } });
+      res.render("home", { ...base, view: { cards: [], rightsUnread: true, recent: null } });
       return;
     }
     let conduit: Conduit;
@@ -379,7 +416,7 @@ export function homeHandler(served: ReadonlySet<string>) {
       conduit = await conduitFor(settings.forward, auth, settings.log);
     } catch (error) {
       if (error instanceof SessionEnded) throw error;
-      res.render("home", { ...base, view: { identity: HOME_WORDS.signedIn(auth.displayName, null), cards: [], rightsUnread: true, recent: null } });
+      res.render("home", { ...base, view: { cards: [], rightsUnread: true, recent: null } });
       return;
     }
     // The person's own two reads. A 401 is the session's words, as every page says it (slice SI2's shared answer).
@@ -404,7 +441,6 @@ export function homeHandler(served: ReadonlySet<string>) {
       res.redirect(303, WELCOME_PATH);
       return;
     }
-    const clearance = typeof me?.clearance === "string" ? me.clearance : null;
     const subject = typeof me?.id === "string" ? me.id : "";
     // Needs your attention (slice NY1): one read, as the person; the route names no right and sends the reader's own alone.
     let needs: unknown;
@@ -416,22 +452,19 @@ export function homeHandler(served: ReadonlySet<string>) {
     }
     const inputs = await loadHome({ apiBaseUrl: "", bearerToken: "", rights: rights ?? new Set(), me: subject, lastCaseId: null, fetcher: fetcherFor(conduit) });
     const summary = summariseHome(inputs);
-    const now = inputs.now;
-    const places = placesFor(rights);
+    const places = inHomeOrder(placesFor(rights));
+    // v9's Recent line: the newest few of the person's own cases, each a link (a line of recent things, not a list cut short: the whole
+    // list is the case list's, which the card and the search open).
     const recent =
       inputs.cases === "unreadable"
         ? null
-        : summary.recent.slice(0, 6).map((c) => ({
+        : summary.recent.slice(0, HOME_WORDS.recentCount).map((c) => ({
             href: caseOpenHref(c.id, rights), // Opening a case opens its graph (R54), or a Reports viewer's its reports (R121).
             name: c.name,
-            level: c.level,
-            entities: c.entities === null ? "—" : c.entities.toLocaleString("en-GB"),
-            created: whenLabel(c.created, now),
           }));
     res.render("home", {
       ...base,
       view: {
-        identity: HOME_WORDS.signedIn(auth.displayName, clearance),
         cards: cardsFor(places, summary, served),
         // 0.7.5 (slice H2; ruling R18): the tiles the pack draws, one per place (REQ-060), each with its live summary and guide, and
         // where a first case is started (REQ-040).
@@ -439,7 +472,6 @@ export function homeHandler(served: ReadonlySet<string>) {
           ...homeTiles(places, inputs, summary, served, req.session.lastCaseId ?? null, await typesMappedForHome(conduit, rights, inputs.cases, req.session.lastCaseId ?? null), rights),
           ...[needsTile(needsYouView(needs, served))].filter((t): t is HomeTile => t !== null),
         ],
-        welcomeHref: WELCOME_PATH,
         newCaseHref: rights?.has("create_case") ? "/cases?new=1" : null,
         rightsUnread: rights === null,
         recent,

@@ -19,6 +19,8 @@ interface Reads {
   caseList?: Reply;
   /** The person's rights, as a page of this request read them (`GET /v1/me/rights`); the way back reuses them (`wayBack.ts`). */
   rights?: Reply;
+  /** 082: the deployment's handling scheme as a page of this request read it (`GET /v1/handling-scheme`, a 200); the strip reuses it. */
+  scheme?: Reply;
 }
 
 const store = new AsyncLocalStorage<Reads>();
@@ -37,6 +39,10 @@ export function noteRead(method: string, url: URL, reply: Reply): void {
     const own = store.getStore();
     if (own !== undefined) own.rights = reply;
   }
+  if (method === "GET" && url.pathname === "/v1/handling-scheme" && reply.status === 200) {
+    const own = store.getStore();
+    if (own !== undefined) own.scheme = reply;
+  }
   // The bare path with or without its trailing slash (the frame review's nit): the same list.
   if (method !== "GET" || url.pathname.replace(/\/$/, "") !== CASE_LIST_PATH || url.search !== "") return;
   const reads = store.getStore();
@@ -46,6 +52,11 @@ export function noteRead(method: string, url: URL, reply: Reply): void {
 /** The person's own case list as this request has already read it, or undefined when it has not. */
 export function caseListRead(): Reply | undefined {
   return store.getStore()?.caseList;
+}
+
+/** 082: the handling scheme as this request has already read it (a 200), or undefined when it has not. */
+export function schemeReadAlready(): Reply | undefined {
+  return store.getStore()?.scheme;
 }
 
 /** The person's rights as this request has already read them (a 200), or undefined when it has not. */

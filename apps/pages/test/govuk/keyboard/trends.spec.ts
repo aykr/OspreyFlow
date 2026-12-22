@@ -39,7 +39,7 @@ test.describe("Trends with scripts", () => {
       await page.goto(`${s.base}${PAGE}`);
       await page.getByRole("link", { name: "Ferry crossings" }).focus();
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ferry crossings");
+      await expect(page.getByRole("heading", { level: 2, name: "Ferry crossings", exact: true })).toBeVisible();
       await expect(page.getByRole("table")).toBeVisible();
       expect(conduit.misses.map((m) => `${m.method} ${m.url}`)).toEqual([]);
     });
@@ -122,7 +122,7 @@ test.describe("a trend built with scripts (GR4d2)", () => {
       await page.goto(`${s.base}${PAGE}&new=1&next=1&title=Meetings+by+week&source=events&types=MET&weeks=8`);
       await page.getByRole("button", { name: "Save trend" }).focus();
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Meetings by week");
+      await expect(page.getByRole("heading", { level: 2, name: "Meetings by week", exact: true })).toBeVisible();
       expect(conduit.misses.map((m) => `${m.method} ${m.url}`)).toEqual([]);
     });
   });

@@ -47,7 +47,7 @@
       "body": [
         {
           "id": "case-b4",
-          "name": "Harbour inquiry"
+          "name": "Harbour inquiry", "level": "author"
         }
       ]
     },

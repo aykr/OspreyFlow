@@ -17,6 +17,7 @@
  *
  * Nothing is read under the Default tree.
  */
+import { schemeReadAlready } from "./requestReads.js";
 import type { RequestHandler } from "express";
 
 import { screenMarking } from "@ospreyflow/glass-shared";
@@ -72,6 +73,8 @@ export function unreadMarking(clearance: string | null, order: readonly string[]
 export interface MarkingSettings {
   forward: ForwardSettings | undefined;
   floor: string | null;
+  /** D-217: a single-marking deployment: the strip is the label in force for the request (the appearance's, else `floor`), alone. */
+  single?: boolean;
 }
 
 /** Wraps `res.render` for the GOV.UK tree, as `places.ts` does: a page's own render below 400 reads the scheme and hands the layout
@@ -87,7 +90,9 @@ export function markingInFrame(settings: MarkingSettings): RequestHandler {
       // `view.markingsUnread`, and its strip is never the floor. Such a page is handled at 409 and 502 too; 401, 403 and 404 never are,
       // so the 404 page stays the floor alone, the same for every reader, with no read.
       const unread = markingsUnread((opts as { view?: unknown }).view) && (res.statusCode < 400 || res.statusCode === 409 || res.statusCode >= 500);
-      if (view === "error" || (res.statusCode >= 400 && !unread) || !auth || !settings.forward) {
+      // D-217: a single-marking deployment's strip is the label in force for this request (`frame.markingFloor`: the appearance's
+      // `marking_label` once set, else the install's), whatever the page draws, so nothing is read.
+      if (settings.single || view === "error" || (res.statusCode >= 400 && !unread) || !auth || !settings.forward) {
         render(view, opts as object, cb);
         return;
       }
@@ -98,7 +103,8 @@ export function markingInFrame(settings: MarkingSettings): RequestHandler {
         let clearance: string | null = null;
         try {
           const conduit = await conduitFor(forward, auth);
-          const reply = await conduit({ path: v1("handling-scheme") });
+          // 082: the scheme a page of this request read already (Your account names its codes from it), else read here, once.
+          const reply = schemeReadAlready() ?? (await conduit({ path: v1("handling-scheme") }));
           if (reply.status === 200) order = orderOf(reply.json);
           if (unread) {
             // The person's own record, read only on this path: their clearance stands in for what could not be read.

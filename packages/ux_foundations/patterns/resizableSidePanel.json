@@ -1,0 +1,22 @@
+{
+  "params": {
+    "id": "sample-side-column",
+    "title": "Side column",
+    "text": "The chosen item's details stand here.",
+    "width": 380,
+    "narrow": 300,
+    "min": 240,
+    "max": 560,
+    "keep": "sample-side-column",
+    "words": {
+      "width": "Width",
+      "narrow": "Narrow",
+      "narrowName": "Narrow the side column",
+      "hide": "Hide",
+      "hideName": "Hide the side column",
+      "show": "Show the side column",
+      "resize": "Resize the side column"
+    }
+  },
+  "shows": ["Side column", "The chosen item's details stand here."]
+}

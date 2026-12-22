@@ -1,0 +1,46 @@
+{
+  "//": "Load data's help topics (ADR-160 decision 5; D-112): read by the shell's help index as data, never imported. Each topic: slug, title, audience (who it is for), keywords (words search matches, with the title), summary (one sentence) and link (the page or guide section it opens, a path). Kept by the area's owner.",
+  "area": "load-data",
+  "topics": [
+    {
+      "slug": "how-data-reaches-a-dataset",
+      "title": "How data reaches a dataset",
+      "audience": "Data engineers",
+      "keywords": "data dataset load pipeline source run ingest how",
+      "summary": "From a source, through a pipeline and its tests, into the dataset.",
+      "link": "/how-this-works#data"
+    },
+    {
+      "slug": "build-and-test-a-pipeline",
+      "title": "Build and test a pipeline",
+      "audience": "Data engineers",
+      "keywords": "pipeline recipe mapping map source test load schedule",
+      "summary": "Map a source's columns to the domain model, test, then load.",
+      "link": "/how-this-works#data"
+    },
+    {
+      "slug": "set-a-dataset-s-probable-match-rules",
+      "title": "Set a dataset's probable-match rules",
+      "audience": "Data engineers",
+      "keywords": "probable match rules matching blocking comparison edit matching rules dataset",
+      "summary": "Choose what is compared for each type; needs Edit matching rules.",
+      "link": "/how-this-works#data"
+    },
+    {
+      "slug": "train-probable-match-weights",
+      "title": "Train probable-match weights",
+      "audience": "Data engineers",
+      "keywords": "train training weights probable match publish second person floor",
+      "summary": "Train on the whole dataset; a second person publishes the new weights.",
+      "link": "/how-this-works#data"
+    },
+    {
+      "slug": "undo-a-run",
+      "title": "Undo a run",
+      "audience": "Data engineers",
+      "keywords": "undo run rollback load mistake",
+      "summary": "Take back what one run loaded, with a record of why.",
+      "link": "/how-this-works#data"
+    }
+  ]
+}

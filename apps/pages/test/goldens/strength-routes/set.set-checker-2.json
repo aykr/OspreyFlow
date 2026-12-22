@@ -140,6 +140,9 @@
         "clearance": "OFFICIAL",
         "id": "analyst-set-checker-2",
         "org_unit": "unit-1",
+        "org_units": [
+          "unit-1"
+        ],
         "receivable_handling_codes": [],
         "roles": [
           "analyst"
@@ -442,6 +445,9 @@
         "clearance": "OFFICIAL",
         "id": "analyst-set-checker-2",
         "org_unit": "unit-1",
+        "org_units": [
+          "unit-1"
+        ],
         "receivable_handling_codes": [],
         "roles": [
           "analyst"

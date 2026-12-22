@@ -1,0 +1,51 @@
+{#- matchExplain (pattern, UX foundations 1.7.0, 0.7.6 item S.8; owner decision D-112: "matchExplain (probable-match "why" view, read from P.B
+    provenance)"). Why two records are probably the same person, drawn from P.B's `MatchProvenance` alone (`packages/schemas/matching_rules.py`,
+    ADR-021 Amendment 1 point 5): where the link was made, how (the score, each compared field and whether it agreed, with its weight) and with
+    what (the library, the weights, the rules). After the frozen v8 prototype's "Why we think so" (`graph.html` ~630: How sure, the fields with
+    their weight bars, With what), **less its two columns of the records' values: this part never draws a record's value** (no name, date of
+    birth, number or address), and reads nothing of the call but the keys named here (`test/kit/match-explain.test.ts` ME2, ME3).
+    Parameters: id; headingLevel (2 if none; its sections one lower); strictness ("strict", "balanced" or "broad": the case's setting, beside the
+    score, `packages/schemas/load_rules.py`'s thresholds; none, not said); match: P.B's `MatchProvenance` as the Conduit answers
+    `GET /v1/investigations/{id}/links/{link_id}/match`. Its `link_id` and `words` are not drawn (the sections say the same).
+    No script: the view is the same with scripts off. Confirm and Not the same, which change data, are the page's, not this part's. -#}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% macro matchExplain(p) -%}
+{%- set m = p.match -%}
+{%- set h = p.headingLevel or 2 -%}
+{%- set s = h + 1 -%}
+{%- set strictness = { strict: ["Strict", 99], balanced: ["Balanced", 95], broad: ["Broad", 80] } -%}
+{%- set agreed = { "exactly": "Exactly the same", "partly": "Partly the same", "not": "Different", "no value": "Not in both records, so not compared" } -%}
+{%- set scored = m.where != "analyst" and m.score !== null and m.score !== undefined -%}
+<section class="app-match-explain" id="{{ p.id }}" aria-labelledby="{{ p.id }}-title">
+<h{{ h }} class="govuk-heading-m" id="{{ p.id }}-title">Why these records are probably the same person</h{{ h }}>
+<h{{ s }} class="govuk-heading-s app-match-explain__section">How sure</h{{ s }}>
+{% if scored %}<p class="govuk-body"><strong class="app-match-explain__score">{{ ((m.score * 100) | round(6)) | round(0, "floor") }}%</strong> likely to be the same person.{% if strictness[p.strictness] %} This case shows matches from {{ strictness[p.strictness][1] }}% ({{ strictness[p.strictness][0] }}).{% endif %}</p>
+<p class="govuk-hint">Below 80% nothing is shown. 80% to 95%: possible, found by search only. 95% and over: probable, drawn as a dashed link.</p>
+{% else %}<p class="govuk-body">No score: a person linked them.</p>
+{% endif %}<h{{ s }} class="govuk-heading-s app-match-explain__section">Where</h{{ s }}>
+<p class="govuk-body">{{ m.where_words }}</p>
+{% if scored %}<h{{ s }} class="govuk-heading-s app-match-explain__section">How</h{{ s }}>
+{% if m.fields and m.fields.length %}<p class="govuk-body">Each field compared. A bar shows how much it pushed the score up or down.</p>
+{% call listTableFrame(none, { keep: "match-explain-fields" }) %}<table class="govuk-table app-match-explain__fields">
+<caption class="govuk-table__caption govuk-visually-hidden">Each field compared</caption>
+<thead class="govuk-table__head"><tr class="govuk-table__row"><th scope="col" class="govuk-table__header">Field</th><th scope="col" class="govuk-table__header">What the comparison found</th><th scope="col" class="govuk-table__header">Match weight</th></tr></thead>
+<tbody class="govuk-table__body">
+{% for f in m.fields %}{%- set w = f.weight -%}
+<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">{{ f.name | replace("_", " ") | capitalize }}</th><td class="govuk-table__cell">{{ agreed[f.agreed] }}</td><td class="govuk-table__cell app-match-explain__weight">
+{%- if w === null or w === undefined %}Not recorded{% else -%}
+{%- set b = (((w | abs) / 7) * 10) | round -%}{%- if b > 10 %}{% set b = 10 %}{% endif -%}
+<span class="app-match-explain__bar" aria-hidden="true"><span class="app-match-explain__fill app-match-explain__fill--{{ 'up' if w > 0 else ('down' if w < 0 else 'none') }} app-match-explain__fill--{{ b }}"></span></span>
+<span class="app-match-explain__number">{{ "+" if w > 0 else "" }}{{ w.toFixed(1) }}</span>{% if w > 0 %} <span class="app-match-explain__way">up</span>{% elif w < 0 %} <span class="app-match-explain__way">down</span>{% endif %}
+{%- endif %}</td></tr>
+{% endfor %}</tbody>
+</table>{% endcall %}
+{% else %}<p class="govuk-body">The fields it compared were not recorded when it was made.</p>
+{% endif %}{% endif -%}
+{% if m.library or m.weights or m.rules %}<h{{ s }} class="govuk-heading-s app-match-explain__section">With what</h{{ s }}>
+<dl class="govuk-summary-list app-match-explain__with">
+{% if m.library %}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">Matched by</dt><dd class="govuk-summary-list__value">{{ m.library }}, the probable-match engine</dd></div>
+{% endif %}{% if m.weights %}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">Weights</dt><dd class="govuk-summary-list__value">{% if m.weights == "trained" %}Trained on this dataset{% if m.trained_version %}, version {{ m.trained_version }}{% endif %}{% else %}Default weights{% endif %}</dd></div>
+{% endif %}{% if m.rules %}<div class="govuk-summary-list__row"><dt class="govuk-summary-list__key">Rules</dt><dd class="govuk-summary-list__value">{{ m.rules }}</dd></div>
+{% endif %}</dl>
+{% endif %}</section>
+{%- endmacro %}

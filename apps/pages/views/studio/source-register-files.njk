@@ -12,6 +12,7 @@
 {% from "ui/textField.njk" import textField as filesText %}
 {% from "ui/textarea.njk" import textarea as filesTextarea %}
 {% from "ui/radios.njk" import radios as filesRadios %}
+{% from "markingSelect.njk" import markingSelect %}
 {% from "ui/select.njk" import select as filesSelect %}
 {% from "ui/button.njk" import button as filesButton %}
 {% block place %}
@@ -40,7 +41,8 @@
 <input type="hidden" name="location-{{ e.n }}" value="{{ e.location }}">
 {{ filesTake({ name: "take-" + e.n, legend: fw.takeLegend(e.file), items: [{ value: "yes", text: fw.take, checked: e.take }], error: fv.errorOf["take-" + e.n] }) }}
 {{ filesText({ name: "name-" + e.n, label: fw.name, value: e.answers.name, error: fv.errorOf["name-" + e.n], width: "medium" }) }}
-{{ filesRadios({ name: "classification-" + e.n, legend: fw.classification, items: e.markings, error: fv.errorOf["classification-" + e.n] }) }}
+{#- UX21 M8 (ADR-157 decision 7): one marking drop-down per file, its own field's name and id. -#}
+{{ markingSelect({ choices: e.markings, name: "classification-" + e.n, id: "classification-" + e.n, value: e.answers.classification, label: fw.classification, error: fv.errorOf["classification-" + e.n] }) }}
 {% if fv.codesAsSelect %}{{ filesSelect({ name: "handling_code-" + e.n, label: fw.handlingCode, items: e.codes, error: fv.errorOf["handling_code-" + e.n] }) }}
 {% else %}{{ filesRadios({ name: "handling_code-" + e.n, legend: fw.handlingCode, items: e.codes, error: fv.errorOf["handling_code-" + e.n] }) }}{% endif %}
 {{ filesText({ name: "originator-" + e.n, label: fw.originator, value: e.answers.originator, error: fv.errorOf["originator-" + e.n], width: "medium" }) }}

@@ -35,14 +35,62 @@ import type { Fieldset, MapRow, StoredOrder } from "./views/datasetMapWords.js";
 import { isLoadView, loadGet, loadPost } from "./datasetLoad.js";
 import { DATASET_LOAD_WORDS } from "./views/datasetLoadWords.js";
 import { STUDIO_WORDS, refusalWords, rightName } from "./views/studioWords.js";
-import { DRAWING_WORDS, domainModelOf, mapDrawingOf, mapTableOf } from "./views/datasetMapDrawing.js";
-import type { DomainModel, DrawnPipeline, MapDrawing, MapTableRow } from "./views/datasetMapDrawing.js";
+import { DRAWING_WORDS, domainModelOf, mapDrawingOf, mapTableOf, runOrderTableOf } from "./views/datasetMapDrawing.js";
+import type { DomainModel, DrawnPipeline, MapDrawing, MapTableRow, RunShow, RunTable } from "./views/datasetMapDrawing.js";
 import { PANEL_WORDS, panelOf } from "./views/datasetMapPanel.js";
 import type { PanelView } from "./views/datasetMapPanel.js";
 import { ACTION_WORDS, isAction, runAction } from "./pipelineActions.js";
 import type { ActionOutcome } from "./pipelineActions.js";
 import { VERIFY_WORDS } from "./views/verifyWords.js";
 import { identifier } from "./plainName.js";
+
+/** Draft v9.1's "Group sources by" and "Group the model by" (hand-off 080 item 1): each choice a link, the one shown marked current. */
+export interface Toggles {
+  sources: { text: string; href: string; current: boolean }[];
+  model: { text: string; href: string; current: boolean }[];
+}
+
+/** Prototype v9.2's run order tools (hand-off 097 point 2): the Show switch (links, the one shown current), Find's words and the address's
+ * state its GET form carries, and "Fold every stage"'s words as the stages are drawn. */
+export interface RunTools {
+  show: { text: string; href: string; current: boolean }[];
+  find: string;
+  kept: { name: string; value: string }[];
+  everyText: string;
+}
+
+/** What the map's address holds of how it is shown (hand-off 097): every fold and switch is a link or a form, so each works with no script. */
+export interface ViewState {
+  sources: boolean;
+  model: boolean;
+  /** The groups folded, by id (`sources-files,model-links`), or "all"; empty for none. */
+  shut: string;
+  /** The run order's stages open, by number, or "none"; `null` for as they start (those with something needing you open). */
+  stages: readonly number[] | "none" | null;
+  show: RunShow;
+  find: string;
+}
+
+/** `stages=` as the page reads it: "none", or stage numbers; anything else is as they start. */
+export function parseStages(value: string | undefined): number[] | "none" | null {
+  if (value === undefined) return null;
+  if (value === "none") return "none";
+  const numbers = value.split(",").filter((s) => /^\d{1,4}$/.test(s)).map(Number);
+  return numbers.length === 0 ? null : [...new Set(numbers)].sort((a, b) => a - b);
+}
+export const showOf = (value: string | undefined): RunShow => (value === "needs" || value === "deployed" ? value : "all");
+
+/** The map's address with a state: only what differs from how the map opens is written, so the map's own address is unchanged. */
+export function stateHref(mapHere: string, s: ViewState): string {
+  const parts: string[] = [];
+  if (!s.sources) parts.push("sources=none");
+  if (!s.model) parts.push("model=none");
+  if (s.shut !== "") parts.push(`shut=${encodeURIComponent(s.shut)}`);
+  if (s.stages !== null) parts.push(`stages=${s.stages === "none" ? "none" : s.stages.join(",")}`);
+  if (s.show !== "all") parts.push(`show=${s.show}`);
+  if (s.find !== "") parts.push(`find=${encodeURIComponent(s.find)}`);
+  return parts.length === 0 ? mapHere : `${mapHere}&${parts.join("&")}`;
+}
 
 /** The form that sets the order: drawn when there is more than one pipeline to put in order and the stored order was read. */
 export interface OrderForm {
@@ -56,7 +104,7 @@ export type MapView =
   | { kind: "none" }
   | { kind: "refused" }
   | { kind: "unreadable" }
-  | { kind: "empty"; drawing?: MapDrawing | "tooLarge" | null; drawnTable?: MapTableRow[]; modelUnread?: boolean; filter?: { text: string; shown: number; of: number; clearHref: string } | null; panel?: PanelView | null; panelNotice?: string | null; loneOutcome?: ActionOutcome | null }
+  | { kind: "empty"; toggles?: Toggles; run?: RunTable | null; runTools?: RunTools; foldGroups?: { text: string; href: string } | null; runUnread?: boolean; drawing?: MapDrawing | "tooLarge" | null; drawnTable?: MapTableRow[]; modelUnread?: boolean; filter?: { text: string; shown: number; of: number; clearHref: string } | null; panel?: PanelView | null; panelNotice?: string | null; loneOutcome?: ActionOutcome | null }
   | {
       kind: "table";
       caption: string;
@@ -69,6 +117,12 @@ export type MapView =
       /** The stored order could not be read: said, and no column and no form (it is never drawn as none stored). */
       orderProblem: string | null;
       form: OrderForm | null;
+      /** Draft v9.1 (hand-off 080, D-263): the group-by links, the run order table (null where the order could not be read). */
+      toggles?: Toggles;
+      run?: RunTable | null;
+      runTools?: RunTools;
+      foldGroups?: { text: string; href: string } | null;
+      runUnread?: boolean;
       /** The map drawn (slice DM1, the GOV.UK tree): the drawing, or `"tooLarge"` past its cap, with its table; absent elsewhere. */
       drawing?: MapDrawing | "tooLarge" | null;
       drawnTable?: MapTableRow[];
@@ -213,8 +267,38 @@ export async function draw(req: Request, res: Response, frame: Frame, over: Fini
   if ((view.kind === "table" || view.kind === "empty") && req.app.locals["tree"] === "govuk" && frame.registry?.list !== undefined && frame.datasetId !== null) {
     const datasetId = frame.datasetId;
     const pipelines = frame.registry.list.filter((p) => p.dataset_id === datasetId && p.status !== "superseded") as DrawnPipeline[];
-    const here = `/studio/dataset-map?${new URLSearchParams({ dataset: datasetId }).toString()}`;
-    // The filter on the pipelines' column (slice 4): the drawing holds those whose name holds the words; the table below, every one.
+    const mapHere = `/studio/dataset-map?${new URLSearchParams({ dataset: datasetId }).toString()}`;
+    const chosen = over.chosen !== undefined ? over.chosen : one(req.query["chosen"]) ?? null;
+    // Draft v9.1 (hand-off 080, D-263): "Group sources by Type / None" and "Group the model by Kind / None", plain links, so they
+    // work with no script; the map's own links (its boxes, the panel's close, the filter's clear) keep the choice.
+    const groupSources = one(req.query["sources"]) !== "none";
+    const groupModel = one(req.query["model"]) !== "none";
+    // Prototype v9.2 (hand-off 097): the groups folded (`shut`, their ids or "all"), the run order's stages opened (`stages`, their numbers or
+    // "none"; absent, they start as v9.2 says), its Show choice (`show`) and Find's words (`find`): all in the address, so every fold and
+    // switch works as a link or a form with no script, and the module's buttons start from what the server drew.
+    const state: ViewState = {
+      sources: groupSources,
+      model: groupModel,
+      shut: (one(req.query["shut"]) ?? "").trim().slice(0, 400),
+      stages: parseStages(one(req.query["stages"])),
+      show: showOf(one(req.query["show"])),
+      find: (one(req.query["find"]) ?? "").trim().slice(0, 80),
+    };
+    const hrefOf = (s: ViewState): string => stateHref(mapHere, s);
+    const keep = (sources: boolean, model: boolean): string => hrefOf({ ...state, sources, model });
+    const here = hrefOf(state);
+    const chosenPart = chosen === null || chosen === "" ? "" : `&${new URLSearchParams({ chosen }).toString()}`;
+    view.toggles = {
+      sources: [
+        { text: DRAWING_WORDS.v91.type, href: keep(true, groupModel), current: groupSources },
+        { text: DRAWING_WORDS.v91.none, href: keep(false, groupModel), current: !groupSources },
+      ],
+      model: [
+        { text: DRAWING_WORDS.v91.kind, href: keep(groupSources, true), current: groupModel },
+        { text: DRAWING_WORDS.v91.none, href: keep(groupSources, false), current: !groupModel },
+      ],
+    };
+    // The filter on the pipelines' column (slice 4): the drawing holds those whose name holds the words; the tables, every one.
     const typed = (one(req.query["pipelines"]) ?? "").trim().slice(0, 80);
     const drawn = typed === "" ? pipelines : pipelines.filter((p) => String(p.label ?? "").toLowerCase().includes(typed.toLowerCase()));
     view.filter = typed === "" ? null : { text: typed, shown: drawn.length, of: pipelines.length, clearHref: here };
@@ -223,11 +307,77 @@ export async function draw(req: Request, res: Response, frame: Frame, over: Fini
     view.modelUnread = model === null;
     // Add a pipeline (slice 3): a new pipeline's Connect form, offered to a holder of Edit pipelines (or where rights are unknown).
     const addHref = frame.rights === null || frame.rights.has("edit_pipelines") ? `/studio/connect?${new URLSearchParams({ dataset: frame.datasetId ?? "" }).toString()}` : null;
-    // The detail panel (slice DM2): from what the map read, nothing more.
-    const chosen = over.chosen !== undefined ? over.chosen : one(req.query["chosen"]) ?? null;
-    view.drawing = mapDrawingOf(drawn, { here, registered: registeredSources(frame), model, addHref, chosen, runs: frame.runsByPipeline, markings: registeredSources(frame) === null ? null : frame.sourceMarkings });
-    view.drawnTable = mapTableOf(pipelines);
-    const panel = panelOf(chosen, { pipelines, drawing: view.drawing, rows: view.kind === "table" ? view.rows : [], drawsOrder: view.kind === "table" ? view.drawsOrder : false, runs: frame.runsByPipeline, rights: frame.rights, datasetId: frame.datasetId ?? "", here, addHref, sourceIds: registeredSources(frame) === null ? null : frame.sourceIds });
+    // The stored order's links, for the stages (hand-off 080): none stored is no link; an order that could not be read is null, and
+    // no stage is drawn from it.
+    const links: ReadonlyMap<string, readonly string[]> | null = view.kind === "empty" ? new Map() : read?.order === undefined ? null : read.order.links;
+    const sourcesReader = registeredSources(frame) !== null;
+    view.drawing = mapDrawingOf(drawn, { here, registered: registeredSources(frame), model, addHref, chosen, runs: frame.runsByPipeline, markings: sourcesReader ? frame.sourceMarkings : null, columns: sourcesReader ? frame.sourceColumns : null, kinds: sourcesReader ? frame.sourceKinds : null, order: links, groupSources, groupModel });
+    // The run order table under the map (hand-off 080 item 4): every pipeline, the filter or not; a row of what the chosen box joins marked.
+    const near = new Set<string>();
+    if (view.drawing !== null && view.drawing !== "tooLarge" && chosen !== null) {
+      near.add(chosen);
+      for (const l of view.drawing.lines) if (l.from === chosen || l.to === chosen) near.add(l.from).add(l.to);
+    }
+    const all = one(req.query["run"]) === "all";
+    const runPart = all ? "&run=all" : "";
+    view.run = runOrderTableOf(pipelines, {
+      order: links,
+      runs: frame.runsByPipeline,
+      here,
+      all,
+      near,
+      chosen,
+      show: state.show,
+      find: state.find,
+      stages: state.stages === null ? null : new Set(state.stages === "none" ? [] : state.stages),
+      stagesHref: (open, anchor) => `${hrefOf({ ...state, stages: open })}${chosenPart}${runPart}#${anchor}`,
+      // A Needs you line opens its row and picks it: the run order as it starts (its stage opens for the pipeline chosen).
+      needsHref: (id, slug) => `${hrefOf({ ...state, stages: null, show: "all", find: "" })}&chosen=pipeline:${encodeURIComponent(id)}#dataset-map-row-${slug}`,
+    });
+    view.runUnread = links === null;
+    // The Show switch, Find a pipeline's form and Jump to (hand-off 097 point 2): links and a GET form, so they work with no script.
+    if (view.run !== null) {
+      const W = DRAWING_WORDS.v92;
+      const showHref = (show: RunShow): string => `${hrefOf({ ...state, show, stages: null })}${chosenPart}#dataset-map-run`;
+      view.runTools = {
+        show: [
+          { text: W.all(view.run.counts.all), href: showHref("all"), current: state.show === "all" },
+          { text: W.needs(view.run.counts.needs), href: showHref("needs"), current: state.show === "needs" },
+          { text: W.deployed(view.run.counts.deployed), href: showHref("deployed"), current: state.show === "deployed" },
+        ],
+        find: state.find,
+        kept: [
+          ...(state.sources ? [] : [{ name: "sources", value: "none" }]),
+          ...(state.model ? [] : [{ name: "model", value: "none" }]),
+          ...(state.shut === "" ? [] : [{ name: "shut", value: state.shut }]),
+          ...(state.show === "all" ? [] : [{ name: "show", value: state.show }]),
+        ],
+        everyText: view.run.anyOpen ? DRAWING_WORDS.v91.foldStages : DRAWING_WORDS.v91.openStages,
+      };
+    }
+    // The groups' folds (hand-off 097 point 1): each group's id, whether the address folded it, and the address that turns it.
+    if (view.drawing !== null && view.drawing !== "tooLarge") {
+      const columns = [
+        ["sources", view.drawing.sourcesColumn],
+        ["model", view.drawing.modelColumn],
+      ] as const;
+      const ids = columns.flatMap(([name, col]) => (col.grouped ? col.groups.map((g) => `${name}-${g.key}`) : []));
+      const everyShut = state.shut === "all";
+      const shutNow = everyShut ? ids : state.shut.split(",").filter((s) => s !== "");
+      for (const [name, col] of columns) {
+        if (!col.grouped) continue;
+        for (const g of col.groups) {
+          const id = `${name}-${g.key}`;
+          const shut = shutNow.includes(id);
+          const turned = shut ? shutNow.filter((s) => s !== id) : [...shutNow, id];
+          Object.assign(g, { id, shut, foldHref: `${hrefOf({ ...state, shut: turned.join(",") })}${chosenPart}#dataset-map-group-${id}` });
+        }
+      }
+      const anyOpen = ids.some((id) => !shutNow.includes(id));
+      view.foldGroups = ids.length === 0 ? null : { text: anyOpen ? DRAWING_WORDS.v91.foldGroups : DRAWING_WORDS.v91.openGroups, href: `${hrefOf({ ...state, shut: anyOpen ? "all" : "" })}${chosenPart}` };
+    }
+    view.drawnTable = mapTableOf(pipelines, frame.runsByPipeline);
+    const panel = panelOf(chosen, { pipelines, drawing: view.drawing, rows: view.kind === "table" ? view.rows : [], drawsOrder: view.kind === "table" ? view.drawsOrder : false, runs: frame.runsByPipeline, rights: frame.rights, datasetId: frame.datasetId ?? "", here, addHref, sourceIds: registeredSources(frame) === null ? null : frame.sourceIds, profiled: registeredSources(frame) === null ? null : frame.sourceProfiled });
     view.panel = panel === "notOnMap" ? null : panel;
     // The database commands tab (ADR-003 Amendment 2): offered to a holder of read_store_commands alone (rights unread: not
     // offered, since the tab shows the store's own commands); read only when the person asks, each time (`&commands=1`).
@@ -322,6 +472,28 @@ async function datasetMapPost(req: Request, res: Response): Promise<void> {
   // The form was for the dataset the person read; a page open on another is refused before anything is sent.
   if (fields["dataset"] !== datasetId) {
     await draw(req, res, frame, { status: 409, problem: DATASET_MAP_WORDS.otherDataset });
+    return;
+  }
+  // 0.7.6 item 8.20p: Add a pipeline from this source, as the person, through 8.20's route; a draft made opens in the editor (v8).
+  if (fields["action"] === "add-pipeline") {
+    const sourceId = identifier(fields["source"] ?? "");
+    if (sourceId === undefined || req.app.locals["tree"] !== "govuk") {
+      await draw(req, res, frame, { status: 400, problem: DATASET_MAP_WORDS.notUnderstood });
+      return;
+    }
+    const W = DATASET_MAP_WORDS.addPipeline;
+    const reply = await ask(conduit, { method: "POST", path: v1("datasets", datasetId, "sources", sourceId, "pipelines"), json: {} });
+    const made = reply !== undefined && (reply.status === 200 || reply.status === 201) ? identifier(String((reply.json as { recipe_id?: unknown } | undefined)?.recipe_id ?? "")) : undefined;
+    if (made !== undefined) {
+      res.redirect(303, `/studio/pipelines?${new URLSearchParams({ dataset: datasetId, pipeline: made, view: "edit" }).toString()}`);
+      return;
+    }
+    const chosen = fields["chosen"] ?? "";
+    if (reply === undefined || reply.status >= 500 || reply.status < 400) return void (await draw(req, res, frame, { status: 502, chosen, problem: W.failed }));
+    if (reply.status === 401) return void (await draw(req, res, frame, { status: 401, problem: refusalWords(401, undefined, "") }));
+    const code = (reply.json as { detail?: { error?: unknown } } | undefined)?.detail?.error;
+    const problem = reply.status === 403 ? W.right : reply.status === 409 && code === "source_not_profiled" ? W.notProfiled : reply.status === 422 ? W.offered : W.gone;
+    await draw(req, res, frame, { status: reply.status === 403 ? 403 : reply.status === 409 ? 409 : reply.status === 422 ? 422 : 404, chosen, problem });
     return;
   }
   // A pipeline's action from the detail panel (slice DM2): IS4e's own, the Test and Deploy pages' functions, as the person. A post

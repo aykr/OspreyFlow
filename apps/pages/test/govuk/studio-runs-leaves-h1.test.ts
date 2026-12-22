@@ -15,7 +15,8 @@ const RUNS = { r2: [{ run_id: "u1", trigger: "schedule", slot: null, started_at:
 
 const LEAVES: [string, string][] = [
   ["Runs", `/studio/runs?dataset=${DATASET}`],
-  ["One run, and undoing it", `/studio/runs?dataset=${DATASET}&view=run`],
+  // 088 (D-314; v9 screen 25): this leaf opens on the latest run, and is headed by that run (u1 has no number: its pipeline and time).
+  ["Subscribers, Wed 18 Nov, 06:00 UTC", `/studio/runs?dataset=${DATASET}&view=run`],
   ["Run now and schedules", `/studio/publish?dataset=${DATASET}&pipeline=r2`],
   ["Releases", `/studio/releases?dataset=${DATASET}`],
   ["Publish and export", `/studio/publish-export?dataset=${DATASET}`],
@@ -29,7 +30,7 @@ afterEach(async () => {
 });
 
 describe("the Runs and schedules leaves' headings (sol2 011)", () => {
-  it.each(LEAVES)("RH1: %s is headed by its own name, once", async (name, path) => {
+  it.each(LEAVES)("RH1: %s is the page's one h1 (a leaf's own name; One run's leaf, the run it opens on)", async (name, path) => {
     const w = await world(person({ pipelines: PIPELINES, runs: RUNS, rights: [...ALL_RIGHTS, "verify_pipelines"] }), [], { tree: "govuk" });
     open.push(w);
     const res = await w.get(path);

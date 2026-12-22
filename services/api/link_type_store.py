@@ -2,11 +2,11 @@
 the shared ontology and never the graph. One row per proposal, and one row for the overlay's
 revision, which rises at every promotion and retirement.
 
-**Who sees a proposal.** An administrator reads and acts on the proposals of their own unit only
-(`*_authorized`: `owning_unit = principal.org_unit` in the query, ADR-090 decision 5); one from
-another unit is not found, exactly as a missing one. The reads with no principal are the Conduit's
-own: composing the ontology at start-up and after a decision, and finding what a case may use,
-whose callers have already checked the case.
+**Who sees a proposal.** An administrator reads and acts on the proposals of their own units only
+(`*_authorized`: `owning_unit = ANY(principal.units)` in the query, ADR-090 decision 5; R92); one
+from another unit is not found, exactly as a missing one. The reads with no principal are the
+Conduit's own: composing the ontology at start-up and after a decision, and finding what a case may
+use, whose callers have already checked the case.
 """
 
 from __future__ import annotations
@@ -252,9 +252,9 @@ class LinkTypeProposalStore:
                 "investigation_id, owning_unit, proposed_by, proposed_at, reason, status, "
                 "decided_by, decided_at, decision_reason, basis, promoted_name, direct_since, "
                 "dataset_id "
-                "FROM link_type_proposals WHERE id = $1 AND owning_unit = $2",
+                "FROM link_type_proposals WHERE id = $1 AND owning_unit = ANY($2::text[])",
                 proposal_id,
-                principal.org_unit,
+                principal.units,
             )
         if row is None:
             raise ProposalNotFoundError(proposal_id)
@@ -263,7 +263,7 @@ class LinkTypeProposalStore:
     async def list_authorized(
         self, principal: Principal, *, without_dataset: bool = False
     ) -> list[LinkTypeProposal]:
-        """The proposals of the administrator's own unit, newest first. `without_dataset` keeps to
+        """The proposals of the administrator's units, newest first. `without_dataset` keeps to
         those that name no dataset (`dataset_id IS NULL`): the administrator's list since L2.7. A
         proposal naming one is decided on its dataset's Model tab, whose words are withheld above
         the reader's clearance (ADR-143 Amendment 4), so it is never listed here."""
@@ -274,9 +274,9 @@ class LinkTypeProposalStore:
                 "investigation_id, owning_unit, proposed_by, proposed_at, reason, status, "
                 "decided_by, decided_at, decision_reason, basis, promoted_name, direct_since, "
                 "dataset_id "
-                f"FROM link_type_proposals WHERE owning_unit = $1{clause} "
+                f"FROM link_type_proposals WHERE owning_unit = ANY($1::text[]){clause} "
                 "ORDER BY proposed_at DESC, id",
-                principal.org_unit,
+                principal.units,
             )
         return [_row(r) for r in rows]
 

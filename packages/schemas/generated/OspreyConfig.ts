@@ -161,9 +161,25 @@ export type Marking = string | null;
  */
 export type SessionHours = number | null;
 /**
+ * Default: none (Admin, System says Not recorded). The party who implements and supports this installation, by name only: free text on one line, at most 200 characters, with no contact details and never a secret. Asked at install (`install.yaml`'s `governance.implementation_party`, or `--implementation-party`) and shown read-only in Admin, System; changed by editing it here and running `ospreyflow apply`, never in the page.
+ */
+export type ImplementationParty = string | null;
+/**
  * Default: config/real_data_exceptions.yaml. A path to the gitignored list, never its contents.
  */
 export type RealDataExceptions = string;
+/**
+ * Default: none. The starting markings list, for data markings (mode on); refused beside mode off
+ */
+export type Profile1 = ("ospreyflow" | "uk-law-enforcement" | "us-criminal-intelligence") | null;
+/**
+ * Default: off for a new install. off: one marking on every page and item; on (data markings) arrives in a later release and is refused
+ */
+export type Mode = ("off" | "on") | null;
+/**
+ * Default: OFFICIAL. The single marking's label (with mode off)
+ */
+export type Label2 = string | null;
 /**
  * The machine's name
  */
@@ -230,11 +246,7 @@ export type ClientId1 = string;
  */
 export type ApiClientId = string;
 /**
- * Superset's own app registration (application id), when reporting.superset is on: people sign in to Superset with it, and its delegated token reads the Conduit's GET /v1/me and /v1/me/rights alone (ADR-148 Amendment 9)
- */
-export type SupersetClientId = string | null;
-/**
- * The pages service's own app registration (application id). The page service is not for use yet; this is what people will sign in to it with, and its delegated token will be the person on every route their rights allow, as the Glass's (ADR-152 decision 11)
+ * Default: none. Leave it unset: since D-117 (ADR-148 Amendment 25) the page service signs in through the Glass's one Web registration, client_id, with its client secret. A separate registration named here is still admitted as the Glass's, for an older mapping
  */
 export type PagesClientId = string | null;
 /**
@@ -362,7 +374,7 @@ export type Id = string;
 /**
  * What the Glass's map menu calls it
  */
-export type Label2 = string;
+export type Label3 = string;
 /**
  * `00_ARCHITECTURE.md` §1.2: "Four source kinds cover the field."
  */
@@ -423,7 +435,7 @@ export type ZoomMax = number | null;
 /**
  * A ready-made provider (providers/<profile>.yaml) to use
  */
-export type Profile1 = string | null;
+export type Profile2 = string | null;
 /**
  * The provider's key, as env:VARIABLE — a name, never the key itself
  */
@@ -468,14 +480,6 @@ export type SyncIntervalSeconds = number;
  * Default: 256m. Report sync's memory limit.
  */
 export type SyncMemory = string;
-/**
- * Default: false — run Superset
- */
-export type Superset = boolean;
-/**
- * Default: 2g. Superset's memory limit.
- */
-export type SupersetMemory = string;
 /**
  * Default: only_me. Whom a new hotlist's alerts reach: its owner alone (only_me), or also the owner's team, the people of the owner's organisational unit (team). Applies to hotlists made after it is set, never to an existing one.
  */
@@ -568,6 +572,10 @@ export type Phase = "alpha" | "beta" | "live" | "none";
  * Default: none. The deployment's own words, at the right of the organisation bar, in the Glass and on the sign-in page, at any phase. One line of at most 200 characters (ADR-132 Amendments 7 and 11).
  */
 export type BannerText = string | null;
+/**
+ * Default: none (the install's, `markings.label`). The single marking's label, on the strip at the top of every page.
+ */
+export type MarkingLabel = string | null;
 /**
  * Default: none. At most 8 links after the places in the GOV.UK header: text 1 to 60 characters, a / path or an https:// address.
  */
@@ -690,6 +698,109 @@ export type PostgresMaxConnections = number | null;
  * Default: none — the local engine runs on the CPU. nvidia: the ollama service reserves every NVIDIA GPU, and the extraction model is the model catalogue's GPU default unless models.extraction names one. The NVIDIA driver and Container Toolkit are the administrator's to install.
  */
 export type Gpu = "none" | "nvidia";
+/**
+ * The provider's issuer, exactly as its tokens' iss
+ */
+export type Issuer1 = string;
+/**
+ * Where the provider publishes its signing keys
+ */
+export type JwksUri = string;
+/**
+ * Default: from the provider's discovery document. Its authorisation address
+ */
+export type AuthorizationEndpoint = string | null;
+/**
+ * Default: from the provider's discovery document. Its token address
+ */
+export type TokenEndpoint = string | null;
+/**
+ * Default: none (signing out ends the service's own session alone)
+ */
+export type EndSessionEndpoint = string | null;
+/**
+ * The scope asked for, as the provider names it
+ */
+export type Scope1 = string;
+/**
+ * Default: none (the token's aud is not checked). The audience it must name
+ */
+export type Audience = string | null;
+/**
+ * Default: RS256. The algorithms the provider signs with (asymmetric only)
+ *
+ * @minItems 1
+ */
+export type Algorithms = [
+  "RS256" | "RS384" | "RS512" | "PS256" | "PS384" | "PS512" | "ES256" | "ES384" | "ES512",
+  ...("RS256" | "RS384" | "RS512" | "PS256" | "PS384" | "PS512" | "ES256" | "ES384" | "ES512")[]
+];
+/**
+ * This deployment's client at the provider
+ */
+export type ClientId2 = string;
+/**
+ * The claim naming the client a token was issued to
+ */
+export type ClientClaim = string;
+/**
+ * The claim holding the person's user ID
+ */
+export type UserIdClaim = string;
+/**
+ * Default: none (the user ID is shown). The claim holding their name
+ */
+export type DisplayNameClaim = string | null;
+/**
+ * The claim holding the provider's roles
+ */
+export type RolesClaim = string;
+/**
+ * The one role that admits a person to the service
+ */
+export type RequiredRole = string;
+/**
+ * Default: none. A prefix the provider may write before the role
+ */
+export type RolePrefix = string;
+/**
+ * Default: none. The first administrators, by user ID (D-216: `sign_in.initial_people` replaces it; still read, as administrators, for compatibility)
+ */
+export type FirstAdministrators1 = string[];
+/**
+ * The first administrators' clearance
+ */
+export type Clearance1 = string;
+/**
+ * The first administrators' unit
+ */
+export type OrgUnit1 = string;
+/**
+ * Default: none. Their handling codes
+ */
+export type HandlingCodes1 = string[];
+/**
+ * Their user ID at the sign-in provider
+ */
+export type UserId = string;
+/**
+ * Default: none (the user ID is shown). Their name
+ */
+export type DisplayName = string | null;
+/**
+ * Their unit (made if not declared)
+ */
+export type Unit = string;
+/**
+ * Their roles, from the shipped role list
+ *
+ * @minItems 1
+ */
+export type Roles2 = [string, ...string[]];
+/**
+ * Default: none. The people the install adds once, at least one an administrator
+ */
+export type InitialPeople = InitialPerson[];
 
 /**
  * The whole of `osprey.yaml`.
@@ -704,6 +815,7 @@ export interface OspreyConfig {
   components?: ComponentsConfig;
   models?: ModelsConfig;
   governance?: GovernanceConfig;
+  markings?: MarkingsConfig;
   cluster?: ClusterConfig;
   /**
    * Default: none — only at profile: cloud-platform (ADR-148)
@@ -728,6 +840,10 @@ export interface OspreyConfig {
   grading?: GradingConfig;
   external?: ExternalConfig;
   resources?: ResourcesConfig;
+  /**
+   * Default: none (the deployment's own sign-in)
+   */
+  sign_in?: SignInConfig | null;
 }
 /**
  * `05_DEPLOYMENT.md` §2.1's Components screen. Defaults are the `local-lite` row of §1's own
@@ -831,6 +947,7 @@ export interface GovernanceConfig {
   organisation_provider?: OrganisationProvider | null;
   marking?: Marking;
   session_hours?: SessionHours;
+  implementation_party?: ImplementationParty;
   real_data_exceptions?: RealDataExceptions;
 }
 /**
@@ -846,6 +963,18 @@ export interface OrganisationProvider {
   issuer: Issuer;
   client_id: ClientId;
   trust_email?: TrustEmail;
+}
+/**
+ * `markings.*` (ADR-157; 0.7.6 item UX20 M7, the owner's ruling D-175): the profile a new
+ * install's markings list is seeded from, once ever: OspreyFlow's own (PUBLIC and OFFICIAL, the
+ * installer's default, D-049), the UK law-enforcement list or the US criminal-intelligence one.
+ * None, the default here, seeds the deployment's handling scheme as before, every marking used:
+ * an existing deployment, a test or CI names none and keeps its four.
+ */
+export interface MarkingsConfig {
+  profile?: Profile1;
+  mode?: Mode;
+  label?: Label2;
 }
 /**
  * Only meaningful at `profile: cluster`; declarable (and empty) at the other two so a profile
@@ -907,7 +1036,6 @@ export interface EntraSignInConfig {
   tenant_id: TenantId;
   client_id: ClientId1;
   api_client_id: ApiClientId;
-  superset_client_id?: SupersetClientId;
   pages_client_id?: PagesClientId;
   api_id_uri?: ApiIdUri;
   token_version?: TokenVersion;
@@ -1008,7 +1136,7 @@ export interface MapConfig {
 }
 export interface MapProvider {
   id: Id;
-  label: Label2;
+  label: Label3;
   kind: MapSourceKind;
   licence: ProviderLicence;
   source?: Source;
@@ -1020,7 +1148,7 @@ export interface MapProvider {
   wmts_style?: WmtsStyle;
   zoom_min?: ZoomMin;
   zoom_max?: ZoomMax;
-  profile?: Profile1;
+  profile?: Profile2;
   variables?: Variables;
   credential?: Credential;
   credential_param?: CredentialParam;
@@ -1060,15 +1188,14 @@ export interface PrefetchCache {
   [k: string]: unknown;
 }
 /**
- * Dashboards for the business (`06_DECISIONS.md` ADR-111 Amendment 2): the report sync service
- * and Superset, each a component of its own with its own memory, both off by default.
+ * The reporting mart's feed (`06_DECISIONS.md` ADR-111 Amendment 2): the report sync service, a
+ * component of its own with its own memory, off by default. Superset, its companion, left the
+ * product in 0.7.6 (ADR-156): OspreyFlow is not a business-intelligence tool.
  */
 export interface ReportingConfig {
   sync?: Sync;
   sync_interval_seconds?: SyncIntervalSeconds;
   sync_memory?: SyncMemory;
-  superset?: Superset;
-  superset_memory?: SupersetMemory;
 }
 /**
  * Monitoring and alerts (`06_DECISIONS.md` ADR-133 ruling 3): whom a new hotlist's alerts reach
@@ -1135,6 +1262,7 @@ export interface AppearanceConfig {
   organisation?: Organisation;
   phase?: Phase;
   banner_text?: BannerText;
+  marking_label?: MarkingLabel;
   header_links?: HeaderLinks;
   footer_links?: FooterLinks;
   footer_statement?: FooterStatement;
@@ -1228,4 +1356,65 @@ export interface ResourcesConfig {
   postgres_shared_buffers_gib?: PostgresSharedBuffersGib;
   postgres_max_connections?: PostgresMaxConnections;
   gpu?: Gpu;
+}
+/**
+ * ADR-159: a sign-in type other than the deployment's own Keycloak or Entra ID; and D-216's
+ * initial people, for access-token sign-in or Entra ID.
+ */
+export interface SignInConfig {
+  /**
+   * Default: none. Sign-in with a provider that issues an access token and no ID token
+   */
+  access_token?: AccessTokenSignInConfig | null;
+  initial_people?: InitialPeople;
+}
+/**
+ * ADR-159: sign-in with an OAuth 2.0 provider that issues an access token and no ID
+ * token. The token only admits a person: its signature (the provider's published keys), issuer,
+ * expiry, client and one required role are checked, and the person is keyed by the user-ID
+ * claim. Roles, clearance, unit and handling codes are set in Admin › People (or the deployment's
+ * defaults), never read from the token. The client secret is never here: the installer gives it
+ * in `OSPREY_ACCESS_TOKEN_CLIENT_SECRET`, kept only in the deployment's own secrets file.
+ */
+export interface AccessTokenSignInConfig {
+  issuer: Issuer1;
+  jwks_uri: JwksUri;
+  authorization_endpoint?: AuthorizationEndpoint;
+  token_endpoint?: TokenEndpoint;
+  end_session_endpoint?: EndSessionEndpoint;
+  scope: Scope1;
+  audience?: Audience;
+  algorithms?: Algorithms;
+  client_id: ClientId2;
+  client_claim: ClientClaim;
+  user_id_claim: UserIdClaim;
+  display_name_claim?: DisplayNameClaim;
+  roles_claim: RolesClaim;
+  required_role: RequiredRole;
+  role_prefix?: RolePrefix;
+  first_administrators?: FirstAdministrators1;
+  /**
+   * Default: none. The first administrators' clearance, unit and handling codes
+   */
+  first_administrator_access?: AccessTokenFirstAccess | null;
+}
+/**
+ * The first administrators' clearance, unit and handling codes, given with the Admin role when
+ * each is first recorded (under access-token sign-in, these values are always the
+ * administrator's).
+ */
+export interface AccessTokenFirstAccess {
+  clearance: Clearance1;
+  org_unit: OrgUnit1;
+  handling_codes?: HandlingCodes1;
+}
+/**
+ * D-216 (hand-off 059): a person the install adds once, before they first sign in, keyed by the
+ * sign-in type's own user ID (an Entra object ID; the access-token provider's user ID).
+ */
+export interface InitialPerson {
+  user_id: UserId;
+  display_name?: DisplayName;
+  unit: Unit;
+  roles: Roles2;
 }

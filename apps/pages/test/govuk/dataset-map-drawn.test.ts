@@ -50,8 +50,18 @@ const EMPTY = "No pipeline loads this dataset yet.";
 // ------------------------------------------------------------------------------------------------ reading the drawing
 
 const figureOf = (html: string): string => /<figure class="dataset-map-drawing"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "";
-const boxes = (html: string): { key: string; title: string; href: string; x: number }[] =>
-  [...figureOf(html).matchAll(/<a class="[^"]*" id="box-[^"]*" data-key="([^"]+)" href="([^"]*)"[^>]*>\s*<title>([^<]*)<\/title>\s*<rect x="(\d+)"/g)].map((m) => ({ key: m[1] as string, href: (m[2] as string).replace(/&amp;/g, "&"), title: (m[3] as string).replace(/&#39;/g, "'"), x: Number(m[4]) }));
+// Draft v9.1 (hand-off 080): each box a link in its column (`data-col`), its kind and name in its title; `x` is its column's place.
+const COLUMNS = ["sources", "pipelines", "model"];
+const boxes = (html: string): { key: string; title: string; href: string; x: number }[] => {
+  const figure = figureOf(html);
+  const starts = COLUMNS.map((c) => figure.indexOf(`data-col="${c}"`));
+  return [...figure.matchAll(/<a class="[^"]*" id="box-[^"]*" data-key="([^"]+)" href="([^"]*)" title="([^"]*)"/g)].map((m) => ({
+    key: m[1] as string,
+    href: (m[2] as string).replace(/&amp;/g, "&"),
+    title: (m[3] as string).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&"),
+    x: starts.filter((at) => at >= 0 && at < (m.index ?? 0)).length,
+  }));
+};
 const lines = (html: string): string[] => [...figureOf(html).matchAll(/<path class="dataset-map-drawing__line[^"]*" data-from="([^"]+)" data-to="([^"]+)"/g)].map((m) => `${m[1]} -> ${m[2]}`).sort();
 const tableOf = (html: string): string => /<table class="govuk-table dataset-map-drawing__table">[\s\S]*?<\/table>/.exec(html)?.[0] ?? "";
 const sourcesReads = (w: World) => w.conduit.calls.filter((c) => c.path === `/v1/datasets/${DATASET}/sources`);
@@ -60,7 +70,8 @@ describe("the dataset map drawn (Scenario DM, rows DM25 to DM38)", () => {
   it("DM25: three columns, lines from the sources to the pipelines and from the pipelines to the types, none back", async () => {
     const w = await make(reader());
     const html = (await w.get(PATH)).text;
-    expect(textOf(figureOf(html))).toContain("Sources on the left, the domain model on the right");
+    // Draft v9.1 (hand-off 080): the sentence over the map is v9.1's.
+    expect(textOf(html)).toContain("Sources on the left, the domain model on the right. Pipelines sit in the middle, in the order they run.");
     const drawn = boxes(html);
     const keys = drawn.map((b) => b.key);
     expect(keys).toEqual(expect.arrayContaining(["source:orders.csv", "source:suppliers.csv", "source:visits.csv", "pipeline:r-supplier-orders", "pipeline:r-depot-visits", "type:Organisation", "type:Delivery", "type:Location", "link:SUPPLIED_BY", "link:AT"]));
@@ -109,7 +120,14 @@ describe("the dataset map drawn (Scenario DM, rows DM25 to DM38)", () => {
     const w = await make(reader());
     const html = (await w.get(PATH)).text;
     for (const hidden of ["Hidden returns", "returns.csv", "Parcel", "RETURNED_BY", "r-hidden-returns"]) expect(html).not.toContain(hidden);
-    expect(textOf(figureOf(html))).not.toMatch(/\bmore\b|\b\d+ (pipelines|sources|types)\b/);
+    // Draft v9.1 (hand-off 080): each column says how many boxes it holds, and those are the reader's own: the hidden pipeline, its
+    // file and its types are in no count, and nothing is said to be left out.
+    expect(textOf(figureOf(html))).not.toMatch(/\bmore\b/);
+    expect([...figureOf(html).matchAll(/<p class="dataset-map-col__head">([\s\S]*?)<\/p>/g)].map((m) => textOf(m[1] as string))).toEqual([
+      `Sources ${boxes(html).filter((b) => b.key.startsWith("source:")).length}`,
+      `Pipelines, in run order ${boxes(html).filter((b) => b.key.startsWith("pipeline:")).length}`,
+      `Domain model ${boxes(html).filter((b) => b.key.startsWith("type:") || b.key.startsWith("link:")).length} types`,
+    ]);
     // A pipeline of another of the case's datasets reaches the page; it is that dataset's map, not this one's.
     const elsewhere = recipe("r-elsewhere", "Elsewhere", "published", [{ id: "e", label: "E", file: "elsewhere.csv" }], { entities: [item("doc", "Document", "Object")], edges: [] }, { dataset_id: "other-dataset" });
     const v = await make(reader({ cases: [caseRow({ datasets: ["Supplier deliveries (synthetic)", "Other (synthetic)"], dataset_ids: [DATASET, "other-dataset"] })], pipelines: [SUPPLIER_ORDERS, elsewhere] }));
@@ -118,12 +136,12 @@ describe("the dataset map drawn (Scenario DM, rows DM25 to DM38)", () => {
     for (const name of ["Elsewhere", "elsewhere.csv", "type:Document"]) expect(figureOf(other) + tableOf(other)).not.toContain(name);
   });
 
-  it("DM28: the table beside it holds every line drawn, a row a pipeline, its name the row's header", async () => {
+  it("DM28: the table under it (in \"The map in tables\", hand-off 072) holds every line drawn, a row a pipeline, its name the row's header", async () => {
     const w = await make(reader());
     const html = (await w.get(PATH)).text;
     const table = tableOf(html);
     expect(table).toContain("What each pipeline reads and writes");
-    const rows = [...table.matchAll(/<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">([^<]*)<\/th><td class="govuk-table__cell">([\s\S]*?)<\/td><td class="govuk-table__cell">([\s\S]*?)<\/td><\/tr>/g)].map((m) => ({ name: m[1], reads: textOf(m[2] as string), writes: textOf(m[3] as string) }));
+    const rows = [...table.matchAll(/<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">([^<]*)<\/th><td class="govuk-table__cell">([\s\S]*?)<\/td><td class="govuk-table__cell">([\s\S]*?)<\/td>/g)].map((m) => ({ name: m[1], reads: textOf(m[2] as string), writes: textOf(m[3] as string) }));
     expect(rows.map((r) => r.name)).toEqual(["Depot visits", "Supplier orders"]);
     const byName = Object.fromEntries(rows.map((r) => [r.name, r]));
     // Every line drawn is a cell entry: each source a pipeline reads, each type it writes.
@@ -171,7 +189,7 @@ describe("the dataset map drawn (Scenario DM, rows DM25 to DM38)", () => {
     expect(keys).toEqual(expect.arrayContaining(["source:orders.csv", "type:Person", "type:Vehicle", "type:Location", "add:pipeline"]));
     expect(keys.filter((k) => k.startsWith("pipeline:"))).toEqual([]);
     expect(lines(html)).toEqual([]);
-    expect(textOf(html)).toContain("0 of 3 types in the domain model are mapped.");
+    expect(textOf(html)).toContain("0 of 3 types are mapped.");
   });
 
   it("DM33: past 150 boxes nothing is drawn, said, and the table shows every pipeline (ruling R7)", async () => {
@@ -195,9 +213,14 @@ describe("the dataset map drawn (Scenario DM, rows DM25 to DM38)", () => {
     const w = await make(reader({ pipelines: seeded }));
     const html = (await w.get(PATH)).text;
     expect(html).toContain('<figure class="dataset-map-drawing"');
-    // The seeded shape's 65, and the fake deployment's three model types no seeded pipeline writes (slice 2: the whole model).
-    // And Add a pipeline (slice 3).
-    expect(boxes(html)).toHaveLength(69);
+    // Draft v9.1 (hand-off 080 item 1): a long group draws its first six boxes and says how many more, so the model's two long groups
+    // (Objects, 9; Links, 19) are cut and said; every source and every pipeline is drawn. Grouped by None, the whole map: the seeded
+    // shape's 65, and the fake deployment's three model types no seeded pipeline writes (slice 2: the whole model), and Add a pipeline.
+    expect(boxes(html).filter((b) => b.key.startsWith("source:") || b.key.startsWith("pipeline:"))).toHaveLength(38);
+    expect(textOf(figureOf(html))).toContain("and 3 more · see the table");
+    expect(textOf(figureOf(html))).toContain("and 13 more · see the table");
+    const whole = (await w.get(`${PATH}&model=none`)).text;
+    expect(boxes(whole)).toHaveLength(69);
   });
 
   it("DM34: every refusal is DM8's one sentence, with no box, no line and no name", async () => {
@@ -265,7 +288,7 @@ describe("the whole domain model on the map (batch 1, slice 2; gaps rows 16 and 
     expect(titleOf(html, "type:Wharf")).toBe("Domain model item: Wharf (location), not mapped yet");
     expect(titleOf(html, "link:MOORED_AT")).toBe("Domain model link: MOORED_AT, not mapped yet");
     // Only Location of the model's five is written by a pipeline the reader sees.
-    expect(textOf(html)).toContain("1 of 5 types in the domain model are mapped.");
+    expect(textOf(html)).toContain("1 of 5 types are mapped.");
     // No line runs to a type nothing writes.
     expect(lines(html).filter((l) => l.endsWith("type:Wharf") || l.endsWith("link:MOORED_AT"))).toEqual([]);
   });
@@ -285,7 +308,7 @@ describe("the whole domain model on the map (batch 1, slice 2; gaps rows 16 and 
     expect(titleOf(html, "type:Parcel")).toBe("Domain model item: Parcel (object), not mapped yet");
     expect(lines(html).filter((l) => l.endsWith("type:Parcel"))).toEqual([]);
     for (const hidden of ["Hidden returns", "returns.csv", "RETURNED_BY", "r-hidden-returns"]) expect(html).not.toContain(hidden);
-    expect(textOf(html)).toContain("1 of 4 types in the domain model are mapped.");
+    expect(textOf(html)).toContain("1 of 4 types are mapped.");
   });
 
   it("DM53: a model that could not be read is said; the pipelines' own types are still drawn, and no count is given", async () => {
@@ -295,7 +318,7 @@ describe("the whole domain model on the map (batch 1, slice 2; gaps rows 16 and 
     expect(textOf(html)).toContain("The domain model's types could not be read just now, so only the types a pipeline writes are drawn. Try again in a few minutes.");
     expect(boxes(html).map((b) => b.key)).toEqual(expect.arrayContaining(["type:Location", "type:Delivery"]));
     expect(boxes(html).map((b) => b.key)).not.toContain("type:Person");
-    expect(textOf(html)).not.toMatch(/types in the domain model are mapped/);
+    expect(textOf(html)).not.toMatch(/types are mapped/);
   });
 });
 
@@ -357,9 +380,11 @@ describe("the drawing leads the map, its detail beside it (batch 1, slice 4; gap
   it("DM58: the chosen box's detail is beside the drawing; the box is marked, what it joins stays, the rest is faded", async () => {
     const w = await make(reader());
     const html = (await w.get(`${PATH}&chosen=pipeline:r-depot-visits`)).text;
-    const layout = /<div class="dataset-map-layout">([\s\S]*?)<\/aside>/.exec(html)?.[1] ?? "";
-    expect(layout).toContain('<figure class="dataset-map-drawing"');
-    expect(layout).toContain('<aside class="dataset-map-panel" id="detail"');
+    // Draft v9.1 (hand-off 080 item 6): the Detail panel on the right, beside the run order under the map.
+    const below = /<div class="dataset-map-below">([\s\S]*?)<\/aside>/.exec(html)?.[1] ?? "";
+    expect(html.indexOf('<figure class="dataset-map-drawing"')).toBeLessThan(html.indexOf('<div class="dataset-map-below">'));
+    expect(below).toContain('id="dataset-map-run"');
+    expect(below).toContain('<aside class="dataset-map-panel" id="detail"');
     expect(boxClass(html, "pipeline:r-depot-visits")).toContain("dataset-map-drawing__box--chosen");
     // What it reads and writes stays; what it does not touch is faded.
     for (const joined of ["source:visits.csv", "type:Location", "type:Delivery", "link:AT"]) expect(boxClass(html, joined)).not.toContain("--faded");

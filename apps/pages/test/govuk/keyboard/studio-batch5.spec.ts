@@ -27,7 +27,8 @@ for (const [width, height] of [[1440, 900], [1024, 768]] as const) {
         // The map leads and the filter's closed bar follows it (dfl 001, p59: the prototype's map first), so the drawing is above the bar and
         // the bar is not pushed far below the map's column. (Before dfl 005 this asserted the old order and passed by a negative gap.)
         const bar = await page.locator("details.app-filters").boundingBox();
-        const column = await page.locator(".dataset-map-layout").boundingBox();
+        // Draft v9.1 (hand-off 080): the map, then the run order and its Detail panel (`.dataset-map-below`), then the bar.
+        const column = await page.locator(".dataset-map-below").boundingBox();
         const figure = await page.locator("figure.dataset-map-drawing").boundingBox();
         expect(bar, "the filter bar is drawn").not.toBeNull();
         expect((figure?.y ?? 0) + (figure?.height ?? 0), "the drawing comes before the filter bar").toBeLessThanOrEqual(bar?.y ?? 0);

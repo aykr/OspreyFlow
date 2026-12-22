@@ -38,7 +38,7 @@ export interface AuditConduit {
 }
 
 export const STREAM_NOTE = "Entries about another unit's cases are not shown.";
-const KINDS = ["assertions", "loads_and_promotions", "types", "people_and_roles", "datasets", "reads_and_other"];
+const KINDS = ["assertions", "loads_and_promotions", "types", "people_and_roles", "datasets", "reads_and_other", "ask_safeguards"];
 const PEOPLE = ["Ada Synthetic", "Ben Synthetic"];
 
 /** The stream's 120 entries, newest first: an order loaded, a supplier asserted, a delivery read, in turn. */

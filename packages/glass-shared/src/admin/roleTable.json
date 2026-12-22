@@ -1,0 +1,640 @@
+{
+ "roles": [
+  {
+   "id": "analyst",
+   "label": "Analyst",
+   "rights": {
+    "create_case": [
+     "create"
+    ],
+    "work_cases": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "remove_case": [
+     "delete"
+    ],
+    "export": [
+     "create",
+     "read"
+    ],
+    "export_override": [
+     "create"
+    ],
+    "investigate": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "edit_graph": [
+     "create",
+     "delete",
+     "update"
+    ],
+    "confirm_inferred": [
+     "update"
+    ],
+    "extract_files": [
+     "create",
+     "read",
+     "update"
+    ],
+    "resolve_entities": [
+     "update"
+    ],
+    "record_assessment": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "ask_model": [
+     "create",
+     "read",
+     "update"
+    ],
+    "run_analysis": [
+     "delete",
+     "read",
+     "update"
+    ],
+    "propose_types": [
+     "create"
+    ],
+    "submit_data": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "verify_submitted": [
+     "update"
+    ],
+    "read_alert_queue": [
+     "read"
+    ],
+    "triage_alerts": [
+     "create",
+     "read",
+     "update"
+    ],
+    "deploy_rules": [
+     "create",
+     "delete",
+     "update"
+    ],
+    "read_rule_audit": [
+     "read"
+    ],
+    "trace_ownership": [
+     "read"
+    ],
+    "keep_watches": [
+     "create",
+     "read",
+     "update"
+    ],
+    "manage_strength_influencers": [
+     "create",
+     "read",
+     "update"
+    ],
+    "add_ingest_files": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "read_reports": [
+     "read"
+    ],
+    "read_data_feeds": [
+     "read"
+    ],
+    "add_site_plans": [
+     "create",
+     "update"
+    ]
+   }
+  },
+  {
+   "id": "data_engineer",
+   "label": "Data Engineer",
+   "rights": {
+    "create_case": [
+     "create"
+    ],
+    "work_cases": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "investigate": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "ask_model": [
+     "create",
+     "read",
+     "update"
+    ],
+    "run_analysis": [
+     "delete",
+     "read",
+     "update"
+    ],
+    "read_alert_queue": [
+     "read"
+    ],
+    "deploy_rules": [
+     "create",
+     "delete",
+     "update"
+    ],
+    "read_rule_audit": [
+     "read"
+    ],
+    "read_held_rows": [
+     "read"
+    ],
+    "decide_held_rows": [
+     "update"
+    ],
+    "load_screening_lists": [
+     "create",
+     "read",
+     "update"
+    ],
+    "edit_pipelines": [
+     "create",
+     "read",
+     "update"
+    ],
+    "verify_pipelines": [
+     "read",
+     "update"
+    ],
+    "publish_pipelines": [
+     "create",
+     "read",
+     "update"
+    ],
+    "run_pipelines": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "schedule_pipelines": [
+     "delete",
+     "read",
+     "update"
+    ],
+    "add_ingest_files": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "revert_loads": [
+     "update"
+    ],
+    "edit_target_model": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "review_promotions": [
+     "read",
+     "update"
+    ],
+    "accept_types": [
+     "read",
+     "update"
+    ],
+    "merge_datasets": [
+     "read",
+     "update"
+    ],
+    "merge_submitted": [
+     "read",
+     "update"
+    ],
+    "read_reports": [
+     "read"
+    ],
+    "read_data_feeds": [
+     "read"
+    ],
+    "operate_schedules": [
+     "read",
+     "update"
+    ],
+    "add_site_plans": [
+     "create",
+     "update"
+    ]
+   }
+  },
+  {
+   "id": "osprey-admin",
+   "label": "Admin",
+   "rights": {
+    "remove_case": [
+     "delete"
+    ],
+    "ask_model": [
+     "create",
+     "read",
+     "update"
+    ],
+    "read_rule_audit": [
+     "read"
+    ],
+    "load_screening_lists": [
+     "create",
+     "read",
+     "update"
+    ],
+    "manage_strength_influencers": [
+     "create",
+     "read",
+     "update"
+    ],
+    "schedule_pipelines": [
+     "delete",
+     "read",
+     "update"
+    ],
+    "revert_loads": [
+     "update"
+    ],
+    "administer_system": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "manage_people": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "manage_dashboards": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "operate_schedules": [
+     "read",
+     "update"
+    ],
+    "manage_ontology": [
+     "delete",
+     "read",
+     "update"
+    ],
+    "manage_geospatial": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ],
+    "read_audit": [
+     "read"
+    ],
+    "read_export_ledger": [
+     "read"
+    ],
+    "manage_models": [
+     "create",
+     "delete",
+     "read",
+     "update"
+    ]
+   }
+  },
+  {
+   "id": "reports_viewer",
+   "label": "Reports Viewer",
+   "rights": {
+    "read_cases": [
+     "read"
+    ],
+    "read_alert_queue": [
+     "read"
+    ],
+    "read_reports": [
+     "read"
+    ],
+    "read_report_feed": [
+     "read"
+    ],
+    "read_data_feeds": [
+     "read"
+    ]
+   }
+  },
+  {
+   "id": "rule_author",
+   "label": "Rule author",
+   "rights": {
+    "read_alert_queue": [
+     "read"
+    ],
+    "triage_alerts": [
+     "create",
+     "read",
+     "update"
+    ],
+    "author_rules": [
+     "create",
+     "read",
+     "update"
+    ]
+   }
+  }
+ ],
+ "super_user": [
+  "analyst",
+  "data_engineer",
+  "rule_author"
+ ],
+ "administration_rights": [
+  "administer_system",
+  "manage_dashboards",
+  "manage_geospatial",
+  "manage_models",
+  "manage_ontology",
+  "manage_organisation",
+  "manage_people",
+  "operate_schedules",
+  "read_audit",
+  "read_export_ledger"
+ ],
+ "rights": {
+  "create_case": [
+   "create"
+  ],
+  "work_cases": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "read_cases": [
+   "read"
+  ],
+  "remove_case": [
+   "delete"
+  ],
+  "export": [
+   "create",
+   "read"
+  ],
+  "export_override": [
+   "create"
+  ],
+  "investigate": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "edit_graph": [
+   "create",
+   "delete",
+   "update"
+  ],
+  "confirm_inferred": [
+   "update"
+  ],
+  "extract_files": [
+   "create",
+   "read",
+   "update"
+  ],
+  "resolve_entities": [
+   "update"
+  ],
+  "record_assessment": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "ask_model": [
+   "create",
+   "read",
+   "update"
+  ],
+  "run_analysis": [
+   "delete",
+   "read",
+   "update"
+  ],
+  "propose_types": [
+   "create"
+  ],
+  "submit_data": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "verify_submitted": [
+   "update"
+  ],
+  "read_alert_queue": [
+   "read"
+  ],
+  "triage_alerts": [
+   "create",
+   "read",
+   "update"
+  ],
+  "deploy_rules": [
+   "create",
+   "delete",
+   "update"
+  ],
+  "read_rule_audit": [
+   "read"
+  ],
+  "read_held_rows": [
+   "read"
+  ],
+  "decide_held_rows": [
+   "update"
+  ],
+  "trace_ownership": [
+   "read"
+  ],
+  "keep_watches": [
+   "create",
+   "read",
+   "update"
+  ],
+  "load_screening_lists": [
+   "create",
+   "read",
+   "update"
+  ],
+  "author_rules": [
+   "create",
+   "read",
+   "update"
+  ],
+  "manage_strength_influencers": [
+   "create",
+   "read",
+   "update"
+  ],
+  "edit_pipelines": [
+   "create",
+   "read",
+   "update"
+  ],
+  "verify_pipelines": [
+   "read",
+   "update"
+  ],
+  "publish_pipelines": [
+   "create",
+   "read",
+   "update"
+  ],
+  "run_pipelines": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "schedule_pipelines": [
+   "delete",
+   "read",
+   "update"
+  ],
+  "add_ingest_files": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "revert_loads": [
+   "update"
+  ],
+  "edit_target_model": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "review_promotions": [
+   "read",
+   "update"
+  ],
+  "accept_types": [
+   "read",
+   "update"
+  ],
+  "merge_datasets": [
+   "read",
+   "update"
+  ],
+  "merge_submitted": [
+   "read",
+   "update"
+  ],
+  "write_sql_transforms": [
+   "read"
+  ],
+  "read_store_commands": [
+   "read"
+  ],
+  "edit_matching_rules": [
+   "create",
+   "read",
+   "update"
+  ],
+  "read_reports": [
+   "read"
+  ],
+  "read_report_feed": [
+   "read"
+  ],
+  "read_data_feeds": [
+   "read"
+  ],
+  "administer_system": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "manage_people": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "manage_organisation": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "manage_dashboards": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "operate_schedules": [
+   "read",
+   "update"
+  ],
+  "manage_ontology": [
+   "delete",
+   "read",
+   "update"
+  ],
+  "manage_geospatial": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "read_audit": [
+   "read"
+  ],
+  "read_export_ledger": [
+   "read"
+  ],
+  "manage_models": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "watch_ask": [
+   "create",
+   "delete",
+   "read",
+   "update"
+  ],
+  "add_site_plans": [
+   "create",
+   "update"
+  ]
+ }
+}

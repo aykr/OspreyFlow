@@ -21,6 +21,7 @@ import type { Call, Conduit, Reply } from "../conduit.js";
 import { ACCESS_AUDIT_HREF, ACCESS_SECTION_HREF, ADMIN_ACCESS_WORDS as W, FIELD_NAMES, accessOf, bodyOf, checkLines, previewOf, proposalOf, summaryOf } from "../views/adminAccessWords.js";
 import type { AccessView, FieldName, Proposal } from "../views/adminAccessWords.js";
 import { refusalWords } from "../views/studioWords.js";
+import { unitNamesFor } from "../unitNames.js";
 import { ask, refused } from "./section.js";
 import type { Access, AdminSection, SectionOutcome } from "./section.js";
 
@@ -58,7 +59,10 @@ async function read(access: Access, failed: string): Promise<Read> {
   if (reply.status === 401) return { outcome: ended() };
   if (refused(reply)) return { outcome: { kind: "not-found" } };
   const view = reply.status === 200 ? accessOf(reply.json) : undefined;
-  return view === undefined ? { outcome: message(502, failed) } : { view };
+  if (view === undefined) return { outcome: message(502, failed) };
+  // D-208: the units by their display names, one read for the units the page names; the radios and the saved default stay the key.
+  const units = await unitNamesFor(access.conduit, [...view.units.map((u) => u.name), view.defaultUnit]);
+  return { view: { ...view, unitShown: (unit) => units.shown(unit) } };
 }
 
 type Problem = { words: string; href: string } | null;
@@ -84,7 +88,7 @@ function form(status: number, view: AccessView, change: string, kept: Proposal |
       claim: now?.claim ?? null,
       copy: kept?.copy ?? false,
       levels: [{ value: "", text: W.noneRefuse }, ...view.levels.map((l) => ({ value: l, text: l }))].map((i) => ({ ...i, checked: i.value === dc })),
-      units: [{ value: "", text: W.noneRefuse }, ...view.units.map((u) => ({ value: u.name, text: u.name }))].map((i) => ({ ...i, checked: i.value === du })),
+      units: [{ value: "", text: W.noneRefuse }, ...view.units.map((u) => ({ value: u.name, text: view.unitShown ? view.unitShown(u.name) : u.name }))].map((i) => ({ ...i, checked: i.value === du })),
       highest: view.levels.at(-1) ?? "",
       version: view.version,
     },

@@ -25,7 +25,12 @@ import { request } from "../support/http.js";
 afterEach(closeAll);
 
 const ASK = "/cases/ask?case=c-harbour";
-const HELP = "Help with asking a question";
+// 0.7.6 P1: each answer, with its review and its actions, is on its conversation's own page.
+const DOCS = `${ASK}&conversation=q-documents`;
+const GRAPH_IN = `${ASK}&conversation=q-graph-in`;
+/** The composer's start form's hint (`askComposer.njk`, v9's placeholder made a hint). */
+/** The composer's own line on the time (`askComposer.njk`; v9's `composer()`). */
+const WAIT = "A local model can take a few minutes: you can leave and the answer will be here.";
 
 const domOf = (html: string): Document => new JSDOM(html).window.document;
 const words = (el: Element | null | undefined): string => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -67,34 +72,41 @@ describe("the case's Ask page through the pack (slice A1)", () => {
     expect(page.status).toBe(200);
     await checkPage(page);
     expect(buttonProblems(page.html, SECONDARY)).toEqual([]);
+    // 0.7.6 P1: the composer's one button is Ask (v9 draws no Check what will be read); the reviews and the actions, each secondary, are on
+    // their answers' conversation pages.
     const question = formsOf(page.html).find((f) => f.buttons.some((b) => b.says === ASK_FORM_WORDS.ask));
-    expect(question?.buttons).toEqual([
-      { says: ASK_FORM_WORDS.check, kind: "secondary" },
-      { says: ASK_FORM_WORDS.ask, kind: "main" },
-    ]);
+    expect(question?.buttons).toEqual([{ says: ASK_FORM_WORDS.ask, kind: "main" }]);
+    for (const path of [DOCS, GRAPH_IN]) {
+      const one = await openPage(path, { recording: "ask-editor" });
+      await checkPage(one);
+      expect(buttonProblems(one.html, SECONDARY), path).toEqual([]);
+      expect(formsOf(one.html).flatMap((f) => f.buttons).filter((b) => b.kind === "secondary").length, path).toBeGreaterThan(0);
+    }
 
     // Rule 15: the check is red for a second main action in the question's form, and for the raw button the page wrote before the move.
-    const twoMain = page.html.replace(/govuk-button--secondary(?=[^>]*>\s*Check what will be read)/, "");
+    const twoMain = page.html.replace(/(<button\b[^>]*value="ask"[^>]*>\s*Ask\s*<\/button>)/, '<button type="submit" class="govuk-button" data-module="govuk-button">Ask again</button>$1');
     expect(twoMain).not.toBe(page.html);
-    expect(buttonProblems(twoMain, SECONDARY)).toContain("a form has 2 main actions: Check what will be read, Ask");
+    expect(buttonProblems(twoMain, SECONDARY)).toContain("a form has 2 main actions: Ask again, Ask");
     const raw = page.html.replace(/<button\b[^>]*>(\s*Ask\s*)<\/button>/, '<button type="submit" class="btn btn--primary" name="action" value="ask">$1</button>');
     expect(raw).not.toBe(page.html);
     expect(buttonProblems(raw, SECONDARY)).toContain('"Ask" is not the pack\'s button');
   }, 30_000);
 
-  it("A1b (REQ-005): the question is the pack's form group: a label, a hint, and the field's own error; no view's name anywhere (R146)", async () => {
+  it("A1b (REQ-005): the question is the pack's form group: a label, no case's example, and the field's own error; no view's name anywhere (R146)", async () => {
     const page = await openPage(ASK, { recording: "ask-editor" });
     const doc = domOf(page.html);
-    const group = doc.querySelector("main #question")?.closest(".govuk-form-group");
-    expect(words(group?.querySelector("label.govuk-label[for='question']"))).toBe(ASK_FORM_WORDS.label);
-    expect(words(group?.querySelector(".govuk-hint#question-hint"))).toBe(ASK_FORM_WORDS.hint);
-    expect(group?.querySelector("textarea.govuk-textarea#question[name='question']")?.getAttribute("aria-describedby")).toContain("question-hint");
+    // 0.7.6 P1: the composer's field (`askComposer`, id `ask`): v9's label and its placeholder made the hint.
+    const group = doc.querySelector("main #ask-question")?.closest(".govuk-form-group");
+    expect(words(group?.querySelector("label.govuk-label[for='ask-question']"))).toBe(ASK_FORM_WORDS.label);
+    // The prototype's example ("who was on Wing F …") names its own case, so a real case's start form draws no example (seat 1, P1 review).
+    expect(group?.querySelector(".govuk-hint#ask-question-hint")).toBeNull();
+    expect(group?.querySelector("textarea.govuk-textarea#ask-question[name='question']")?.getAttribute("aria-describedby") ?? "").not.toContain("ask-question-hint");
     // FC1 (C-0154, Q1 (a)): no view's name under an answer on the page as read; the cap page's form is the one (held with Q2).
     expect(doc.querySelectorAll("main input[name='name']").length).toBe(0);
     // The cap page, reached by Show all on graph past the cap (the world's own 409), holds no view's name either (R146: no saved views).
     const base = recording("ask-editor");
     const cap = askWorld().adding.cap as { status: number; body: unknown };
-    const beforeCap = await openPage(ASK, { recording: { answers: [{ request: "POST /v1/investigations/c-harbour/working-set/add-by-ids", status: cap.status, body: cap.body }, ...base.answers] } });
+    const beforeCap = await openPage(GRAPH_IN, { recording: { answers: [{ request: "POST /v1/investigations/c-harbour/working-set/add-by-ids", status: cap.status, body: cap.body }, ...base.answers] } });
     const capped = await submit(beforeCap, { button: "Show all on graph" }, {});
     expect(capped.status).toBe(409);
     expect(domOf(capped.html).querySelectorAll("main input[name='name']").length).toBe(0);
@@ -104,40 +116,41 @@ describe("the case's Ask page through the pack (slice A1)", () => {
     expect(empty.status).toBe(422);
     await checkPage(empty);
     const shown = domOf(empty.html);
-    expect(shown.querySelector("main .govuk-error-summary a[href='#question']")?.textContent).toBe(ASK_FORM_WORDS.enterQuestion);
-    expect(shown.querySelector("main .govuk-form-group--error #question-error.govuk-error-message")?.textContent).toContain(ASK_FORM_WORDS.enterQuestion);
+    expect(shown.querySelector("main .govuk-error-summary a[href='#ask-question']")?.textContent).toBe(ASK_FORM_WORDS.enterQuestion);
+    expect(shown.querySelector("main .govuk-form-group--error #ask-question-error.govuk-error-message")?.textContent).toContain(ASK_FORM_WORDS.enterQuestion);
     expect(page.calls.filter((c) => c.startsWith("POST"))).toEqual([]);
   }, 30_000);
 
+  // 0.7.6 P1: v9 has no help beside the question (its words were the old form's: what is read is now the Reading chip, and Check what
+  // will be read is not drawn). What is not needed on every use is folded with the answer: its Sources (item 3.4), "How this was
+  // answered" and the checklist, each the pack's details component, closed until opened. The time it may take is said under Ask.
   it("A1c (REQ-034, REQ-024): what is not needed on every use is in the help, folded; the time it may take is said beside Ask", async () => {
     const page = await openPage(ASK, { recording: "ask-editor" });
     const doc = domOf(page.html);
-    const help = Array.from(doc.querySelectorAll("main details")).find((d) => words(d.querySelector("summary")) === HELP);
-    expect(help, "the help is a details component under the form").toBeDefined();
-    expect(help?.classList.contains("govuk-details")).toBe(true);
-    for (const line of [ASK_FORM_WORDS.about, ASK_FORM_WORDS.howItReads, ASK_FORM_WORDS.checkSays]) expect(words(help)).toContain(line);
-    // The form holds the field, its short hint, the time it may take and the two buttons: the help's words are not in it.
-    const form = doc.querySelector("main #question")?.closest("form");
-    expect(words(form)).not.toContain(ASK_FORM_WORDS.about);
-    expect(words(form)).not.toContain(ASK_FORM_WORDS.howItReads);
-    expect(words(form)).toContain(ASK_FORM_WORDS.wait);
-    expect(ASK_FORM_WORDS.wait).toMatch(/up to 15 minutes/);
+    expect(doc.querySelectorAll("main .app-ask-start details")).toHaveLength(0);
+    const form = doc.querySelector("main #ask-question")?.closest("form");
+    expect(words(form)).toContain(WAIT);
+    expect(words(form)).toContain("Questions and answers are recorded and may be reviewed.");
+    const one = domOf((await openPage(DOCS, { recording: "ask-editor" })).html);
+    const folds = Array.from(one.querySelectorAll("main .app-ask-panel details"));
+    expect(folds.map((d) => words(d.querySelector("summary")))).toEqual(["Sources (2)"]);
+    for (const fold of folds) {
+      expect(fold.classList.contains("govuk-details")).toBe(true);
+      expect(fold.hasAttribute("open")).toBe(false);
+    }
 
-    // With scripts off the help is native: the browser opens it, and Check and Ask still work.
-    const checked = await submit(page, { button: ASK_FORM_WORDS.check }, { question: "Who rented the unit in March?" });
-    expect(checked.status).toBe(200);
-    await checkPage(checked);
-    expect(checked.text).toContain("Will read: 2 matches found in the case: 1 document whole and 1 other record");
+    // With scripts off Ask still works: one post, then the answer's conversation (its page holds what the Conduit then sends; the
+    // recording holds the conversation as it was before the question, so only the address is read here).
     const asked = await submit(page, { button: ASK_FORM_WORDS.ask }, { question: "Who rented the unit in March?" });
-    expect(asked.url).toBe(ASK);
-    expect(asked.status).toBe(200);
+    expect(asked.url).toBe(`${ASK}&conversation=q-asked`);
+    expect(page.calls.filter((c) => c.startsWith("POST"))).toEqual(["POST /v1/investigations/c-harbour/questions"]);
   }, 30_000);
 
   it("A1d (REQ-028): a review's result is the pack's notification above the conversation, said once, gone when the page is read again", async () => {
-    const page = await openPage(ASK, { recording: "ask-editor" });
+    const page = await openPage(DOCS, { recording: "ask-editor" });
     const accept = Array.from(domOf(page.html).querySelectorAll("main button")).find((b) => words(b).startsWith(REVIEW_WORDS.accept));
     const reviewed = await submit(page, { button: words(accept) }, {});
-    expect(reviewed.url).toBe(ASK);
+    expect(reviewed.url).toBe(DOCS);
     await checkPage(reviewed);
     const doc = domOf(reviewed.html);
     const banner = doc.querySelector("main .govuk-notification-banner--success");
@@ -147,7 +160,7 @@ describe("the case's Ask page through the pack (slice A1)", () => {
     expect(banner?.compareDocumentPosition(doc.querySelector("main ol") as Node)).toBe(4);
     expect(reviewed.html).not.toMatch(/position:\s*fixed|role="dialog"/);
     // Clears itself: the same person's next read of the page says nothing more.
-    const again = await request(reviewed.app).get(ASK).set("Cookie", reviewed.cookie);
+    const again = await request(reviewed.app).get(DOCS).set("Cookie", reviewed.cookie);
     expect(again.status).toBe(200);
     expect(domOf(again.text).querySelector("main ol")).not.toBeNull();
     expect(domOf(again.text).querySelector("main .govuk-notification-banner")).toBeNull();

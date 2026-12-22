@@ -64,6 +64,8 @@ _SYSTEM_EDGE_PROPERTIES: dict[str, list[dict[str, object]]] = {
         {"name": "score", "type": "float"},
         {"name": "model_version", "type": "string"},
         {"name": "comparison_vector", "type": "string"},
+        # 0.7.6 item P.B (ADR-021 Amendment 1): where, how and with what the link was made.
+        {"name": "match_provenance", "type": "string"},
     ],
     NOT_SAME_AS: [
         {"name": "conflict_pending", "type": "boolean"},

@@ -240,7 +240,10 @@ describe("the round trip", () => {
       const home = await request(r.app).get("/").set("Cookie", cookieFrom(second.callback));
       responses.push(home);
       expect(home.status).toBe(200);
-      expect(home.text).toContain("Name of alex");
+      // Home draws no identity line (adviser 045 item 3, v9 draws none); the name is said on the account page, which needs the Conduit
+      // this rig has none of, so the new session is shown to hold it.
+      const kept = await r.store.get(`${SESSION_KEY_PREFIX}${idFrom(second.callback)}`);
+      expect((JSON.parse(kept as string) as { auth: { displayName: string } }).auth.displayName).toBe("Name of alex");
       const signOut = await request(r.app)
         .post("/session/sign-out")
         .set("Cookie", cookieFrom(second.callback))
@@ -270,7 +273,8 @@ describe("the round trip", () => {
     for (const res of responses) expectNoSecretIn(r, res, "a response");
     expectNoSecret(r, captured.text(), "the log");
     expect(responses.flatMap((res) => setCookies(res)).map((c) => (c.split("=")[0] as string))).toSatisfy((names: string[]) =>
-      names.every((n) => n === COOKIE_NAME || n === LOGIN_COOKIE_NAME),
+      // 095: and the signed-out mark Sign out leaves (its value "1", nothing of the person; `test/support/http.ts` holds it to that).
+      names.every((n) => n === COOKIE_NAME || n === LOGIN_COOKIE_NAME || n === "osprey_signed_out"),
     );
   });
 

@@ -2,11 +2,12 @@
 step 20a, ADR-114 Amendment 34; Amendment 8 point 4).
 
 `update` reads a release's lock and never computes one, and `update --make-bundle` carries exactly
-the images the lock names. Rendered from the committed `osprey.yaml` alone (dashboards off),
-v0.4.4's lock named no Superset and no ClickHouse, so a deployment that turned either on could not
-take it from a release or a bundle. This renders the lock with every optional image on: each graph
-store that can run, each analytics engine, each search backend, the stores a cloud would otherwise
-provide, and Superset. A deployment still runs only what its own `osprey.yaml` asks for.
+the images the lock names. Rendered from the committed `osprey.yaml` alone, v0.4.4's lock named no
+ClickHouse (nor Superset, which left the product in 0.7.6, ADR-156), so a deployment that turned it
+on could not take it from a release or a bundle. This renders the lock with every optional image
+on: each graph store that can run, each analytics engine, each search backend, the stores a cloud
+would otherwise provide, and the report sync. A deployment still runs only what its own
+`osprey.yaml` asks for.
 
     OSPREY_IMAGE_REGISTRY=ghcr.io/<owner> python -m harness.release_lock --config osprey.yaml \
         --out versions.lock
@@ -28,7 +29,6 @@ from harness.render import (
     load_config,
     service_images,
 )
-from harness.reporting import superset_image
 from schemas.deployment import (
     AnalyticsEngine,
     ExternalConfig,
@@ -51,7 +51,7 @@ def _every_option(config: OspreyConfig) -> list[OspreyConfig]:
             "graph_store": graph, "analytics_engine": analytics, "search": search,
             "source_path": None,
         })  # fmt: skip
-        reporting = config.reporting.model_copy(update={"sync": True, "superset": True})
+        reporting = config.reporting.model_copy(update={"sync": True})
         variants.append(config.model_copy(update={
             "components": components, "reporting": reporting, "external": ExternalConfig(),
         }))  # fmt: skip
@@ -62,12 +62,7 @@ def release_images(config: OspreyConfig) -> list[ServiceImage]:
     """Every image any option renders, each once, the committed answers' own images first."""
     seen: dict[str, ServiceImage] = {}
     for variant in [config, *_every_option(config)]:
-        images = service_images(variant)
-        if variant is not config:
-            api = next(image for image in images if image.service == "api")
-            images.append(ServiceImage("superset", superset_image(api.image),
-                                       dockerfile="deploy/superset/Dockerfile"))  # fmt: skip
-        for image in images:
+        for image in service_images(variant):
             seen.setdefault(image.image, image)
     return list(seen.values())
 

@@ -39,6 +39,7 @@ export type ResolutionJobs = string[];
 export type RowsWithdrawn = number;
 export type LinksKeptAnOccurrence = number;
 export type RowsLeftInPlace = number;
+export type RowsMarkedGone = number;
 export type Step = string;
 export type Kind = string;
 export type RowsIn = number;
@@ -170,6 +171,7 @@ export interface LoadReportView {
   rows_withdrawn?: RowsWithdrawn;
   links_kept_an_occurrence?: LinksKeptAnOccurrence;
   rows_left_in_place?: RowsLeftInPlace;
+  rows_marked_gone?: RowsMarkedGone;
   staging_steps?: StagingSteps;
   expert_steps?: ExpertSteps;
   refresh_notes?: RefreshNotes;

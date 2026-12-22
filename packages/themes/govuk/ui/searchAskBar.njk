@@ -1,0 +1,31 @@
+{#- searchAskBar (pattern, UX foundations 1.6.0; the owner's D-112 and UX-27 of 18 December 2026; the frozen v8 prototype's row under the
+    navigation, `.ofx-ctx`, its `.gsa` and its Hide): Search and Ask AI, one shared part, drawn here and never copied into a page or an area
+    (it moves to the shell in 0.7.7). Every piece is optional, and drawn where the frame asks for it:
+
+    - search: the frame's search, a GET form that needs no script and gives a search an address (since UX foundations 3.0.0 in the row
+      under the navigation, before Ask, as the frozen v9 prototype draws it: `views/frame-search.njk`; adviser 045 item 2). action,
+      landmark (the search landmark's name), caseBar (true inside a case: the form also carries `data-case-bar`), hidden (each
+      { name, value }, sent with the words), field (the box: `barSearch`'s parameters). The box is drawn at every width: 3.0.0 took away
+      `link` and `here` (R223's plain Search link for a narrow navigation row, and the box shown at every width only on its own page).
+    - ask: Ask AI, a secondary button-styled link carrying the AI mark (`aiMark`): words, href, describedBy (the id of the sentence that
+      answers are suggested by AI, said outside the bar), current (true on the Ask page itself: `aria-current="page"`, 0.7.6 P1, item 7.7), guide (0.7.6 F4, UX foundations 2.1.0: { words, href }, the
+      Ask safeguards guide as a plain link beside the button, as the frozen v9 prototype's context bar draws it; none drawn without it).
+    - hide: the row's Hide (UX-27), words and label (its spoken name). It needs a script, so the server draws no button: only an empty,
+      hidden placeholder (a span, not a control) whose attributes hold its words, from which `modules/search-ask-bar.ts` makes the real button (so no page, with scripts off or
+      read as markup, holds a control that cannot be used). With scripts off the row is simply in the page. `modules/search-ask-bar.ts` pins the row that holds it (`[data-search-ask-row]`) under the navigation,
+      shows Hide once the row is pinned, and Hide tucks the row away until the reader scrolls back up.
+    The pack's own markup, so a page template names no GOV.UK class (the seam check). -#}
+{% from "ui/barSearch.njk" import barSearch %}
+{% from "ui/aiMark.njk" import aiMark %}
+{% macro searchAskBar(p) -%}
+{%- if p.search -%}{%- set s = p.search -%}
+<form class="app-search-ask__search" data-frame-search{% if s.caseBar %} data-case-bar{% endif %} method="get" action="{{ s.action }}" role="search" aria-label="{{ s.landmark }}">
+{% for h in s.hidden %}<input type="hidden" name="{{ h.name }}" value="{{ h.value }}">
+{% endfor %}{{ barSearch(s.field) }}
+</form>
+{% endif -%}
+{%- if p.ask -%}{%- set askAttrs = ({ "aria-describedby": p.ask.describedBy } if p.ask.describedBy else {}) -%}
+{%- if p.ask.current %}{% set askAttrs = ({ "aria-describedby": p.ask.describedBy, "aria-current": "page" } if p.ask.describedBy else { "aria-current": "page" }) %}{% endif -%}
+{{ aiMark({ words: p.ask.words, href: p.ask.href, attributes: askAttrs }) }}{%- if p.ask.guide %} <a class="govuk-link app-search-ask__guide" href="{{ p.ask.guide.href }}">{{ p.ask.guide.words }}</a>{% endif -%}{%- endif -%}
+{%- if p.hide %}<span data-search-ask-hide data-words="{{ p.hide.words }}" data-label="{{ p.hide.label }}" hidden></span>{% endif -%}
+{%- endmacro %}

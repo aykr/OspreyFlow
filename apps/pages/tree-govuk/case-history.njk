@@ -8,6 +8,8 @@
 {% from "ui/listTable.njk" import listTableFrame %}
 {% block content %}
 {% if view.kind == "steps" %}
+{#- v9's caption over the h1 on a section of the Case menu (adviser 054 item 3): the case's name, as Case settings and Dossiers draw it. -#}
+<p class="app-case-caption" data-case-caption>{{ view.caseName }}</p>
 <h1>{{ title }}</h1>
 <p>{{ words.lede }}</p>
 {% if not view.restores %}<p>{{ words.needsEditor }}</p>

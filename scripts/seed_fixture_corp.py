@@ -152,6 +152,12 @@ async def _run(args: argparse.Namespace) -> int:
         resolution_nodes, resolution_edges = await _seed_resolution_persons(graph, load_id=load_id)
         ring_nodes, ring_edges = await _seed_community_rings(graph, load_id=load_id)
         spokes = await build_path_spokes(graph)
+        # 0.7.6 hand-off 009: the probable-match examples, in datasets and cases of their own.
+        from scripts.seed_probable_matches import seed_probable_matches
+
+        matches = await seed_probable_matches(
+            client, seeder=principal, grant_texts=list(args.grant)
+        )
         await report_ids_stored_twice(
             client,
             edge_types=[groovy_identifier(physical_type_name(e.name)) for e in ontology.edge_types],
@@ -164,6 +170,10 @@ async def _run(args: argparse.Namespace) -> int:
     print(
         f"Seeded {resolution_nodes} resolution Person nodes and {resolution_edges} real "
         f"SAME_AS edges."
+    )
+    print(
+        f"Seeded {matches.records} synthetic people with {matches.links} probable-match links and "
+        f"{matches.decisions} recorded decisions, in {len(matches.cases)} cases of their own."
     )
     print(f"Seeded {ring_nodes} community-ring nodes and {ring_edges} edges across 3 rings.")
     print(

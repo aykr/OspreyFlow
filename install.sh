@@ -43,7 +43,8 @@ fi
 
 # 3. The checkout's own environment, then the command.
 uv sync --inexact --project "$product"   # --inexact: never remove what the checkout already has
-uv tool install --editable "$product/cli"
+# The `screen` extra is the install screen (ADR-114 Amendment 53); quoted, so no glob reads the brackets.
+uv tool install --editable "$product/cli[screen]"
 
 # 4. Remember where the checkout is, so the command finds it from any folder.
 home_file="${XDG_CONFIG_HOME:-$HOME/.config}/ospreyflow/home"

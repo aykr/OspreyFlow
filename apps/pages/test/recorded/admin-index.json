@@ -1,6 +1,51 @@
 {
-  "about": "The Admin index (/admin) for an administrator holding every administration right: the rights alone, and the frame's two reads. Written by hand for batch 5 (0.7.5); the shapes are the Admin fixtures' (test/govuk/adminPeopleConduit.ts). The cards' reads (AX20) are copied from each section's own recording; Organisation and units, Cases and Menu, which have none, are given synthetic answers here.",
+  "about": "The Admin index (/admin) for an administrator holding every administration right: the rights alone, and the frame's two reads. Written by hand for batch 5 (0.7.5); the shapes are the Admin fixtures' (test/govuk/adminPeopleConduit.ts). The cards' reads (AX20) are copied from each section's own recording; Organisation and units, Cases and Menu, which have none, are given synthetic answers here. System map (0.7.6 item WM-1) is given a synthetic answer: a map of release v9.9.1 with no stories. The API reference's card reads its route too (synthetic: two routes).",
   "answers": [
+    {
+      "request": "GET /v1/admin/api-reference",
+      "status": 200,
+      "body": {
+        "openapi": "3.1.0",
+        "info": {
+          "title": "Synthetic service",
+          "version": "9.9.1"
+        },
+        "paths": {
+          "/v1/cases": {
+            "get": {
+              "tags": [
+                "Cases"
+              ],
+              "summary": "List the cases you may read",
+              "operationId": "list_the_cases_you_may_read",
+              "parameters": [],
+              "responses": {
+                "200": {
+                  "description": "Successful Response"
+                }
+              },
+              "x-osprey-right": null
+            }
+          },
+          "/v1/health": {
+            "get": {
+              "tags": [
+                "Health"
+              ],
+              "summary": "Say whether the service is up",
+              "operationId": "say_whether_the_service_is_up",
+              "parameters": [],
+              "responses": {
+                "200": {
+                  "description": "Successful Response"
+                }
+              },
+              "x-osprey-right": null
+            }
+          }
+        }
+      }
+    },
     {
       "request": "GET /v1/admin/audit?offset=0&limit=50",
       "status": 200,
@@ -1432,6 +1477,22 @@
           }
         }
       ]
+    },
+    {
+      "request": "GET /v1/admin/system-map",
+      "status": 200,
+      "body": {
+        "shipped": true,
+        "release": "v9.9.1",
+        "commit": "abc123def",
+        "generated": "2026-12-19T09:00:00Z",
+        "build_version": "v9.9.1",
+        "previous": null,
+        "routes": 2,
+        "pages": 1,
+        "links": 3,
+        "stories": []
+      }
     },
     {
       "request": "GET /v1/admin/system",

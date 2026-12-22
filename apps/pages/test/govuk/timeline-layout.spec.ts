@@ -5,8 +5,10 @@
 //    750px column but stops where its axis words stay legible (60rem: they grow with it)                                    -> TLL1
 //  - no heading butts the text above it: each h2 has at least 20px above it (the sweep: "Times are in UTC." / "Play week
 //    by week"; the "Show one week at a time" link touching "Events over time")                                              -> TLL2
-//  - "Over time / By weekday and hour / List" is a row of tabs, the current one marked, not a bulleted list                   -> TLL3
+//  - "Over time / By day and hour / List" is a row of tabs, the current one marked, not a bulleted list                   -> TLL3
 //  - at 390 nothing scrolls sideways, and the tabs wrap within the window                                                    -> TLL4
+//  - the two ways back ("Back to the case", "Back to Home") drawn over each other in the grid's last row (layout tracker, 19 December
+//    2026, the review copy at 1024 and 1440)                                                                                    -> TLL5
 // Heading sizes are B6's (F05) and are not measured here. Synthetic throughout (rule 9).
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -53,12 +55,13 @@ async function spaceAbove(page: Page): Promise<{ heading: string; above: number 
 }
 
 test.describe("the timeline page's layout", () => {
-  test("TLL1: at 1440 the page and its table are the window's width with its gutters; the chart is wider than 750px, at most 60rem", async ({ page }) => {
+  test("TLL1: at 1440 the page and its table are the window's width with its gutters; the chart (UX10d: v9's panel) is wider than 750px and fills the events part", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await withTimeline(assets, async (base) => {
       await openTimeline(page, base, CASE_ID);
       const main = await page.locator("main").boundingBox();
-      const chart = await page.getByRole("img", { name: "Events over time" }).boundingBox();
+      const chart = await page.locator("svg.timeline-lanes").boundingBox();
+      await page.locator("details.app-timeline__counts").evaluate((el) => el.setAttribute("open", ""));
       const table = await page.getByRole("table", { name: "Events in each period" }).boundingBox();
       expect(main?.width ?? 0).toBeGreaterThanOrEqual(1440 - 2 * 30 - 1);
       // The last UX round (item 6): main holds the case's band, the window's width; the page's column, with the gutters, follows it.
@@ -76,7 +79,8 @@ test.describe("the timeline page's layout", () => {
       expect((mainPart?.y ?? 0), "the events follow the views").toBeGreaterThan(views?.y ?? 0);
       expect((mainPart?.x ?? 0) + (mainPart?.width ?? 0)).toBeGreaterThanOrEqual((column?.x ?? 0) + (column?.width ?? 0) - 2);
       expect(chart?.width ?? 0).toBeGreaterThan(770);
-      expect(chart?.width ?? 0).toBeLessThanOrEqual(960);
+      // UX10d (hand-off 027; v9): the lanes are one panel the width of the events part, not held to 60rem; its words are in the chart's own units.
+      expect(chart?.width ?? 0).toBeLessThanOrEqual((mainPart?.width ?? 0) + 1);
     });
   });
 
@@ -91,12 +95,50 @@ test.describe("the timeline page's layout", () => {
     });
   }
 
-  test("TLL3: the four views are a row of tabs, the current one marked and not a link, with no bullets", async ({ page }) => {
+  for (const width of [1024, 1440]) {
+    test(`TLL5: at ${width} the two ways back are on lines of their own, one under the other`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await withTimeline(assets, async (base) => {
+        await openTimeline(page, base, CASE_ID);
+        const toCase = await page.getByRole("link", { name: "Back to the case", exact: true }).boundingBox();
+        const home = await page.getByRole("link", { name: "Back to Home", exact: true }).boundingBox();
+        expect(toCase, "Back to the case is drawn").not.toBeNull();
+        expect(home, "Back to Home is drawn").not.toBeNull();
+        expect(home?.y ?? 0, "Back to Home starts below Back to the case").toBeGreaterThanOrEqual((toCase?.y ?? 0) + (toCase?.height ?? 0));
+      });
+    });
+  }
+
+  for (const width of [1024, 1440]) {
+    test(`TLL6 (030): at ${width} the lane chart is drawn one unit to a pixel (its words 15px as v9's, no scaling down), its marks 16px squares, and its rows 44px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await withTimeline(assets, async (base) => {
+        await openTimeline(page, base, CASE_ID);
+        const svg = page.locator("svg.timeline-lanes");
+        await expect(page.locator("[data-timeline-canvas][data-canvas-scroll]")).toHaveCount(1);
+        const drawn = await svg.evaluate((el) => ({ box: (el as SVGSVGElement).getBoundingClientRect().width, view: (el as SVGSVGElement).viewBox.baseVal.width }));
+        expect(Math.abs(drawn.box - drawn.view), `box ${drawn.box} against drawing ${drawn.view}`).toBeLessThanOrEqual(1);
+        const name = await page.locator("text.timeline-lanes__kind").first().evaluate((el) => ({ size: getComputedStyle(el).fontSize, scale: (el as SVGTextElement).getBoundingClientRect().height / (el as SVGTextElement).getBBox().height }));
+        expect(name.size).toBe("15px");
+        expect(Math.abs(name.scale - 1), "the words are not scaled").toBeLessThan(0.03);
+        const marks = await page.locator("rect.timeline-lanes__mark").evaluateAll((all) => all.map((m) => { const b = m.getBoundingClientRect(); return [Math.round(b.width) + 2 * parseFloat(getComputedStyle(m).strokeWidth) / 2, Math.round(b.height) + 2 * parseFloat(getComputedStyle(m).strokeWidth) / 2]; }));
+        expect(marks.length).toBeGreaterThan(0);
+        // The box is the 14 square; its 2px border is half outside it, so each is 16 across, as v9's `.ev`.
+        for (const m of marks) expect(m).toEqual([16, 16]);
+        const lines = await page.locator("line.timeline-lanes__rule").evaluateAll((all) => all.map((l) => Math.round(l.getBoundingClientRect().top)));
+        const top = Math.round(await svg.evaluate((el) => el.getBoundingClientRect().top));
+        expect(lines.map((y) => y - top).filter((y) => y > 0 && y < 400).slice(0, 1), "the first divider is 44px down").toEqual([44]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1), "nothing scrolls the page sideways").toBe(false);
+      });
+    });
+  }
+
+  test("TLL3: the three views are a row of tabs, the current one marked and not a link, with no bullets", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await withTimeline(assets, async (base) => {
       await openTimeline(page, base, CASE_ID);
       const items = tabs(page).getByRole("listitem");
-      await expect(items).toHaveText(["Over time", "By weekday and hour", "Swimlanes", "List"]);
+      await expect(items).toHaveText(["Over time", "By day and hour", "List"]);
       const tops = await items.evaluateAll((all) => all.map((li) => Math.round(li.getBoundingClientRect().top)));
       expect(new Set(tops).size).toBe(1);
       expect(await items.first().evaluate((li) => getComputedStyle(li).listStyleType)).toBe("none");

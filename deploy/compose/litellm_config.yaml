@@ -49,10 +49,8 @@ model_list:
       api_key: "not-needed"
 
 general_settings:
-  # Dev-only fixed key, matching every other dev-compose credential
-  # (`arcadedb`'s `playwithdata123`, `postgres`'s `osprey`/`playwithdata123`)
-  # — `packages/adapters/model_litellm/client.py`'s `LiteLLMConfig` default
-  # matches this so `make dev-up` needs no env configuration, the same
-  # "zero configuration" property this file's header comment describes for
-  # the other four services.
-  master_key: sk-ospreyflow-dev
+  # The gateway's own variable, which LiteLLM reads itself (as the rendered deployment's
+  # `litellm.yaml` does): never a key written here (pen test PT 027, K-05). The developer stack's
+  # value is generated into an untracked file (`python -m scripts.dev_gateway_key`); CI's is minted
+  # by its job.
+  master_key: os.environ/LITELLM_MASTER_KEY

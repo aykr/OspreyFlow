@@ -1,0 +1,44 @@
+{
+  "params": {
+    "id": "ask-panel",
+    "label": "Fairlop, Dominic",
+    "turns": [
+      {
+        "id": "turn-7",
+        "question": { "text": "Is Fairlop, Dominic linked to the seized handset?", "by": "You, Friday 11:20" },
+        "versions": [
+          {
+            "sentences": [
+              { "text": "Nothing that was read links Fairlop, Dominic to the seized handset.", "sources": ["[1]"], "sourced": true },
+              { "text": "He is recorded on Wing F.", "sources": ["[G-8]"], "sourced": true }
+            ],
+            "model": { "name": "Granite 4 Tiny", "stayed": true, "time": "1 min 41 s" },
+            "sources": [
+              { "label": "[1]", "name": "Wing F search note.pdf", "type": "Document", "how": "read-from-text" },
+              { "label": "[G-8]", "name": "Fairlop, Dominic to Wing F, Held at, 1 record", "type": "Graph fact", "how": "looked-up" }
+            ]
+          }
+        ]
+      }
+    ],
+    "composer": {
+      "id": "ask-panel-composer",
+      "form": { "action": "/sample/ask", "csrf": "sample-anti-forgery-token" },
+      "model": { "name": "engine", "label": "Model", "groups": [
+        { "label": "Recommended", "items": [{ "value": "recommended", "text": "Granite 4 Tiny", "hint": "Stays on this service.", "selected": true }] }
+      ] },
+      "reads": { "name": "read_from", "label": "Reading", "groups": [
+        { "label": "What it reads", "items": [{ "value": "graph", "text": "Everything on the graph (16 items)", "selected": true }] }
+      ] },
+      "question": { "name": "question" }
+    }
+  },
+  "shows": [
+    "Is Fairlop, Dominic linked to the seized handset?",
+    "Nothing that was read links Fairlop, Dominic to the seized handset.",
+    "Sources (2)",
+    "Your question",
+    "Ask",
+    "Questions and answers are recorded and may be reviewed."
+  ]
+}

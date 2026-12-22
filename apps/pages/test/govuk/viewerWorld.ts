@@ -9,6 +9,7 @@
  */
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { asTheRouteAnswers } from "../support/pagedList.js";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
@@ -135,7 +136,8 @@ export async function viewerConduit(current: () => string = () => ""): Promise<V
       unrecorded.add(`${req.method} ${url.pathname}${url.search} (for ${current()})`);
       return send(501, { detail: "no recording" });
     }
-    send(answer.status, answer.body);
+    // D-202: a recorded whole list answers a page's ask as the route pages it.
+    send(answer.status, asTheRouteAnswers(url.pathname, url.searchParams, answer.status, answer.body));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {

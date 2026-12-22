@@ -66,6 +66,22 @@ vi.mock("sigma", async () => {
     scaleSize(): number {
       return 2;
     }
+    /** The custom box the module frames a graph with every item at one place by (`SINGLE_PLACE_SPAN`; `singlePlaceFrame.test.ts` holds what it does); not drawn here. */
+    private box: unknown = null;
+    getCustomBBox(): unknown {
+      return this.box;
+    }
+    setCustomBBox(box: unknown): void {
+      this.box = box;
+    }
+    refresh(): void {}
+    /** The page's own camera animations keep the links in (052): the module wraps the camera's `animate`, and reads `hideEdgesOnMove`. */
+    getCamera(): { animate(): void } {
+      return { animate: () => undefined };
+    }
+    getSetting(): boolean {
+      return false;
+    }
     kill(): void {
       this.removeAllListeners();
     }

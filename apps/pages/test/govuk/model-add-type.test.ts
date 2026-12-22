@@ -56,7 +56,7 @@ async function make(id = ME, d: FakeModel | null = draft()): Promise<World> {
 /** The add form: its fields by name, and the words of its submit buttons; undefined when the page has none. */
 function addForm(html: string): { fields: Map<string, string[]>; buttons: string[]; hidden: Record<string, string> } | undefined {
   const doc = new JSDOM(html).window.document;
-  const form = Array.from(doc.querySelectorAll("form")).find((f) => f.querySelector("input[name='action'][value='add-entity-type']"));
+  const form = Array.from(doc.querySelectorAll("form")).find((f) => f.querySelector("input[name='action'][value='add-entity-type']") && f.querySelector("input[name='identifiers']")); // the full form, folded in its details (izi 074)
   if (!form) return undefined;
   const fields = new Map<string, string[]>();
   const hidden: Record<string, string> = {};
@@ -157,9 +157,9 @@ describe("adding an entity type on the Model step (slice 1)", () => {
 
     expect(textOf(res.text)).toContain("Vehicle is a POLE core type");
     const doc = new JSDOM(res.text).window.document;
-    expect(doc.querySelector<HTMLInputElement>("input[name='type_name']")?.getAttribute("value")).toBe("Vehicle");
-    expect(doc.querySelector<HTMLInputElement>("input[name='identifiers']")?.getAttribute("value")).toBe("registration, vin");
-    expect(doc.querySelector<HTMLInputElement>("input[name='pole_class'][value='object']")?.hasAttribute("checked")).toBe(true);
+    expect(doc.querySelector<HTMLInputElement>(".studio-model-add-full input[name='type_name']")?.getAttribute("value")).toBe("Vehicle");
+    expect(doc.querySelector<HTMLInputElement>(".studio-model-add-full input[name='identifiers']")?.getAttribute("value")).toBe("registration, vin");
+    expect(doc.querySelector<HTMLInputElement>(".studio-model-add-full input[name='pole_class'][value='object']")?.hasAttribute("checked")).toBe(true);
   });
 
   it("AT7: with scripts off the form is filled and sent as served, and the page keeps every every-page rule", async () => {
@@ -177,7 +177,8 @@ describe("adding a link type on the Model step (slice 1; ruling R9: its name and
   it("AT8: the draft's holder is offered the link form: a name, and the entity type it goes from and to, chosen from the model's and the draft's", async () => {
     const w = await make();
     const form = linkForm((await w.get(PATH)).text);
-    expect(form?.buttons).toEqual(["Add the link type"]);
+    // izi 074 (p44): v9's one line, its ends as selects.
+    expect(form?.buttons).toEqual(["Add link type"]);
     // The deployment's entity types (the fake's: Person, Vehicle, Location) and the draft's own (Berth, Vessel), in name order.
     const ends = ["Berth", "Location", "Person", "Vehicle", "Vessel"];
     expect(form?.fields.get("from_type")).toEqual(ends);
@@ -222,7 +223,7 @@ describe("adding a link type on the Model step (slice 1; ruling R9: its name and
   it("AT12: with scripts off the link form is sent as served, and a name already in the draft is refused at its field", async () => {
     const w = await make();
     const page = await worldPage(w, PATH);
-    const after = await submit(page, { button: "Add the link type" }, LINK);
+    const after = await submit(page, { button: "Add link type" }, LINK);
     expect(after.status).toBe(200);
     expect(puts(w)).toHaveLength(1);
     const twice = await w.post("/studio/model", { dataset: DATASET, action: "add-link-type", expected_version: "2", expected_revision: String(w.conduit.models.get(DATASET)?.draft?.revision), ...LINK });

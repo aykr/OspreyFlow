@@ -5,7 +5,7 @@
  * the results, a GET form of their own that keeps the words.
  *
  * Which test fails if it is broken (rule 12):
- *  - the navigation's Search missing on the search page, or not holding the words searched                         -> SR1
+ *  - the row's Search (v9; before, the navigation's) missing on the search page, or not holding the words searched                         -> SR1
  *  - a words box of the page's own, or no sentence saying where to search again                                      -> SR1
  *  - the heading not the prototype's ("Search results"), or the title not the page's                                 -> SR1
  *  - the filters not beside the results, not a GET form, losing the words, or with no button that applies them        -> SR2
@@ -74,10 +74,10 @@ const words = (el: Element | null | undefined): string => (el?.textContent ?? ""
 const AGAIN = "To search again, use the search bar at the top of the page.";
 
 describe("the case's search page as the prototype draws it (FE5, C1; R96)", () => {
-  it("SR1: the navigation's Search holds the words; the page has no box of its own, says where to search again, and is headed Search results", async () => {
+  it("SR1: the row's Search (v9) holds the words; the page has no box of its own, says where to search again, and is headed Search results", async () => {
     const w = await world();
     const d = await pageAt(w, "/cases/search?case=c-harbour&q=Kestrel");
-    const nav = d.querySelector(".govuk-service-navigation form[role='search']");
+    const nav = d.querySelector(".app-context-bar form[role='search']");
     expect(nav?.getAttribute("action")).toBe("/cases/search");
     expect(nav?.querySelector<HTMLInputElement>("input[name='case']")?.value).toBe("c-harbour");
     expect(nav?.querySelector<HTMLInputElement>("input#case-bar-q")?.value).toBe("Kestrel");
@@ -103,16 +103,19 @@ describe("the case's search page as the prototype draws it (FE5, C1; R96)", () =
     expect(form?.querySelector<HTMLInputElement>("input[type='hidden'][name='case']")?.value).toBe("c-harbour");
     expect(Array.from(form?.querySelectorAll<HTMLInputElement>("input[type='checkbox'][name='dataset']") ?? []).map((i) => i.value)).toContain("ds-ledger");
     expect(form?.querySelectorAll("input[name='from-day'], input[name='to-day']")).toHaveLength(2);
+    // Hand-off 052: Filter is the no-script way to apply them; with scripts a change applies itself (`modules/search-filters.ts`).
     expect(Array.from(form?.querySelectorAll("button") ?? []).map(words)).toEqual(["Filter"]);
+    expect(form?.querySelector("select[name='where']")).not.toBeNull();
     expect(results?.querySelector("table")).not.toBeNull();
     // Side first, as the prototype reads: the filters, then the results.
     expect((side as Element).compareDocumentPosition(results as Element) & 4).toBe(4);
   });
 
-  it("SR5 (cowork 019, p24): the page is full width; where to search again is above the tabs; the count and How are these connected? stand over both columns; each type has one visible heading", async () => {
+  // Adviser hand-off 054 (D-215) changed this: the page stands in the frame's wide column (v9's 1260px, centred), not the window's width.
+  it("SR5 (cowork 019, p24; adviser 054): the page is the wide column; where to search again is above the tabs; the count and How are these connected? stand over both columns; each type has one visible heading", async () => {
     const w = await world();
     const d = await pageAt(w, "/cases/search?case=c-harbour&q=Kestrel");
-    expect(d.querySelector(".app-width-container--full")).not.toBeNull();
+    expect(d.querySelector(".app-col--wide")).not.toBeNull();
     const again = d.querySelector("main [data-search-again]") as Element;
     const tabs = d.querySelector("main [data-search-tabs]") as Element;
     expect(again.compareDocumentPosition(tabs) & 4).toBe(4);
@@ -126,13 +129,13 @@ describe("the case's search page as the prototype draws it (FE5, C1; R96)", () =
     }
   });
 
-  it("SR3: words refused are said at the top and by the navigation's box, which the summary links to", async () => {
+  it("SR3: words refused are said at the top and by the row's box (v9), which the summary links to", async () => {
     const w = await world();
     const d = await pageAt(w, "/cases/search?case=c-harbour&q=");
     const summary = d.querySelector("main .govuk-error-summary");
     expect(summary?.querySelector("a")?.getAttribute("href")).toBe("#case-bar-q");
     expect(words(summary)).toContain("Enter the words to search for");
-    const box = d.querySelector(".govuk-service-navigation input#case-bar-q");
+    const box = d.querySelector(".app-context-bar input#case-bar-q");
     const said = (box?.getAttribute("aria-describedby") ?? "").split(/\s+/).map((id) => words(d.getElementById(id))).join(" ");
     expect(said).toContain("Enter the words to search for");
     expect(words(d.querySelector("title"))).toMatch(/^Error: /);
@@ -141,7 +144,7 @@ describe("the case's search page as the prototype draws it (FE5, C1; R96)", () =
   it("SR4: before any search, the page says to search with the bar at the top; the bar is there, empty", async () => {
     const w = await world();
     const d = await pageAt(w, "/cases/search?case=c-harbour");
-    expect(d.querySelector<HTMLInputElement>(".govuk-service-navigation input#case-bar-q")?.value ?? "").toBe("");
+    expect(d.querySelector<HTMLInputElement>(".app-context-bar input#case-bar-q")?.value ?? "").toBe("");
     expect(words(d.querySelector("main [data-search-again]"))).toBe("Search this case with the search bar at the top of the page.");
     expect(d.querySelectorAll("main input[name='q']:not([type='hidden'])")).toHaveLength(0);
   });

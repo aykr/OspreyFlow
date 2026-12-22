@@ -115,7 +115,7 @@ describe("the pipeline canvas drawn by the server (Scenario PC)", () => {
     expect([at["item:1"], at["item:2"]]).toEqual([9, 9]);
     expect(at["link:1"]).toBe(10);
     expect(at["end:load"]).toBe(11);
-    expect(textOf(figureOf(html))).toContain(`Loads into Supplier deliveries (synthetic)`);
+    expect(textOf(figureOf(html))).toContain("Loads Organisation, Depot, SUPPLIES into Supplier deliveries (synthetic)");
   });
 
   it("PC2: the domain root, the profile and the map are not drawn, and their lines run past them", async () => {

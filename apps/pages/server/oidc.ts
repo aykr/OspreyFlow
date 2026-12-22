@@ -20,11 +20,22 @@
  * Slice PL9b adds the three things a session's end needs from the provider: `refresh`, `endSessionUrl` (RP-initiated logout: the
  * end-session address with the ID token as the hint and the registered return address) and `verifyLogoutToken` (every check the
  * Back-Channel Logout specification asks of a logout token, each its own refusal).
+ *
+ * 0.7.6 (ADR-159) adds a second way of signing in, chosen by `OSPREY_PAGES_SIGN_IN=access_token` (`settings.accessToken`): an
+ * OAuth 2.0 provider that issues **no ID token**. The flow is the same authorisation-code flow with PKCE S256 and `state` (no
+ * nonce: there is no ID token to carry one), with the configured scope; the provider is found by its endpoints when they are
+ * given, and otherwise by discovery (OpenID Connect's document, then RFC 8414's). What the person is comes from the **access
+ * token**, verified here with `jose` against the provider's key set: the algorithm pinned to the configured list (read from
+ * the header first, so that `none` and a shared-secret algorithm are a refused signature), the issuer exactly as configured,
+ * an `exp` required, the client claim equal to this deployment's client id, `aud` only when an audience is configured; then
+ * the user id, the display name and the required role from the configured claims. Nothing is renewed: no refresh token is
+ * kept, and the session ends with the access token. Sign-out goes to the provider only when an end-session address is set,
+ * and back-channel logout does not apply (every logout token is refused, `not_used`).
  */
 import { createRemoteJWKSet, decodeProtectedHeader, errors as joseErrors, jwtVerify } from "jose";
 import * as client from "openid-client";
 
-import type { OidcSettings } from "./config.js";
+import type { AccessTokenSignIn, OidcSettings } from "./config.js";
 import { IdentityProviderRefused, IdentityProviderUnavailable, LogoutTokenRefused } from "./identity.js";
 import type {
   CodeFlowProvider,
@@ -82,6 +93,17 @@ export interface OidcFlowOptions {
 interface Discovered {
   config: client.Configuration;
   jwks: ReturnType<typeof createRemoteJWKSet>;
+}
+
+/** True when the roles claim holds the required role: exactly, or exactly as `<prefix><role>` when a prefix is set. */
+function holdsRole(claim: unknown, settings: AccessTokenSignIn): boolean {
+  let roles: unknown[];
+  if (Array.isArray(claim)) roles = claim;
+  // Separated by white space, as the Conduit reads it (`AccessTokenSignIn.holds_role`).
+  else if (typeof claim === "string") roles = claim.split(/\s+/).filter((role) => role !== "");
+  else return false;
+  const wanted = [settings.requiredRole, ...(settings.rolePrefix === undefined ? [] : [`${settings.rolePrefix}${settings.requiredRole}`])];
+  return roles.some((role) => typeof role === "string" && wanted.includes(role));
 }
 
 /** Network and time-out failures, wherever in a cause chain they sit: the provider could not be reached. */
@@ -171,26 +193,69 @@ function classify(error: unknown, refusal: string, reason: RefusalReason): Ident
 export function createOidcFlow(settings: OidcSettings, options: OidcFlowOptions = {}): CodeFlowProvider {
   const now = options.now ?? Date.now;
   const redirectUri = `${settings.publicOrigin}${CALLBACK_PATH}`;
+  const accessToken = settings.accessToken;
   let discovered: Promise<Discovered> | undefined;
+
+  /** Discovery by the library, at OpenID Connect's well-known address or RFC 8414's. */
+  function discover(issuer: URL, algorithm: "oidc" | "oauth2"): Promise<client.Configuration> {
+    return client.discovery(
+      issuer,
+      settings.clientId,
+      settings.clientSecret.reveal(),
+      undefined,
+      {
+        timeout: REQUEST_TIMEOUT_SECONDS,
+        ...(algorithm === "oidc" ? {} : { algorithm }),
+        // Only a loopback address is admitted over http (config.ts), and only for a test.
+        ...(issuer.protocol === "http:" ? { execute: [client.allowInsecureRequests] } : {}),
+      },
+    );
+  }
+
+  /**
+   * Access-token sign-in's provider: from the configured endpoints, with nothing discovered, when they are given; otherwise by
+   * discovery, OpenID Connect's document first and RFC 8414's authorisation-server metadata when there is none.
+   */
+  async function accessTokenProvider(issuer: URL, at: AccessTokenSignIn): Promise<client.Configuration> {
+    if (at.authorizationEndpoint !== undefined && at.tokenEndpoint !== undefined) {
+      const config = new client.Configuration(
+        {
+          issuer: settings.issuer,
+          authorization_endpoint: at.authorizationEndpoint,
+          token_endpoint: at.tokenEndpoint,
+          ...(at.jwksUri === undefined ? {} : { jwks_uri: at.jwksUri }),
+        },
+        settings.clientId,
+        settings.clientSecret.reveal(),
+      );
+      config.timeout = REQUEST_TIMEOUT_SECONDS;
+      // Only a loopback address is admitted over http (config.ts), and only for a test.
+      if ([settings.issuer, at.authorizationEndpoint, at.tokenEndpoint].some((address) => new URL(address).protocol === "http:")) {
+        client.allowInsecureRequests(config);
+      }
+      return config;
+    }
+    try {
+      return await discover(issuer, "oidc");
+    } catch {
+      return discover(issuer, "oauth2");
+    }
+  }
 
   /** Discovery once, kept; a failure is not kept, so the next sign-in tries again. */
   function provider(): Promise<Discovered> {
     if (discovered === undefined) {
       const issuer = new URL(settings.issuer);
       const attempt = (async (): Promise<Discovered> => {
-        const config = await client.discovery(
-          issuer,
-          settings.clientId,
-          settings.clientSecret.reveal(),
-          undefined,
-          {
-            timeout: REQUEST_TIMEOUT_SECONDS,
-            // Only a loopback address is admitted over http (config.ts), and only for a test.
-            ...(issuer.protocol === "http:" ? { execute: [client.allowInsecureRequests] } : {}),
-          },
-        );
-        const jwksUri = config.serverMetadata().jwks_uri;
-        if (!jwksUri) throw new Error("the realm names no key set");
+        const config = accessToken === undefined ? await discover(issuer, "oidc") : await accessTokenProvider(issuer, accessToken);
+        const jwksUri = accessToken?.jwksUri ?? config.serverMetadata().jwks_uri;
+        if (!jwksUri) {
+          // Access-token sign-in cannot verify anything without the key set: said in words, and nobody signs in.
+          if (accessToken !== undefined) {
+            console.error("pages: access-token sign-in cannot start: the provider names no key set and OSPREY_PAGES_OIDC_JWKS_URI is not set");
+          }
+          throw new Error("the realm names no key set");
+        }
         return { config, jwks: createRemoteJWKSet(new URL(jwksUri), { timeoutDuration: REQUEST_TIMEOUT_SECONDS * 1000 }) };
       })();
       discovered = attempt;
@@ -212,11 +277,12 @@ export function createOidcFlow(settings: OidcSettings, options: OidcFlowOptions 
       const nonce = client.randomNonce();
       const url = client.buildAuthorizationUrl(config, {
         redirect_uri: redirectUri,
-        scope: "openid",
+        scope: accessToken === undefined ? "openid" : accessToken.scope,
         code_challenge: await client.calculatePKCECodeChallenge(verifier),
         code_challenge_method: "S256",
         state,
-        nonce,
+        // The nonce is an ID token's claim: access-token sign-in sends none, and keeps one only because the login record holds it.
+        ...(accessToken === undefined ? { nonce } : {}),
       });
       return { authorizationUrl: url.href, pending: { state, nonce, verifier } };
     },
@@ -231,6 +297,7 @@ export function createOidcFlow(settings: OidcSettings, options: OidcFlowOptions 
       const { config, jwks } = await provider();
       const current = new URL(redirectUri);
       current.search = params.toString();
+      if (accessToken !== undefined) return completeWithAccessToken(config, jwks, current, pending, accessToken);
       let tokens;
       try {
         tokens = await client.authorizationCodeGrant(config, current, {
@@ -284,6 +351,8 @@ export function createOidcFlow(settings: OidcSettings, options: OidcFlowOptions 
     },
 
     async refresh(refreshToken: string): Promise<RenewedTokens> {
+      // Access-token sign-in keeps no refresh token, so the renewal never asks; were it to, nothing is sent to the provider.
+      if (accessToken !== undefined) throw new IdentityProviderRefused("access-token sign-in renews nothing", "refused");
       const { config } = await provider();
       let tokens;
       try {
@@ -307,6 +376,14 @@ export function createOidcFlow(settings: OidcSettings, options: OidcFlowOptions 
     },
 
     async endSessionUrl(idToken: string | undefined): Promise<string | undefined> {
+      if (accessToken !== undefined) {
+        // Only the configured address, never a discovered one, and no hint: there is no ID token.
+        if (accessToken.endSessionEndpoint === undefined) return undefined;
+        const url = new URL(accessToken.endSessionEndpoint);
+        url.searchParams.set("client_id", settings.clientId);
+        url.searchParams.set("post_logout_redirect_uri", `${settings.publicOrigin}/`);
+        return url.href;
+      }
       const { config } = await provider();
       if (!config.serverMetadata().end_session_endpoint) return undefined;
       return client.buildEndSessionUrl(config, {
@@ -317,6 +394,8 @@ export function createOidcFlow(settings: OidcSettings, options: OidcFlowOptions 
     },
 
     async verifyLogoutToken(raw: string): Promise<LogoutClaims> {
+      // Access-token sign-in has no provider session a logout token could name: every one is refused, and nothing is ended.
+      if (accessToken !== undefined) throw new LogoutTokenRefused("not_used");
       if (typeof raw !== "string" || raw === "" || raw.length > MAX_LOGOUT_TOKEN_CHARS) throw new LogoutTokenRefused("malformed");
       // The algorithm is read from the header first, so that `none`, a shared-secret algorithm and anything else but the realm's
       // own is a refused signature however the library would go on to read it.
@@ -365,6 +444,79 @@ export function createOidcFlow(settings: OidcSettings, options: OidcFlowOptions 
       };
     },
   };
+
+  /**
+   * Access-token sign-in's end of the round trip (0.7.6): the code exchanged with no ID token expected, then the access
+   * token verified and read for the person. Every refusal is a fixed reason of ours; the key set failing is the provider failing.
+   */
+  async function completeWithAccessToken(
+    config: client.Configuration,
+    jwks: Discovered["jwks"],
+    current: URL,
+    pending: PendingLogin,
+    at: AccessTokenSignIn,
+  ): Promise<ProviderSession> {
+    let tokens;
+    try {
+      tokens = await client.authorizationCodeGrant(config, current, {
+        pkceCodeVerifier: pending.verifier,
+        expectedState: pending.state,
+        idTokenExpected: false,
+      });
+    } catch (error) {
+      throw classify(error, "the provider refused the code, or its answer did not verify", "code_refused");
+    }
+    const token = tokens.access_token;
+    if (typeof token !== "string" || token === "") throw new IdentityProviderRefused("the answer carries no access token", "access_token_invalid");
+    // The algorithm is read from the header first, so that `none`, a shared-secret algorithm and anything not configured is a
+    // refused signature however the library would go on to read it.
+    let algorithm: unknown;
+    try {
+      algorithm = decodeProtectedHeader(token).alg;
+    } catch {
+      throw new IdentityProviderRefused("the access token is not a signed token", "access_token_invalid");
+    }
+    if (typeof algorithm !== "string" || !at.algorithms.includes(algorithm)) {
+      throw new IdentityProviderRefused("the access token is not signed as configured", "access_token_invalid");
+    }
+    let claims;
+    try {
+      ({ payload: claims } = await jwtVerify(token, jwks, {
+        issuer: settings.issuer,
+        algorithms: at.algorithms,
+        clockTolerance: CLOCK_TOLERANCE_SECONDS,
+        currentDate: new Date(now()),
+        requiredClaims: ["exp"],
+        ...(at.audience === undefined ? {} : { audience: at.audience }),
+      }));
+    } catch (error) {
+      if (keySetFailed(error)) throw new IdentityProviderUnavailable("the identity provider's key set could not be had");
+      throw classify(error, "the access token does not verify", "access_token_invalid");
+    }
+    if (!sameValue(claims[at.clientClaim], settings.clientId)) {
+      throw new IdentityProviderRefused("the access token was issued to another client", "wrong_client");
+    }
+    const subject = claims[at.userIdClaim];
+    if (typeof subject !== "string" || subject === "") throw new IdentityProviderRefused("the access token names no user", "no_subject");
+    if (!holdsRole(claims[at.rolesClaim], at)) {
+      throw new IdentityProviderRefused("the person does not hold the role this service requires", "role_missing");
+    }
+    const named = at.displayNameClaim === undefined ? undefined : claims[at.displayNameClaim];
+    const displayName = typeof named === "string" && named !== "" ? named : subject;
+    // The session ends with the access token: the earlier of what the provider said (`expires_in`) and the token's own `exp`.
+    const exp = (claims.exp as number) * 1000;
+    const said = accessExpiry({ access_token: token, expires_in: tokens.expires_in });
+    const accessTokenExpiresAt = said === undefined ? exp : Math.min(said, exp);
+    return {
+      subject,
+      displayName,
+      accessToken: token,
+      refreshToken: "",
+      idToken: "",
+      accessTokenExpiresAt,
+      idpSessionExpiresAt: accessTokenExpiresAt,
+    };
+  }
 
   /** When the access token ends, by the provider's `expires_in` and failing that by the token's own `exp`. */
   function accessExpiry(tokens: { access_token: string; expires_in?: unknown }): number | undefined {

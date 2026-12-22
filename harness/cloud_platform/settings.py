@@ -175,7 +175,7 @@ def load_platform(name: str, folders: list[Path] | None = None) -> PlatformSetti
 
 
 class Door(_Strict):
-    site: Literal["glass", "identity", "dashboards"]
+    site: Literal["glass", "identity"]
     workload: str = Field(min_length=1)
     port: int = Field(ge=1024, le=65535)
 

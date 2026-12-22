@@ -10,6 +10,7 @@ import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { tabOrder } from "./helpServer.js";
+import { withResizeStops } from "./resizeStops.js";
 import type { Assets } from "./helpServer.js";
 import { openCases, withCases } from "./casesServer.js";
 import { FOOTER_TAB_STOPS } from "../support/footerStops.js";
@@ -45,7 +46,8 @@ async function tabTo(page: Page, name: string, times = 1): Promise<void> {
   throw new Error(`Tab never reached ${name}`);
 }
 
-export async function walkHistory(page: Page, assets: Assets): Promise<void> {
+/** `scripts`: the page with its modules, whose table has a resize handle on each column (hand-off 059). */
+export async function walkHistory(page: Page, assets: Assets, scripts = false): Promise<void> {
   await withCases(assets, async (base) => {
     await openCases(page, base, `/cases/graph?case=${CASE}`);
     // P3 (R225): the case's history is under the case row's Case, a native disclosure. Enter opens it, with or without a script.
@@ -55,7 +57,7 @@ export async function walkHistory(page: Page, assets: Assets): Promise<void> {
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(`${base}/cases/history?case=${CASE}`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("History of Harbour watch");
-    expect(await tabOrder(page)).toEqual(HISTORY_TAB_ORDER);
+    expect(await tabOrder(page)).toEqual(scripts ? withResizeStops(HISTORY_TAB_ORDER, "div: Changes to this case, in the order the case records them", ["Step", "When", "Restore"]) : HISTORY_TAB_ORDER);
     await page.reload();
     await tabTo(page, `a: ${RESTORE}`);
     await page.keyboard.press("Enter");

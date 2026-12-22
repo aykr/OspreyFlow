@@ -5,6 +5,7 @@
 {% extends "studio/frame.njk" %}
 {% from "ui/summaryList.njk" import summaryList %}
 {% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block place %}
 {% set lw = leafWords %}
 {% if lv.kind == "choose" %}
@@ -25,7 +26,7 @@
 <h2 id="source-leaf-heading">{{ lw.profileHeading(lv.name) }}</h2>
 {% if lv.profile %}<p>{{ lv.readFrom }} {{ lw.profileLede }}</p>
 {% set rows = [] %}{% for c in lv.columns %}{% set rows = (rows.push([{ text: c.name }, { text: c.looks }, { text: c.empty }, { text: c.distinct }, { text: c.finding }]), rows) %}{% endfor %}
-<div id="source-profile">{{ table({ caption: lw.profileCaption, head: [{ text: lw.profileHeaders.column }, { text: lw.profileHeaders.looks }, { text: lw.profileHeaders.empty }, { text: lw.profileHeaders.distinct }, { text: lw.profileHeaders.finding }], rows: rows, firstCellIsHeader: true }) }}</div>
+<div id="source-profile">{% call listTableFrame() %}{{ table({ caption: lw.profileCaption, head: [{ text: lw.profileHeaders.column }, { text: lw.profileHeaders.looks }, { text: lw.profileHeaders.empty }, { text: lw.profileHeaders.distinct }, { text: lw.profileHeaders.finding }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% else %}<p role="alert">{{ lw.unreadableProfile }}</p>{% endif %}
 <p><a href="{{ lv.settingsHref }}">{{ lw.backToSettings }}</a></p>
 {% endif %}

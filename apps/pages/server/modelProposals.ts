@@ -34,8 +34,9 @@ import { whenWords } from "./views/modelWords.js";
 
 declare module "express-session" {
   interface SessionData {
-    /** A decision just carried out: the list says so once, at its next view of that dataset (slice IS2d). */
-    proposalDecided?: { datasetId: string; words: string };
+    /** A decision just carried out: the list says so once, at its next view of that dataset (slice IS2d); or, for one going on
+     * to Make live (0.7.6 item 8.18, `live`), the Make live page says it once instead. */
+    proposalDecided?: { datasetId: string; words: string; live?: boolean };
   }
 }
 
@@ -50,6 +51,8 @@ interface OpenForm {
   reason: string;
   basis: Basis | "";
   wrong: "basis" | "reason" | null;
+  /** 0.7.6 item 8.18: an accept that goes on to the existing Make live page (v9's "Make version N live"). */
+  live?: boolean;
 }
 
 interface CardView {
@@ -61,6 +64,8 @@ interface CardView {
   /** The From and Impact cells (izi 053): who proposed it and when; what it adds, in the proposal's own ends. */
   from: string;
   impact: string;
+  /** 0.7.6 item 8.18p: the link's ends, in the Proposal cell (they were the Impact column's before 8.18's read). */
+  ends: string | null;
   actions: { text: string; href: string; label: string }[];
   form: (OpenForm & { verb: string; cancel: string }) | null;
 }
@@ -92,23 +97,44 @@ async function ask(conduit: Conduit, call: Parameters<Conduit>[0]): Promise<Repl
   }
 }
 
-function cardsOf(list: Proposal[], datasetId: string, form: OpenForm | null, readOnly: boolean, makeLive: PageView["makeLive"]): CardView[] {
+/**
+ * 0.7.6 item 8.18p: each shown proposal's impact if made live, through 8.18r's read as the person (the count of its links the reader can
+ * see and the deployed pipelines they may see that would need attention). A withheld proposal is not asked; a read that fails, or an
+ * answer that withholds, is said in one sentence, never a count.
+ */
+async function impactsOf(conduit: Conduit, datasetId: string, list: readonly Proposal[]): Promise<Map<string, string>> {
+  const said = new Map<string, string>();
+  for (const p of list) {
+    if (p.withheld) continue;
+    const reply = await ask(conduit, { path: v1("datasets", datasetId, "model", "proposals", p.id, "impact") });
+    const body = reply?.status === 200 ? (reply.json as { words?: unknown; withheld?: unknown } | undefined) : undefined;
+    said.set(p.id, body !== undefined && body.withheld !== true && typeof body.words === "string" && body.words !== "" ? body.words : PROPOSAL_WORDS.impactUnread);
+  }
+  return said;
+}
+
+function cardsOf(list: Proposal[], datasetId: string, form: OpenForm | null, readOnly: boolean, makeLive: PageView["makeLive"], impacts: ReadonlyMap<string, string>): CardView[] {
   return list.map((p) => {
     if (p.withheld) {
       // That it exists and is above the reader's clearance, and nothing else: no id, no word, no action.
-      return { anchor: null, title: PROPOSAL_WORDS.withheldTitle, name: null, status: null, lines: [PROPOSAL_WORDS.withheldWhy], from: "", impact: "", actions: [], form: null };
+      return { anchor: null, title: PROPOSAL_WORDS.withheldTitle, name: null, status: null, lines: [PROPOSAL_WORDS.withheldWhy], ends: null, from: "", impact: "", actions: [], form: null };
     }
     const title = titleOf(p);
     const href = (decision: Decision): string =>
       `${PATH}?${new URLSearchParams({ dataset: datasetId, proposal: p.id, decide: decision }).toString()}`;
+    // 0.7.6 item 8.18p: the link's ends describe the proposal; v8's Impact column is the read's words; From its submission when it has one.
     const lines = [PROPOSAL_WORDS.means(p.reason)];
-    const from = PROPOSAL_WORDS.proposedBy(p.proposed_by, (p.proposed_at ?? "").slice(0, 10));
-    const impact = `${endsOf(p)}.`;
+    const ends = `${endsOf(p)}.`;
+    const from = p.submission !== null ? PROPOSAL_WORDS.fromSubmission(p.submission.added_by, p.submission.verified_by) : PROPOSAL_WORDS.proposedBy(p.proposed_by, (p.proposed_at ?? "").slice(0, 10));
+    const impact = impacts.get(p.id) ?? PROPOSAL_WORDS.impactUnread;
     if (p.decision_reason && p.status !== "pending") lines.push(PROPOSAL_WORDS.decided(p.decided_by, p.decision_reason));
     const open = form !== null && form.id === p.id && !readOnly ? form : null;
     const actions: CardView["actions"] = [];
     if (!readOnly && open === null && decidable(p)) {
-      actions.push({ text: PROPOSAL_WORDS.addText(p.status === "accepted"), href: href("accept"), label: PROPOSAL_WORDS.addLink(title, p.status === "accepted") });
+      // 0.7.6 item 8.18 (D-190, reading 1): v9's one button, Make version N live, for a person Make live is offered to: the accept form,
+      // then the existing Make live page with that version. Accepting stays the person's act (rule 5); Make live keeps its gates.
+      if (makeLive !== null && p.status !== "accepted") actions.push({ text: makeLive.text, href: `${href("accept")}&then=live`, label: PROPOSAL_WORDS.liveLink(makeLive.text, title) });
+      else actions.push({ text: PROPOSAL_WORDS.addText(p.status === "accepted"), href: href("accept"), label: PROPOSAL_WORDS.addLink(title, p.status === "accepted") });
       if (offered(p, "decline")) actions.push({ text: PROPOSAL_WORDS.turnDownText, href: href("decline"), label: PROPOSAL_WORDS.declineLink(title) });
     }
     // An accepted type waiting in the draft: the way on is the existing Make live page, naming the version it would make.
@@ -119,10 +145,11 @@ function cardsOf(list: Proposal[], datasetId: string, form: OpenForm | null, rea
       name: p.name,
       status: statusOf(p),
       lines,
+      ends,
       from,
       impact,
       actions,
-      form: open === null ? null : { ...open, verb: PROPOSAL_WORDS.verb[open.decision], cancel: `${listHref(datasetId)}#proposal-${p.id}` },
+      form: open === null ? null : { ...open, verb: open.live === true ? PROPOSAL_WORDS.liveVerb : PROPOSAL_WORDS.verb[open.decision], cancel: `${listHref(datasetId)}#proposal-${p.id}` },
     };
   });
 }
@@ -189,7 +216,8 @@ async function show(
     return;
   }
   // The banner is the session's, once, and only for the dataset it was decided in.
-  const held = req.session.proposalDecided;
+  // One going on to Make live (8.18) is Make live's to say, not the list's.
+  const held = req.session.proposalDecided?.live === true ? undefined : req.session.proposalDecided;
   if (held !== undefined) delete req.session.proposalDecided;
   const banner = held !== undefined && held.datasetId === frame.datasetId ? held.words : null;
   let form = over.form ?? null;
@@ -207,7 +235,7 @@ async function show(
       kind: "list",
       heading: PROPOSAL_WORDS.heading(list.filter(decidable).length),
       intro: PROPOSAL_WORDS.intro(frame.datasetName),
-      cards: cardsOf(list, frame.datasetId, form, over.readOnly === true, versions.makeLive),
+      cards: cardsOf(list, frame.datasetId, form, over.readOnly === true, versions.makeLive, await impactsOf(frame.conduit, frame.datasetId, list)),
       empty: list.length === 0,
       banner,
       problem,
@@ -262,7 +290,8 @@ async function proposalsGet(req: Request, res: Response): Promise<void> {
   if (frame === "sent") return;
   const decision = asDecision(one(req.query["decide"]));
   const id = plainId(one(req.query["proposal"]));
-  const form: OpenForm | null = decision !== null && id !== null ? { id, decision, reason: "", basis: "", wrong: null } : null;
+  const live = decision === "accept" && one(req.query["then"]) === "live";
+  const form: OpenForm | null = decision !== null && id !== null ? { id, decision, reason: "", basis: "", wrong: null, live } : null;
   // A form asked for with a proposal id the page cannot use is a proposal not there to decide.
   const askedOdd = one(req.query["decide"]) !== undefined && form === null;
   await show(req, res, frame, { form, ...(askedOdd ? { problem: PROPOSAL_WORDS.gone } : {}) });
@@ -290,7 +319,9 @@ async function proposalsPost(req: Request, res: Response): Promise<void> {
   }
   const reason = (fields["reason"] ?? "").slice(0, MAX_REASON_CHARS + 1);
   const basis = asBasis(fields["basis"]);
-  const typed: OpenForm = { id, decision, reason, basis, wrong: null };
+  // 0.7.6 item 8.18: on to Make live after the accept, for a person Make live is offered to (the right to edit the model).
+  const live = decision === "accept" && fields["then"] === "live";
+  const typed: OpenForm = { id, decision, reason, basis, wrong: null, live };
   // The page's own checks, in the screen's order: the basis, then the reason. Nothing is sent until both are there.
   if (decision === "accept" && basis === "") {
     await show(req, res, frame, { form: { ...typed, wrong: "basis" }, problem: PROPOSAL_WORDS.noBasis, problemHref: "#decision-basis-direct", status: 422 });
@@ -313,8 +344,9 @@ async function proposalsPost(req: Request, res: Response): Promise<void> {
   const said = reply?.json as { error?: unknown; detail?: unknown; name?: unknown; label?: unknown } | undefined;
   if (reply?.status === 200) {
     const title = typeof said?.label === "string" && said.label.trim() !== "" ? said.label.trim() : typeof said?.name === "string" ? said.name : "The proposed link type";
-    req.session.proposalDecided = { datasetId: frame.datasetId, words: decision === "accept" ? PROPOSAL_WORDS.added(title) : PROPOSAL_WORDS.declined(title) };
-    res.redirect(303, listHref(frame.datasetId));
+    const onToMakeLive = live && (frame.rights === null || frame.rights.has("edit_target_model"));
+    req.session.proposalDecided = { datasetId: frame.datasetId, words: decision === "accept" ? PROPOSAL_WORDS.added(title) : PROPOSAL_WORDS.declined(title), ...(onToMakeLive ? { live: true } : {}) };
+    res.redirect(303, onToMakeLive ? `/studio/model?${new URLSearchParams({ dataset: frame.datasetId, view: "make-live" }).toString()}` : listHref(frame.datasetId));
     return;
   }
   const detail = typeof said?.detail === "string" && said.detail.trim() !== "" ? said.detail : null;

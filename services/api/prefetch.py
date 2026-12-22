@@ -118,7 +118,12 @@ async def prefetch_area(
     if record.geometry_wkb is None:
         raise ValueError(f"geometry_ref {geometry_ref!r} is not a polygon — nothing to bound")
 
-    min_lon, min_lat, max_lon, max_lat = _bbox_from_wkb(record.geometry_wkb)
+    # R226 (0.7.6 item 5.9): the bounds, and every cache read and write below, are synchronous
+    # calls (DuckDB, the object store's pyarrow client), handed to a worker thread, so a store that
+    # does not answer holds this job's own await and never the event loop it shares.
+    min_lon, min_lat, max_lon, max_lat = await asyncio.to_thread(
+        _bbox_from_wkb, record.geometry_wkb
+    )
 
     fetch = (
         fetch_tile
@@ -134,17 +139,20 @@ async def prefetch_area(
         x_min, x_max, y_min, y_max = tile_range_for_bbox(min_lon, min_lat, max_lon, max_lat, zoom)
         for x, y in tiles_in_range(x_min, x_max, y_min, y_max):
             cache_key = cache_key_for(provider.id, zoom, x, y)
-            if (
-                read_cached_tile(
-                    storage=storage, object_key=cache_key, ttl_days=provider.cache.ttl_days
-                )
-                is not None
-            ):
+            cached = await asyncio.to_thread(
+                read_cached_tile,
+                storage=storage,
+                object_key=cache_key,
+                ttl_days=provider.cache.ttl_days,
+            )
+            if cached is not None:
                 tiles_already_cached += 1
                 continue
             url = build_upstream_url(provider, zoom, x, y, key=key)
             tile_bytes = await fetch(url)
-            write_cached_tile(tile_bytes, storage=storage, object_key=cache_key)
+            await asyncio.to_thread(
+                write_cached_tile, tile_bytes, storage=storage, object_key=cache_key
+            )
             tiles_fetched += 1
 
     return PrefetchReport(

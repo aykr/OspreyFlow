@@ -1,5 +1,5 @@
 {
-  "about": "The same case's List view (FC6): its five events, newest first, as the events route sends them. The kinds' counts (FC6 part 4) answer the case's five events by kind. Synthetic.",
+  "about": "The same case's List view (FC6): its five events, newest first, as the events route sends them. The kinds' counts (FC6 part 4) answer the case's five events by kind. The items to choose from (UX10 point 4) answer the case's five events' three items, most first. Synthetic.",
   "answers": [
     {
       "request": "POST /v1/analytics/events",
@@ -142,6 +142,30 @@
           }
         ],
         "total": 5
+      }
+    },
+    {
+      "request": "POST /v1/analytics/event-items",
+      "status": 200,
+      "body": {
+        "total": 3,
+        "items": [
+          {
+            "id": "n-quay-vance",
+            "label": "Vance, Ryan",
+            "count": 5
+          },
+          {
+            "id": "n-quay-number",
+            "label": "07700 900418",
+            "count": 4
+          },
+          {
+            "id": "n-quay-callum",
+            "label": "Vance, Callum",
+            "count": 1
+          }
+        ]
       }
     }
   ]

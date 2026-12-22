@@ -24,6 +24,17 @@
    ]
   },
   {
+   "request": "GET /v1/me",
+   "status": 200,
+   "body": {
+    "id": "sub-kit-case",
+    "clearance": "OFFICIAL",
+    "org_unit": "unit-1",
+    "roles": [],
+    "receivable_handling_codes": []
+   }
+  },
+  {
    "request": "GET /v1/me/rights",
    "status": 200,
    "body": {

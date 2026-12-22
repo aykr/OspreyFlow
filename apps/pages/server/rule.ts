@@ -32,6 +32,7 @@ import type { ForwardSettings } from "./config.js";
 import { identifier } from "./plainName.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import { answerRefusal } from "./rulesRefused.js";
+import { RULES_REFUSED_WORDS } from "./views/rulesRefusedWords.js";
 import { RULE_WORDS, readAudit, readRules, readSchedule, readVersions, ruleView } from "./views/ruleWords.js";
 import { RULES_PATH, RULES_WORDS, rulesHref } from "./views/rulesWords.js";
 import { refusalWords } from "./views/studioWords.js";
@@ -93,12 +94,13 @@ function rulesOfCall(call: Call): string {
 }
 
 /** A read the page draws from: its body, or `undefined` once the page's own answer is sent (a refusal, an ending, a failure). */
-async function readOrAnswer(conduit: Conduit, call: Call, res: Response, settings: Settings, what: string): Promise<Reply | undefined> {
+async function readOrAnswer(conduit: Conduit, call: Call, res: Response, settings: Settings, what: string, doing?: string): Promise<Reply | undefined> {
   const reply = await ask(conduit, call);
   if (reply === undefined || reply.status >= 500) return void unreadable(res, settings, what);
   if (reply.status === 401) return void draw(res, 401, { kind: "ended", ended: refusalWords(401, undefined, "") });
-  // Batch 4, REQ-044: a refusal about the person is named; any other is the page of a path nothing serves (rule 3).
-  if (reply.status >= 400) return void answerRefusal(res, reply.status, reply.json, { text: RULES_BACK, href: rulesOfCall(call) });
+  // Batch 4, REQ-044: a refusal about the person is named; 0.7.6 item 8.27: one for the case's level names the level (`doing`: what the
+  // person was doing); any other is the page of a path nothing serves (rule 3).
+  if (reply.status >= 400) return void answerRefusal(res, reply.status, reply.json, { text: RULES_BACK, href: rulesOfCall(call) }, doing);
   if (reply.status !== 200) return void unreadable(res, settings, what);
   return reply;
 }
@@ -201,7 +203,7 @@ export async function changesGet(req: Request, res: Response, caseId: string): P
   const conduit = await open(req, res, settings);
   if (conduit === undefined) return;
   const call: Call = { path: v1("investigations", caseId, "rules", "audit"), ...(offset > 0 ? { query: { offset } } : {}) };
-  const reply = await readOrAnswer(conduit, call, res, settings, "the changes");
+  const reply = await readOrAnswer(conduit, call, res, settings, "the changes", RULES_REFUSED_WORDS.doing["read_rule_audit"]);
   if (reply === undefined) return;
   const audit = readAudit(reply.json);
   if (audit === undefined) return unreadable(res, settings, "the changes");

@@ -82,6 +82,8 @@ def frame_environment(config: OspreyConfig) -> dict[str, str]:
         # The protective marking strip's floor (slice SB2; ADR-115 decision 2): always set, the
         # deployment's own or its scheme's lowest, and a value outside the scheme refused here.
         "OSPREY_PAGES_MARKING": marking_floor(config),
+        # D-217: the single-marking deployment, its strip the label alone.
+        **({"OSPREY_PAGES_MARKINGS_MODE": "off"} if config.markings.mode == "off" else {}),
         # The Welcome before sign-in (0.7.5, slice H4; ADR-115 decision 8): its About section's
         # switch, written only when off, and
         # the organisation's own help and status addresses, each only when set.
@@ -131,6 +133,10 @@ def service_environment(config: OspreyConfig, *, with_sign_in: bool) -> dict[str
         environment["OSPREY_PAGES_SESSION_HOURS"] = str(hours)
     if with_sign_in:
         environment.update(derived.sign_in())
+        # ADR-159: the access-token provider in place of the realm, where one is set.
+        from harness import access_token_sign_in
+
+        environment.update(access_token_sign_in.pages_environment(config))
         if derived.trust:
             environment[page_addresses.TRUST_VARIABLE] = derived.trust
     return environment

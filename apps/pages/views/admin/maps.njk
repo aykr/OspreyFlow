@@ -21,6 +21,7 @@
 {% from "ui/table.njk" import table %}
 {% from "ui/textField.njk" import textField %}
 {% from "ui/warning.njk" import warning %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% macro heads(columns) %}{% set head = [] %}{% for c in columns %}{% set head = (head.push({ text: c }), head) %}{% endfor %}{{ caller(head) }}{% endmacro %}
 {% macro rowsOf(list) %}{% set rows = [] %}{% for row in list %}{% set cells = [] %}{% for cell in row %}{% set cells = (cells.push({ text: cell }), cells) %}{% endfor %}{% set rows = (rows.push(cells), rows) %}{% endfor %}{{ caller(rows) }}{% endmacro %}
 {#- A held value none of the options carries chooses the first, as the select these replaced did, so a save still sends one. -#}
@@ -40,7 +41,7 @@
 {#- The 6 December prototype's base maps: each by its name (the default tagged), where its tiles come from, its detail, health, state. -#}
 <h2>{{ words.baseMaps }}</h2>
 {% set rows = [] %}{% for p in view.providers %}{% set nameCell %}<a href="/admin?section=maps&amp;provider={{ p.id | urlencode }}">{{ p.label }}</a>{% if p.isDefault %} <strong>{{ words.defaultTag }}</strong>{% endif %}{% endset %}{% set rows = (rows.push([{ html: nameCell }, { text: p.source }, { text: p.detail }, { text: p.state }, { text: p.live }]), rows) %}{% endfor %}
-{% call(head) heads(words.baseMapColumns) %}{{ table({ caption: words.baseMaps, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{% call(head) heads(words.baseMapColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.baseMaps, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
 <p><a href="{{ view.addHref }}">{{ words.addBaseMap }}</a></p>
 <p>{% if view.changedHere %}{{ words.changedHere }}{% else %}{{ words.asInstalled }}{% endif %}</p>
 {#- The 6 December prototype's site plans (M2): every plan of the reader's units, each with Remove; a failed read said, never as none. -#}
@@ -50,10 +51,10 @@
 {% if view.plansUnread %}<p>{{ words.plansUnread }}</p>
 {% elif view.plans | length == 0 %}<p>{{ words.noPlans }}</p>
 {% else %}{% set rows = [] %}{% for p in view.plans %}{% set removeCell %}<a href="{{ p.removeHref }}">{{ words.removePlan }}<span class="visually-hidden"> {{ p.label }}</span></a>{% endset %}{% set rows = (rows.push([{ text: p.label }, { text: p.unit }, { text: p.added }, { text: p.fit }, { text: p.usedIn }, { html: removeCell }]), rows) %}{% endfor %}
-{% call(head) heads(words.plansColumns) %}{{ table({ caption: words.plansHeading, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{% call(head) heads(words.plansColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.plansHeading, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
 {% endif %}
 <h2>{{ words.basemap }}</h2>
-{% call(rows) rowsOf(view.basemaps.concat([view.glyphs])) %}{% call(head) heads(words.basemapColumns) %}{{ table({ caption: words.basemapCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
+{% call(rows) rowsOf(view.basemaps.concat([view.glyphs])) %}{% call(head) heads(words.basemapColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.basemapCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}{% endcall %}
 <p>{{ view.builderState }}</p>
 {% if view.regions | length %}<p>{{ words.buildByCommand }}</p>
 <ul data-raw>{% for r in view.regions %}<li><code>{{ words.buildCommand(r) }}</code></li>{% endfor %}</ul>
@@ -61,7 +62,7 @@
 <h2>{{ words.areas }}</h2>
 <p>{{ words.areasLede }}</p>
 {% if view.areas | length == 0 %}<p>{{ words.noAreas }}</p>
-{% else %}{% call(rows) rowsOf(view.areas) %}{% call(head) heads(words.areaColumns) %}{{ table({ caption: words.areasCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
+{% else %}{% call(rows) rowsOf(view.areas) %}{% call(head) heads(words.areaColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.areasCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}{% endcall %}
 {% endif %}{% if view.fetchable %}<p><a href="{{ view.newAreaHref }}">{{ words.addArea }}</a></p>
 {% endif %}{% if view.areaNames | length %}<ul>{% for name in view.areaNames %}<li><a href="/admin?section=maps&amp;area={{ name | urlencode }}&amp;action=remove">{{ words.removeAreaLabel(name) }}</a></li>{% endfor %}</ul>
 {% endif %}<p>{{ words.scheduleLabel }}: {{ view.schedule }}</p>
@@ -70,7 +71,7 @@
 {% endif %}{% if view.areaNames | length %}<p><a href="{{ view.prefetchHref }}">{{ words.prefetchLink }}</a></p>
 {% endif %}<h2>{{ words.history }}</h2>
 {% if view.history | length == 0 %}<p>{{ words.noHistory }}</p>
-{% else %}{% call(rows) rowsOf(view.history) %}{% call(head) heads(words.historyColumns) %}{{ table({ caption: words.historyCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}
+{% else %}{% call(rows) rowsOf(view.history) %}{% call(head) heads(words.historyColumns) %}{% call listTableFrame() %}{{ table({ framed: true, caption: words.historyCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}{% endcall %}{% endcall %}
 {% endif %}{% elif view.kind == "provider" %}
 {% set p = view.provider %}{% if view.error %}{{ errorSummary({ title: words.errorTitle, errors: [{ text: view.error, href: "#key" if p.offersKey else none }] }) }}
 {% endif %}{% if view.said %}{{ notification({ text: view.said, kind: "success" }) }}

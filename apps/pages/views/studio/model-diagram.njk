@@ -4,7 +4,11 @@
     by kind, or organised by link distance, in a box that scrolls sideways when it is wider than the page. The draft's changes are dashed;
     Inspect marks them in yellow (`data-inspect` on the section; `modules/model-diagram.ts` clears the marks after a few seconds, the page
     does its job with no script). Organise and Back to columns by kind are a GET form with a button, so Enter and Space both work.
-    The picture's own words are the SVG's label; every type and link in it is also in the boxes above as words. -#}
+    The picture's own words are the SVG's label; every type and link in it is also in the boxes above as words.
+    0.7.6 UX05 (the owner's UX-3): a type's links to itself are rows in its box, under its name, after a small mark (proposed: v9 draws loops);
+    a link between two types of one column with others between them is a bracket out to the column's side (`points`); the types with no
+    link are one group under the rest, "Not linked to anything yet" (proposed words). The boxes are drawn over the lines, so no line shows
+    across a box or its rows. -#}
 {% from "ui/canvasFrame.njk" import canvasFrame %}
 {% from "ui/button.njk" import button as diagramButton %}
 <section class="studio-model-box studio-model-diagram" id="model-diagram" aria-labelledby="model-diagram-heading" tabindex="-1"{% if diagramState.inspect %} data-inspect{% endif %}>
@@ -13,7 +17,7 @@
 {% if not diagram %}<p role="alert">{{ diagramWords.unread }}</p>
 {% elif not diagram.nodes | length %}<p>{{ diagramWords.noTypes }}</p>
 {% else %}
-<p class="app-hint">{{ diagramWords.intro }}{% if mv.panels.changes | length %}{{ diagramWords.draftDashed }}{% if diagramState.inspect %}{{ diagramWords.marked }}{% endif %}{% endif %}. {{ diagramWords.organisedNote if diagramState.organised else diagramWords.columnsNote }}</p>
+<p class="app-hint">{{ diagramWords.intro }}{% if mv.panels.changes | length %}{{ diagramWords.draftDashed }}{% if diagramState.inspect %}{{ diagramWords.marked }}{% endif %}{% endif %}. {{ diagramWords.organisedNote if diagramState.organised else diagramWords.columnsNote }}{% if diagram.edges | selectattr("loop") | length %}{{ diagramWords.selfNote }}{% endif %}</p>
 {% if diagramState.nothingToMark %}<p class="app-body" role="status">{{ diagramWords.nothingToMark }}</p>{% endif %}
 {{ canvasFrame({ hidden: true, classes: "studio-model-diagram__zoom" }) }}
 <p class="app-hint studio-model-diagram__note" data-scroll-note hidden>{{ diagramWords.scrollNote }}</p>
@@ -22,9 +26,11 @@
 <desc id="model-diagram-links">{% for e in diagram.edges %}{{ e.title }}{% if e.loop %} (a link from {{ e.pair }} to itself){% endif %}. {% endfor %}</desc>
 <defs><marker id="model-diagram-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="model-diagram__arrow"/></marker></defs>
 {% for c in diagram.columns %}<text class="model-diagram__column" x="{{ c.x }}" y="22">{{ c.text }}</text>
-{% endfor %}{% for e in diagram.edges %}{% if e.loop %}<path class="model-diagram__link{% if e.fresh %} is-draft{% endif %}" d="{{ e.path }}" marker-end="url(#model-diagram-arrow)"/>{% else %}<line class="model-diagram__link{% if e.fresh %} is-draft{% endif %}" x1="{{ e.x1 }}" y1="{{ e.y1 }}" x2="{{ e.x2 }}" y2="{{ e.y2 }}" marker-end="url(#model-diagram-arrow)"{% if e.both %} marker-start="url(#model-diagram-arrow)"{% endif %}/>{% endif %}<text class="model-diagram__label" x="{{ e.lx }}" y="{{ e.ly }}" text-anchor="{{ e.anchor }}">{{ e.label }}{% if e.names | length > 1 or e.both %}<title>{{ e.title }}</title>{% endif %}</text>
-{% endfor %}{% for n in diagram.nodes %}<g class="model-diagram__node model-diagram__node--{{ n.cls | lower }}{% if n.fresh %} is-draft{% endif %}"{% if n.fresh %} data-changed{% endif %}>{% if n.fresh and diagramState.inspect %}<rect class="model-diagram__mark" x="{{ n.x - 6 }}" y="{{ n.y - 6 }}" width="182" height="46"/>{% endif %}<rect class="model-diagram__box" x="{{ n.x }}" y="{{ n.y }}" width="170" height="34"/><text x="{{ n.x + 10 }}" y="{{ n.y + 22 }}">{{ n.name }}{{ diagramWords.draftSuffix if n.fresh }}</text></g>
-{% endfor %}</svg>
+{% endfor %}{% if diagram.group %}{% set g = diagram.group %}<g class="model-diagram__group" role="group" aria-label="{{ g.heading }}"><rect class="model-diagram__group-frame" x="{{ g.x }}" y="{{ g.y }}" width="{{ g.width }}" height="{{ g.height }}"/><text class="model-diagram__group-heading" x="{{ g.hx }}" y="{{ g.hy }}">{{ g.heading }}</text></g>
+{% endif %}{% for e in diagram.edges %}{% if not e.loop %}{% set ends %} marker-end="url(#model-diagram-arrow)"{% if e.both %} marker-start="url(#model-diagram-arrow)"{% endif %}{% endset %}{% if e.points %}<polyline class="model-diagram__link{% if e.fresh %} is-draft{% endif %}" points="{{ e.points }}"{{ ends | safe }}/>{% else %}<line class="model-diagram__link{% if e.fresh %} is-draft{% endif %}" x1="{{ e.x1 }}" y1="{{ e.y1 }}" x2="{{ e.x2 }}" y2="{{ e.y2 }}"{{ ends | safe }}/>{% endif %}<text class="model-diagram__label" x="{{ e.lx }}" y="{{ e.ly }}" text-anchor="{{ e.anchor }}">{{ e.label }}{% if e.names | length > 1 or e.both %}<title>{{ e.title }}</title>{% endif %}</text>
+{% endif %}{% endfor %}{% for n in diagram.nodes %}<g class="model-diagram__node model-diagram__node--{{ n.cls | lower }}{% if n.fresh %} is-draft{% endif %}"{% if n.fresh %} data-changed{% endif %}>{% if n.fresh and diagramState.inspect %}<rect class="model-diagram__mark" x="{{ n.x - 6 }}" y="{{ n.y - 6 }}" width="{{ n.w + 12 }}" height="{{ n.h + 12 }}"/>{% endif %}<rect class="model-diagram__box" x="{{ n.x }}" y="{{ n.y }}" width="{{ n.w }}" height="{{ n.h }}"/><text x="{{ n.x + 10 }}" y="{{ n.y + 22 }}">{{ n.name }}{{ diagramWords.draftSuffix if n.fresh }}</text></g>
+{% endfor %}{% for e in diagram.edges %}{% if e.loop %}<g class="model-diagram__self{% if e.fresh %} is-draft{% endif %}"><path class="model-diagram__self-mark" d="M{{ e.lx - 14 }},{{ e.ly - 2 }} a4.5,4.5 0 1,1 7,0" aria-hidden="true"/><text x="{{ e.lx }}" y="{{ e.ly }}">{{ e.label }}</text></g>
+{% endif %}{% endfor %}</svg>
 </div>
 <details class="studio-model-diagram__list"><summary>{{ diagramWords.linksList }}</summary>
 <p class="app-hint">{{ diagramWords.linksListNote }}</p>

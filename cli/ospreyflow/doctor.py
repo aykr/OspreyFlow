@@ -224,8 +224,8 @@ class ServerPlan:
 
     @property
     def names(self) -> list[str]:
-        found = [self.host, f"id.{self.host}"]
-        return [*found, f"bi.{self.host}"] if self.dashboards else found
+        # The dashboards' `bi.` name went with Superset in 0.7.6 (ADR-156).
+        return [self.host, f"id.{self.host}"]
 
     @property
     def organisation_uris(self) -> tuple[str, str]:

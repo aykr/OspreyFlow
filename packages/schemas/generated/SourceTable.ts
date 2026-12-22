@@ -10,7 +10,7 @@ export type LegalBasis = string | null;
 export type Trigger = "manual" | "watch";
 export type Pattern = string | null;
 export type Mode = "snapshot" | "incremental";
-export type DroppedRows = "keep" | "withdraw";
+export type DroppedRows = ("keep" | "withdraw") | null;
 export type WatermarkColumn = string | null;
 export type Owner = string | null;
 export type SetAt = string | null;
@@ -40,6 +40,9 @@ export type UpdatedAt = string | null;
 export type DefaultMarking = string | null;
 export type DefaultMarkingSetBy = string | null;
 export type DefaultMarkingSetAt = string | null;
+export type ColumnCount = number | null;
+export type ProfiledAt = string | null;
+export type Group = string | null;
 
 export interface SourceTable {
   id: Id;
@@ -60,6 +63,9 @@ export interface SourceTable {
   default_marking?: DefaultMarking;
   default_marking_set_by?: DefaultMarkingSetBy;
   default_marking_set_at?: DefaultMarkingSetAt;
+  column_count?: ColumnCount;
+  profiled_at?: ProfiledAt;
+  group?: Group;
   [k: string]: unknown;
 }
 export interface Handling {

@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import { fenwickOf, ONTOLOGY } from "./graphFenwickWorld.js";
 import { buildPackedAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
-import { READY, openLive, withLive } from "./liveGraphServer.js";
+import { READY, openKey, openLive, withLive } from "./liveGraphServer.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -42,6 +42,7 @@ for (const [w, h] of [[1440, 900], [1024, 768]] as const) {
     await withLive(assets, async (server) => {
       await openLive(page, server.base);
       await page.locator(READY).first().waitFor();
+      await openKey(page); // UX09b (v9): the legend opens folded, a Key button; opened first, by keyboard.
       await page.waitForTimeout(1000);
       const body = page.locator(".live-graph__legend-body");
       const attach = await body.evaluate((el) => getComputedStyle(el).backgroundAttachment);

@@ -23,7 +23,9 @@ import { ConduitUnreachable, v1 } from "./conduit.js";
 import type { Conduit, Reply } from "./conduit.js";
 import { context } from "./studio.js";
 import type { Frame } from "./studio.js";
-import { GOVERNANCE_WORDS, offeredMarkings } from "./views/sourceGovernanceWords.js";
+import { GOVERNANCE_WORDS, keptChoices } from "./views/sourceGovernanceWords.js";
+import { MARKING_CHOICE_WORDS, MARKINGS_PATH, markingChoicesOf } from "./views/markingChoiceWords.js";
+import type { MarkingChoice } from "./views/markingChoiceWords.js";
 import {
   ANSWER_FIELDS,
   KIND_WORDS,
@@ -39,7 +41,7 @@ import {
 } from "./views/sourceRegisterWords.js";
 import type { Answers, Step } from "./views/sourceRegisterWords.js";
 import { SOURCES_WORDS } from "./views/studioSourcesWords.js";
-import { refusalWords, whyNot } from "./views/studioWords.js";
+import { refusalWords, whyNot, type Why } from "./views/studioWords.js";
 
 const PATH = "/studio/sources";
 /** The rights the route takes: `add_ingest_files`, and the Source author role, which is the right to edit pipelines. */
@@ -67,11 +69,12 @@ interface RegisterView {
   readKind: string;
   files: { value: string; label: string; checked: boolean; id: string }[] | null;
   landsAs: string;
-  markings: { value: string; label: string; checked: boolean; id: string }[];
+  /** UX21 M8: the shared drop-down's choices (`GET /v1/markings`', and the one kept). */
+  markings: MarkingChoice[];
   codes: { value: string; label: string; selected: boolean }[];
   form: ReturnType<typeof governanceOfAnswers> | null;
   summary: { key: string; value: string; change: string }[];
-  why: string | null;
+  why: Why;
   next: Step | null;
 }
 
@@ -249,7 +252,8 @@ export async function showStep(
     if (view.files.length === 0) view.next = null;
   }
   if (step === "governance") {
-    const [schemeReply, meReply] = await Promise.all([ask(conduit, { path: "/v1/handling-scheme" }), ask(conduit, { path: "/v1/me" })]);
+    // UX21 M8 (ADR-157 decision 7): the markings the person may choose, `GET /v1/markings`, in place of the scheme cut at `/v1/me`.
+    const [schemeReply, markingsReply] = await Promise.all([ask(conduit, { path: "/v1/handling-scheme" }), ask(conduit, { path: MARKINGS_PATH })]);
     const schemeRefused = refusedStatus(schemeReply);
     if (schemeRefused !== null) {
       render(req, res, frame, bare(frame, "refused", step, [refusalWords(schemeRefused, undefined, REGISTER_WORDS.refusedWhat)]), schemeRefused);
@@ -260,13 +264,16 @@ export async function showStep(
       render(req, res, frame, bare(frame, "unreadable", step, [GOVERNANCE_WORDS.schemeUnreadable]), 502);
       return;
     }
-    const me = meReply?.status === 200 ? (meReply.json as { clearance?: unknown } | undefined) : undefined;
-    const clearance = typeof me?.clearance === "string" ? me.clearance : null;
+    const offered = markingsReply?.status === 200 ? markingChoicesOf(markingsReply.json) : undefined;
+    if (offered === undefined) {
+      render(req, res, frame, bare(frame, "unreadable", step, [MARKING_CHOICE_WORDS.unreadable]), 502);
+      return;
+    }
     const form = governanceOfAnswers(answers);
     // A file's name is the file's own until one is given, as React fills it.
     if ((answers["name"] ?? "") === "" && !through) answers["name"] = (answers["location"] ?? "").split(/[\\/]/).pop() ?? "";
     view.form = form;
-    view.markings = offeredMarkings(scheme.classification, clearance, null).map((m) => ({ value: m, label: m, checked: m === form.classification, id: idOf("governance-classification", m) }));
+    view.markings = keptChoices(offered, null);
     view.codes = scheme.codes.map(([code, label]) => ({ value: code, label: `${code}: ${label}`, selected: code === form.handling_code }));
     view.landsAs = through ? REGISTER_WORDS.landsAs(fileNameOf(answers["name"] ?? "")) : "";
   }

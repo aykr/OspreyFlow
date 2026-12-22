@@ -92,8 +92,18 @@ async def sweep(
         by_case[lapse.investigation_id][lapse.customer_id].append(lapse.document_id)
         report.lapses += 1
     for case, customers in by_case.items():
+        # 0.7.6 item 5.12 (ADR-140 Amendment 26 (e)): since Amendment 25 a load's gate has its
+        # dataset as its scope, so a lapse is kept under the dataset. Its rules are then every
+        # case's that reads it (`list_active_for_dataset`), each raising in its own case, as at the
+        # load.
+        # A lapse kept under a case, before Amendment 25, is that case's, as before.
+        by_dataset = False
         try:
-            active = await rules.list_active_for_case(case)
+            if datasets is not None and case in await datasets.egress_of([case]):
+                by_dataset = True
+                active = await rules.list_active_for_dataset(case, datasets)
+            else:
+                active = await rules.list_active_for_case(case)
         except Exception as error:  # noqa: BLE001 - one case's trouble never stops the next
             log.exception("KYC sweep: the rules of case %s could not be read", case)
             report.failures.append(f"case {case}: {type(error).__name__}")
@@ -101,6 +111,9 @@ async def sweep(
         for rule in active:
             if rule.params.typology != "document_verification":
                 continue
+            # 5.12: under a dataset's lapse each rule judges, is scoped and audited in its own case
+            # (ADR-140 Amendment 26 point 2); under a case's lapse, that case, as before.
+            rule_case = rule.investigation_id if by_dataset else case
             gate = RuleGate(
                 rules=[rule],
                 investigation_id=case,
@@ -112,6 +125,7 @@ async def sweep(
                 valkey=valkey,
                 principal_for_owner=principal_for_owner,
                 loader=sweeper,
+                by_rule_case=by_dataset,
             )
             unjudged_all = sum(len(d) for d in customers.values())
             why = "its deployer could not be resolved, so it could not run as them"
@@ -132,16 +146,20 @@ async def sweep(
                 if deployer is not None and datasets is not None:
                     # As a request is, by what the case reads: in a case reading a composite its
                     # alert goes into the case's layer (ADR-099 Amendment 15 item 2).
-                    deployer = await scope_a_monitor(deployer, case, rule.dataset_id, datasets)
+                    deployer = await scope_a_monitor(
+                        deployer, rule_case, rule.dataset_id, datasets
+                    )
                 elif deployer is not None and rule.dataset_id is not None:
                     deployer = deployer.model_copy(update={"datasets": [rule.dataset_id]})
             except Exception as error:  # noqa: BLE001 - said, audited, and swept past
-                log.exception("KYC sweep: rule %s, case %s, could not be scoped", rule.id, case)
+                log.exception(
+                    "KYC sweep: rule %s, case %s, could not be scoped", rule.id, rule_case
+                )
                 deployer = None
                 why = f"it could not be run as its deployer ({type(error).__name__})"
             if deployer is None:
-                report.failures.append(f"rule {rule.id} in case {case}: {why}")
-                await _say_unjudged(audit, sweeper, case, rule.id, day, 0, unjudged_all, why)
+                report.failures.append(f"rule {rule.id} in case {rule_case}: {why}")
+                await _say_unjudged(audit, sweeper, rule_case, rule.id, day, 0, unjudged_all, why)
                 continue
             context = KycContext(
                 graph=graph, scheme=scheme, screening=None, compute=None, today=day
@@ -163,13 +181,13 @@ async def sweep(
                         log.exception("KYC sweep: rule %s, case %s", rule.id, case)
                         unjudged += len(documents)
                         report.failures.append(
-                            f"rule {rule.id} in case {case}: {type(error).__name__}"
+                            f"rule {rule.id} in case {rule_case}: {type(error).__name__}"
                         )
             finally:
                 set_case_datasets(None)
             report.alerts += raised
             if unjudged:
-                await _say_unjudged(audit, sweeper, case, rule.id, day, raised, unjudged, None)
+                await _say_unjudged(audit, sweeper, rule_case, rule.id, day, raised, unjudged, None)
             await audit.record(
                 principal=sweeper,
                 action="rule_evaluated",

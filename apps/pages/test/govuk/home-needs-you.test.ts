@@ -142,7 +142,7 @@ describe("Needs your attention on Home", () => {
       const { html, status } = await home(answer);
       expect(status).toBe(200);
       expect(textOf(needsOf(html) ?? "")).toContain(HOME_WORDS.needsYouUnread);
-      expect(html).toContain("<h1>Home</h1>");
+      expect(html).toContain("<h1>" + HOME_WORDS.heading + "</h1>");
       expect(html).not.toContain("boom");
     }
   });
@@ -159,7 +159,7 @@ describe("Needs your attention on Home", () => {
     expect(html).not.toContain('<section aria-labelledby="needs-you">');
     const card = needsOf(html) ?? "";
     expect(card).toContain('data-part="summary"');
-    expect(/<p class="govuk-body-s" data-part="guide"><a class="govuk-link" href="([^"]*)">([^<]*)<\/a><\/p>/.exec(card)?.slice(1)).toEqual(["/needs-you", HOME_WORDS.needsYouAll]);
+    expect(/<p class="govuk-body-s(?: app-tile__pin)?" data-part="guide"><a class="govuk-link" href="([^"]*)">([^<]*)<\/a><\/p>/.exec(card)?.slice(1)).toEqual(["/needs-you", HOME_WORDS.needsYouAll]);
     // The last tile of the grid.
     expect(html.slice(html.lastIndexOf('<li class="app-tile">'))).toContain(card);
   });

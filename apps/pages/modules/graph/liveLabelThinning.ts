@@ -29,9 +29,10 @@ const overlaps = (a: Box, b: Box, gap: number): boolean => a.l < b.r + gap && b.
  * The ids whose labels are drawn. In this order of priority: the items chosen; the items on the route lit (a found path); their
  * neighbours; then the most linked (ties by id, so the answer is repeatable). The chosen and the route's are always named, as ADR-071
  * item 1 requires (an item selected, under the pointer or on a found path); every other is taken if its label lies inside `room` and clear
- * of every label already taken, so no other two drawn labels overlap. The most are taken that fit.
+ * of every label already taken, so no other two drawn labels overlap. The most are taken that fit. `obstacles` are the group labels drawn on
+ * the canvas (a community's chip, a bubble's name: D-299, hand-off 103): no label but a chosen or a route's is drawn under one.
  */
-export function chooseLabels(candidates: readonly LabelCandidate[], chosen: ReadonlySet<string>, path: ReadonlySet<string>, neighbours: ReadonlySet<string>, room: Box): Set<string> {
+export function chooseLabels(candidates: readonly LabelCandidate[], chosen: ReadonlySet<string>, path: ReadonlySet<string>, neighbours: ReadonlySet<string>, room: Box, obstacles: readonly Box[] = []): Set<string> {
   const rank = (c: LabelCandidate): number => (chosen.has(c.id) ? 0 : path.has(c.id) ? 1 : neighbours.has(c.id) ? 2 : 3);
   const ordered = [...candidates].filter((c) => c.box !== null).sort((a, b) => rank(a) - rank(b) || b.links - a.links || (a.id < b.id ? -1 : 1));
   const taken: Box[] = [];
@@ -40,7 +41,7 @@ export function chooseLabels(candidates: readonly LabelCandidate[], chosen: Read
     const box = c.box as Box;
     // The chosen and the route's are always named, even where the room's edge or another label is in the way.
     const inside = box.l >= room.l && box.r <= room.r && box.t >= room.t && box.b <= room.b;
-    const clear = !taken.some((other) => overlaps(box, other, LABEL_CLEARANCE_PX));
+    const clear = !taken.some((other) => overlaps(box, other, LABEL_CLEARANCE_PX)) && !obstacles.some((other) => overlaps(box, other, LABEL_CLEARANCE_PX));
     if (chosen.has(c.id) || path.has(c.id) || (inside && clear)) {
       out.add(c.id);
       taken.push(box);

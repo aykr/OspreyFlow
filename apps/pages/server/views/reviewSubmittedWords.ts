@@ -20,7 +20,9 @@ export const REVIEW_WORDS = {
     "merged only with it or after it. You can't merge anything you added or verified.",
   none: "Nothing is waiting. Verified data from the unit's cases appears here.",
   noneNext: "See the promotions already made from cases",
-  columns: ["What", "From case", "Added by", "Verified by", "Action"],
+  // Hand-off 058 part 2 (D-241; v9 review.html): Evidence, between Verified by and the action; a row with no file says None.
+  columns: ["What", "From case", "Added by", "Verified by", "Evidence", "Action"],
+  noEvidence: "None",
   choose: "Choose",
   chooseWhich: (label: string): string => `Choose ${label}`,
   kindAndType: SUBMITTED_WORDS.kindAndType,
@@ -54,6 +56,14 @@ export const REVIEW_WORDS = {
   links: "Links and same-as",
   pictures: "Pictures",
   revertNote: "A revert takes back the load, not the type.",
+  // 0.7.6 item 5.5 (b): the dataset's load rules on a merge (said only when an item fails a check).
+  refusedHeading: "Refused by the dataset's load rules",
+  refusedHint: "These go back to the analysts as rejected, with the reason shown.",
+  heldHeading: "Held by the dataset's load rules",
+  heldHint: "These stay verified, waiting, and are not merged.",
+  unfitLine: (label: string, words: string): string => `${label}: ${words}`,
+  refusedAtMerge: (n: number): string => `${n} refused by the dataset's load rules: the analysts see why.`,
+  heldAtMerge: (n: number): string => `${n} held by the dataset's load rules: still verified, not merged.`,
   mergeButton: (n: number): string => `Merge ${n} into the dataset`,
   back: "Back",
   merged: (n: number, dataset: string, load: string | null): string =>
@@ -95,6 +105,8 @@ export interface QueueRow {
   own: boolean;
   waitsFor: string | null;
   content: string;
+  /** Hand-off 058 part 2: the item's evidence files the merger may read, by name (the route reads them as the merger: rule 3). */
+  evidence: string[];
 }
 
 const isText = (v: unknown): v is string => typeof v === "string";
@@ -103,16 +115,19 @@ const isText = (v: unknown): v is string => typeof v === "string";
 function rowOf(value: unknown): QueueRow | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   const r = value as Record<string, unknown>;
-  const { item_id, kind, state, case_id, case_name, dataset_id, label, type, added_by_name, verified_by_name, verified_comment, own, waits_for, content } = r;
+  const { item_id, kind, state, case_id, case_name, dataset_id, label, type, added_by_name, verified_by_name, verified_comment, own, waits_for, content, evidence } = r;
   if (!isText(item_id) || item_id === "" || !isText(kind) || !isText(case_id) || case_id === "" || !isText(case_name) || !isText(dataset_id)) return undefined;
   if (!isText(label) || !isText(type) || !isText(added_by_name) || !isText(verified_by_name) || !isText(content)) return undefined;
   if (state !== "verified" || typeof own !== "boolean") return undefined;
   if (verified_comment !== null && verified_comment !== undefined && !isText(verified_comment)) return undefined;
   if (waits_for !== null && waits_for !== undefined && !isText(waits_for)) return undefined;
+  // Absent is none (a Conduit from before 058); present, it is a list of names, or the answer is not the route's.
+  if (evidence !== undefined && !(Array.isArray(evidence) && evidence.every(isText))) return undefined;
   return {
     itemId: item_id, kind, caseId: case_id, caseName: case_name, datasetId: dataset_id, label, type, addedByName: added_by_name,
     verifiedByName: verified_by_name, verifiedComment: isText(verified_comment) ? verified_comment : "", own,
     waitsFor: isText(waits_for) && waits_for !== "" ? waits_for : null, content,
+    evidence: Array.isArray(evidence) ? (evidence as string[]) : [],
   };  // prettier-ignore
 }
 
@@ -138,6 +153,28 @@ export interface MergeAnswer {
   modelFrom: number | null;
   modelTo: number | null;
   loadId: string | null;
+  /** 0.7.6 item 5.5 (b): what the dataset's load rules refuse and hold, each with its check's words; none when absent. */
+  refused: Unfit[];
+  held: Unfit[];
+}
+
+export interface Unfit {
+  itemId: string;
+  label: string;
+  words: string;
+}
+
+/** A list of unfit items read whole, or `undefined` for one the page cannot read; absent is none (an answer from before 5.5). */
+function unfitOf(v: unknown): Unfit[] | undefined {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) return undefined;
+  const out: Unfit[] = [];
+  for (const each of v) {
+    const u = (each ?? {}) as Record<string, unknown>;
+    if (!isText(u["item_id"]) || !isText(u["label"]) || !isText(u["words"])) return undefined;
+    out.push({ itemId: u["item_id"], label: u["label"], words: u["words"] });
+  }
+  return out;
 }
 
 const count = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
@@ -154,5 +191,8 @@ export function mergeAnswerOf(body: unknown): MergeAnswer | undefined {
   const to = versionOrNull(v["model_to"]);
   if (from === undefined || to === undefined) return undefined;
   if (load_id !== null && load_id !== undefined && !isText(load_id)) return undefined;
-  return { dryRun: dry_run, datasetName: dataset_name, nodes, links, pictures, newTypes: new_types as string[], modelFrom: from, modelTo: to, loadId: isText(load_id) ? load_id : null };
+  const refused = unfitOf(v["refused"]);
+  const held = unfitOf(v["held"]);
+  if (refused === undefined || held === undefined) return undefined;
+  return { dryRun: dry_run, datasetName: dataset_name, nodes, links, pictures, newTypes: new_types as string[], modelFrom: from, modelTo: to, loadId: isText(load_id) ? load_id : null, refused, held };
 }

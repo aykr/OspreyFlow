@@ -1,24 +1,27 @@
 {#- The account page (slice SI1; scenario SG): the person's own facts as a summary list, from `GET /v1/me` and the session's display name.
     No form of its own (the sign-out is the layout's), no control and no script.
-    0.7.5 batch 5 (slices B1 and B2): moved to `views/` on the design-system pack's summary list; REQ-043: what an administrator changes
-    and how to ask for a change, by the deployment's own help with accounts (`welcome.accountHelp`, the Welcome's) when it names one.
+    0.7.5 batch 5 (slices B1 and B2): on the design-system pack's summary list. Since 0.7.6 as the frozen v9 prototype draws it (adviser
+    hand-off 045 item 3; D-151): v9's centred column; the rows in v9's order and words; v9's one sentence on asking an administrator (REQ-043),
+    the deployment's own help with accounts (`welcome.accountHelp`) its link when it names one; Signing in as v9's note says it for an
+    organisation's sign-in, only where the deployment sets the sign-in service's own account page; Your work as v9's list, Alerts you have
+    claimed only for a person whose rights open Rules and alerts (`framePlaces.rules`, the frame's read as the person). Nothing v9 draws with no
+    Conduit route behind it: no Sign-in name, Password, Authenticator app, Signed in on, Sign out everywhere else, saved views or Settings.
     The words are `server/views/accountWords.ts`'s. -#}
 {% extends "layout.njk" %}
+{#- Its column is its type's, the frame's (adviser 054: `server/frameColumn.ts`). -#}
+{% set pageKey = "account" %}
 {% from "ui/summaryList.njk" import summaryList %}
 {% from "ui/inset.njk" import inset %}
 {% block content %}
 <h1>{{ words.title }}</h1>
 {{ summaryList({ rows: view.rows }) }}
-<h2>{{ words.workHeading }}</h2>
-{% if view.cases == "unreadable" %}<p>{{ words.yourCasesUnread }}</p>
-{% else %}{{ summaryList({ rows: [{ key: words.yourCases, value: words.yourCasesCount(view.cases), action: { href: "/cases", text: words.yourCasesOpen, hidden: words.yourCasesHidden } }] }) }}
-{% endif %}{% set more = [{ key: words.claimedAlerts, value: "", action: { href: words.claimedHref, text: words.claimedOpen, hidden: words.claimedHidden } }] %}
-{% if view.signInAccount %}{% set more = (more.push({ key: words.signingIn, value: "", action: { href: view.signInAccount, text: words.signingInOpen, hidden: words.signingInHidden } }), more) %}{% endif %}
-{{ summaryList({ rows: more }) }}
-<h2>{{ words.changeHeading }}</h2>
-{% set changeHtml %}<p>{{ words.setByAdministrator }}</p>
-{% if welcome.accountHelp %}<p>{{ words.askWith }} <a href="{{ welcome.accountHelp }}" rel="noopener noreferrer">{{ words.helpLink }}</a></p>
-{% else %}<p>{{ words.askWithout }}</p>
-{% endif %}{% endset %}
-{{ inset({ html: changeHtml }) }}<p><a href="/help#help-roles">{{ words.whatRolesDo }}</a></p>
+{% set askHtml %}{{ words.askAdministrator }}{% if welcome.accountHelp %} <a href="{{ welcome.accountHelp }}" rel="noopener noreferrer">{{ words.helpLink }}</a>{% endif %}{% endset %}
+{{ inset({ html: askHtml }) }}
+{% if view.signInAccount %}<h2>{{ words.signingIn }}</h2>
+{{ summaryList({ rows: [{ key: words.signingInKey, value: words.signingInValue, action: { href: view.signInAccount, text: words.signingInOpen, hidden: words.signingInHidden } }] }) }}
+{% endif %}<h2>{{ words.workHeading }}</h2>
+<ul class="app-account-work">
+<li><a href="/cases">{{ words.yourCases }}</a> {% if view.cases == "unreadable" %}{{ words.yourCasesUnread }}{% else %}{{ words.yourCasesCount(view.cases) }}{% endif %}</li>
+{% if framePlaces and framePlaces.rules %}<li><a href="{{ words.claimedHref }}">{{ words.claimedAlerts }}</a></li>
+{% endif %}</ul>
 {% endblock %}

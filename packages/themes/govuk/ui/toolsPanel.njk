@@ -1,0 +1,23 @@
+{#- toolsPanel (pattern, UX foundations 1.7.0, 0.7.6 item S.8; owner decision D-112, "toolsPanel (Word-style)"): a canvas's tools in labelled
+    groups, in one slim row under its bar, opened from its own button: the frozen v8 prototype's ribbon (`graph.html`, `.toolsm .menu.ribbon`,
+    "18 Dec: one slim row: each group's name sits before its buttons"). It lies in the page's flow, so the canvas moves down under it, as the
+    prototype's does; it is not laid over the canvas.
+    Parameters: id, label (the button's words, also the row's name), open (drawn open), groups: each { label, items }, an item one of
+    { text, href } (a link to a plain page: works with scripts off), { text, action } (a button the page's own script acts on, `data-action`)
+    or { text, action, pressed } (a toggle: `aria-pressed`, flipped by the module; the page reads it). Actions and toggles need a script and
+    are drawn hidden; a group with no link is drawn hidden, and a panel with no link is not shown at all.
+    With scripts off it is a native disclosure (`details`). `modules/tools-panel.ts` shows the actions and makes the row a toolbar
+    (`role="toolbar"`) with one tab stop: ArrowRight and ArrowLeft move along every tool across the groups (wrapping), Home and End to the
+    first and the last, Esc closes the panel and returns the focus to its button. Each group is a `group` named by its own label. -#}
+{% macro toolsPanel(p) -%}
+{%- set links = [] -%}{% for g in p.groups %}{% for i in g["items"] %}{% if i.href %}{% set links = (links.push(i), links) %}{% endif %}{% endfor %}{% endfor -%}
+<details class="app-tools-panel" id="{{ p.id }}" data-tools-panel{% if p.open %} open{% endif %}{% if links | length == 0 %} hidden{% endif %}>
+<summary class="govuk-button govuk-button--secondary app-tools-panel__button" id="{{ p.id }}-button">{{ p.label }}</summary>
+<div class="app-tools-panel__ribbon" id="{{ p.id }}-ribbon" role="group" aria-labelledby="{{ p.id }}-button" data-tools-panel-ribbon>
+{% for g in p.groups %}{% set gid = p.id + "-group-" + loop.index %}{% set glinks = [] %}{% for i in g["items"] %}{% if i.href %}{% set glinks = (glinks.push(i), glinks) %}{% endif %}{% endfor -%}
+<div class="app-tools-panel__group" role="group" aria-labelledby="{{ gid }}"{% if glinks | length == 0 %} hidden{% endif %}><span class="app-tools-panel__label" id="{{ gid }}">{{ g.label }}</span>
+{%- for i in g["items"] %}{% if i.href %}<a class="app-tools-panel__item" href="{{ i.href }}">{{ i.text }}</a>{% else %}<button type="button" class="app-tools-panel__item" data-action="{{ i.action }}"{% if i.pressed === true or i.pressed === false %} aria-pressed="{{ 'true' if i.pressed else 'false' }}"{% endif %} hidden>{{ i.text }}</button>{% endif %}{% endfor -%}
+</div>
+{% endfor %}</div>
+</details>
+{%- endmacro %}

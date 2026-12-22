@@ -1,0 +1,40 @@
+{#- The frame's Search, in the row under the navigation (the frozen v9 prototype's `.ofx-ctx .gsa`; adviser hand-off 045 item 2, which settles
+    seat 1's S.8a question: Search moves from the service navigation row, where FE1 and the owner's R96 had put it, into the row under it,
+    before Ask AI). It is the same two searches:
+
+    - inside a case, the case's search: a GET to `/cases/search` with the case in a hidden field and the words box labelled "Search this
+      case" (shown: the frame review's S1, WCAG 2.2 3.3.2), its hint read by a screen reader (`caseBar`, `server/caseBar.ts`). On the case's
+      search page itself it is the search too, holding the words searched (`caseBar.q`), and a refusal of the words is said by its box
+      (the page's `form.errors["case-bar-q"]`): the page has no words box of its own (the governing prototype, 6 December 2026);
+    - outside a case, a search of your cases (the owner's ruling (a) of 5 December 2026): a GET to the case list with the words (`q`),
+      kept in the box.
+
+    Since adviser 046 (the owner: "bring this closer to the prototype") it is v9's joined control: a wide box showing its placeholder ("Search
+    this case or the help" inside a case, whose search finds the help guides too; "Search your cases or the help" outside one (adviser 048: the case list draws the help guides too), whose search is of the
+    cases' names alone: v9's "or the help" is not said there until that search finds the guides), the green Search attached, the label for a
+    screen reader alone (`barSearch`'s `joined`). A GET form needs no script and gives a search an address. Each form is the page's search landmark,
+    and carries `data-frame-search`, so a page family's own checks set it aside as the frame's (`test/support/caseBar.ts`). The box is
+    drawn at every width, as v9 draws it at 1024 and 1440 (R223's plain "Search" link for a narrow navigation row went with the row).
+    With a script the row is pinned under the navigation (`modules/search-ask-bar.ts`); with scripts off the row, and so the Search, is
+    simply in the page: it is no longer pinned with scripts off, as R96's navigation row pinned it. -#}
+{#- Since UX foundations 1.6.0 (D-112) the form is the library's `searchAskBar`, Search and Ask AI's one shared part; this view only says
+    which search the frame offers. -#}
+{% from "ui/searchAskBar.njk" import searchAskBar %}
+{#- R109 (B6, CASE-FLOW): on a Rules and alerts page with a case chosen, the frame hands `frameCaseSearch` (`server/places.ts`), the same
+    case search with no case bar. R121: a case bar whose search is not offered (`searchOffered` false) falls through to the reader's cases. -#}
+{#- Home (the frozen v9 prototype's search-first Home, adviser 045 item 3): the same search of your cases (the same GET to the case list,
+    the same `q`), drawn large in the page under its heading (`barSearch`'s place "page"), its words Home's (`homeSearch`, `server/home.ts`);
+    the row then draws none (`context-bar.njk`), as v9 draws Home's row. One search on every page, still: on Home it is the page's. -#}
+{% set searchCase = caseBar if (caseBar and caseBar.caseId and caseBar.searchOffered !== false) else frameCaseSearch %}
+{#- Adviser hand-off 053 (v9's Home): Ask AI beside Home's Search, for a holder of `ask_model` (`frameAsk`), the two held in one line. -#}
+{% if homeSearch %}<div class="app-page-search-ask">{{ searchAskBar({ search: {
+  action: "/cases", landmark: homeSearch.landmark, hidden: [],
+  field: { id: "home-q", name: "q", label: homeSearch.label, hint: homeSearch.hint, button: homeSearch.button, place: "page", joined: true, placeholder: homeSearch.placeholder } },
+  ask: ({ words: frameAsk.words, href: frameAsk.href } if frameAsk else none) }) }}</div>
+{% elif searchCase and searchCase.caseId %}{% set rowError = form.errors["case-bar-q"] if (searchCase.searchHere and form and form.errors) else none %}{{ searchAskBar({ search: {
+  action: "/cases/search", landmark: searchCase.words.landmark, caseBar: true, hidden: [{ name: "case", value: searchCase.caseId }],
+  field: { id: "case-bar-q", name: "q", label: searchCase.words.label, hint: searchCase.words.hint, value: searchCase.q, button: searchCase.words.search, place: "row", joined: true, placeholder: searchCase.words.placeholder, error: rowError } } }) }}
+{% else %}{{ searchAskBar({ search: {
+  action: "/cases", landmark: "Your cases", hidden: [],
+  field: { id: "context-bar-q", name: "q", label: "Search your cases", value: contextQ, button: "Search", place: "row", joined: true, placeholder: "Search your cases or the help" } } }) }}
+{% endif %}

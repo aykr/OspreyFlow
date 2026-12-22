@@ -18,6 +18,7 @@
  * chose, unchanged, and says the route's refusal in its own words. A choice is offered from the board's own image Documents, as the React
  * editor offers one; a picture of another board or the case's files waits for GG3e.
  */
+import { MARKING_CHOICE_WORDS } from "./views/markingChoiceWords.js";
 import { keepUndo } from "./boardsArrange.js";
 import type { Request, Response } from "express";
 
@@ -52,14 +53,15 @@ type Kept = { marking?: string; source_note?: string; document?: string; chooseM
 function pictureView(ctx: DrawContext, view: BoardView, own: OwnItem, kept: Kept, problems: Problem[]) {
   const draw = view.draw;
   const said = (field: Problem["field"]): string | undefined => problems.find((p) => p.field === field)?.text;
-  const markings = (prefix: string, chosen: string | undefined) => (draw?.markings ?? []).map((m, i) => ({ id: i === 0 ? prefix : `${prefix}-${i + 1}`, value: m, checked: chosen === m }));
+  // UX21 M8 (ADR-157 decision 7): the shared marking drop-down, `GET /v1/markings`' choices narrowed to the board's own.
+  const marking = (id: string, chosen: string | undefined, error: string | undefined) => ({ kind: "marking", id, name: "marking", label: BOARDS_WORDS.markingLegend, choices: draw?.choices ?? [], value: chosen || undefined, noChoice: MARKING_CHOICE_WORDS.none, error });
   return {
     kind: "picture",
     title: BOARDS_WORDS.pictureTitle(own.label),
     here: boardHref(ctx.caseId, ctx.boardId),
     node: own.elementId,
     upload: {
-      marking: { kind: "radios", id: "picture-marking", name: "marking", legend: BOARDS_WORDS.markingLegend, options: markings("picture-marking", kept.marking), error: said("marking") },
+      marking: marking("picture-marking", kept.marking, said("marking")),
       note: { kind: "textarea", id: "picture-note", name: "source_note", label: BOARDS_WORDS.noteLabel, hint: BOARDS_WORDS.noteHint, value: kept.source_note ?? "", error: said("note") },
       fileError: said("file"),
     },
@@ -68,7 +70,7 @@ function pictureView(ctx: DrawContext, view: BoardView, own: OwnItem, kept: Kept
         ? undefined
         : {
             images: { kind: "radios", id: "choose-document", name: "document", legend: BOARDS_WORDS.chooseLegend, options: draw.images.map((d, i) => ({ id: i === 0 ? "choose-document" : `choose-document-${i + 1}`, value: d.id, text: d.label, checked: kept.document === d.id })), error: said("document") },
-            marking: { kind: "radios", id: "choose-marking", name: "marking", legend: BOARDS_WORDS.markingLegend, options: markings("choose-marking", kept.chooseMarking), error: said("choose-marking") },
+            marking: marking("choose-marking", kept.chooseMarking, said("choose-marking")),
           },
     errors: problems.map((p) => ({ href: `#${{ file: "picture-file", marking: "picture-marking", note: "picture-note", document: "choose-document", "choose-marking": "choose-marking" }[p.field]}`, text: p.text })),
   };
@@ -82,9 +84,10 @@ export function pictureAsked(query: Request["query"]): string | null | undefined
 }
 
 /** One of the reader's own items' picture page: offered only where the board says `may_draw`, for an item that is theirs. */
-export function pictureGet(ctx: DrawContext, view: BoardView, itemId: string): void {
+export async function pictureGet(ctx: DrawContext, view: BoardView, itemId: string): Promise<void> {
   const own = view.draw?.mine.find((m) => m.itemId === itemId);
   if (own === undefined) return ctx.notFound();
+  if (!(await ctx.choose(view))) return;
   ctx.req.session.picturing = { board: `${ctx.caseId}\n${ctx.boardId}`, node: own.elementId, label: own.label };
   const page = pictureView(ctx, view, own, {}, []);
   ctx.render(page.title, page);
@@ -96,6 +99,7 @@ async function redraw(ctx: DrawContext, node: string, kept: Kept, problems: Prob
   if (view === undefined) return;
   const own = view.draw?.mine.find((m) => m.elementId === node);
   if (own === undefined) return ctx.notFound();
+  if (!(await ctx.choose(view))) return;
   const page = pictureView(ctx, view, own, kept, problems);
   ctx.render(`${BOARDS_WORDS.errorPrefix} ${page.title}`, page, status);
 }

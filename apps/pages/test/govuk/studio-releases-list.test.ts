@@ -1,7 +1,7 @@
 /**
  * Releases as a list page, and Publish and export beside it (sol2 001; the frozen prototype's `R.releases`, `R.publish`; FUNCTIONS rows
- * `studio-releases`, `studio-publish-export`). No route lists past releases, so Releases says so in words, draws no invented row, offers
- * no export or import (they are on Publish and export), and asks the Conduit nothing beyond the frame's reads (rules 2, 3 and 4).
+ * `studio-releases`, `studio-publish-export`). Since 0.7.6 item 8.15p Releases lists the dataset's releases (its own tests are
+ * `studio-releases-ledger.test.ts`, scenario RR); it offers no export or import (they are on Publish and export) (rules 2, 3 and 4).
  */
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -20,23 +20,26 @@ afterEach(async () => {
 });
 
 describe("Releases and Publish and export (sol2 001)", () => {
-  it("RL1: Releases says no list is kept, draws no row, no export and no import, and links to Publish and export on the same dataset", async () => {
+  it("RL1: Releases with none made says so, draws no row, no export and no import, and links to Publish and export on the same dataset", async () => {
     const w = await make();
     const res = await w.get(`/studio/releases?dataset=${DATASET}`);
     expect(res.status).toBe(200);
     const text = textOf(res.text);
-    expect(text).toContain("list of the releases made from this dataset is not kept yet");
-    expect(text).toContain("Promoting a release to live is not offered yet.");
+    // 0.7.6 item 8.15p: the list is kept now (scenario RR); a dataset with none says so.
+    expect(text).toContain("No release has been exported from this dataset or brought into it yet.");
+    // Hand-off 058 part 1 (D-052): how a release reaches live, in plain words; with none exported, no Promote button.
+    expect(text).toContain("A release moves between installs as a file");
+    expect(res.text).not.toMatch(/class="govuk-button[^"]*"[^>]*>\s*Promote /);
     expect(res.text).not.toContain('name="export"');
     expect(res.text).not.toContain("<table");
     expect(res.text).toContain(`href="/studio/publish-export?dataset=${DATASET}">Publish and export</a>`);
   });
 
-  it("RL2: Releases asks the Conduit for no release, export or import (nothing to list), as the person", async () => {
+  it("RL2: Releases asks the Conduit for the list of releases alone, once, and for no export or import, as the person", async () => {
     const w = await make();
     await w.get(`/studio/releases?dataset=${DATASET}`);
-    const asked = [...new Set(w.conduit.calls.map((c) => c.path))].filter((p) => p.includes("release"));
-    expect(asked).toEqual([]);
+    const asked = w.conduit.calls.filter((c) => c.path.includes("release")).map((c) => [c.method, c.path]);
+    expect(asked).toEqual([["GET", `/v1/datasets/${DATASET}/releases`]]);
   });
 
   it("RL3: a unit with no dataset says so on Releases and links nowhere", async () => {
@@ -60,6 +63,7 @@ describe("Releases and Publish and export (sol2 001)", () => {
     const nav = loadDataNav(paths, "d1", "/studio/runs/held");
     const group = nav.side.groups.find((g) => g.heading.endsWith(" Runs and schedules")); // izi 060: the headings are numbered ("5 Runs and schedules")
     expect(nav.steps.filter((s) => s.current).map((s) => s.label)).toEqual(["Runs and schedules"]);
-    expect(group?.items.map((i) => i.text)).toEqual(["Runs", "One run, and undoing it", "Run now and schedules", "Releases", "Publish and export"]);
+    // Hand-off 058 part 1: v9's "Promote to live" between Releases and Publish and export.
+    expect(group?.items.map((i) => i.text)).toEqual(["Runs", "One run, and undoing it", "Run now and schedules", "Releases", "Promote to live", "Publish and export"]);
   });
 });

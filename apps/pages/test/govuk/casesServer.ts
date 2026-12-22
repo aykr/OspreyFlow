@@ -56,7 +56,7 @@ export const KEYBOARD_VIEWS: View[] = [
 
 /** The stops of the list, in the page's own order: the skip link, the layout's sign-out, each case's link, the way back. */
 // Each case's name opens its graph, and About this case beside it opens its page (R54).
-export const LIST_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "input: ", "button: Search", "a: Your account", "button: Sign out", "a: You're the Author (1)", "div: Your cases", "a: Harbour watch", "a: About this case for Harbour watch", "a: Ferry routes", "a: About this case for Ferry routes", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const LIST_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "input: ", "button: Search", "a: How this works", "a: You're the Author (1)", "div: Your cases", "a: Harbour watch", "a: About this case for Harbour watch", "a: Ferry routes", "a: About this case for Ferry routes", "a: Back to Home", ...FOOTER_TAB_STOPS];
 /** The stops after the contents of a case's page: the drawing boards, timeline, Explore and Find connections links with the case's facts (slices GG4a, GG3c and GG4g), its settings (GR1f1) and its assessment (AE1),
  * the way back to the cases, the way back to Home. FC1 (C-0154 Q1 (a)) took the views' list and R146 (Q2) the save form, so no field. */
 const CONTENTS_STOPS = [
@@ -82,10 +82,18 @@ export const AUTHOR_CASE_TAB_ORDER = [
   "a: Change the brief", "div: Changes to this case, in the order the case records them",
   ...END_STOPS,
 ];
+/** 071: the History part's kind filters at the settings page's foot (hand-off 050 item 4, `case-history-part.njk`), each a link with its
+ * count as the Conduit sent it: none of each kind unless a case is given its history. */
+export const historyFilterStops = (counts: { steps?: number; dossiers?: number; data?: number; case?: number } = {}): string[] => [
+  `a: Case steps (${counts.steps ?? 0})`,
+  `a: Dossiers (${counts.dossiers ?? 0})`,
+  `a: Data (${counts.data ?? 0})`,
+  `a: Case (${counts.case ?? 0})`,
+];
 /** The stops of a case's settings page (slice GR1f1): no control of its own, only the ways back. */
-export const SETTINGS_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS_BY_ID, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS_BY_ID, ...caseNavStops(null, { submitted: true }), "a: Open the dossiers", "a: Back to the case", "a: Back to your cases", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const SETTINGS_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS_BY_ID, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS_BY_ID, ...caseNavStops(null, { submitted: true }), "a: How this works", "a: Open the dossiers", ...historyFilterStops(), "a: Back to the case", "a: Back to your cases", "a: Back to Home", ...FOOTER_TAB_STOPS];
 /** The stops of the list for a creator: *New case* comes before the table's links. */
-export const CREATOR_LIST_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "input: ", "button: Search", "a: Your account", "button: Sign out", "a: New case", "a: Start a drawing", "a: You're the Author (1)", "div: Your cases", "a: Harbour watch", "a: About this case for Harbour watch", "a: Ferry routes", "a: About this case for Ferry routes", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const CREATOR_LIST_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, "a: Your account", "button: Sign out", "input: ", "button: Search", "a: How this works", "a: New case", "a: Start a drawing", "a: You're the Author (1)", "div: Your cases", "a: Harbour watch", "a: About this case for Harbour watch", "a: Ferry routes", "a: About this case for Ferry routes", "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 /** What has the focus: a field by its id and its label, anything else by its text (a hidden part of a name says it in full). */
 async function focusedStop(page: Page): Promise<string> {
@@ -153,10 +161,12 @@ export async function focused(page: Page): Promise<string> {
 /** The rights each keyboard reader holds: the creator may make a case (GR1b), the sharer may change what a case reads (GR1f3). */
 const KEYBOARD_RIGHTS = { reader: ["investigate"], creator: ["create_case", "investigate"], sharer: ["investigate", "work_cases"],
   // R223 P2: every place and Admin in the service row (Analyse networks, Load data, Rules and alerts, Admin): the fullest header.
-  everywhere: ["investigate", "edit_pipelines", "read_alert_queue", "triage_alerts", "administer_system"] } as const;
+  // Adviser hand-off 053: and ask_model, so the row carries Ask AI outside a case too (top-bands.spec.ts TBB4b): the fullest row.
+  everywhere: ["investigate", "edit_pipelines", "read_alert_queue", "triage_alerts", "administer_system", "ask_model"] } as const;
 /** The stops of the settings page for the case's Author holding the right to share cases (slice GR1f3): the change's checked radio
  * (a radio group is one stop), its button, and the ways back. */
-export const SHARER_SETTINGS_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS_BY_ID, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS_BY_ID, ...caseNavStops(null, { submitted: true }), "a: Change name", "a: Hand over the case", "a: Change the purpose and questions", "input#dataset-2: Quay ledger", "button: Change the dataset", "a: Open the dossiers", "a: Back to the case", "a: Back to your cases", "a: Back to Home", ...FOOTER_TAB_STOPS];
+// 071: the dataset's change is a step of its own behind Change on Reads dataset (hand-off 052, D-223), so no radio or button here.
+export const SHARER_SETTINGS_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS_BY_ID, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS_BY_ID, ...caseNavStops(null, { submitted: true }), "a: Change name", "a: Change dataset", "a: Hand over the case", "a: Change the purpose and questions", "a: How this works", "a: Open the dossiers", ...historyFilterStops(), "a: Back to the case", "a: Back to your cases", "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 export async function withCases(
   assets: Assets,
@@ -215,4 +225,37 @@ export async function withCases(
 export async function openCases(page: Page, base: string, path = "/cases"): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
   await page.goto(`${base}${path}`);
+}
+
+/** D-202: 250 more cases of the unit, so the list has three pages of 100 (each named "Synthetic case n", none with a brief or a step). */
+export const MANY_CASES: Case[] = Array.from({ length: 250 }, (_, i) => ({
+  id: `k-many-${i + 1}`,
+  name: `Synthetic case ${i + 1}`,
+  created_at: "2026-09-01T09:00:00Z",
+  created_by: "acct-k",
+  owning_unit: UNIT,
+  domains: [],
+  datasets: [],
+  brief: { priority: "", requirements: [] },
+}));
+
+/**
+ * D-202: the stops of the list's pagination, in order, by Tab from the table's last link: each named as `tabOrder` names a stop
+ * (`a: <its name>`, its `aria-label` where it has one: a page number is "Page 2"), and the current page marked `(current)`.
+ */
+export async function pagerStops(page: Page): Promise<string[]> {
+  await page.locator("main table a").last().focus();
+  const stops: string[] = [];
+  for (let i = 0; i < 12; i += 1) {
+    await page.keyboard.press("Tab");
+    const stop = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el || el.closest(".govuk-pagination") === null) return undefined;
+      const name = (el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s+/g, " ").trim();
+      return `${el.tagName.toLowerCase()}: ${name}${el.getAttribute("aria-current") === "page" ? " (current)" : ""}`;
+    });
+    if (stop === undefined) break;
+    stops.push(stop);
+  }
+  return stops;
 }

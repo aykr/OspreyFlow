@@ -1,0 +1,78 @@
+{#- Admin › Markings and grading (ADR-157; 0.7.6 items UX16, UX23, UX24; hand-off 039). The managed markings list as a table, lowest first:
+    each marking's label, code and state, and only the actions its route would take (Rename always; Retire or Offer again, never for the
+    lowest; Move for a marking never used beside another never used, the lowest staying lowest; Delete, after its own question, for one
+    never used). Add a marking, a plain form; the starting profiles, each a button; the grading scheme, radios. Complete without a
+    script; a refusal is said in the error summary in the route's own sentence; a change done is said once. The words are
+    `server/views/adminMarkingsWords.ts`'s. -#}
+{% extends "admin/frame.njk" %}
+{% from "ui/button.njk" import button %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/notification.njk" import notification %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/table.njk" import table %}
+{% from "ui/tag.njk" import tag %}
+{% from "ui/textField.njk" import textField %}
+{% from "ui/warning.njk" import warning %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% macro small(action, code, text, kind, extra) -%}
+<form method="post" action="{{ sectionHref }}" novalidate class="app-inline-form"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="marking" value="{{ code }}">{% if extra %}<input type="hidden" name="direction" value="{{ extra }}">{% endif %}{{ button({ text: text, kind: kind }) }}</form>
+{%- endmacro %}
+{% block section %}
+{% if view.kind == "list" %}
+{% if view.problem %}{{ errorSummary({ title: words.errorTitle, errors: [{ text: view.problem }] }) }}
+{% endif %}{% if view.said %}{{ notification({ text: view.said, kind: "success" }) }}
+{% endif %}<p>{{ words.lede }}</p>
+{% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
+{% set rows = [] %}{% for m in view.rows %}
+{% set stateCell %}{{ words.used if m.used else words.notUsed }}{% if m.lowest %} {{ tag({ text: words.lowestTag, kind: "info" }) }}{% endif %}{% if m.retired %} {{ tag({ text: words.retiredTag, kind: "grey" }) }}{% endif %}{% endset %}
+{% set actionsCell %}<a href="{{ sectionHref }}&amp;rename={{ m.code | urlencode }}">{{ words.renameLink(m.label) }}</a>{% if not m.lowest %} {% if m.retired %}{{ small("restore", m.code, words.restoreButton(m.label), "secondary") }}{% else %}{{ small("retire", m.code, words.retireButton(m.label), "secondary") }}{% endif %}{% endif %}{% if m.mayUp %} {{ small("move", m.code, words.moveUp(m.label), "secondary", "up") }}{% endif %}{% if m.mayDown %} {{ small("move", m.code, words.moveDown(m.label), "secondary", "down") }}{% endif %}{% if not m.used and not m.lowest %} <a href="{{ sectionHref }}&amp;delete={{ m.code | urlencode }}">{{ words.deleteLink(m.label) }}</a>{% endif %}{% endset %}
+{% set rows = (rows.push([{ text: m.label }, { text: m.code }, { html: stateCell }, { html: actionsCell }]), rows) %}
+{% endfor %}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+<h2 id="add">{{ words.addHeading }}</h2>
+<form method="post" action="{{ sectionHref }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="add">
+{{ textField({ name: "label", id: "marking-label", label: words.labelLabel, hint: words.labelHint, value: view.typed.label, width: "medium", attributes: { maxlength: "60" } }) }}
+{% set items = [] %}{% for m in view.rows %}{% set items = (items.push({ value: m.code, text: m.label, checked: m.code == view.typed.above }), items) %}{% endfor %}
+{{ radios({ name: "above", legend: words.aboveLegend, items: items }) }}
+{{ button({ text: words.add }) }}
+</form>
+{% if view.profiles.length %}<h2 id="profiles">{{ words.profilesHeading }}</h2>
+<p>{{ words.profilesLede }}</p>
+<ul>{% for p in view.profiles %}<li>{{ p }} <form method="post" action="{{ sectionHref }}" novalidate class="app-inline-form"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="action" value="profile"><input type="hidden" name="profile" value="{{ p }}">{{ button({ text: words.applyProfile(p), kind: "secondary" }) }}</form></li>{% endfor %}</ul>
+{% endif %}{% if view.grading %}<h2 id="grading">{{ words.gradingHeading }}</h2>
+<p>{{ words.gradingLede }}</p>
+<form method="post" action="{{ sectionHref }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="grading">
+{% set items = [] %}{% for c in view.grading.choices %}{% set items = (items.push({ value: c, text: c, checked: c == view.grading.chosen }), items) %}{% endfor %}
+{{ radios({ name: "scheme", legend: words.gradingLegend, hint: words.installedNote(view.grading.installed), items: items }) }}
+{{ button({ text: words.saveGrading }) }}
+</form>
+{% endif %}
+{% elif view.kind == "rename" %}
+{% if view.problem %}{{ errorSummary({ title: words.errorTitle, errors: [{ text: view.problem, href: "#marking-label" }] }) }}
+{% endif %}<form method="post" action="{{ sectionHref }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="rename">
+<input type="hidden" name="marking" value="{{ view.row.code }}">
+{{ textField({ name: "label", id: "marking-label", label: words.labelLabel, hint: words.renameHint, value: view.typed, error: view.problem, width: "medium", attributes: { maxlength: "60" } }) }}
+{{ button({ text: words.save }) }} <a href="{{ sectionHref }}">{{ words.cancel }}</a>
+</form>
+{% elif view.kind == "delete" %}
+{{ warning({ text: words.deleteSays(view.row.label) }) }}
+<form method="post" action="{{ sectionHref }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="delete">
+<input type="hidden" name="marking" value="{{ view.row.code }}">
+{{ button({ text: words.deleteConfirm(view.row.label), kind: "warning" }) }}
+</form>
+<p><a href="{{ sectionHref }}">{{ words.cancel }}</a></p>
+{% elif view.kind == "ended" %}
+<p role="alert">{{ ended }}</p>
+{% else %}
+<p role="alert">{{ view.words }}</p>
+{% endif %}
+<p><a href="/">{{ adminWords.back }}</a></p>
+{% endblock %}

@@ -19,9 +19,13 @@ feed leaves the Glass, and `test_the_feed_carries_no_free_text` holds it to that
 
 from __future__ import annotations
 
+import csv
+import io
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
+
+from services.ingest.csv_cells import guard
 
 from ports.analytics import AnalyticsPort
 from ports.compute import ComputePort
@@ -29,6 +33,7 @@ from ports.graph import GraphPort
 from schemas.domain import (
     CLOSING_REASONS,
     POLE_CLASS_ORDER,
+    REPORT_TABLE_IDS,
     AgeBand,
     AgeCount,
     Alert,
@@ -47,7 +52,13 @@ from schemas.domain import (
     QueuedAlert,
     ReportCount,
     ReportFigures,
+    ReportFiguresPage,
     ReportLimitExceeded,
+    ReportPoleCard,
+    ReportRuleGroup,
+    ReportTable,
+    ReportTableId,
+    ReportTableRow,
     TeamCount,
     WeekCount,
 )
@@ -484,6 +495,19 @@ async def case_report_and_withheld(
     return figures.model_copy(update={"held": held_figures, "kyc": kyc, "pole": pole}), left_out
 
 
+def feed_csv(rows: list[tuple[str, str, str, str, int]]) -> str:
+    """The feed's rows as CSV (ADR-111 decision 7): a text cell a spreadsheet would read as a
+    formula is written behind a `'` (005 B5-5; labels come from case data, such as a rule's name);
+    a number is a number, never guarded."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["section", "label", "typology", "week_start", "value"])
+    writer.writerows(
+        [guard(cell) if isinstance(cell, str) else cell for cell in row] for row in rows
+    )
+    return buffer.getvalue()
+
+
 def feed_rows(figures: ReportFigures) -> list[tuple[str, str, str, str, int]]:
     """The report flattened for a spreadsheet or a BI tool: section, label, typology, week,
     value."""
@@ -537,7 +561,126 @@ def feed_rows(figures: ReportFigures) -> list[tuple[str, str, str, str, int]]:
     return rows
 
 
+# --- D-204 (hand-off 043): the report's tables, each a page at a time -----------------------------
+
+#: The rule groups' order in a table: typologies, hotlists, monitors, then any other (the Glass's).
+_GROUP_RANK = {"typology": 0, "hotlists": 1, "monitors": 2}
+
+
+def _key(label: str, typology: str) -> str:
+    return f"{label}:{typology}"
+
+
+def _groups(m: MonitoringFigures) -> list[ReportRuleGroup]:
+    """Every rule group the reader's figures name, as the rule filter offers them: typologies by
+    name, then hotlists, then the rest. Only what the reader's own figures hold (rule 4)."""
+    seen: dict[str, ReportRuleGroup] = {}
+    named: list[tuple[str, str]] = [(r.label, r.typology) for r in m.raised_by_rule]
+    named += [(c.label, c.typology) for c in m.open_by_source]
+    named += [(t.label, t.typology) for t in m.team]
+    for label, typology in named:
+        seen[_key(label, typology)] = ReportRuleGroup(label=label, typology=typology)
+    rank = {"typology": 0, "hotlists": 1}
+    return sorted(seen.values(), key=lambda g: (rank.get(g.label, 2), g.typology))
+
+
+def _by_group(label: str, typology: str) -> tuple[int, str, str]:
+    return (_GROUP_RANK.get(label, 3), typology, label)
+
+
+def _page_of(
+    table: ReportTableId, rows: list[ReportTableRow], page: int, page_size: int
+) -> ReportTable:
+    """One page of a whole table, counted from the whole (rule 3: the rows are the reader's own,
+    so their number is): a page past the last answers the last (hand-off 043)."""
+    last = max(1, -(-len(rows) // page_size))
+    shown = min(page, last)
+    return ReportTable(
+        id=table, rows=rows[(shown - 1) * page_size : shown * page_size], total=len(rows),
+        page=shown, page_size=page_size,
+    )  # fmt: skip
+
+
+def report_page(
+    figures: ReportFigures, *, rule: str | None, pages: Mapping[str, int], page_size: int
+) -> ReportFiguresPage:
+    """The report as the Glass's page draws it (D-204, hand-off 043): each table whole as the
+    reader's figures hold it, then its asked page cut from it. The figures are `case_report`'s,
+    counted as the reader after every adapter's own read of what each alert cites (the queue's
+    all-or-nothing), so a table's `total` never counts a row the reader may not see (rule 3), and
+    the report's bound (`ALERT_BOUND`, 409) has already held for the whole read. `rule` chooses
+    one of the reader's own rule groups (`<label>:<typology>`); any other is every rule. It
+    narrows, among the reader's own rows, and decides nothing about access."""
+    m = figures.monitoring
+    groups = _groups(m)
+    chosen = next((g for g in groups if _key(g.label, g.typology) == rule), None)
+
+    def in_group(label: str, typology: str) -> bool:
+        return chosen is None or (label, typology) == (chosen.label, chosen.typology)
+
+    raised = [r for r in m.raised_by_rule if in_group(r.label, r.typology)]
+    opened = [r for r in m.open_by_source if in_group(r.label, r.typology)]
+    team = [t for t in m.team if in_group(t.label, t.typology)]
+
+    weeks: Counter[date] = Counter()
+    by_rule: Counter[tuple[str, str]] = Counter()
+    for r in raised:
+        weeks[r.week_start] += r.count
+        by_rule[(r.label, r.typology)] += r.count
+    outcomes: dict[str, int] = {}
+    for r in m.closed_by_outcome:
+        outcomes[r.label] = outcomes.get(r.label, 0) + r.count
+    sources: dict[tuple[str, str], list[int]] = {}
+    for c in opened:
+        sources.setdefault((c.label, c.typology), [0] * len(AGE_LABELS))[
+            AGE_LABELS.index(c.age)
+        ] += c.count
+
+    whole: dict[ReportTableId, list[ReportTableRow]] = {
+        "open": [ReportTableRow(label=label, typology=typology, counts=counts)
+                 for (label, typology), counts in sources.items()],
+        "week": [ReportTableRow(label=w.isoformat(), counts=[n]) for w, n in sorted(weeks.items())],
+        "rule": [ReportTableRow(label=label, typology=typology, counts=[n])
+                 for (label, typology), n in sorted(by_rule.items(),
+                                                    key=lambda kv: _by_group(*kv[0]))],
+        "outcome": [ReportTableRow(label=label, counts=[n]) for label, n in outcomes.items()],
+        "time": [ReportTableRow(label=c.label, counts=[c.value]) for c in m.time_to_close],
+        "team": [ReportTableRow(label=t.label, typology=t.typology,
+                                counts=[t.unassigned, t.mine, t.older_than_week, t.closed,
+                                        t.not_of_interest])
+                 for t in sorted(team, key=lambda t: _by_group(t.label, t.typology))],
+        "pole": [],
+        "pole_types": [],
+    }  # fmt: skip
+    pole_card = None
+    if figures.pole is not None:
+        p = figures.pole
+        whole["pole"] = [
+            ReportTableRow(label=c.pole_class.value, counts=[c.total]) for c in p.classes
+        ]
+        if p.other:
+            other = sum(t.count for t in p.other)
+            whole["pole"].append(ReportTableRow(label="other", counts=[other]))
+        whole["pole_types"] = [
+            *(ReportTableRow(label=t.entity_type, typology=c.pole_class.value, counts=[t.count])
+              for c in p.classes for t in c.types),
+            *(ReportTableRow(label=t.entity_type, typology="other", counts=[t.count])
+              for t in p.other),
+        ]  # fmt: skip
+        pole_card = ReportPoleCard(links=p.links, counted_at=p.counted_at)
+    return ReportFiguresPage(
+        period_weeks=figures.period_weeks, as_of=figures.as_of, generated_at=figures.generated_at,
+        alerts_total=figures.alerts_total, rule=chosen, groups=groups,
+        raised=sum(r.count for r in raised),
+        open=sum(c.count for c in opened),
+        hotlist_matches=sum(w.count for w in m.hotlist_matches),
+        tables=[_page_of(t, whole[t], pages.get(t, 1), page_size) for t in REPORT_TABLE_IDS],
+        held=figures.held, kyc=figures.kyc, pole=pole_card, drawing=figures.drawing,
+    )  # fmt: skip
+
+
 __all__ = [
+    "report_page",
     "ReportLimitExceededError",
     "alert_report",
     "alert_report_and_left_out",

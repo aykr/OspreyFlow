@@ -39,6 +39,14 @@ export const ADMIN_MODELS_WORDS = {
   installedState: "Installed",
   helperState: "Installed · helper",
   notChosen: "Installed for Ask, not chosen",
+  // D-157 (the owner, 18 December 2026; ADR-135 Amendment 20): a model for Ask is offered only once its whole download has finished and
+  // it answers; until then its state, for the administrator, and it is not among those Ask may be given.
+  askStates: {
+    downloading: "Still downloading · not offered for Ask yet",
+    notAnswering: "Downloaded, not answering yet · not offered for Ask",
+    notKnown: "Not known to be ready · not offered for Ask",
+  },
+  notReadyNote: "This model is not offered for Ask until its whole download has finished and it answers.",
   subscriptionsNote: "Models outside this service. A case's data decides whether a question may go to one: never this page.",
   jobsHeading: "Each job's model",
   jobLocal: (job: string, model: string): string => `${job}: ${model} on this service`,
@@ -56,6 +64,8 @@ export const ADMIN_MODELS_WORDS = {
   // A local model's own page (decision 6: a record page per model).
   defaultForAskLine: "New questions in Ask & Chat and Ask to search use this model.",
   recordLabels: {
+    // 0.7.6 item 3.7 (the v8 prototype): the catalogue's description, the first of the facts.
+    analysts: "What analysts see",
     party: "Publisher and origin",
     licence: "Licence",
     where: "Where a question goes",
@@ -358,6 +368,8 @@ export interface LocalModel {
   publisher: string;
   origin: string;
   licence: string;
+  /** 0.7.6 item 3.7: the catalogue's description, the words analysts see (`LocalModelEntry.description`). */
+  description: string;
   size: string;
   digest: string;
   context: number | null;
@@ -366,10 +378,20 @@ export interface LocalModel {
   usedFor: string[];
   mayAnswerAsk: boolean;
   askRunsOn: boolean;
+  /** D-157: a model installed for Ask and not ready, its state in words; null for one ready, and for a helper. */
+  notReadyState: string | null;
+}
+
+/** D-157 (ADR-135 Amendment 20): a model for Ask not ready, its state as the Conduit says it (`ask_state`), in words; null otherwise. An
+ * unknown value reads as not known: never as ready. */
+function notReadyWords(state: unknown): string | null {
+  if (state === undefined || state === null || state === "ready") return null;
+  const W = ADMIN_MODELS_WORDS.askStates;
+  return state === "downloading" ? W.downloading : state === "not_answering" ? W.notAnswering : W.notKnown;
 }
 
 function localModelOf(e: unknown): LocalModel | undefined {
-  if (!isObject(e) || !isString(e["name"]) || !isString(e["licence"]) || !isString(e["digest"]) || !isNumber(e["download_bytes"])) return undefined;
+  if (!isObject(e) || !isString(e["name"]) || !isString(e["licence"]) || !isString(e["description"]) || !isString(e["digest"]) || !isNumber(e["download_bytes"])) return undefined;
   const publisher = partyWords(e["publisher"]);
   const origin = partyWords(e["origin"]);
   const jobs = e["jobs"];
@@ -383,6 +405,7 @@ function localModelOf(e: unknown): LocalModel | undefined {
     publisher,
     origin,
     licence: e["licence"],
+    description: e["description"],
     size: sizeWords(e["download_bytes"]),
     digest: e["digest"],
     context: isNumber(context) ? context : null,
@@ -391,6 +414,7 @@ function localModelOf(e: unknown): LocalModel | undefined {
     usedFor: used as string[],
     mayAnswerAsk: e["may_answer_ask"] === true,
     askRunsOn: e["ask_runs_on"] === true,
+    notReadyState: notReadyWords(e["ask_state"]),
   };
 }
 
@@ -409,9 +433,14 @@ export function localModelsOf(body: unknown): LocalModel[] | undefined {
 }
 
 /** A local model's state in words (the prototype's State column). */
-const stateOf = (m: LocalModel): string => (m.mayAnswerAsk ? ADMIN_MODELS_WORDS.installedState : ADMIN_MODELS_WORDS.helperState);
+const stateOf = (m: LocalModel): string =>
+  m.notReadyState ?? (m.mayAnswerAsk ? ADMIN_MODELS_WORDS.installedState : ADMIN_MODELS_WORDS.helperState);
 const usedOf = (m: LocalModel): string =>
-  m.usedFor.length > 0 ? m.usedFor.map(usedWords).join(" · ") : m.mayAnswerAsk ? ADMIN_MODELS_WORDS.notChosen : ADMIN_MODELS_WORDS.nothingHere;
+  m.usedFor.length > 0
+    ? m.usedFor.map(usedWords).join(" · ")
+    : m.mayAnswerAsk || m.notReadyState !== null
+      ? ADMIN_MODELS_WORDS.notChosen
+      : ADMIN_MODELS_WORDS.nothingHere;
 
 /** A local model's own page: its rows of facts, and what may be done with it. */
 export interface LocalModelPage {
@@ -427,6 +456,7 @@ export function localModelPage(body: unknown, name: string): LocalModelPage | nu
   const L = ADMIN_MODELS_WORDS.recordLabels;
   const party = model.origin === model.publisher ? model.publisher : `${model.publisher}; ${ADMIN_MODELS_WORDS.madeFrom(model.origin)}`;
   const rows: [string, string][] = [
+    [L.analysts, model.description],
     [L.party, party],
     [L.licence, model.licence],
     [L.where, ADMIN_MODELS_WORDS.staysHere],
@@ -452,7 +482,7 @@ export interface ModelsView {
   checks: { name: string; before: string }[];
   defaults: string[];
   /** Amendment 18: the models that run here, each linked to its own page. */
-  local: { name: string; cells: string[]; isDefault: boolean }[];
+  local: { name: string; description: string; cells: string[]; isDefault: boolean }[];
   /** The engines whose key only deployment.env holds, said before the first change (the conductor's 09:08 ruling), or null. */
   keysWarning: string | null;
 }
@@ -521,7 +551,7 @@ export function modelsView(body: unknown): ModelsView | undefined {
   }
   const models = localModelsOf(body);
   if (models === undefined) return undefined;
-  const localRows = models.map((m) => ({ name: m.name, cells: [m.publisher, m.licence, usedOf(m), stateOf(m)], isDefault: m.askRunsOn }));
+  const localRows = models.map((m) => ({ name: m.name, description: m.description, cells: [m.publisher, m.licence, usedOf(m), stateOf(m)], isDefault: m.askRunsOn }));
   const warned = body["keys_to_enter_again"] ?? [];
   if (!Array.isArray(warned) || !warned.every(isString)) return undefined;
   const keysWarning = warned.length > 0 ? ADMIN_MODELS_WORDS.keysWarning((warned as string[]).map((n) => labels.get(n) ?? n)) : null;

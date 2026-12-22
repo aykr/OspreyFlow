@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 
 import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
+import { withResizeStops } from "../resizeStops.js";
 import { CASE_ID, CONNECTIONS_TAB_ORDER, EXPLORE_TAB_ORDER, ROUTE_ID, openPage, withExplore } from "../exploreServer.js";
 
 let assets: Assets;
@@ -22,7 +23,8 @@ test.describe("the Explore page with scripts", () => {
     await withExplore(assets, async (base) => {
       await openPage(page, base, "explore");
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Explore the case's data");
-      expect(await tabOrder(page)).toEqual(EXPLORE_TAB_ORDER);
+      // Hand-off 059: a resize handle on each column of the two tables.
+      expect(await tabOrder(page)).toEqual(withResizeStops(withResizeStops(EXPLORE_TAB_ORDER, "div: Entity types in this case", ["Entity type", "Count"]), "div: Link types in this case", ["Link type", "Count"]));
     });
   });
 

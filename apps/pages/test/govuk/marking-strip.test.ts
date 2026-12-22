@@ -23,6 +23,8 @@ import { fileURLToPath } from "node:url";
 import type { Express } from "express";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
+import { readAppearance, settingsInForce } from "../../server/appearance.js";
+
 import { createApp } from "../../server/app.js";
 import type { AppDeps } from "../../server/app.js";
 import { stripMarking, viewMarkings } from "../../server/markingStrip.js";
@@ -219,6 +221,31 @@ describe("the protective marking strip", () => {
     // The scheme's order and the floor ride on the strip as data, for a module that draws after load (FRAME_SKETCH_v3, check 6): words
     // a script reads, never a class or a style. What is left of the tag names no marking and no colour.
     expect(tag.replace(/\sdata-marking-(order|floor)="[^"]*"/g, "")).not.toMatch(/style=|official|sensitive|secret|colour|color|red|amber|green/i);
+  });
+
+  // D-214 and D-217 (hand-offs 057 and 060): a single-marking deployment's strip is its one marking's label on every page, whatever
+  // a page draws, with no scheme read; the label is the appearance's (`marking_label`, Admin › Themes) once set, else the install's.
+  it("SB16: in a single-marking deployment the strip is the label alone, read from nothing", async () => {
+    const w = await world({}, { frame: { phase: "none", marking: "PROTECT", singleMarking: true } });
+    const res = await get(w, BOARD());
+    expect(res.status).toBe(200);
+    expect(strips(res.text)).toEqual(["PROTECT"]);
+    expect(schemeReads(w.conduit)).toBe(0);
+    // Not single: the board's OFFICIAL-SENSITIVE item raises the strip, as before.
+    const several = await world();
+    expect(strips((await get(several, BOARD())).text)).toEqual(["OFFICIAL-SENSITIVE"]);
+  });
+
+  it("SB17: the appearance's marking_label is the frame's marking once set; unset, the install's stands", () => {
+    const told = { brand: "govuk", govuk_identity: false, service_name: null, organisation: null, phase: "none" };
+    const set = readAppearance({ ...told, marking_label: "PROTECT" });
+    expect(set).toBeDefined();
+    expect(settingsInForce({ phase: "none", marking: "OFFICIAL" }, set ?? null).marking).toBe("PROTECT");
+    const unset = readAppearance(told);
+    expect(settingsInForce({ phase: "none", marking: "OFFICIAL" }, unset ?? null).marking).toBe("OFFICIAL");
+    // A label that is no label is not the Conduit's answer (the page then draws the install's).
+    expect(readAppearance({ ...told, marking_label: "x".repeat(41) })).toBeUndefined();
+    expect(readAppearance({ ...told, marking_label: "A\nB" })).toBeUndefined();
   });
 
   it("SB9: the strip adds no stop and needs no script", async () => {

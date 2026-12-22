@@ -50,7 +50,7 @@ const BOARDS: Board[] = [
 export const BOARDS_PATH = `/cases/boards?case=${CASE}`;
 export const QUAY_PATH = `/cases/boards?case=${CASE}&board=k-quay`;
 /** The stops of the list, in the page's own order: the skip link, the layout's sign-out, each board's link, the ways back. */
-export const LIST_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Board", { submitted: true }), "div: Whiteboards in this case", "a: Quay sketch", "a: Empty start", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const LIST_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Field intelligence", { submitted: true }), "div: Sketches in this case", "a: Quay sketch", "a: Empty start", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 /** The stops of a board: the skip link, the sign-out, the way back to the case's boards, the way back to Home; the tables add none. */
 /** The shared zoom and full-screen control above a board's picture (ADR-155 decision 6): four stops once a script has shown it. */
 /** `order` as a script draws it: the zoom control's stops follow the case's navigation and the documents link (with scripts off the control is not drawn: `order` itself). */
@@ -61,14 +61,17 @@ export const withZoomStops = (order: readonly string[]): string[] => {
   return [...order.slice(0, at), ...ZOOM_STOPS, ...order.slice(at)];
 };
 const ZOOM_STOPS = ["button: Zoom out", "button: Zoom in", "button: Fit to view", "button: Full screen"];
-export const BOARD_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Board", { submitted: true }), "a: All the case's documents", "a: Open Submitted data", "summary: The board in tables", "a: Back to this case's boards", "a: Back to Home", ...FOOTER_TAB_STOPS];
+// 071: the board's item tables are drawn beside the picture (0.7.6 041, p32), each framed, its frame one stop (D-239).
+export const BOARD_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Field intelligence", { submitted: true }), "a: All the case's documents", "a: Open Submitted data", "div: Drawn items on this sketch", "div: Loaded items on this sketch", "summary: The sketch in tables", "a: Back to this case's sketches", "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 /** The stops of the list and of the board not yet shared, for a person who may draw: the writes' controls in their places. */
 // The helper names a stop by its own text, and a text field has none: its label is checked by name where it is typed into (BK4).
-export const DRAW_LIST_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Board", { submitted: true }), "div: Whiteboards in this case", "a: Quay sketch", "a: Empty start", "input: ", "button: Make the board", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const DRAW_LIST_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Field intelligence", { submitted: true }), "div: Sketches in this case", "a: Quay sketch", "a: Empty start", "input: ", "button: Make the sketch", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 // The empty board offers drawing's one link that needs no item (slice GG4d), before the board's own writes.
-export const DRAW_BOARD_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Board", { submitted: true }), "a: Add an item", "a: All the case's documents", "a: Open Submitted data", "summary: The board in tables", "button: Share with the case", "a: Delete this board", "a: Back to this case's boards", "a: Back to Home", ...FOOTER_TAB_STOPS];
-export const CONFIRM_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Board", { submitted: true }), "button: Delete board", "a: Cancel and go back to the board", "a: Back to Home", ...FOOTER_TAB_STOPS];
+// 071: and no side panel, so no Open Submitted data, as v9 draws an empty sketch (0.7.6 041, p32: nothing empty).
+// D-322 (hand-off 107): a sketch the reader may draw on has Add to this sketch's search, its box and Search, after the tool row.
+export const DRAW_BOARD_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Field intelligence", { submitted: true }), "a: Add an item", "input: ", "button: Search", "a: All the case's documents", "summary: The sketch in tables", "button: Share with the case", "a: Delete this sketch", "a: Back to this case's sketches", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const CONFIRM_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops("Field intelligence", { submitted: true }), "button: Delete sketch", "a: Cancel and go back to the sketch", "a: Back to Home", ...FOOTER_TAB_STOPS];
 export const EMPTY_PATH = `/cases/boards?case=${CASE}&board=k-empty`;
 /** The rights of a person who may make, share and delete boards. */
 export const DRAWS = ["investigate", "submit_data"];
@@ -115,7 +118,9 @@ export async function withBoards(assets: Assets, run: (base: string) => Promise<
     // Drawing's routes too (slice GG4d): a drawn item's own (`board-items`) and the model (`/v1/ontology`).
     const views = world.views !== undefined && /^\/v1\/investigations\/[^/]+\/views$/.test(req.url ?? "");
     // FC9: the person's own id (`/v1/me`), an item's own read and a link's ends, which its chooser reads, are the boards fixture's too.
-    const target = new URL(views || /^\/v1\/(?:investigations\/[^/]+\/(?:boards|board-items)(?:\/|$|\?)|investigations\/[^/]+\/nodes\/[^/]+\/documents$|investigations\/[^/]+\/links\/[^/]+\/ends$|me$|me\/rights$|ontology$)/.test(req.url ?? "") ? conduit.url : cases.url);
+    // D-322: the case's own search, which the sketch's "Add to this sketch" asks, is the boards fixture's too (its items, by name).
+    // 071: the markings a form offers (`GET /v1/markings`, UX21 M8) are the boards fixture's too: unrouted, the cases fixture's 404 made every drawing page a 502.
+    const target = new URL(views || /^\/v1\/(?:investigations\/[^/]+\/(?:boards|board-items)(?:\/|$|\?)|investigations\/[^/]+\/nodes\/[^/]+\/documents$|investigations\/[^/]+\/links\/[^/]+\/ends$|investigations\/[^/]+\/search$|me$|me\/rights$|markings$|ontology$)/.test(req.url ?? "") ? conduit.url : cases.url);
     const onward = forward({ host: target.hostname, port: target.port, path: req.url, method: req.method, headers: req.headers }, (answer) => {
       res.writeHead(answer.statusCode ?? 502, answer.headers);
       answer.pipe(res);

@@ -1,0 +1,23 @@
+{#- Load data › New dataset, on the GOV.UK tree (adviser hand-off 061, U-01): the dataset's name and, for a person in more than one
+    unit, which of their units it is for, posted once with the anti-forgery token; a refusal in the Conduit's own words, said in the error
+    summary and beside its field. Complete without a script. Words: `server/views/newDatasetWords.ts`. -#}
+{% extends "studio/frame.njk" %}
+{% from "ui/button.njk" import button %}
+{% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/textField.njk" import textField %}
+{% block place %}
+{% if nd.kind == "refused" %}<p class="govuk-body" role="alert">{{ refusal }}</p>
+{% elif nd.kind == "form" %}
+{% if nd.problem %}{{ errorSummary({ title: ndw.problem, errors: [{ text: nd.problem.text, href: ("#dataset-name" if nd.problem.field == "name" else ("#dataset-unit" if nd.problem.field == "unit" and nd.units.length else none)) }] }) }}
+{% endif %}<p class="govuk-body">{{ ndw.intro }}</p>
+<form method="post" action="/studio/new-dataset" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+{% if f.datasetId %}<input type="hidden" name="dataset" value="{{ f.datasetId }}">
+{% endif %}{{ textField({ name: "name", id: "dataset-name", label: ndw.name, hint: ndw.nameHint, value: nd.name, error: nd.problem.text if (nd.problem and nd.problem.field == "name") else none, width: "full" }) }}
+{% if nd.units.length %}{{ radios({ name: "unit", id: "dataset-unit", legend: ndw.unit, items: nd.units, error: nd.problem.text if (nd.problem and nd.problem.field == "unit") else none }) }}
+{% endif %}<div class="govuk-button-group">{{ button({ text: ndw.create }) }}
+<a class="govuk-link" href="{{ nd.cancel }}">{{ ndw.cancel }}</a></div>
+</form>
+{% endif %}
+{% endblock %}

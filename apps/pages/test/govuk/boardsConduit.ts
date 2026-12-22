@@ -71,9 +71,14 @@ import { createServer } from "node:http";
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { answerFor, readRequest } from "./searchConduit.js";
+import type { Hit } from "./searchConduit.js";
+
 /** The markings of the fixture's scheme, lowest first: a reader sees what is at or below their clearance. */
 export const MARKINGS = ["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"] as const;
 export type Marking = (typeof MARKINGS)[number];
+/** UX21 M8: each marking's label on the managed list, every one unlike its code, so a page that shows a code or sends a label is seen. */
+export const MARKING_LABELS: Readonly<Record<Marking, string>> = { OFFICIAL: "Official", "OFFICIAL-SENSITIVE": "Official sensitive", SECRET: "Secret" };
 
 export interface Reader {
   token: string;
@@ -93,6 +98,9 @@ export interface Reader {
 export interface Case {
   id: string;
   owning_unit: string;
+  /** Its name in the person's case list (RR1-F4: the list the page reads the level from); unset, a row with no name, so the frame names
+   * no case from it and these pages keep the headings they are held to (as when this fixture did not model the list). */
+  name?: string;
 }
 
 /** A saved view of a case (0.7.5 batch 3, REQ-071: a new board starts from one), as the views store holds it: its chosen items by
@@ -108,7 +116,8 @@ export interface SavedView {
 
 export interface Assertion {
   label: string;
-  grading: { scheme: string; source: string; intelligence: string; handling: string };
+  /** `null`: drawn without a grade (UX13, D-171), as the route sends it. */
+  grading: { scheme: string; source: string; intelligence: string; handling: string } | null;
   source_note: string | null;
   source_document: string | null;
   asserted_by: string;
@@ -212,6 +221,12 @@ export interface BoardsConduitOptions {
   list_answer?: Canned;
   board_answer?: Canned;
   rights_answer?: Canned;
+  /** UX21 M8: the list's retired markings. `GET /v1/markings` offers none of them, and every board write refuses one newly chosen (422
+   * `marking_retired`, `Boards.check_chosen`), before its other marking checks, as the real routes do. */
+  retired?: Marking[];
+  /** `GET /v1/markings`' answer in place of the reader's choices, or none at all. */
+  markings_answer?: Canned;
+  markings_no_answer?: boolean;
   /** `GET /v1/handling-scheme`'s answer in place of the scheme (slice SB2), or none at all. */
   scheme_answer?: Canned;
   scheme_no_answer?: boolean;
@@ -272,6 +287,11 @@ export interface BoardsConduitOptions {
   board_no_answer?: boolean;
   rights_no_answer?: boolean;
   write_no_answer?: boolean;
+  /** D-322: the case's search (`POST …/search`, `search_route`) finds the fixture's live items by their name, as the index would, after
+   * the bearer, `investigate` and the case's Viewer gate; **filtered for the reader before anything is counted** (`searchConduit.ts`'s
+   * `answerFor`: an item above their clearance is in no result, count or `more`). Its answer in place of its own, or none at all. */
+  search_answer?: Canned;
+  search_no_answer?: boolean;
 }
 
 export interface BoardsConduit {
@@ -609,6 +629,12 @@ export function openedOf(board: Board, reader: Reader, options: BoardsConduitOpt
   };
 }
 
+/** `Boards.check_chosen` (UX21 M8): a marking newly chosen that the list has retired, refused before its other checks. */
+function retiredRefused(options: BoardsConduitOptions, marking: unknown): Refusal | undefined {
+  if (typeof marking !== "string" || !(options.retired ?? []).includes(marking as Marking)) return undefined;
+  return { status: 422, body: { error: "marking_retired", detail: `${marking} is retired: no new item is given it. Choose another marking` } };
+}
+
 export async function boardsConduit(options: BoardsConduitOptions): Promise<BoardsConduit> {
   const loadedWithdrawn = options.items.find((i) => i.withdrawn === true && i.drawn === undefined);
   if (loadedWithdrawn) throw new Error(`the fixture's ${loadedWithdrawn.id} is a loaded item marked withdrawn, which the real route cannot hold`);
@@ -718,12 +744,16 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
     let document: string;
     if (method === "PUT") {
       marking = query.get("marking") as Marking;
+      const retired = retiredRefused(options, marking);
+      if (retired) return retired;
       if (!(MARKINGS as readonly string[]).includes(marking)) return drawingRefused("not_a_marking", `${marking} is not a marking of this deployment`, 422);
       document = "";
     } else {
       const doc = seen(given["document_id"] as string);
       if (doc === undefined || !isImage(doc) || !storedAsPicture(doc)) return drawingRefused("not_a_picture", "that is not a picture this case holds", 422);
       if (!(MARKINGS as readonly string[]).includes(given["marking"] as string)) return drawingRefused("not_a_marking", `${String(given["marking"])} is not a marking of this deployment`, 422);
+      const retired = retiredRefused(options, given["marking"]);
+      if (retired) return retired;
       // `merge_handling`: at least as the image is.
       marking = MARKINGS[Math.max(MARKINGS.indexOf(given["marking"] as Marking), MARKINGS.indexOf(doc.marking))] as Marking;
       document = doc.id;
@@ -901,7 +931,7 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
         const unknown = Object.keys(properties).find((name) => !known.has(name));
         const missing = entity?.properties.find((p) => p.required && (typeof properties[p.name] !== "string" || properties[p.name] === ""));
         if (unknown !== undefined || missing !== undefined) return drawingRefused("not_a_property", unknown !== undefined ? `${unknown} is not a property of ${type}` : `${type} needs ${missing?.name ?? ""}`, 422);
-        const marked = markingChecked(given["marking"] as string);
+        const marked = retiredRefused(options, given["marking"]) ?? markingChecked(given["marking"] as string);
         if (marked) return marked;
         if (given["source_document"]) return drawingRefused("no_such_document", "that document is not one this case holds", 422);
         return {
@@ -939,7 +969,7 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
       if (ends !== undefined && (!ends.from.includes(typeOf(source)) || !ends.to.includes(typeOf(target)))) {
         return drawingRefused("wrong_ends", `a ${type} link runs from ${ends.from.join(", ")} to ${ends.to.join(", ")}, not from ${typeOf(source)} to ${typeOf(target)}`, 422);
       }
-      const marked = markingChecked(given["marking"] as string);
+      const marked = retiredRefused(options, given["marking"]) ?? markingChecked(given["marking"] as string);
       if (marked) return marked;
       if (given["source_document"]) return drawingRefused("no_such_document", "that document is not one this case holds", 422);
       const pair = (l: Link): boolean => (l.source === source && l.target === target) || (l.source === target && l.target === source);
@@ -987,6 +1017,8 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
         },
       };
     }
+    const newlyRetired = retiredRefused(options, given["marking"]);
+    if (newlyRetired) return newlyRetired;
     const marking = (given["marking"] as string | null | undefined) ?? element.marking;
     if (!(MARKINGS as readonly string[]).includes(marking)) return drawingRefused("not_a_marking", `${marking} is not a marking of this deployment`, 422);
     if (isLink && marking !== element.marking) return drawingRefused("link_marking_kept", "a drawn link's marking is not changed: withdraw it and draw it again at the marking it needs");
@@ -1223,6 +1255,8 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
       const subject = query.get("node") as string;
       if (seenItem(subject) === undefined) return send(404, { error: "item_not_found" });
       const marking = query.get("marking") as string;
+      const retired = retiredRefused(options, marking);
+      if (retired) return send(retired.status, retired.body);
       if (!(MARKINGS as readonly string[]).includes(marking)) return send(422, { error: "not_a_marking", detail: `${marking} is not a marking of this deployment` });
       if (options.deploymentTop !== undefined && MARKINGS.indexOf(marking as Marking) > MARKINGS.indexOf(options.deploymentTop)) {
         return send(422, { error: "above_the_deployments_highest_marking", detail: `above this deployment's highest marking, ${options.deploymentTop}.`, problems: [`above this deployment's highest marking, ${options.deploymentTop}.`] });
@@ -1247,6 +1281,40 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
     }
     // A link's ends (`link_ends_route`, `investigate`, as `visible_link_end_types` judges it): one above the reader, one with an end above
     // the reader, and one not in the case all answer 404 `link_not_found`, alike.
+    // D-322: the case's own search (`search_route`: `investigate`, then `InvestigationViewerDep`, then `SearchPageRequest`), the one the
+    // frame's "Search this case" sends. Its hits are the case's live items by name, each at its own marking, filtered for the reader by
+    // `answerFor` before anything is counted (rule 3), so an item above their clearance is never listed, counted or hinted at.
+    const searchMatch = /^\/v1\/investigations\/([^/]+)\/search$/.exec(path);
+    if (searchMatch) {
+      if (method !== "POST") return send(405, { detail: "Method Not Allowed" });
+      const header = req.headers["authorization"];
+      const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
+      if (token === undefined) return send(401, { detail: "Not authenticated" });
+      const reader = options.readers.find((r) => r.token === token);
+      if (!reader) return send(401, { detail: UNKNOWN_BEARER });
+      if (!reader.rights.includes("investigate")) return send(403, rightRefusal("investigate"));
+      const found = options.cases.find((c) => c.id === searchMatch[1]);
+      if (!found || found.owning_unit !== reader.unit || !reader.cases.includes(found.id)) return send(404, NOT_FOUND_CASE);
+      let given: unknown;
+      try {
+        given = JSON.parse(sent);
+      } catch {
+        return send(422, { detail: [{ type: "json_invalid", loc: ["body"], msg: "JSON decode error" }] });
+      }
+      const asked = readRequest(given);
+      if ("status" in asked) return send(asked.status, asked.body);
+      return canned(options.search_answer, options.search_no_answer, () => {
+        const nameOf = (i: Item): string => i.drawn?.label ?? String(i.properties["name"] ?? i.properties["family_name"] ?? i.properties["title"] ?? "");
+        const hits: Hit[] = options.items
+          .filter((i) => i.withdrawn !== true && nameOf(i) !== "")
+          .map((i) => ({
+            records: [{ id: i.id, type: i.type, properties: i.drawn ? { name: i.drawn.label } : i.properties }],
+            type: i.type, band: "name_words", why: "Name", field: "name", date: null, datasets: ["ds-board"],
+            clearance: MARKINGS.indexOf(i.marking), marking: i.marking, held: i.drawn === undefined, added: i.drawn !== undefined, terms: [nameOf(i)],
+          }));  // prettier-ignore
+        send(200, answerFor({ id: found.id, owning_unit: found.owning_unit, datasets: [{ id: "ds-board", name: "Harbour records" }], hits }, { token, unit: reader.unit, rights: reader.rights, levels: {}, clearance: MARKINGS.indexOf(reader.clearance) }, asked));
+      });
+    }
     const endsRead = /^\/v1\/investigations\/([^/]+)\/links\/([^/]+)\/ends$/.exec(path);
     if (endsRead) {
       if (method !== "GET") return send(405, { detail: "Method Not Allowed" });
@@ -1461,15 +1529,25 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
     // The router answers first, as FastAPI's does.
     const rightsPath = path === "/v1/me/rights";
     const schemePath = path === "/v1/handling-scheme";
+    const markingsPath = path === "/v1/markings";
     const match = /^\/v1\/investigations\/([^/]+)\/boards(?:\/([^/]+)(\/share)?)?$/.exec(path);
-    if (!match && !rightsPath && !schemePath) {
+    // RR1-F4: `GET /v1/investigations`, the person's own case list with their level on each (`InvestigationListing`), which the page
+    // offers a board's writes by (an Editor or above; a case in `viewerCases` is the Viewer's). A case of another unit is not listed.
+    if (path === "/v1/investigations" && method === "GET") {
+      const bearerOf = req.headers["authorization"];
+      const who = options.readers.find((one) => typeof bearerOf === "string" && bearerOf === "Bearer " + one.token);
+      if (!who) return send(401, { detail: UNKNOWN_BEARER });
+      const listed = options.cases.filter((c) => c.owning_unit === who.unit && who.cases.includes(c.id));
+      return send(200, listed.map((c) => ({ id: c.id, ...(c.name === undefined ? {} : { name: c.name }), level: who.viewerCases?.includes(c.id) === true ? "viewer" : "editor" })));
+    }
+    if (!match && !rightsPath && !schemePath && !markingsPath) {
       if (/^\/v1\/investigations(?:\/[^/]+(?:\/.*)?)?$/.test(path)) return send(500, { detail: "the fixture Conduit does not model this route" });
       return send(404, { detail: "Not Found" });
     }
     const caseId = match?.[1] ?? "";
     const boardId = match?.[2];
-    const route = schemePath ? "scheme" : rightsPath ? "rights" : match?.[3] !== undefined ? "share" : boardId === undefined ? "list" : "board";
-    const methods: Record<string, string[]> = { scheme: ["GET"], rights: ["GET"], list: ["GET", "POST"], board: ["GET", "DELETE"], share: ["POST"] };
+    const route = markingsPath ? "markings" : schemePath ? "scheme" : rightsPath ? "rights" : match?.[3] !== undefined ? "share" : boardId === undefined ? "list" : "board";
+    const methods: Record<string, string[]> = { markings: ["GET"], scheme: ["GET"], rights: ["GET"], list: ["GET", "POST"], board: ["GET", "DELETE"], share: ["POST"] };
     if (!(methods[route] as string[]).includes(method)) return send(405, { detail: "Method Not Allowed" });
     const header = req.headers["authorization"];
     const token = typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
@@ -1477,6 +1555,12 @@ export async function boardsConduit(options: BoardsConduitOptions): Promise<Boar
     const reader = options.readers.find((r) => r.token === token);
     if (!reader) return send(401, { detail: UNKNOWN_BEARER });
     // `GET /v1/handling-scheme` (slice SB2): any signed-in person, no right; the scheme's classifications, lowest first.
+    // `GET /v1/markings` (UX21 M8, `markings_route`): any signed-in person, no right; the list's markings not retired, at or below the
+    // reader's clearance, lowest first, each its code and its label.
+    if (route === "markings") {
+      const choices = MARKINGS.filter((m) => clears(reader, m) && !(options.retired ?? []).includes(m)).map((code) => ({ code, label: MARKING_LABELS[code] }));
+      return canned(options.markings_answer, options.markings_no_answer, () => send(200, { markings: choices }));
+    }
     if (route === "scheme") return canned(options.scheme_answer, options.scheme_no_answer, () => send(200, { name: "synthetic-scheme", classification: [...MARKINGS] }));
     if (route === "rights") return canned(options.rights_answer, options.rights_no_answer, () => send(200, { rights: [...reader.rights].sort() }));
     // The route-level rights, before the case's gate: a write needs `submit_data` (listed first), and every route `investigate`.

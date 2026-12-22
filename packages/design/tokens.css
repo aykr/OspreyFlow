@@ -208,6 +208,10 @@
   --n4:#cecece;  --n5:#cecece;  --n6:#cecece;  --n7:#484949;
   --n8:#484949;  --n9:#484949;  --n10:#0b0c0c; --n11:#0b0c0c;
 
+  /* 083 step 6 (v9's graph.html): the live graph's links, grey (#6f777b, 4.6:1 on the white canvas), not the border's black.
+     After the n-scale, so the block still begins with --n0 (092, D-327: test_pages_foundation.py reads the block by its start). */
+  --graph-link:#6f777b;
+
   /* The single accent becomes GOV.UK blue; the brass never appears on a GOV.UK page. */
   --brass:#1d70b8; --brass-hover:#0f385c; --brass-press:#0f385c; --brass-ink:#ffffff;
   --error:#ca3535; --success:#0f7a52;

@@ -57,9 +57,12 @@ import {
   ticked,
   unreadSentences,
 } from "../views/adminInviteWords.js";
+import { codeName } from "../views/adminInviteWords.js";
 import type { Answers, FieldError } from "../views/adminInviteWords.js";
+import { markingChoicesOf } from "../views/markingChoiceWords.js";
 import { ADMIN_LIFECYCLE_WORDS, candidatesOf, withoutAuthorOf } from "../views/adminLifecycleWords.js";
 import { ADMIN_SIGN_IN_WORDS } from "../views/adminSignInWords.js";
+import { unitNamesFor, unitNamesFromList } from "../unitNames.js";
 import { ADMIN_PEOPLE_WORDS, withoutEntraTags, catalogueOf, filterChoicesOf, filterQueryOf, grantOfWords, peopleFilterOf, peopleView } from "../views/adminPeopleWords.js";
 import {
   ADMIN_PERSON_WORDS,
@@ -68,6 +71,9 @@ import {
   unitChoicesOf,
   accessMissing,
   accessToSend,
+  alsoUnitChoicesOf,
+  movePreviewOf,
+  otherUnits,
   directoryHeld,
   withKindSources,
   accessView,
@@ -78,7 +84,7 @@ import {
   rolesToSend,
   rolesView,
 } from "../views/adminPersonWords.js";
-import type { AccessField, Person } from "../views/adminPersonWords.js";
+import type { AccessField, MovePreview, Person } from "../views/adminPersonWords.js";
 import { refusalWords } from "../views/studioWords.js";
 import { disablePlanGet, lifecyclePost, lifecycleSaid, removeGet } from "./personLifecycle.js";
 import { listParts, resetGet, signInPost } from "./personSignIn.js";
@@ -158,6 +164,9 @@ async function peopleList(req: Request, conduit: Conduit): Promise<SectionOutcom
   const unitsReply = await ask(conduit, v1("admin", "units"));
   if (unitsReply?.status === 401) return ended(unitsReply.json);
   const unitChoices = unitsReply?.status === 200 ? unitChoicesOf(unitsReply.json, filter.unit) : undefined;
+  // D-208: each person's unit by its display name, from the units list just read; a unit not on it, or a list unread, by its key.
+  const units = unitNamesFromList(unitsReply?.status === 200 ? unitsReply.json : undefined);
+  if (view.kind === "table") view.rows = view.rows.map((row) => ({ ...row, unit: units.shown(row.unit) }));
   const filters = { ...filterChoicesOf(filter, catalogue, unitChoices?.map((u) => u.value)), asked: filter.name !== "" || filter.unit !== "" || filter.role !== "" || filter.status !== "" };
   const said = req.session.peopleSaid ?? lifecycleSaid(req, PEOPLE_HREF);
   if (req.session.peopleSaid !== undefined) delete req.session.peopleSaid;
@@ -173,12 +182,21 @@ function invitePage(status: number, view: Record<string, unknown>, frame: boolea
   return { kind: "page", status, template: "admin/people-invite", context, frame, ...(rights === undefined ? {} : { rights }) };
 }
 
-type Offer = { inviter: { clearance: string; codes: string[] }; scheme: { levels: string[]; codes: string[] }; catalogue: NonNullable<ReturnType<typeof offerCatalogueOf>>; giver: string[] };
+type Offer = {
+  inviter: { clearance: string; codes: string[] };
+  /** `levels`: the clearances the giver may give (UX19 M6: `GET /v1/markings`, not retired, at or below their own), lowest first, by code;
+   * `labels` what each is shown as. `codes`: the scheme's handling codes. */
+  scheme: { levels: string[]; labels: Record<string, string>; codes: string[]; codeNames: Record<string, string> };
+  catalogue: NonNullable<ReturnType<typeof offerCatalogueOf>>;
+  giver: string[];
+};
 
-/** The four reads the form is drawn from, after the sign-in kind: an outcome that stops the page, or what the form offers from. */
+/** The five reads the form is drawn from, after the sign-in kind: an outcome that stops the page, or what the form offers from. The
+ * clearances are the deployment's markings list's (UX19 M6; ADR-157 decision 6), as `GET /v1/markings` offers them to this person; the
+ * handling codes are still the scheme's. */
 async function offerFor(conduit: Conduit, readRoles = true, rolesReply?: Reply): Promise<SectionOutcome | Offer> {
   const replies = [] as (Reply | undefined)[];
-  for (const path of [v1("me"), v1("handling-scheme"), v1("admin", "roles"), v1("me", "rights")]) {
+  for (const path of [v1("me"), v1("handling-scheme"), v1("admin", "roles"), v1("me", "rights"), v1("markings")]) {
     // The person's page has read the roles already (it needs their names): they are not asked a second time.
     const reply = path === v1("admin", "roles") && !readRoles ? rolesReply : await ask(conduit, path);
     if (reply?.status === 401) return ended(reply.json);
@@ -190,9 +208,13 @@ async function offerFor(conduit: Conduit, readRoles = true, rolesReply?: Reply):
   const scheme = schemeOf(ok(replies[1]));
   const catalogue = offerCatalogueOf(ok(replies[2]));
   const giver = rightsOfBody(ok(replies[3]));
+  const choices = markingChoicesOf(ok(replies[4]));
   const unread = unreadSentences(inviter, scheme, catalogue, giver);
-  if (unread.length > 0 || !inviter || !scheme || !catalogue || !giver) return invitePage(502, { kind: "unread", unread }, false);
-  return { inviter, scheme, catalogue, giver };
+  if (choices === undefined) unread.push(ADMIN_INVITE_WORDS.markingsUnread);
+  if (unread.length > 0 || !inviter || !scheme || !catalogue || !giver || !choices) return invitePage(502, { kind: "unread", unread }, false);
+  const levels = choices.map((c) => c.code);
+  const labels = Object.fromEntries(choices.map((c) => [c.code, c.label]));
+  return { inviter, scheme: { levels, labels, codes: scheme.codes, codeNames: scheme.codeNames }, catalogue, giver };
 }
 const stopsOffer = (o: SectionOutcome | Offer): o is SectionOutcome => "kind" in o;
 
@@ -206,7 +228,8 @@ async function formPage(conduit: Conduit, status: number, offer: Offer, kept: An
   const form = inviteFormView(offer.inviter, offer.scheme, offer.catalogue, offer.giver, kept);
   if (form === undefined) return invitePage(status === 200 ? 200 : status, { kind: "none", words: ADMIN_INVITE_WORDS.cannotGiveAny(offer.inviter.clearance) }, true, offer.giver);
   const errorOn = Object.fromEntries(errors.map((e) => [e.field, e.words]));
-  return invitePage(status, { kind: "form", ...form, kept: kept ?? null, unitChoices, errors, errorOn, action: PEOPLE_HREF }, true, offer.giver);
+  const alsoChoices = alsoUnitChoicesOf(unitChoices, kept?.also_units ?? []);
+  return invitePage(status, { kind: "form", ...form, kept: kept ?? null, unitChoices, alsoChoices, errors, errorOn, action: PEOPLE_HREF }, true, offer.giver);
 }
 
 async function inviteForm(conduit: Conduit): Promise<SectionOutcome> {
@@ -254,11 +277,22 @@ const stopsPerson = (p: SectionOutcome | Person): p is SectionOutcome => "kind" 
 interface Kept {
   roles?: string[];
   preset?: boolean;
-  access?: { clearance: string; org_unit: string; codes: string[] };
+  access?: { clearance: string; org_unit: string; codes: string[]; also_units?: string[] };
+  /** 5.2: the move the save asked, its preview, to confirm. */
+  move?: MovePreview;
   errors?: FieldError[];
   form?: "roles" | "access";
   said?: string;
 }
+
+/** D-208: a move's preview with each unit by its display name, for its summary only (the form sends the keys). */
+const movedShown = (move: MovePreview, shown: (unit: string) => string): MovePreview => ({
+  ...move,
+  units_before: move.units_before.map(shown),
+  units_after: move.units_after.map(shown),
+  units_left: move.units_left.map(shown),
+  units_joined: move.units_joined.map(shown),
+});
 
 /** A person's page: the roles, the sign-in kind and the offer's four reads after the row, then both forms with anything kept. */
 async function personPage(conduit: Conduit, fromRead: Person, status: number, kept: Kept): Promise<SectionOutcome> {
@@ -286,7 +320,9 @@ async function personPage(conduit: Conduit, fromRead: Person, status: number, ke
   // R90's "What <name> can reach", in place of any list of cases: an offer, said as unread when it cannot be read.
   const reachReply = await ask(conduit, v1("admin", "people", person.id, "reach"));
   if (reachReply?.status === 401) return ended(reachReply.json);
-  const reach = reachReply?.status === 200 ? reachRowsOf(reachReply.json) : undefined;
+  // D-208: each unit on the page by its display name, from the units list just read; a unit not on it by its key.
+  const units = unitNamesFromList(unitsReply?.status === 200 ? unitsReply.json : undefined);
+  const reach = reachReply?.status === 200 ? reachRowsOf(reachReply.json, (u) => units.shown(u)) : undefined;
   // The route's 404: a person not of this administrator's unit (the access pages review S2), said so, not as unread.
   const reachNotYours = reachReply?.status === 404;
   // What the page offers besides the forms (slice AD3e2): *Disable…* or *Enable*, and *Remove…* on Keycloak for anyone but a service account.
@@ -307,7 +343,8 @@ async function personPage(conduit: Conduit, fromRead: Person, status: number, ke
   return personOutcome(
     status,
     person,
-    { kind: "person", person, rolesForm, accessForm, unitChoices: unitChoices ?? [], offList, reach: reach ?? null, reachNotYours, lifecycle, errors, errorOn, form: kept.form ?? null, said: kept.said ?? null },
+    { kind: "person", person, unitsShown: person.units.map((u) => units.shown(u)), codesShown: person.codes.map((c) => codeName(offer.scheme.codeNames, c)), rolesForm, accessForm, unitChoices: unitChoices ?? [], alsoChoices: alsoUnitChoicesOf(unitChoices, accessForm?.also ?? []), offList, reach: reach ?? null, reachNotYours, lifecycle, errors, errorOn, form: kept.form ?? null, said: kept.said ?? null,
+      move: kept.move === undefined ? null : { summary: ADMIN_PERSON_WORDS.moveSummary(movedShown(kept.move, (u) => units.shown(u))), answers: kept.access ?? null } },
     true,
     offer.giver,
   );
@@ -339,6 +376,8 @@ async function saved(req: Request, conduit: Conduit, person: Person, reply: Repl
     req.session.personSaid = { id: person.id, words: ADMIN_PERSON_WORDS.saved };
     return { kind: "see-other", location: `${PEOPLE_HREF}&person=${encodeURIComponent(person.id)}` };
   }
+  const move = movePreviewOf(reply.status, reply.json);
+  if (move !== undefined) return personPage(conduit, person, 409, { ...kept, move });
   const errors = personRefusalOf(reply.status, reply.json);
   if (errors === undefined) {
     if (reply.status === 403 || reply.status === 404) return { kind: "not-found" };
@@ -378,11 +417,14 @@ async function accessPost(req: Request, conduit: Conduit, body: Record<string, u
   for (const f of offered) if (!held.includes(f)) fields.push(f);
   // No field this person's page lets be set: there is no access form to send, so a post to it is no write of this page.
   if (fields.length === 0) return { kind: "not-found" };
-  const answers = { clearance: one(body, "clearance"), org_unit: one(body, "org_unit"), codes: ticked(body, "receivable_handling_codes") };
+  const answers = { clearance: one(body, "clearance"), org_unit: one(body, "org_unit"), codes: ticked(body, "receivable_handling_codes"), also_units: ticked(body, "also_units") };
   const kept: Kept = { access: answers, form: "access" };
   const missing = accessMissing(fields, answers);
   if (missing.length > 0) return personPage(conduit, person, 422, { ...kept, errors: missing });
-  return saved(req, conduit, person, await put(conduit, v1("admin", "people", id, "access"), accessToSend(fields, answers)), kept);
+  // 5.2: a move is sent confirmed only from its own Check the move page.
+  const confirmed = one(body, "move_confirmed") === "1";
+  const send = { ...accessToSend(fields, answers, person), ...(confirmed ? { move_confirmed: true } : {}) };
+  return saved(req, conduit, person, await put(conduit, v1("admin", "people", id, "access"), send), kept);
 }
 
 async function peopleGet(req: Request, access: Access): Promise<SectionOutcome> {
@@ -446,6 +488,7 @@ async function peoplePost(req: Request, access: Access): Promise<SectionOutcome>
     email: one(body, "email"),
     clearance: one(body, "clearance"),
     org_unit: one(body, "org_unit"),
+    also_units: ticked(body, "also_units"),
     codes: ticked(body, "receivable_handling_codes"),
     roles: ticked(body, "roles"),
   };
@@ -466,6 +509,9 @@ async function peoplePost(req: Request, access: Access): Promise<SectionOutcome>
     receivable_handling_codes: kept.codes,
     roles: kept.roles,
   };
+  // R92: the unit chosen is the first; each other ticked follows it, none twice (sent only when there are others).
+  const others = otherUnits(kept.org_unit, kept.also_units);
+  if (others.length > 0) json["org_units"] = [kept.org_unit, ...others];
   const reply = await call(access.conduit, json);
   if (reply === undefined) return invitePage(502, { kind: "message", words: ADMIN_INVITE_WORDS.notDone }, false);
   if (reply.status === 401) return ended(reply.json);

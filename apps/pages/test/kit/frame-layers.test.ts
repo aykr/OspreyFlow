@@ -19,7 +19,7 @@
  *  - a page of a place with its place not current, or "Where you are" not naming it (review M1)          -> FX1 (L)
  *  - a case's page whose "Where you are" does not end with its name (S2 (ii): the frame reads the person's case list) -> FX1 (L)
  *  - a case the person cannot open named, or the list read with anything but the person's own, once           -> S2
- *  - Ask AI outside a case, or missing inside one                                                         -> FX1 (L)
+ *  - Ask AI outside a case that is not the help's (053), or missing inside one                                                        -> FX1 (L)
  *  - a context bar box with no label one can see (review S1), or a layer off the sketch's height (S7)     -> FX1 (L)
  *  - each check shown red on a real page with one thing changed, in the shape the defect takes (rule 15)  -> FX0
  *  - a page of the route table left out of the run                                                        -> FX2
@@ -147,23 +147,30 @@ describe("FX0: each check is red on a real page with one thing changed (rule 15)
     expect(said.some((p) => /link-blue ground/.test(p))).toBe(true);
   }, 60_000);
 
-  it("C3: the service navigation's Search drawn as a primary button is found", async () => {
+  it("C3: the row's Search drawn grey (not v9's green Search attached to its box), or a second green button in the row, is found", async () => {
     const real = await html("/cases?case=c-quay", "case-page");
-    const planted = real.replace("govuk-button govuk-button--secondary app-nav-search__button", "govuk-button app-nav-search__button");
+    const planted = real.replace("govuk-button app-context-bar__search", "govuk-button govuk-button--secondary app-context-bar__search");
     expect(planted).not.toBe(real);
-    expect((await frameProblems(planted, css, { inCase: true })).filter((p) => p.startsWith("C3"))).toEqual(["C3: the service navigation's Search is not secondary"]);
+    const said = (await frameProblems(planted, css, { inCase: true })).filter((p) => p.startsWith("C3"));
+    expect(said).toContain("C3: the row's Search is not v9's green Search attached to its box");
+    // A second green button in the row (not the Search) is found.
+    const second = real.replace('<div class="app-context-bar__case" data-case-bar>', '<div class="app-context-bar__case" data-case-bar><button class="govuk-button">Go</button>');
+    expect(second).not.toBe(real);
+    expect((await frameProblems(second, css, { inCase: true })).filter((p) => p.startsWith("C3"))).toContain('C3: the context bar has a primary button: "Go"');
   }, 60_000);
 
-  // FE1 (R96): Search in the service navigation row, none in the context bar; the strip and that row pinned.
-  it("FE1: a Search left out of the service navigation, or one drawn in the context bar, is found", async () => {
+  // v9 (adviser 045 item 2; UX foundations 3.0.0): Search in the row under the navigation, none in the navigation row; the strip and the
+  // navigation row pinned (the row under it pinned by its script).
+  it("V9: a Search left out of the row under the navigation, or one left in the navigation row, is found", async () => {
     const real = await html("/cases?case=c-quay", "case-page");
-    const form = /<form class="app-nav-search[^"]*"[\s\S]*?<\/form>/.exec(real)?.[0];
-    expect(form).toBeDefined();
-    const gone = real.replace(form as string, "");
-    expect((await frameProblems(gone, css, { inCase: true })).filter((p) => p.startsWith("C3"))).toEqual(["C3: the service navigation has no Search"]);
-    const inBar = gone.replace('<p class="app-context-bar__where">', `${form as string}<p class="app-context-bar__where">`);
-    const said = await frameProblems(inBar, css, { inCase: true });
-    expect(said).toContain("L: the context bar has a search box: Search is the service navigation's (R96)");
+    const form = /<form class="app-search-ask__search"[\s\S]*?<\/form>/.exec(real)?.[0] ?? "";
+    expect(form).not.toBe("");
+    const gone = real.replace(form, "");
+    expect((await frameProblems(gone, css, { inCase: true })).filter((p) => p.startsWith("C3"))).toEqual(["C3: the row under the navigation has no Search"]);
+    const inNav = gone.replace('<div class="app-nav-end">', '<div class="app-nav-end">' + form);
+    expect(inNav).not.toBe(gone);
+    const said = await frameProblems(inNav, css, { inCase: true });
+    expect(said).toContain("L: the service navigation has a search box: Search is the row under the navigation's (v9)");
   }, 60_000);
 
   it("FE1: a marking strip or a service navigation that scrolls away is found", async () => {
@@ -231,21 +238,27 @@ describe("FX0: each check is red on a real page with one thing changed (rule 15)
     expect((await frameProblems(planted, css, { place: "Rules and alerts" })).filter((p) => p.startsWith("L"))).toContain('L: the service navigation marks no place current, not "Rules and alerts"');
   }, 60_000);
 
-  it("L: the Search box with its label hidden, and a footer of GOV.UK's own height, are found (review S1, S7)", async () => {
+  it("L: the Search box with no label or no placeholder, and a footer of GOV.UK's own height, are found (review S1, S7; adviser 046)", async () => {
     const real = await html("/cases?case=c-quay", "case-page");
-    const hidden = real.replace(/<label class="[^"]*" for="case-bar-q">/, '<label class="govuk-visually-hidden" for="case-bar-q">');
-    expect(hidden).not.toBe(real);
-    expect((await frameProblems(hidden, css, { inCase: true })).filter((p) => p.startsWith("L"))).toContain("L: the service navigation's box case-bar-q has no label one can see");
+    const unlabelled = real.replace(/<label class="[^"]*" for="case-bar-q">[^<]*<\/label>/, "");
+    expect(unlabelled).not.toBe(real);
+    expect((await frameProblems(unlabelled, css, { inCase: true })).filter((p) => p.startsWith("L"))).toContain("L: the context bar's box case-bar-q has no label");
+    const bare = real.replace(/ placeholder="[^"]*"/, "");
+    expect(bare).not.toBe(real);
+    expect((await frameProblems(bare, css, { inCase: true })).filter((p) => p.startsWith("L"))).toContain("L: the context bar's box case-bar-q shows no placeholder saying what it searches");
     const tall = real.replace("</body>", "<style>.app-footer{padding-top:25px;padding-bottom:25px}</style></body>");
     expect((await frameProblems(tall, css, { inCase: true })).filter((p) => p.startsWith("L")).some((p) => /the footer is \d+px tall, not the sketch's 51px/.test(p))).toBe(true);
+    // v9: the row may wrap to a second line where its parts do not fit one, but a row on one line taller than the sketch's is still found.
+    const list = (await html("/cases", "case-page")).replace("</body>", "<style>.app-context-bar__inner{padding-top:30px}</style></body>");
+    expect((await frameProblems(list, css)).filter((p) => p.startsWith("L")).some((p) => /the context bar is \d+px tall, not the sketch's 51px/.test(p))).toBe(true);
   }, 60_000);
 
-  it("L: the service navigation drawn inverse (the earlier black row), and Ask AI outside a case, are found", async () => {
+  it("L: the service navigation drawn inverse (the earlier black row), and a case's Ask AI outside a case (053: only the help's is offered there), are found", async () => {
     const real = await html("/", "home");
     const planted = real.replace("govuk-service-navigation app-service-navigation", "govuk-service-navigation govuk-service-navigation--inverse");
     expect((await frameProblems(planted, css)).filter((p) => p.startsWith("L")).some((p) => /service navigation's ground/.test(p))).toBe(true);
     const caseHtml = await html("/cases?case=c-quay", "case-page");
-    expect((await frameProblems(caseHtml, css, { inCase: false })).filter((p) => p.startsWith("L"))).toContain("L: Ask AI is in the context bar outside a case");
+    expect((await frameProblems(caseHtml, css, { inCase: false })).filter((p) => p.startsWith("L"))).toContain("L: an Ask AI outside a case that is not the help's");
   }, 60_000);
 });
 

@@ -325,6 +325,21 @@ class Grading(BaseModel):
 _GRADE = re.compile(r"[A-Za-z0-9-]{1,16}")
 
 
+class MarkingChoice(BaseModel):
+    """One marking a person may choose (0.7.6 item UX18; ADR-157 decision 7): its code, what is
+    sent and stored, and its label, what is shown."""
+
+    code: str
+    label: str
+
+
+class MarkingChoices(BaseModel):
+    """`GET /v1/markings`: the markings a person may choose, lowest first: not retired, and at or
+    below their own clearance by the deployment's managed list."""
+
+    markings: list[MarkingChoice]
+
+
 class GradingSchemeAnswer(BaseModel):
     """A grading scheme and each of its parts' grades: `GET /v1/grading-scheme`'s answer (for
     Admin's read-only display and the boards' grade fields), and the shape of a scheme file
@@ -393,7 +408,9 @@ class DrawnAssertion(BaseModel):
     case_id: str = Field(title="DrawnCaseId")
     #: What the analyst calls it ("Unknown male “Tall”"): a type of the model may declare no name.
     label: str = Field(min_length=1, max_length=200, title="DrawnLabel")
-    grading: Grading
+    #: UX13 (D-047; D-171): `None` for an item or link drawn without a grade, "not graded". A
+    #: grading scheme change passes it by: there is nothing to map (`grading.BoardGradedItems`).
+    grading: Grading | None = None
     #: ADR-143 decision 11 (C13; L3.7): the grade, in its scheme, this item had before the
     #: deployment's grading scheme was first changed, kept beside `grading` for good. `None` for
     #: an item whose grade no change has rewritten.
@@ -430,6 +447,12 @@ class Provenance(BaseModel):
     #: source identifiers from every request reader and keeps them from being matched (decision 3b).
     #: `None` for everything else, and then left out of what is stored.
     gazetteer: str | None = None
+    #: D-213 (hand-off 049; it amends ADR-127 decision 3): the marking a source row stated in the
+    #: columns the pipeline binds an element's handling to, recorded as it was given
+    #: ("Classification: SECRET; Handling code: R"). Never the element's marking and never a
+    #: restriction: the store's filter reads `handling`. `None` where nothing was stated, and then
+    #: left out of what is stored.
+    marking_stated: str | None = None
 
     @model_serializer(mode="wrap")
     def _leave_out_undrawn(self, handler: Any) -> dict[str, Any]:
@@ -438,6 +461,8 @@ class Provenance(BaseModel):
             data.pop("drawn", None)
         if data.get("gazetteer") is None:
             data.pop("gazetteer", None)
+        if data.get("marking_stated") is None:
+            data.pop("marking_stated", None)
         return data
 
     @model_validator(mode="after")
@@ -671,7 +696,13 @@ class Principal(BaseModel):
 
     id: PrincipalId
     clearance: str
+    #: The person's first unit: what they make is stamped with it unless they choose another of
+    #: theirs (R92; ADR-145 Amendment 26). Always `org_units[0]`.
     org_unit: OrgUnitId
+    #: R92 (D-130; ADR-145 Amendment 26): every unit the person is in, `org_unit` first, no unit
+    #: twice. A person in two units reads the union of both. Left out, it is `[org_unit]`. Read it
+    #: through `units` (`schemas.units.units_of`), never by hand.
+    org_units: list[OrgUnitId] = Field(default_factory=list)
     receivable_handling_codes: list[str] = Field(default_factory=list)
     roles: list[str] = Field(default_factory=list)
     #: ADR-099, the third axis: the datasets of the case this principal reads for. `None` is
@@ -686,6 +717,13 @@ class Principal(BaseModel):
     #: organisation's declared list, as `get_principal` found it. A person whose unit is not opens
     #: nothing: `schemas.units.units_of` then gives them no unit.
     org_unit_declared: bool = True
+
+    @model_validator(mode="after")
+    def _first_unit_first(self) -> Principal:
+        """`org_units` holds `org_unit` first, and no unit twice (R92)."""
+        rest = [u for u in dict.fromkeys(self.org_units) if u != self.org_unit]
+        self.org_units = [self.org_unit, *rest] if self.org_unit else rest
+        return self
 
     @property
     def units(self) -> list[str]:
@@ -1161,8 +1199,10 @@ TypologyName = Literal[
 RuleTrigger = Literal["pre_commit", "post_commit", "schedule", "list_refresh"]
 #: ADR-133 decision 7, stage (d): a whole-deployment rule is `pending` until a second person
 #: approves it, and runs only once `active`. ADR-146 decision 3 (L2.11): a rule saved and never yet
-#: made live is a `draft`, and never runs.
-RuleStatus = Literal["draft", "pending", "active", "retired"]
+#: made live is a `draft`, and never runs. 0.7.6 item 5.23 (ADR-146 Amendment 10): a private rule an
+#: administrator of its case's unit paused is `paused`, and never runs until its owner or one of
+#: them resumes it.
+RuleStatus = Literal["draft", "pending", "active", "retired", "paused"]
 #: What a change to a rule did: deployed it, changed it, or retired it (decision 7's maker–checker).
 RuleChangeAction = Literal["deploy", "change", "retire"]
 #: ADR-133 decision 7, stage (d): `closing` is a high-severity alert someone has proposed to close,
@@ -1458,6 +1498,37 @@ class HeldRow(BaseModel):
     decided_by: str | None = None
     decided_at: datetime | None = None
     decision_reason: str | None = None
+
+
+class RunHeldRow(BaseModel):
+    """A held row as a run's page shows it to anyone who may read the dataset's held rows (0.7.6
+    item 8.23): a `HeldRow` without its load id, which only a holder of `revert_loads` is told, and
+    naming its file by its own name, never the server's path to it (rule 7)."""
+
+    id: str
+    recipe_id: str
+    recipe_version: int
+    file: str
+    row_index: int
+    row: dict[str, str]
+    rule_id: str
+    reason: str
+    handling: Handling
+    status: HeldRowStatus = "held"
+    held_at: datetime
+    decided_by: str | None = None
+    decided_at: datetime | None = None
+    decision_reason: str | None = None
+
+
+class RunHeldRows(BaseModel):
+    """One run's held rows the reader may read (`GET /v1/datasets/{d}/runs/{run_id}/held-rows`).
+    `withheld` says whether the run held rows the reader may not read: a yes or no, never a count
+    (rule 7, as a report's `withheld`)."""
+
+    run_id: str
+    rows: list[RunHeldRow] = Field(default_factory=list)
+    withheld: bool = False
 
 
 class RuleAuditEntry(BaseModel):
@@ -1818,6 +1889,107 @@ class AlertAtAddress(BaseModel):
 
     investigation_id: str
     explanation: AlertExplanation
+
+
+#: D-202 (hand-off 042): a page of the case list or the alert queue holds 100 rows unless the
+#: caller names `page_size`, and never more than 200; a larger `page_size` is refused in words.
+LIST_PAGE_SIZE = 100
+LIST_PAGE_SIZE_MAX = 200
+#: The last page a caller may name: the offset stays a whole number Postgres holds.
+LIST_PAGE_MAX = 1_000_000
+
+
+class AlertQueuePage(BaseModel):
+    """D-202: one page of the case's alert queue, asked for by naming `page` or `page_size`. The
+    rows are the queue's own, in its own order (most severe first, then the newest, then the id),
+    and `total` is how many rows the whole queue holds **for this reader under these filters**:
+    counted from the same answer the rows come from, after every adapter's own read as the reader
+    (ADR-039's all-or-nothing), so an alert any of whose evidence the reader cannot read is neither
+    on a page nor in the total (rule 3). A page past the last holds no row and the same total."""
+
+    items: list[QueuedAlert] = Field(default_factory=list)
+    total: int = Field(ge=0)
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1, le=LIST_PAGE_SIZE_MAX)
+
+
+#: D-204 (hand-off 043): the report's tables, each paged on its own (`<id>_page`). `open`: open
+#: alerts by source, `counts` the four age bands; `week`: raised each week, `label` the week's
+#: start (ISO); `rule`: raised by rule group; `outcome`: closed by outcome (`closed` for none);
+#: `time`: closed by time taken, `label` the band; `team`: the team view, `counts` unassigned,
+#: mine, older than a week, closed, closed as not of interest; `pole`: records by POLE class (and
+#: `other`); `pole_types`: records by type, `typology` the type's class (or `other`).
+ReportTableId = Literal["open", "week", "rule", "outcome", "time", "team", "pole", "pole_types"]
+REPORT_TABLE_IDS: tuple[ReportTableId, ...] = (
+    "open", "week", "rule", "outcome", "time", "team", "pole", "pole_types",
+)  # fmt: skip
+
+
+class ReportTableRow(BaseModel):
+    """One row of a report table (D-204): what names it (`label`, and `typology` where a rule
+    group has one) and its figures in the table's column order. Figures only, as `ReportFigures`:
+    labels, dates and numbers, never a name, an identifier or an alert's words."""
+
+    label: str
+    typology: str = ""
+    counts: list[int] = Field(default_factory=list)
+
+
+class ReportTable(BaseModel):
+    """One page of one report table (D-204, hand-off 043). `total` is how many rows the whole
+    table holds **for this reader**, counted from the figures the reader's own read made (after
+    every adapter's read of what each alert cites, as the queue's page is: ADR-152 Amendment 11
+    decision 5), so a row of alerts the reader may not see is neither on a page nor counted
+    (rule 3). `page` is the page sent: one past the last answers the last (hand-off 043)."""
+
+    id: ReportTableId
+    rows: list[ReportTableRow] = Field(default_factory=list)
+    total: int = Field(ge=0)
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1, le=LIST_PAGE_SIZE_MAX)
+
+
+class ReportRuleGroup(BaseModel):
+    """A rule group of the reader's figures (`LabelledWeekCount`'s `label` and `typology`)."""
+
+    label: str
+    typology: str = ""
+
+
+class ReportPoleCard(BaseModel):
+    """The POLE card's sentences beside its two tables (`PoleFigures`' `links` and
+    `counted_at`)."""
+
+    links: int = Field(ge=0)
+    counted_at: datetime
+
+
+class ReportFiguresPage(BaseModel):
+    """D-204 (hand-off 043): a case's report as the Glass's page draws it, its tables each a page
+    at a time, asked for by naming `page_size` or a table's own `<id>_page`. The same figures as
+    `ReportFigures`, from the same read as the reader, under the reader's own rule filter (`rule`,
+    one of `groups`, the reader's own rule groups; `None` is every rule). `raised` (every kind,
+    in the period), `open` and `hotlist_matches` are the whole figures, never a page's sum.
+    Naming no page answers `ReportFigures` whole, as before: the feed, print and every other
+    caller are unchanged."""
+
+    period_weeks: int = Field(ge=1, le=52)
+    as_of: date
+    generated_at: datetime
+    #: `ReportFigures.alerts_total`: the typology alerts in the period, as the whole read counts
+    #: them.
+    alerts_total: int = Field(ge=0)
+    rule: ReportRuleGroup | None = None
+    groups: list[ReportRuleGroup] = Field(default_factory=list)
+    raised: int = Field(ge=0)
+    open: int = Field(ge=0)
+    hotlist_matches: int = Field(ge=0)
+    tables: list[ReportTable] = Field(default_factory=list)
+    held: HeldFigures | None = None
+    kyc: KycFigures | None = None
+    pole: ReportPoleCard | None = None
+    #: `ReportFigures.drawing`, as the whole read sends it (`None` until drawing boards are built).
+    drawing: DrawingFigures | None = None
 
 
 class AlertQueueCounts(BaseModel):
@@ -2230,6 +2402,8 @@ ALL_MODELS: tuple[type[BaseModel], ...] = (
     Handling,
     SourceRef,
     Grading,
+    MarkingChoice,
+    MarkingChoices,
     GradingSchemeAnswer,
     DrawnAssertion,
     Provenance,
@@ -2272,6 +2446,8 @@ ALL_MODELS: tuple[type[BaseModel], ...] = (
     TypologyRuleInput,
     TypologyRule,
     HeldRow,
+    RunHeldRow,
+    RunHeldRows,
     RuleAuditEntry,
     RuleAuditPage,
     ReportCount,
@@ -2299,6 +2475,12 @@ ALL_MODELS: tuple[type[BaseModel], ...] = (
     AlertExplanation,
     AlertAtAddress,
     AlertQueueCounts,
+    AlertQueuePage,
+    ReportTableRow,
+    ReportTable,
+    ReportRuleGroup,
+    ReportPoleCard,
+    ReportFiguresPage,
     AlertSuppressInput,
     AlertTeam,
     RaiseAlertInput,

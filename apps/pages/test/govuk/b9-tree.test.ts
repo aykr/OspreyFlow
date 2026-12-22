@@ -154,7 +154,14 @@ function expected(k: string, current: string | null, reports: string[] = EVERY_R
         leaf("rules-all", "All alert rules", `/rules?case=${k}`),
       ]),
       group("Alerts", [leaf("alerts-open", "Open alerts", `/alert-queue?case=${k}`), leaf("alerts-closed", "Closed alerts", `/alert-queue?case=${k}&status=closed`)]),
-      // Reports left the tree: it belongs to the case, under Analyse networks, as its own tab row (owner, 5 December 2026, 14:55).
+      // Hand-off 055 item 3 (D-233; v9 rules.html): Reports is the tree's third group again, a way to the case's Reports pages (not the
+      // report canvas list, which v9's group does not hold).
+      group("Reports", [
+        leaf("figures", "Figures", `/reports?case=${k}`),
+        leaf("trends", "Trends", `/reports/trends?case=${k}`),
+        leaf("published", "Published", `/reports/published?case=${k}`),
+        leaf("feeds", "Data feeds", `/reports/data-feeds?case=${k}`),
+      ]),
     ],
   };
   void reports;
@@ -179,6 +186,9 @@ const expectedTabs = (k: string, current: string, rights: readonly string[]): It
 
 /** The reader's rights as the recording says them. */
 const rightsIn = (name: string): string[] => ((recording(name).answers.find((a) => a.request === "GET /v1/me/rights")?.body as { rights?: string[] } | undefined)?.rights ?? []);
+/** A golden reader's rights as their route's golden says them (an analyst holds no author_rules: 0.7.6 item 8.27). */
+const goldenRights = (route: string, scenario: string, reader: string): string[] =>
+  (goldenOf(route, scenario, reader, "", "/v1/me/rights").body as { rights?: string[] } | undefined)?.rights ?? [];
 
 afterEach(closeAll);
 
@@ -240,7 +250,7 @@ describe("batch 9, part T: one tree on every page of Rules and alerts", () => {
     for (const [tail, current] of [["", "hotlists"], ["&part=hotlists", "hotlists"], ["&part=several", "rules-several"]] as const) {
       const page = await openPage(`/watches?case=${B4}${tail}`, { recording: "b4-watches" });
       expect(page.status).toBe(200);
-      expect(treeOf(page.html), tail).toEqual(expected(B4, current));
+      expect(treeOf(page.html), tail).toEqual(expected(B4, current, EVERY_REPORT, rightsIn("b4-watches")));
       await checkPage(page);
     }
   }, 30_000);
@@ -261,7 +271,7 @@ describe("batch 9, part T: one tree on every page of Rules and alerts", () => {
     const address = goldenOf("alert-address-route", "alerts", "official-analyst", "", "/v1/alerts/alert-wing-1").body as { investigation_id: string };
     const page = await golden(routes, "official-analyst", "/alerts?alert=alert-wing-1");
     expect(page.status).toBe(200);
-    expect(treeOf(page.html)).toEqual(expected(address.investigation_id, null));
+    expect(treeOf(page.html)).toEqual(expected(address.investigation_id, null, EVERY_REPORT, goldenRights("me-route", "me", "official-analyst")));
     await checkPage(page);
   });
 
@@ -270,7 +280,7 @@ describe("batch 9, part T: one tree on every page of Rules and alerts", () => {
     for (const path of [`/rules?case=${k}&rule=rulebook-sentence`, `/rules?case=${k}&changes=1`]) {
       const page = await golden(["rule-routes"], "rule-author", path);
       expect(page.status, path).toBe(200);
-      expect(treeOf(page.html), path).toEqual(expected(k, null));
+      expect(treeOf(page.html), path).toEqual(expected(k, null, EVERY_REPORT, goldenRights("rule-routes", "rule", "rule-author")));
       await checkPage(page);
     }
   });
@@ -302,8 +312,8 @@ describe("batch 9, part T: one tree on every page of Rules and alerts", () => {
   it("B9T12: every leaf's address carries the case", async () => {
     const page = await openPage(`/alert-queue?case=${B4}`, { recording: "b4-queue-one-alert" });
     const hrefs = (treeOf(page.html)?.groups ?? []).flatMap((g) => g.items.map(([, href]) => href)).filter((h): h is string => h !== null);
-    // Seven leaves (Alert rules' five, Alerts' two), the current one not linked.
-    expect(hrefs.length).toBe(6);
+    // Eleven leaves (Alert rules' five, Alerts' two, Reports' four: hand-off 055 item 3), the current one not linked.
+    expect(hrefs.length).toBe(10);
     for (const href of hrefs) expect(new URL(href, "http://x").searchParams.get("case")).toBe(B4);
   });
 
@@ -311,8 +321,30 @@ describe("batch 9, part T: one tree on every page of Rules and alerts", () => {
     // b4-watches' person: an analyst (the recording corrected to its role's real rights: review should-fix 1).
     const page = await openPage(`/watches?case=${B4}`, { recording: "b4-watches" });
     expect(page.status).toBe(200);
-    expect(treeOf(page.html)).toEqual(expected(B4, "hotlists"));
+    expect(treeOf(page.html)).toEqual(expected(B4, "hotlists", EVERY_REPORT, rightsIn("b4-watches")));
     await checkPage(page);
+  });
+
+  it("B9T23 (0.7.6 item 8.27): a reader who works alerts but holds no author_rules is not offered One kind of item; the new-rule page still refuses them", async () => {
+    // cowork 124b: a triager (triage_alerts and the queue's read, no author_rules). Presentation only: the menu leaves the leaf out, and
+    // the page it led to is still refused by the Conduit for the right, said in words (B4R1).
+    const base = recording("b4-queue-one-alert");
+    const rights = ["triage_alerts", "read_alert_queue", "investigate"];
+    const triager = { ...base, answers: [{ request: "GET /v1/me/rights", status: 200, body: { rights } }, ...base.answers.filter((a) => a.request !== "GET /v1/me/rights")] };
+    const page = await openPage(`/alert-queue?case=${B4}`, { recording: triager });
+    expect(page.status).toBe(200);
+    const tree = treeOf(page.html);
+    expect(tree).toEqual(expected(B4, "alerts-open", EVERY_REPORT, rights));
+    const leaves = (tree?.groups ?? []).flatMap((group) => group.items.map(([text]) => text));
+    expect(leaves).not.toContain("One kind of item");
+    expect(leaves).toContain("All alert rules");
+    expect(page.html).not.toContain("new=1");
+    // The same page for a reader who holds author_rules offers it (the leaf is left out for the right alone).
+    const author = await openPage(`/alert-queue?case=${B4}`, { recording: { ...triager, answers: [{ request: "GET /v1/me/rights", status: 200, body: { rights: [...rights, "author_rules"] } }, ...triager.answers.slice(1)] } });
+    expect((treeOf(author.html)?.groups ?? []).flatMap((group) => group.items.map(([text]) => text))).toContain("One kind of item");
+    // The route is still the gate: the page it led to, asked straight, is refused for the right.
+    const refused = await openPage(`/rules?case=${B4}&new=1`, { recording: "b4-new-rule-no-right" });
+    expect(refused.status).toBe(403);
   });
 
   it("B9T14: on a Reports page, a person who holds read_reports and investigate, and neither run_analysis nor read_data_feeds, is drawn the tabs Reports, Figures and Published, and no tree (Dashboards left in 0.7.5, ADR-156)", async () => {

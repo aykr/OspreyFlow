@@ -65,6 +65,8 @@ from harness.realm import (
 from scripts import real_data_acknowledgement
 from scripts.refresh import NothingToRefresh, _deployment_dir, _identity_origin
 
+from schemas.deployment import DEMO_UNIT as SCHEMAS_DEMO_UNIT
+
 if TYPE_CHECKING:
     from services.ingest.ceiling import DeploymentCeiling
 
@@ -72,7 +74,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 #: Where the data folder is mounted inside the seed's container.
 CONTAINER_DATA = "/internal-data"
 #: The demo accounts' organisational unit, which the case must share to be visible to them.
-DEMO_UNIT = "verify"
+#: The demo unit a new install's demo accounts hold (0.7.6 item 8.10,
+#: `schemas.deployment.DEMO_UNIT`): kept for a mid-demo step that makes no case. A seed reads the
+#: unit the demo analyst actually holds (`_sharing`).
+DEMO_UNIT = SCHEMAS_DEMO_UNIT
 #: ADR-138: where `scripts.public_dataset stage` places a public dataset, under the data folder.
 PUBLIC_DATA = "public"
 
@@ -114,6 +119,11 @@ class Dataset:
     #: The seed's own mid-demo file steps, run as the PID's `--release-batch-2` is, leaving the
     #: Conduit running (Operation Ledger's monitoring week, ADR-108 Amendment 5).
     mid_demo_steps: tuple[str, ...] = ()
+    #: 0.7.6 item UX20 M7b (D-175): the markings profile the pack's records are marked in, applied
+    #: to the deployment's markings list before the pack is seeded
+    #: (`scripts.apply_markings_profile`: it only adds). Every shipped pack's records are marked
+    #: in the UK scheme's four levels.
+    markings_profile: str | None = "uk-law-enforcement"
     #: WP-DEMO (R113; ADR-146 Amendment 9): a seed run after the pack's own, in the same stopped
     #: window, for the pack's case: its alert rules, written by the demo admin and deployed by the
     #: demo analyst (`scripts.seed_demo_rules`).
@@ -247,7 +257,13 @@ def _switch_args(directory: Path) -> list[str]:
         for line in env.read_text(encoding="utf-8").splitlines():
             if line.startswith(f"{RESOLUTION_SWITCH}="):
                 value = line.partition("=")[2].strip() or "on"
-    return ["-e", f"{RESOLUTION_SWITCH}={value}"]
+    # D-219 question 2 (a): the seed's own switch. With the deployment's `off` mode (the one-shot's
+    # own environment) the
+    # seed's writes are at the one marking (`services.ingest.seed_marking`); with several markings
+    # it changes nothing.
+    from services.ingest.seed_marking import SEED_SWITCH
+
+    return ["-e", f"{RESOLUTION_SWITCH}={value}", "-e", f"{SEED_SWITCH}=1"]
 
 
 def _refuse_a_pack_above_the_ceiling(
@@ -259,9 +275,12 @@ def _refuse_a_pack_above_the_ceiling(
     where it declares none. The engine and the stamping graph refuse each write too."""
     from services.ingest.ceiling import (
         CEILING_ENV,
+        LABEL_ENV,
+        MODE_ENV,
         PROFILE_ENV,
         CeilingUnknown,
         DeploymentCeiling,
+        off_mode_label,
         profile_ceiling,
     )
 
@@ -270,6 +289,7 @@ def _refuse_a_pack_above_the_ceiling(
     scheme = load_uk_le_scheme()
     rendered = ""
     profile = ""
+    markings: dict[str, str] = {}
     env = directory / "deployment.env"
     if env.is_file():
         for line in env.read_text(encoding="utf-8").splitlines():
@@ -277,15 +297,22 @@ def _refuse_a_pack_above_the_ceiling(
                 rendered = line.partition("=")[2].strip()
             elif line.startswith(f"{PROFILE_ENV}="):
                 profile = line.partition("=")[2].strip()
+            elif line.startswith((f"{MODE_ENV}=", f"{LABEL_ENV}=")):
+                markings[line.partition("=")[0]] = line.partition("=")[2].strip()
+    # 065 (D-236): with markings off the seed writes every item at the one label, so the pack is
+    # judged at that label, which is the ceiling itself, not at the marking its own data declares.
+    label = off_mode_label(markings)
     try:
         # Unset is the rendered file's profile's own ceiling before the scheme's highest.
-        ceiling = DeploymentCeiling.of(rendered or profile_ceiling(profile), scheme)
+        ceiling = DeploymentCeiling.of(
+            rendered or profile_ceiling(profile), scheme, single_label=label
+        )
     except CeilingUnknown as error:
         raise SeedRefused(f"{error}, so no pack is loaded") from error
     if spec.judged_when_staged and data_root is not None and spec.data_folder:
         _refuse_staged_rows_above_the_ceiling(name, data_root / spec.data_folder, ceiling)
         return
-    held = spec.highest_marking or scheme.classification[-1]
+    held = label or spec.highest_marking or scheme.classification[-1]
     if ceiling.above(held):
         holds = (
             f"holds data marked up to {held}"
@@ -339,6 +366,33 @@ class Sharing:
     note: str | None = None
 
 
+#: 0.7.6 item 8.38 (D-135, the owner's ruling of 18 December 2026; ADR-051 Amendment 7): the single
+#: grant a demo pack gives the first administrator when it seeds a case on an install with no demo
+#: accounts, so the case's Author may write a rule. A widening limited to demo packs: a plain
+#: install is unchanged, and the demo accounts' admin holds `rule_author` from the realm.
+DEMO_RULE_GRANT = "right:author_rules"
+RULE_GRANT_SAID = (
+    "{username}, the first administrator, may write rules now (a single grant, Write alert rules, "
+    "given by this demo pack and recorded in the audit)."
+)
+#: (deployment folder, account, roles) -> whether any was added now.
+GrantRoles = Callable[[Path, str, tuple[str, ...]], bool]
+
+
+def _grant_roles(directory: Path, username: str, roles: tuple[str, ...]) -> bool:
+    from harness import keycloak_admin
+    from harness.register_sign_in import ADMIN_PASSWORD_KEY, _read_env
+
+    values = _read_env(directory / "deployment.env")
+    issuer = _identity_origin(directory / "deployment.env")
+    token = keycloak_admin.admin_token(
+        issuer=issuer, admin_user="admin", admin_password=values[ADMIN_PASSWORD_KEY]
+    )
+    return bool(keycloak_admin.add_roles(
+        issuer=issuer, realm="osprey", token=token, username=username, roles=list(roles)
+    ))  # fmt: skip
+
+
 #: Said when the first administrator is the case's Author. They hold the Analyst role as well as
 #: Admin from the start (`harness.first_admin.FIRST_ADMIN_ROLES`), so the case opens for them.
 ADMIN_AUTHOR_NOTE = (
@@ -361,7 +415,9 @@ def _sharing(
     if len(demo) == 2:
         return Sharing(
             grants=(f"{subs[DEMO_ADMIN_SUBJECT]}=author", f"{subs[DEMO_ANALYST_SUBJECT]}=editor"),
-            unit=DEMO_UNIT,
+            # 8.10: the unit the demo analyst holds in the identity provider, never the constant
+            # alone, so the case is always theirs (the constant where the provider cannot be asked).
+            unit=_demo_analyst_unit(directory, lookup_unit),
             run_as=tuple(_run_as_args(subs)),
         )
     if not demo and FIRST_ADMIN_USERNAME in subs:
@@ -449,6 +505,22 @@ def _lookup_subs(directory: Path) -> dict[str, str]:
     return found
 
 
+class NoIdentityAdmin(KeyError):
+    """The deployment holds no Keycloak admin password (`deployment.env`), so its identity
+    provider cannot be asked which unit an account holds. A `KeyError`, as the missing key raised
+    before."""
+
+
+def _demo_analyst_unit(directory: Path, lookup_unit: Callable[[Path, str], str]) -> str:
+    """The unit the demo analyst holds, asked of the identity provider (8.10); a deployment that
+    cannot be asked uses the demo unit, as before 8.10 (INT's red, 8.10_red.md). Only the missing
+    key is caught; any other failure stays a failure."""
+    try:
+        return lookup_unit(directory, DEMO_ANALYST_SUBJECT)
+    except NoIdentityAdmin:
+        return DEMO_UNIT
+
+
 def _lookup_unit(directory: Path, username: str) -> str:
     """The unit an account belongs to (its `org_unit` attribute), from the published Keycloak admin
     API, so the case is made where that account will see it."""
@@ -456,6 +528,8 @@ def _lookup_unit(directory: Path, username: str) -> str:
     from harness.register_sign_in import ADMIN_PASSWORD_KEY, _read_env
 
     values = _read_env(directory / "deployment.env")
+    if ADMIN_PASSWORD_KEY not in values:
+        raise NoIdentityAdmin(ADMIN_PASSWORD_KEY)
     issuer = _identity_origin(directory / "deployment.env")
     token = keycloak_admin.admin_token(
         issuer=issuer, admin_user="admin", admin_password=values[ADMIN_PASSWORD_KEY]
@@ -478,7 +552,8 @@ def seed_internal(
     *,
     run: Callable[[Sequence[str]], str] = _run,
     lookup_subs: Callable[[Path], dict[str, str]] = _lookup_subs,
-    lookup_unit: Callable[[Path, str], str] = _lookup_unit,
+    lookup_unit: Callable[[Path, str], str] | None = None,
+    grant_roles: GrantRoles = _grant_roles,
     api_running: Callable[[list[str]], bool] = _api_running,
     stop_api: bool = False,
     permitted: Callable[[str, str], bool] = _permitted,
@@ -515,6 +590,7 @@ def seed_internal(
     revert_load: tuple[str, str] | None = None,
     complete: bool = False,
     examples_only: bool = False,
+    walkthrough: bool = False,
 ) -> list[str]:
     """Return the seed report, one line each. Raises `SeedRefused` before starting anything.
 
@@ -526,6 +602,7 @@ def seed_internal(
 
     `case_domains` (ADR-138: a starter's) are the domain packs the case is set to while nobody has
     chosen, instead of the seed's own. `public_id` names the public dataset `public` loads."""
+    lookup_unit = lookup_unit if lookup_unit is not None else _lookup_unit
     if dataset not in datasets:
         raise SeedRefused(f"unknown dataset {dataset!r}; known: {', '.join(sorted(datasets))}")
     spec = datasets[dataset]
@@ -536,6 +613,11 @@ def seed_internal(
         )
     if complete and examples_only:
         raise SeedRefused("--complete and --examples-only are run one at a time")
+    if walkthrough and not (complete or examples_only):
+        raise SeedRefused(
+            "--walkthrough leaves some of the worked examples for the walkthrough's reader, so it "
+            "goes with --complete or --examples-only"
+        )
     public_args: list[str] = []
     if (dataset == "public") != (public_id is not None):
         raise SeedRefused("--public-id goes with the dataset public, and public needs it")
@@ -820,16 +902,33 @@ def seed_internal(
         "-m", "scripts.play_pid_chapters", "--api-url", CONDUIT_INTERNAL_URL,
         "--case-name", spec.case_name,
     ]  # fmt: skip
+    # 8.40: the walkthrough mode reaches the examples chapter alone.
+    walk = ["--walkthrough"] if walkthrough else []
     if examples_only:
         # The worked examples alone, played again over a pack already seeded and played (each is
         # found first, so nothing is made twice), with the Conduit left running: no seed, no
         # chapter.
         return [
             line.strip()
-            for line in run([*play, "--chapter", "examples"]).splitlines()
+            for line in run([*play, "--chapter", "examples", *walk]).splitlines()
             if line.strip()
         ]
     output = ""
+    if spec.markings_profile is not None:
+        # D-175: the pack's markings profile first, so its records are on the deployment's list (a
+        # new install may start with PUBLIC and OFFICIAL alone). It only adds; the Conduit's
+        # follower ranks by the list within seconds, running or not.
+        output += run([
+            *compose, "run", "--rm", "--no-deps", "--entrypoint", "python", *mounts,
+            *_switch_args(directory), "api", "-m", "scripts.apply_markings_profile",
+            "--profile", spec.markings_profile,
+        ]) + "\n"  # fmt: skip
+    # D-191: the demo's unit shown by a realistic synthetic name (only where it has none; the key
+    # never changes).
+    output += run([
+        *compose, "run", "--rm", "--no-deps", "--entrypoint", "python", *mounts,
+        *_switch_args(directory), "api", "-m", "scripts.name_demo_unit",
+    ]) + "\n"  # fmt: skip
     if complete:
         # Ruling (b): the case and its files, then the model's versions 1 to 3 through the routes,
         # before any pipeline is entered, so no pipeline is marked as needing attention.
@@ -852,9 +951,26 @@ def seed_internal(
             run([*compose, "up", "-d", "--wait", "api"])
     if complete:
         output += "\n" + run(
-            [*play, "--chapter", "9", "--chapter", "12", "--chapter", "examples"]
+            [*play, "--chapter", "9", "--chapter", "12", "--chapter", "examples", *walk]
         )
+    granted_said: str | None = None
+    # 8.38 (D-135): no demo accounts, so the first administrator is the case's Author; the pack's
+    # own step gives them the single grant to write rules, once, after the seed has succeeded. Not
+    # for a real dataset or a public one, which are no demo pack's synthetic case.
+    first_admin = FIRST_ADMIN_USERNAME in subs and DEMO_ADMIN_SUBJECT not in subs
+    if first_admin and not spec.real_dataset and dataset != "public":
+        if grant_roles(directory, FIRST_ADMIN_USERNAME, (DEMO_RULE_GRANT,)):
+            run([
+                *compose, "run", "--rm", "--no-deps", "--entrypoint", "python",
+                *_checkout_mounts(repo_root, code_mounts), *_switch_args(directory), "api",
+                "-m", "scripts.record_demo_grant", "--person", subs[FIRST_ADMIN_USERNAME],
+                "--right", DEMO_RULE_GRANT.removeprefix("right:"), "--pack", dataset,
+            ])  # fmt: skip
+            granted_said = RULE_GRANT_SAID.format(username=FIRST_ADMIN_USERNAME)
     lines = [line.strip() for line in output.splitlines() if line.strip()]
+    if granted_said is not None:
+        print(granted_said, flush=True)
+        lines.append(granted_said)
     if after is not None:
         lines.append("The demo's alert rules: one deployed by the demo analyst, one draft.")
     if after_said is not None:
@@ -1212,6 +1328,7 @@ def main(
     stop_api = "--stop-api" in args
     complete = "--complete" in args
     examples_only = "--examples-only" in args
+    walkthrough = "--walkthrough" in args
     replace_graph = "--replace-graph" in args
     replace_events = "--replace-events" in args
     replace_links = "--replace-links" in args
@@ -1354,7 +1471,8 @@ def main(
     if len(names) != 1:
         print(
             f"usage: seed_internal <{'|'.join(sorted(datasets))}> [--stop-api] "
-            "[--complete | --examples-only] [--replace-graph] [--replace-events] [--replace-links] "
+            "[--complete | --examples-only] [--walkthrough] [--replace-graph] [--replace-events] "
+            "[--replace-links] "
             "[--reset-graph-database] "
             "[--vault ID] "
             "[--method upsert|bulk] "
@@ -1376,6 +1494,7 @@ def main(
             stop_api=stop_api,
             complete=complete,
             examples_only=examples_only,
+            walkthrough=walkthrough,
             replace_graph=replace_graph,
             replace_events=replace_events,
             replace_links=replace_links,

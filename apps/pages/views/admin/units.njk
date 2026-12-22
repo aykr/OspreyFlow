@@ -11,6 +11,7 @@
 {% from "ui/table.njk" import table %}
 {% from "ui/textField.njk" import textField %}
 {% from "ui/warning.njk" import warning %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block section %}
 {% if view.kind == "list" %}
 {% if view.problem %}{{ errorSummary({ title: words.problem, errors: [{ text: view.problem, href: "#unit-name" } if view.mayAdd else { text: view.problem }] }) }}
@@ -22,8 +23,8 @@
 <p>{{ words.unitsSays }}</p>
 {% if view.units.length %}
 {% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
-{% set rows = [] %}{% for u in view.units %}{% set rows = (rows.push([{ html: '<a href="' + (u.href | escape) + '">' + (u.name | escape) + '</a>' }, { text: u.people if u.people !== none else words.notCounted }, { text: u.datasets if u.datasets !== none else words.notCounted }, { text: u.cases if u.cases !== none else words.notCounted }]), rows) %}{% endfor %}
-{{ table({ caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% set rows = [] %}{% for u in view.units %}{% set rows = (rows.push([{ html: '<a href="' + (u.href | escape) + '">' + (u.shown | escape) + '</a>' }, { text: u.people if u.people !== none else words.notCounted }, { text: u.datasets if u.datasets !== none else words.notCounted }, { text: u.cases if u.cases !== none else words.notCounted }]), rows) %}{% endfor %}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% else %}
 <p>{{ words.noUnits }}</p>
 {% endif %}
@@ -39,11 +40,23 @@
 </form>
 {% else %}<p>{{ words.onlyOrganisationAdds }}</p>
 {% endif %}
+<p><a href="/how-this-works#access">{{ words.howItWorks }}</a></p>
 {% elif view.kind == "unit" %}
-{% if view.problem %}{{ errorSummary({ title: words.problem, errors: [{ text: view.problem }] }) }}
-{% endif %}<h2 id="unit">{{ view.unit.name }}</h2>
-{{ summaryList({ rows: [{ key: words.people, value: view.unit.people if view.counted else words.notCounted }, { key: words.datasets, value: view.unit.datasets if view.counted else words.notCounted }, { key: words.cases, value: view.unit.cases if view.counted else words.notCounted }] }) }}
-{% if not view.mayRemove %}
+{% if view.problem %}{{ errorSummary({ title: words.problem, errors: [{ text: view.problem, href: "#unit-display-name" } if view.problemAt == "name" else { text: view.problem }] }) }}
+{% endif %}{% if view.said %}{{ notification({ text: view.said, kind: "success" }) }}
+{% endif %}<h2 id="unit">{{ view.unit.shown }}</h2>
+{{ summaryList({ rows: [{ key: words.key, value: view.unit.name }, { key: words.displayName, value: view.unit.shown if view.unit.named else words.noDisplayName }, { key: words.people, value: view.unit.people if view.counted else words.notCounted }, { key: words.datasets, value: view.unit.datasets if view.counted else words.notCounted }, { key: words.cases, value: view.unit.cases if view.counted else words.notCounted }] }) }}
+{#- D-191: the display name, changed by a holder of Manage the organisation; anyone else is told who can. -#}
+{% if view.mayName %}<h2 id="name">{{ words.nameHeading }}</h2>
+<form method="post" action="{{ sectionHref }}" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="name">
+<input type="hidden" name="unit" value="{{ view.unit.name }}">
+{{ textField({ name: "display_name", id: "unit-display-name", label: words.displayName, hint: words.displayNameHint, value: view.typedName, error: view.problem if view.problemAt == "name" else none, width: "full" }) }}
+{{ button({ text: words.saveName }) }}
+</form>
+{% else %}<p>{{ words.onlyOrganisationNames }}</p>
+{% endif %}{% if not view.mayRemove %}
 <p>{{ words.onlyOrganisation }}</p>
 {% else %}<h2 id="remove">{{ words.removeHeading }}</h2>
 {% if view.empty %}

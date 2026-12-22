@@ -141,6 +141,18 @@ async function signedIn(options: Omit<AskConduitOptions, "readers"> & { as?: str
 }
 
 const getAs = (w: Signed, path = THE_PAGE) => request(w.app).get(path).set("Cookie", w.cookie);
+/** 0.7.6 P1: each conversation is its own page. The start page, with the main landmark of every conversation it lists put into its own,
+ * in the order listed: every answer's actions, as the reader is offered them across the conversations. */
+async function wholeAs(w: Signed): Promise<{ status: number; text: string }> {
+  const start = await getAs(w);
+  if (start.status !== 200) return { status: start.status, text: start.text };
+  const main = (html: string): string => /<main\b[^>]*>([\s\S]*?)<\/main>/.exec(html)?.[1] ?? "";
+  const hrefs = [...new Set([...main(start.text).matchAll(/href="(\/cases\/ask\?case=[^"]*&amp;conversation=[^"]*)"/g)].map((m) => (m[1] as string).replace(/&amp;/g, "&")))];
+  const parts: string[] = [];
+  for (const href of hrefs) parts.push(/<section class="app-ask-panel"[\s\S]*?<\/section>/.exec((await getAs(w, href)).text)?.[0] ?? "");
+  return { status: 200, text: start.text.replace("</main>", `${parts.join("")}</main>`) };
+}
+const conversationPage = (id: string): string => `${THE_PAGE}&conversation=${id}`;
 const postAs = (w: Signed, fields: Record<string, string> | string, path = THE_PAGE) =>
   request(w.app).post(path).set("Cookie", w.cookie).type("form").send(typeof fields === "string" ? fields : new URLSearchParams({ _csrf: w.csrf, ...fields }).toString());
 const show = (w: Signed, answer: string, path = THE_PAGE) => postAs(w, { action: "show", answer_id: answer }, path);
@@ -190,7 +202,8 @@ interface ActionForm {
 function actionForms(html: string): ActionForm[] {
   return [...mainOf(html).matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g)]
     .map(([, attrs, body]) => ({ attrs: attrs as string, body: body as string }))
-    .filter((f) => /name="answer_id"/.test(f.body))
+    // D-206: the answers' dialogs' forms (`action` `cite`) are the send to a dossier's, held by `ask-send.test.ts`.
+    .filter((f) => /name="answer_id"/.test(f.body) && !/name="action" value="cite"/.test(f.body))
     .map((f) => {
       const input = /<input\b[^>]*\sname="name"[^>]*>/.exec(f.body)?.[0];
       const nameId = input === undefined ? undefined : attr(input, "id");
@@ -214,9 +227,11 @@ function actionForms(html: string): ActionForm[] {
 const offered = (html: string): string[] => actionForms(html).map((f) => `${f.action} ${f.answer ?? ""}`);
 
 /** The page's stops, in its order, as a reader hears each. */
+// D-206: the answers' dialogs are closed (a closed dialog is drawn nowhere, so it is no stop) and their own openers are not drawn there.
+const DIALOGS = /<div class="app-ask-dialogs">[\s\S]*<\/dialog><\/div>/;
 function stopsOf(html: string): string[] {
   const found: string[] = [];
-  for (const m of strip(html).matchAll(/<(a|button|textarea)\b([^>]*)>([\s\S]*?)<\/\1>|<(input)\b([^>]*)>/g)) {
+  for (const m of strip(html).replace(DIALOGS, "").matchAll(/<(a|button|textarea)\b([^>]*)>([\s\S]*?)<\/\1>|<(input)\b([^>]*)>/g)) {
     const tag = (m[1] ?? m[4]) as string;
     const attrs = (m[2] ?? m[5]) as string;
     if (tag === "input" && /\stype="hidden"/.test(attrs)) continue;
@@ -252,7 +267,7 @@ const addOf = (answer: string) => {
 
 describe("an answer's actions on the GOV.UK Ask & Chat page (scenario AC, slice GA1e)", () => {
   it("AC59: an Editor is offered Show all on graph under each answer with items, a Viewer nothing; Save as a view under none (FC1); none in a view", async () => {
-    const editor = await getAs(await signedIn());
+    const editor = await wholeAs(await signedIn());
     expect(offered(editor.text)).toEqual([`show ${SHOWN}`, `show ${FOUND}`]);
     const forms = actionForms(editor.text);
     expect(forms.map((f) => f.name)).toEqual([undefined, undefined]);
@@ -261,18 +276,18 @@ describe("an answer's actions on the GOV.UK Ask & Chat page (scenario AC, slice 
     expect(forms.map((f) => f.button)).toEqual([`${W.showAll} for “Who is Vance linked to?”`, `${W.showAll} for “Where is the Kestrel mentioned?”`]);
     // FC1 (C-0154, Q1 (a)): no Save as a view under an answer, for an Editor or a Viewer; it is the cap page's (AC62, held with Q2).
     expect(mainText(editor.text)).not.toContain(W.saveAsView);
-    const viewer = await getAs(await signedIn({ as: "junior" }));
+    const viewer = await wholeAs(await signedIn({ as: "junior" }));
     expect(offered(viewer.text)).toEqual([]);
     // An answer whose facts name a link and no node: Show all alone, as the workspace offers it.
     const linksAlone = conversationWith((a) => (answerOf(a, SHOWN).graph_citations = [{ ...answerOf(a, SHOWN).graph_citations[0], node_ids: [] }]));
-    expect(offered((await getAs(await signedIn({ answer: { status: 200, body: linksAlone } }))).text)).toEqual([`show ${SHOWN}`, `show ${FOUND}`]);
+    expect(offered((await wholeAs(await signedIn({ answer: { status: 200, body: linksAlone } }))).text)).toEqual([`show ${SHOWN}`, `show ${FOUND}`]);
     // Rights that cannot be read offer neither; a saved view's conversation is the page of a path nothing serves (FC1, AC46), so neither.
-    expect(offered((await getAs(await signedIn({ rights_answer: { status: 500, body: { detail: "down" } } }))).text)).toEqual([]);
+    expect(offered((await wholeAs(await signedIn({ rights_answer: { status: 500, body: { detail: "down" } } }))).text)).toEqual([]);
     const inView = await getAs(await signedIn({ answer: { status: 200, body: WORLD.sent.senior } }), `${THE_PAGE}&view=v-berths`);
     expect(inView.status).toBe(404);
     expect(offered(inView.text)).toEqual([]);
     // The plant: an action drawn under an answer with no item (the first).
-    const first = /<p id="answer-1" tabindex="-1">[^<]*<\/p>/.exec(editor.text)?.[0] as string;
+    const first = /<div class="app-ask-answer" id="answer-1" data-ask-answer>/.exec(editor.text)?.[0] as string;
     // In the pack's button's own shape (0.7.5 slice A1).
     const onFirst = planted(editor.text, first, `${first}<form method="post"><input type="hidden" name="answer_id" value="q-old"><button type="submit" name="action" value="show" class="govuk-button govuk-button--secondary" data-module="govuk-button">x</button></form>`);
     expect(offered(onFirst)).not.toEqual(offered(editor.text));
@@ -399,7 +414,8 @@ describe("an answer's actions on the GOV.UK Ask & Chat page (scenario AC, slice 
 
   it("AC66: a Viewer's Show all is the route's 403 in words; no add is may-or-may-not; a 401 is to sign in; the route's 404 is the 404 page", async () => {
     const viewer = await signedIn({ as: "junior" });
-    const refused = await show(viewer, SHOWN);
+    // ADR-098 Amendment 11: the Viewer acts on their own answer, the only one their page holds (the same items as SHOWN).
+    const refused = await show(viewer, "q-junior");
     expect(refused.status).toBe(403);
     expect(mainText(refused.text)).toContain(W.editorNeeded);
     expect(mainText(refused.text)).not.toContain("editor needed");
@@ -423,12 +439,12 @@ describe("an answer's actions on the GOV.UK Ask & Chat page (scenario AC, slice 
 
   it("AC67: no node's or link's id is anywhere in the page, its hidden fields included: the answer's own id is the only one its actions carry", async () => {
     for (const as of ["senior", "junior"]) {
-      const page = await getAs(await signedIn({ as }));
+      const page = await wholeAs(await signedIn({ as }));
       expect(itemIdProblems(page.text), as).toEqual([]);
       expect(actionForms(page.text).every((f) => JSON.stringify(f.fields) === JSON.stringify(f.action === "save" ? ["_csrf", "answer_id", "name", "action"] : ["_csrf", "answer_id", "action"])), as).toBe(true);
     }
     // The plant: a node's id written into a hidden field.
-    const page = await getAs(await signedIn());
+    const page = await wholeAs(await signedIn());
     expect(itemIdProblems(planted(page.text, `value="${SHOWN}">`, `value="${SHOWN}"><input type="hidden" name="node_ids" value="n-vance">`))).not.toEqual([]);
   });
 
@@ -464,19 +480,31 @@ describe("an answer's actions on the GOV.UK Ask & Chat page (scenario AC, slice 
   });
 
   it("AC70: each action's form is a stop in the page's order, its name labelled, and the page needs no script", async () => {
-    const editor = await getAs(await signedIn());
+    // 0.7.6 P1: an answer's action is on its conversation's page: New conversation and the other conversations (v9's side column), then
+    // the answer's source number, Revise (0.7.6 P1b), its marker (0.7.5 slice A3, REQ-004: in Sources, "Show [G-1] on the graph"), Show all on
+    // graph, then the follow-up's question and Ask (its two chips are selects, not walked here).
+    const editor = await getAs(await signedIn(), conversationPage(SHOWN));
     expect(stopsOf(editor.text)).toEqual([
-      "Skip to main content", "Home", "Analyse networks", "Your account", "Sign out", "Accept as inferred Person · MERCER, Dana · 82%", "Reject Person · MERCER, Dana · 82%",
-      // 0.7.5 slice A3 (REQ-004): each answer's marker that acts is a link, before its answer's actions.
-      "[G-1] VANCE, Callum, associate of, MARCHBANK, Lewis",
+      "Skip to main content", "Home", "Analyse networks", "Your account", "Sign out",
+      "New conversation", "What did we hold before the summer? 14 Aug 2026 08:05 UTC · 1 question", "Which berths does the ledger name? 2 Sep 2026 09:30 UTC · 1 question", "What did the debrief say? 3 Oct 2026 07:10 UTC · 1 question", "Where is the Kestrel mentioned? 4 Nov 2026 18:20 UTC · 1 question",
+      "How Ask AI is kept safe",
+      // D-206: Select on the reader's own answer (a checkbox with scripts off).
+      "input answer-3-select",
+      "Source [G-1]: VANCE, Callum, associate of, MARCHBANK, Lewis",
+      "Revise",
+      // D-206: Cite in a dossier on the quiet line, after Revise (v9's order).
+      "Cite in a dossier",
+      "Show [G-1] on the graph",
+      // 0.7.6 item 3.10: Choose for a dossier, under the answer, before its actions.
+      "Choose for a dossier from the answer to “Who is Vance linked to?”",
       `${W.showAll} for “Who is Vance linked to?”`,
-      "[S-1] VANCE, Callum",
-      `${W.showAll} for “Where is the Kestrel mentioned?”`,
-      "textarea", "Check what will be read", "Ask", "Back to the case", "Back to Home", "Accessibility statement", "Cookies", "About this service",
+      // D-206: the answers' selection bar (drawn whatever the count with scripts off): Send to a dossier and Clear.
+      "Send to a dossier", "Clear",
+      "textarea", "Ask", "How Ask AI is kept safe", "Back to the case", "Back to Home", "Accessibility statement", "Cookies", "About this service",
     ]);
     expect(/<script\b(?![^>]*type="application\/json")/.test(editor.text) || /\son[a-z]+\s*=/i.test(editor.text) || /\sstyle\s*=/i.test(editor.text)).toBe(false);
-    const viewer = await getAs(await signedIn({ as: "junior" }));
-    expect(stopsOf(viewer.text)).toEqual(["Skip to main content", "Home", "Analyse networks", "Your account", "Sign out", "Back to the case", "Back to Home", "Accessibility statement", "Cookies", "About this service"]);
+    const viewer = await getAs(await signedIn({ as: "junior" }), conversationPage("q-junior"));
+    expect(stopsOf(viewer.text)).toEqual(["Skip to main content", "Home", "Analyse networks", "Your account", "Sign out", "New conversation", "How Ask AI is kept safe", "Source [G-1]: VANCE, Callum, associate of, MARCHBANK, Lewis", "Back to the case", "Back to Home", "Accessibility statement", "Cookies", "About this service"]);
     // With scripts off, Show all lands on the live page's sentence that the graph needs scripts, after the banner.
     const w = await signedIn();
     await show(w, SHOWN);

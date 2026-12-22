@@ -29,6 +29,8 @@ export const settingsHref = caseSettingsHref;
 /** The page that changes the case's name, and the one that hands it over (R90): the settings page's own, with `edit`. */
 export const renameHref = (id: string): string => `${caseSettingsHref(id)}&edit=name`;
 export const handOverHref = (id: string): string => `${caseSettingsHref(id)}&edit=author`;
+/** Hand-off 052 (D-223): the change of what the case reads, a step of its own behind "Change" on the "Reads dataset" row. */
+export const datasetChangeHref = (id: string): string => `${caseSettingsHref(id)}&edit=dataset`;
 
 export const SETTINGS_WORDS = {
   title: "Case settings",
@@ -46,6 +48,7 @@ export const SETTINGS_WORDS = {
   handOver: "Hand over",
   /** The actions' words for a screen reader alone: "Change name", "Hand over the case". */
   changeHidden: "name",
+  changeDatasetHidden: "dataset",
   handOverHidden: "the case",
   datasetsHeading: "Data this case reads",
   // An empty list is said as none shown, never as "none": the route sends no dataset to a reader holding no right (ADR-099
@@ -55,7 +58,7 @@ export const SETTINGS_WORDS = {
   // R90's "Who can work this case", in the prototype's words.
   whoHeading: "Who can work this case",
   who: (unit: string): string => whoParts(unit).map((part) => part.text).join(""),
-  narrower: "To keep a line of work narrower, mark its items with a handling code that only the right people hold, or ask for it to be worked in its own unit.",
+  howItWorks: "How this works",
   historyHeading: "History",
   historyCaption: "What has happened to this case's settings",
   historyColumns: ["When", "Who", "What"],
@@ -80,6 +83,7 @@ export const SETTINGS_WORDS = {
   chooseLegend: "Choose the dataset this case reads",
   changeSays: "Everyone who can open this case will read the dataset you choose instead. Nothing is deleted.",
   changeButton: "Change the dataset",
+  cancel: "Cancel",
   nowReads: (name: string): string => `This case now reads ${name}.`,
   changed: "What this case reads has changed.",
   rightsUnread: "Whether you can change this case could not be read just now, so no change is offered.",
@@ -87,7 +91,7 @@ export const SETTINGS_WORDS = {
   problem: "There is a problem",
   errorPrefix: "Error:",
   chooseOne: "Choose one dataset.",
-  homeCase: "This case is its dataset's home case, so it keeps reading that dataset.",
+  homeCase: "This is the case for its dataset, so it keeps reading that dataset.",
   refusedDataset: "That dataset is not one this case can read.",
   onlyAuthor: "Only the case's Author can change this.",
   nothingChanged: "Nothing was changed.",
@@ -106,7 +110,7 @@ export const SETTINGS_WORDS = {
   enterAuthor: "Choose the new Author",
   noCandidate: (unit: string): string => `Nobody else in ${unit} who can sign in works cases, so there is no one to hand the case to.`,
   cannotBeAuthor: (unit: string): string => `That person can't be this case's Author: its Author is an Analyst in ${unit} who can sign in.`,
-  homeCaseAuthor: "This case is its dataset's home case: its Authors are the dataset's owners, who change in Admin › Datasets.",
+  homeCaseAuthor: "This is the case for its dataset: its Authors are the dataset's owners, who change in Admin › Datasets.",
   nowAuthor: (who: string): string => `${who} is now the Author.`,
 } as const;
 
@@ -167,7 +171,8 @@ export function whoParts(unit: string): { text: string; strong?: boolean }[] {
     { text: "Analyst", strong: true },
     { text: ` in ${unit} can work it, and every ` },
     { text: "Reports viewer", strong: true },
-    { text: " there can read it. Inside it, each person sees only the items their clearance and handling codes allow." },
+    // Hand-off 050 (D-213, D-214: markings are dormant in 0.7.6): unit and role only, nothing of clearance or handling codes.
+    { text: " there can read it." },
   ];
 }
 
@@ -301,7 +306,8 @@ function historyOf(body: unknown, names: Record<string, string>): HistoryRow[] |
  * datasets (`list[Dataset]`), its access (`AccessView`) and its history (`list[AccessHistoryEntry]`); `undefined` when any is not the
  * route's, or the list does not hold the case.
  */
-export function settingsView(caseId: string, investigation: unknown, list: unknown, datasets: unknown, access: unknown, history: unknown): SettingsView | undefined {
+/** `unitShown`: what the page shows for the case's unit key (D-208, `unitNames.ts`); the key itself unless given. */
+export function settingsView(caseId: string, investigation: unknown, list: unknown, datasets: unknown, access: unknown, history: unknown, unitShown: (key: string) => string = (key) => key): SettingsView | undefined {
   const read = investigationOf(investigation);
   const listings = listingsOf(list);
   const reads = datasetReads(datasets);
@@ -322,10 +328,10 @@ export function settingsView(caseId: string, investigation: unknown, list: unkno
     domains: domainLabels(read.domains),
     domainsFrom: SETTINGS_WORDS.domainsFrom,
     level: LEVEL_WORDS[listed.level].name,
-    unit: held.unit,
+    unit: unitShown(held.unit),
     authors: held.authors,
-    who: SETTINGS_WORDS.who(held.unit),
-    whoParts: whoParts(held.unit),
+    who: SETTINGS_WORDS.who(unitShown(held.unit)),
+    whoParts: whoParts(unitShown(held.unit)),
     history: rows,
   };
 }

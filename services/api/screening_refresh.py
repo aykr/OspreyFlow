@@ -293,8 +293,15 @@ class Rescreener:
         changed = diff.to_screen
         if not changed:
             return report
+        from .typology_rules import kept_just_for_its_owner
+
         for rule in await self.rules.list_active_of_typology("kyc_screening"):
-            report.rules += 1
+            # 0.7.6 item 5.23 (R208): a private rule re-screens for its owner as before, but is in
+            # no count, name or failure the list's refresh tells anyone (its alerts are its
+            # owner's).
+            private = kept_just_for_its_owner(rule)
+            if not private:
+                report.rules += 1
             unit: str | None = None
             try:
                 deployer = await self.principal_for_owner(rule.owner_id)
@@ -305,6 +312,8 @@ class Rescreener:
                 unit = deployer.org_unit
                 customers, raised = await self._rule(rule, deployer, changed, diff)
             except PartlyRaised as partly:
+                if private:
+                    continue
                 # What it raised before failing stands, and is counted (L2.10's carry).
                 said = (f"rule “{rule.name}” could not finish re-screening, after "
                         f"{partly.raised} alert(s) raised: {partly.cause}")  # fmt: skip
@@ -318,10 +327,14 @@ class Rescreener:
                     counts.alerts += partly.raised
                 continue
             except Exception as error:  # noqa: BLE001 - one rule's trouble never stops the rest
+                if private:
+                    continue
                 said = f"rule “{rule.name}” could not re-screen: {error}"
                 report.failures.append(said)
                 if unit is not None:
                     report.unit(unit).failures.append(said)
+                continue
+            if private:
                 continue
             report.customers += customers
             report.alerts += raised

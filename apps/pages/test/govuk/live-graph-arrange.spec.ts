@@ -179,7 +179,8 @@ test.describe("arranging the live graph", () => {
   }));
 
   test("GW79: a Viewer is offered neither Remove from the case nor Clear the graph; a hand-made DELETE is the route's 403", run(async (page) => {
-    // Not offered at all (not merely folded): Tools holds no canvas control for a Viewer, and Grid is on the row.
+    // Not offered at all (not merely folded): Tools, opened, holds no Clear for a Viewer; Grid is there (083 step 5, v9's toolbar).
+    await openMore(page);
     await expect(moreTool(page, "clear-graph")).toBeHidden();
     await expect(moreTool(page, "grid")).toBeVisible();
     expect(await bar(page).getByRole("button").allInnerTexts()).not.toContain("Remove from the case");

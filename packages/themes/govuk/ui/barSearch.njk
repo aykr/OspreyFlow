@@ -1,15 +1,21 @@
-{#- barSearch: the frame's one-line search (since FE1 in the service navigation row, R96; before, the context bar's, FRAME_SKETCH_v3 layer 5;
-    the frame review's S1, WCAG 2.2 3.3.2): its label shown beside the box, then the box, then a secondary Search button, on one line. id,
+{#- barSearch: the frame's one-line search (in the row under the navigation again since UX foundations 3.0.0, as the frozen v9 prototype draws
+    it, adviser 045 item 2; from FE1 to then in the service navigation row, R96; before, the context bar's, FRAME_SKETCH_v3 layer 5;
+    the frame review's S1, WCAG 2.2 3.3.2): its label shown beside the box, then the box, then a secondary Search button, on one line (or, `joined`, v9's joined control). id,
     name, label, button (its words); value; hint (read by a screen reader as the box's description, not shown); place ("nav" for the
-    service navigation's classes, else the context bar's); error (the words of a refusal of what was typed: shown with the box and read
-    as its description, the page's error summary linking to the box's id). The form around it is the page's, so its action and landmark are the caller's.
+    service navigation's classes, else the context bar's: the frame passes "row"); error (the words of a refusal of what was typed: shown with the box and read
+    as its description, the page's error summary linking to the box's id); placeholder (the words drawn in the empty box); joined (UX
+    foundations 3.0.0, the frozen v9 prototype's `.ofx-search`, adviser 046: one joined control, a wide box showing its placeholder with
+    the green Search attached to it; the label is then for a screen reader alone, the placeholder saying what the box searches). place
+    "page" (UX foundations 3.2.0, the frozen v9 prototype's search-first Home, adviser 045 item 3): the same box drawn large in a page,
+    under its heading, with its hint shown under it (v9's line "Across every case you can open ...") and still the box's description. The form
+    around it is the page's, so its action and landmark are the caller's.
     The pack's own markup, so a page template names no GOV.UK class (the seam check, `apps/pages/scripts/packSeam.mjs`). -#}
 {% macro barSearch(p) -%}
-{%- set k = "app-nav-search" if p.place == "nav" else "app-context-bar" -%}
-<label class="{{ k }}__label" for="{{ p.id }}">{{ p.label }}</label>
-{% if p.hint %}<span class="govuk-visually-hidden" id="{{ p.id }}-hint">{{ p.hint }}</span>
+{%- set k = "app-nav-search" if p.place == "nav" else ("app-page-search" if p.place == "page" else "app-context-bar") -%}
+<label class="{{ 'govuk-visually-hidden' if p.joined else k + '__label' }}" for="{{ p.id }}">{{ p.label }}</label>
+{% if p.hint %}<span class="{{ 'govuk-hint app-page-search__hint' if p.place == 'page' else 'govuk-visually-hidden' }}" id="{{ p.id }}-hint">{{ p.hint }}</span>
 {% endif %}{% if p.error %}<span class="govuk-error-message {{ k }}__error" id="{{ p.id }}-error"><span class="govuk-visually-hidden">Error:</span> {{ p.error }}</span>
 {% endif %}{%- set described = ([p.id + "-hint"] if p.hint else []).concat([p.id + "-error"] if p.error else []) -%}
-<input class="govuk-input {{ k }}__input{{ ' govuk-input--error' if p.error }}" id="{{ p.id }}" name="{{ p.name }}" type="text"{% if p.value %} value="{{ p.value }}"{% endif %} autocomplete="off"{% if described.length %} aria-describedby="{{ described | join(' ') }}"{% endif %}>
-<button type="submit" class="govuk-button govuk-button--secondary {{ k }}{{ '__button' if p.place == 'nav' else '__search' }}" data-module="govuk-button">{{ p.button }}</button>
+<input class="govuk-input {{ k }}__input{{ ' govuk-input--error' if p.error }}" id="{{ p.id }}" name="{{ p.name }}" type="text"{% if p.value %} value="{{ p.value }}"{% endif %} autocomplete="off"{% if p.placeholder %} placeholder="{{ p.placeholder }}"{% endif %}{% if described.length %} aria-describedby="{{ described | join(' ') }}"{% endif %}>
+<button type="submit" class="govuk-button{{ '' if p.joined else ' govuk-button--secondary' }} {{ k }}{{ '__button' if p.place == 'nav' else '__search' }}" data-module="govuk-button">{{ p.button }}</button>
 {%- endmacro %}

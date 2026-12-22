@@ -52,6 +52,10 @@ export interface PictureWorld {
   nodes: string[];
   /** The Conduit's own upload limit; absent, 512 MiB. */
   maxUploadBytes?: number;
+  /** UX21 M8: the list's retired markings: `GET /v1/markings` offers none, and the upload refuses one (422 `marking_retired`). */
+  retired?: string[];
+  /** UX21 M8: `GET /v1/markings`' answer in place of the reader's choices. */
+  markingsAnswer?: { status: number; body: unknown };
 }
 
 export interface PictureCall {
@@ -79,7 +83,7 @@ const BATCH_ROUTE = /^\/v1\/investigations\/([^/]+)\/pictures$/;
 
 /** Whether the picture fixture answers this path. */
 export function isPicturePath(path: string): boolean {
-  return NODE_ROUTE.test(path) || BATCH_ROUTE.test(path) || path === "/v1/handling-scheme";
+  return NODE_ROUTE.test(path) || BATCH_ROUTE.test(path) || path === "/v1/handling-scheme" || path === "/v1/markings";
 }
 
 export function picturesFixture(options: { caseId: string; readers: PictureReader[]; world: PictureWorld; push?: (frame: Record<string, unknown>) => void }) {
@@ -137,6 +141,15 @@ export function picturesFixture(options: { caseId: string; readers: PictureReade
       if (req.method !== "GET") return answer(405, { detail: "Method Not Allowed" });
       if (!who()) return;
       return answer(200, { name: "synthetic", classification: SCHEME, handling_codes: {}, action_codes: {}, sanitisation_codes: {} });
+    }
+    // `GET /v1/markings` (UX21 M8, `markings_route`): the list's markings not retired, at or below the reader's clearance, by label.
+    if (path === "/v1/markings") {
+      if (req.method !== "GET") return answer(405, { detail: "Method Not Allowed" });
+      const reader = who();
+      if (!reader) return;
+      if (world.markingsAnswer !== undefined) return answer(world.markingsAnswer.status, world.markingsAnswer.body);
+      const labelOf = (code: string): string => code.charAt(0) + code.slice(1).toLowerCase().replace(/-/g, " ");
+      return answer(200, { markings: SCHEME.slice(0, reader.clearance + 1).filter((m) => !(world.retired ?? []).includes(m)).map((code) => ({ code, label: labelOf(code) })) });
     }
     const batch = BATCH_ROUTE.exec(path);
     const node = NODE_ROUTE.exec(path);
@@ -199,9 +212,13 @@ export function picturesFixture(options: { caseId: string; readers: PictureReade
     const extension = name.includes(".") ? (name.split(".").pop() ?? "").toLowerCase() : "";
     if (!(extension in PICTURE_TYPES)) return answer(415, { detail: TYPE_WORDS });
     const classification = query.get("classification") as string;
+    // UX21 M8, before the body, in the route's order: off the list, retired, the deployment's ceiling, then the reader's clearance.
+    if (!SCHEME.includes(classification)) return answer(422, { error: "not_a_marking", detail: `${classification} is not one of this deployment's markings: choose one from the list` });
+    if ((world.retired ?? []).includes(classification)) return answer(422, { error: "marking_retired", detail: `${classification} is retired: no new picture is given it. Choose another marking` });
     if (SCHEME.includes(classification) && SCHEME.indexOf(classification) > SCHEME.indexOf(CEILING)) {
       return answer(422, { error: "above_the_deployments_highest_marking", detail: CEILING_WORDS, problems: [CEILING_WORDS] });
     }
+    if (SCHEME.indexOf(classification) > reader.clearance) return answer(409, { error: "above_your_clearance", detail: `${classification} is above your own clearance, ${SCHEME[reader.clearance] ?? ""}` });
     later(() => {
       if (call.bytes > limit()) return answer(413, { detail: LIMIT_WORDS });
       if (!world.nodes.includes(nodeId)) return answer(404, { error: "node_not_found" });

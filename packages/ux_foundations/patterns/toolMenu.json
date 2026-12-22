@@ -1,0 +1,20 @@
+{
+  "params": {
+    "id": "graph-tools",
+    "label": "Tools",
+    "align": "start",
+    "items": [
+      { "text": "The same figures as tables, on the Timeline page", "href": "/sample/timeline" },
+      { "text": "Provenance", "href": "/sample/provenance" },
+      { "text": "Export the chart", "action": "export-chart" },
+      { "text": "Clear the graph", "action": "clear-graph" }
+    ]
+  },
+  "shows": [
+    "Tools",
+    "The same figures as tables, on the Timeline page",
+    "Provenance",
+    "Export the chart",
+    "Clear the graph"
+  ]
+}

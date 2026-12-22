@@ -52,9 +52,7 @@ export const SOURCES_TAB_ORDER = [
   "a: Home",
   // The frame (FRM1): the reader's place, the Ingest Studio (HM2), and the account link (SI1); the footer last.
   "a: Load data",
-  "a: Search", "input: Search your cases", "button: Search",
-  "a: Your account",
-  "button: Sign out", "a: Load data",
+  "a: Your account", "button: Sign out", "a: Load data", "input: Search your cases", "button: Search",
   // The strip (FE9), first in the main landmark.
   ...STRIP_STOPS,
   // The step guide (sol 017, 019; sol 054): with sources registered, step 2 is Done and its link goes on to the next step; the register link is the
@@ -63,10 +61,15 @@ export const SOURCES_TAB_ORDER = [
   // One dataset: named in the heading, no switch (batch 1, slice 14).
   // "Who can work on it", in the dataset line (option B).
   "a: Who can work on it",
+  // New dataset, under the dataset line (061 U-01).
+  "a: New dataset",
   // The side navigation (FE9), this page its open leaf.
   ...textStops(leafStopsBut("Sources")),
-  // izi 042: the sources table scrolls, so its frame is a stop, named by its label.
-  "div: Source tables",
+  // izi 042: the sources table scrolls, so its frame is a stop, named by its label (v9's "Data sources" since hand-off 046), and each of
+  // its five column headings has a resize handle that is a stop (the table pattern's adjustable widths, uxf hand-off 059; its name is the
+  // handle's title: "Resize column Source").
+  "div: Data sources",
+  "span: ", "span: ", "span: ", "span: ", "span: ",
   "a: Call records 2026",
   "a: See the columns of Call records 2026",
   "a: Subscribers",
@@ -91,20 +94,59 @@ async function tabTo(page: Page, name: string): Promise<void> {
 
 const banner = (page: Page) => page.locator("main .govuk-notification-banner__content");
 
+/** Hand-off 088 (v9's "A source and its settings"): the page's stops in its content, in order, then the footer's. */
+export const SOURCE_TOP_STOPS = ["a: Change highest marking", "a: Change refreshed", "a: See its profile", "summary: More about this source"];
+
+/** Tab to the source page's fold and open it by Enter (scripts on or off: the browser's own details). */
+async function openTheFold(page: Page): Promise<void> {
+  await tabTo(page, "summary: More about this source");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#source-more")).toHaveAttribute("open", "");
+}
+
+/**
+ * Hand-off 088: a source's page as v9 draws it, by keyboard, at 1024 and 1440: the h1 its name, directly over v9's list; the list's
+ * stops (its two Change links), See its profile and the fold's summary, then the footer; the fold closed until Enter opens it and
+ * Enter again closes it; nothing wider than the window.
+ */
+export async function opensASourceAsV9(page: Page, base: string): Promise<void> {
+  for (const width of [1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openStudio(page, base, `${PATH}&source=src-calls`);
+    const h1 = page.getByRole("heading", { level: 1 });
+    await expect(h1).toHaveText("Call records 2026");
+    const list = page.locator("#source-settings");
+    await expect(list.locator("dt")).toHaveText(["Kind", "Highest marking", "Refreshed", "Pipelines that read it"]);
+    const [head, box] = [await h1.boundingBox(), await list.boundingBox()];
+    // The list directly under the heading (v9: the h1's 20px margin, and nothing between).
+    expect((box?.y ?? 0) - ((head?.y ?? 0) + (head?.height ?? 0))).toBeLessThan(48);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const order = await mapTabOrder(page);
+    expect(order.slice(order.indexOf(SOURCE_TOP_STOPS[0] as string))).toEqual([...SOURCE_TOP_STOPS, ...FOOTER_TAB_STOPS]);
+    await expect(page.getByRole("button", { name: "Re-profile" })).toBeHidden();
+    await page.locator("#source-more > summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "Re-profile" })).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "Re-profile" })).toBeHidden();
+  }
+}
+
 /** From the frame, Tab to the Sources tab and press Enter: the page opens with the table, and its stops are in order. */
 export async function opensSourcesByKeyboard(page: Page, base: string): Promise<void> {
   await openStudio(page, base);
   await tabTo(page, "a: Data sources");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`${base}${PATH}`);
-  const table = page.getByRole("table", { name: "Source tables" });
+  // The table is v9's since hand-off 046 (b04a28ab3): "Data sources", the file under each name, five columns; the open leaf is a name, not a link.
+  const table = page.getByRole("table", { name: "Data sources" });
   await expect(table).toBeVisible();
-  await expect(table.getByRole("rowheader")).toHaveText(["Call records 2026", "Subscribers"]);
-  await expect(table.getByRole("columnheader")).toHaveText(["Source", "File", "Columns", "Marking", "Refresh", "Registration"]); // the prototype's columns (hand-off 058)
-  await expect(page.getByRole("navigation", { name: "Load data's pages" }).locator('[aria-current="page"]')).toHaveText("Sources");
-  // With no script the menu has no Hide button (`modules/side-nav.ts` makes it).
+  await expect(table.getByRole("rowheader")).toHaveText([/^Call records 2026/, /^Subscribers/]);
+  await expect(table.getByRole("columnheader")).toHaveText(["Source", "Columns", "Marking", "Refresh", "State"]);
+  await expect(page.getByRole("navigation", { name: "Load data's pages" }).getByText("Sources", { exact: true })).toBeVisible();
+  // With no script the menu has no Hide button (`modules/side-nav.ts` makes it), and the table has no resize handles (the module makes them).
   const hasHide = (await page.getByRole("button", { name: "Hide the menu" }).count()) > 0;
-  expect(await mapTabOrder(page)).toEqual(hasHide ? SOURCES_TAB_ORDER : SOURCES_TAB_ORDER.filter((stop) => stop !== "button: Hide"));
+  expect(await mapTabOrder(page)).toEqual(hasHide ? SOURCES_TAB_ORDER : SOURCES_TAB_ORDER.filter((stop) => stop !== "button: Hide" && stop !== "span: "));
 }
 
 /** A source opened from the list, re-profiled (the page drawn again by a GET), and opened in a pipeline: all by keyboard. */
@@ -113,12 +155,17 @@ export async function reprofilesAndOpensInAPipeline(page: Page, base: string, co
   await tabTo(page, "a: Call records 2026");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`${base}${PATH}&source=src-calls`);
-  await expect(page.getByRole("heading", { level: 2, name: /Call records 2026/ })).toBeVisible();
+  // Hand-off 088 (v9): the source's name is the page's h1; Re-profile and the profile are in the fold, opened by Enter on its summary.
+  await expect(page.getByRole("heading", { level: 1, name: "Call records 2026" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Profile" })).toBeHidden();
+  await openTheFold(page);
   await expect(page.getByRole("table", { name: "Profile" })).toBeVisible();
   const before = conduit.calls.length;
   await tabTo(page, "button: Re-profile");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`${base}${PATH}&source=src-calls&reprofile=1`);
+  // Drawn again with the fold open: the person was working in it.
+  await expect(page.locator("#source-more")).toHaveAttribute("open", "");
   await expect(page.getByRole("table", { name: "Profile" })).toBeVisible();
   const profiled = conduit.calls.slice(before).filter((c) => c.path === `/v1/datasets/${DATASET}/sources/src-calls/profile`);
   expect(profiled).toHaveLength(1);
@@ -132,6 +179,7 @@ export async function reprofilesAndOpensInAPipeline(page: Page, base: string, co
 /** A watched refresh paused with why, then resumed, by keyboard; each says so in a banner. */
 export async function pausesWithWhyAndResumes(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   await openStudio(page, base, `${PATH}&source=src-watch`);
+  await openTheFold(page);
   await tabTo(page, "input: Why pause it (optional)");
   await page.keyboard.type("Supplier is late");
   await tabTo(page, "button: Pause the refresh");
@@ -149,6 +197,7 @@ export async function pausesWithWhyAndResumes(page: Page, base: string, conduit:
 /** A connection's source read again by keyboard: *Refresh now*, and the banner in the Conduit's words. */
 export async function readsAgain(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   await openStudio(page, base, `${PATH}&source=src-sql`);
+  await openTheFold(page);
   await tabTo(page, "button: Refresh now");
   await page.keyboard.press("Enter");
   await expect(banner(page)).toHaveText("Read again: 4 rows read into exchange_calls.csv.");
@@ -170,7 +219,8 @@ export function governancePerson(): Partial<Person> {
 export async function editsTheGovernance(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   for (const person of conduit.people.values()) seedGovernance(person, { needsAttention: ["Calls into events"] });
   await openStudio(page, base, `${PATH}&source=src-calls`);
-  await tabTo(page, "a: Edit governance");
+  // Hand-off 088 (v9): the governance is reached by the list's Change links.
+  await tabTo(page, "a: Change highest marking");
   await page.keyboard.press("Enter");
   await expect(page.locator("h2.govuk-heading-l")).toContainText("Edit governance");
   await tabTo(page, "textarea: Legal basis");
@@ -187,13 +237,14 @@ export async function editsTheGovernance(page: Page, base: string, conduit: Fake
 export async function declaresTheDefaultMarking(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   for (const person of conduit.people.values()) seedGovernance(person, { needsAttention: [] });
   await openStudio(page, base, `${PATH}&source=src-calls`);
+  await openTheFold(page);
   await tabTo(page, "a: Change the default marking");
   await page.keyboard.press("Enter");
-  await expect(page.locator("#default-marking-none")).toBeVisible();
-  await tabTo(page, "input: No default marking");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await expect(page.locator("#default-marking-OFFICIAL-SENSITIVE")).toBeChecked();
+  await expect(page.locator("#default-marking")).toBeVisible();
+  // A drop-down since UX21 M8 (ADR-157 decision 7), no longer radios: Tab to it and choose by the keyboard's own select.
+  await tabTo(page, "select: Default marking");
+  await page.locator(":focus").selectOption("OFFICIAL-SENSITIVE");
+  await expect(page.locator("#default-marking")).toHaveValue("OFFICIAL-SENSITIVE");
   await tabTo(page, "button: Save the default marking");
   await page.keyboard.press("Enter");
   await expect(banner(page)).toHaveText("Saved as version 3. No deployed pipeline needed attention.");
@@ -246,9 +297,21 @@ async function next(page: Page, step: string): Promise<void> {
   await expect(page.locator('li[aria-current="step"]')).toHaveText(step);
 }
 
+/** The marking is the shared drop-down since UX21 M8 (ADR-157 decision 7), not radios: Tab to the select that names a marking or a
+ * classification, and choose by value with the keyboard's own select (062: the walks still tabbed to the old "OFFICIAL" radio). */
+async function chooseMarking(page: Page, value: string): Promise<void> {
+  let seen = "";
+  for (let i = 0; i < 90 && !/^select: .*(marking|classification)/i.test(seen); i += 1) {
+    await page.keyboard.press("Tab");
+    seen = await focusedName(page);
+  }
+  expect(seen).toMatch(/^select: .*(marking|classification)/i);
+  await page.locator(":focus").selectOption(value);
+}
+
 /** The governance step as React's cases fill it: the marking, the handling code, the originator, the owning unit, the legal basis. */
 async function governs(page: Page): Promise<void> {
-  await chooseRadio(page, "input: OFFICIAL", "input: OFFICIAL");
+  await chooseMarking(page, "OFFICIAL");
   await tabTo(page, "select: Handling code (required)");
   await page.locator(":focus").selectOption("HC-1");
   await typeAt(page, "input: Originator (required)", "unit-1");
@@ -358,4 +421,37 @@ export async function registersThroughAConnection(page: Page, base: string, cond
   await governs(page);
   const body = await registers(page, conduit, how.name);
   expect(body).toMatchObject({ connection_id: CONNECTIONS.find((c) => how.connection === `input: ${c.name}`)?.id, location: how.location, read: how.read });
+}
+
+/**
+ * Hand-off 088 (v9's "Markings and handling codes", `loaddata.html` R.gov): the leaf's one short form, by keyboard: "Marking for items
+ * from Call records 2026", then Save, and the source saved with that marking and the rest of its governance as stored. Under one
+ * marking (D-219, `OSPREY_PAGES_MARKINGS_MODE=off`) the select is not drawn at all and the form sends the single marking, hidden.
+ */
+export async function setsTheMarkingFromTheLeaf(page: Page, base: string, conduit: FakeConduit, single: boolean): Promise<void> {
+  for (const person of conduit.people.values()) seedGovernance(person, { needsAttention: [] });
+  await openStudio(page, base, `${PATH}&source=src-calls&view=markings`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Markings and handling codes");
+  await expect(page.locator("main")).toContainText("Every item a pipeline loads gets a marking, and handling codes where needed. You can only set what is within your own clearance and codes.");
+  const select = page.getByLabel("Marking for items from Call records 2026");
+  for (const gone of ["Handling code", "Legal basis", "Owning unit"]) await expect(page.getByLabel(gone)).toHaveCount(0);
+  let chosen = "OFFICIAL";
+  if (single) {
+    // D-219: no choice drawn, no label, nothing to tab to; the one marking is sent.
+    await expect(select).toHaveCount(0);
+    await expect(page.locator("[data-marking-choice]")).toHaveCount(0);
+    await expect(page.locator('main form input[type="hidden"][name="classification"]')).toHaveValue("OFFICIAL");
+  } else {
+    await expect(select).toBeVisible();
+    await tabTo(page, "select: Marking for items from Call records 2026");
+    await page.keyboard.press("ArrowDown");
+    chosen = await select.inputValue();
+    expect(chosen).toBe("OFFICIAL-SENSITIVE");
+  }
+  await tabTo(page, "button: Save");
+  await page.keyboard.press("Enter");
+  await expect(banner(page)).toHaveText("Saved as version 3. No deployed pipeline needed attention.");
+  const sent = conduit.calls.filter((c) => c.method === "PATCH").map((c) => JSON.parse(c.body) as { handling: Record<string, unknown>; legal_basis: string });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.handling).toEqual({ classification: chosen, handling_code: "HC-1", originator: "Harbour team", owning_unit: "unit-1" });
 }

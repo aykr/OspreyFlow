@@ -42,7 +42,7 @@ import { withoutCaseBar } from "../support/caseBar.js";
 const ADDED = (label: string): string => `Picture added to ${label}.`;
 const NOT_A_PICTURE = "That file is not a picture: choose a PNG, JPEG, WebP or GIF.";
 const TOO_LARGE = "That file is larger than the upload limit.";
-const NO_IMAGES = "No pictures on this board to choose from.";
+const NO_IMAGES = "No pictures on this sketch to choose from.";
 const AT_LEAST = "It is marked at least as the picture already is.";
 
 const PATH = "/cases/boards";
@@ -215,7 +215,7 @@ describe("a drawn item's picture on a board, GOV.UK tree (scenario BD, slice GG4
     }
     const none = await world({ pictures: {} });
     const bare = mainOf((await getAs(none, boardOf())).text);
-    expect(bare).not.toMatch(/<img|Pictures on this board/);
+    expect(bare).not.toMatch(/<img|Pictures on this sketch/);
   });
 
   it("BD73: the upload sends one PUT of the file's bytes raw with name, marking and source_note alone; 303; the banner once", async () => {
@@ -273,7 +273,7 @@ describe("a drawn item's picture on a board, GOV.UK tree (scenario BD, slice GG4
       if (!extra.some((e) => e[0] === "source_note")) expect(mainOf(res.text)).toContain("Taken at the quay");
     }
     const w = await world();
-    for (const [fields, sentence] of [[{ document: "" }, "Choose one of the board's pictures"], [{ marking: "" }, "Choose a handling marking"]] as [Record<string, string>, string][]) {
+    for (const [fields, sentence] of [[{ document: "" }, "Choose one of the sketch's pictures"], [{ marking: "" }, "Choose a handling marking"]] as [Record<string, string>, string][]) {
       const res = await postAs(w, boardOf(), { _csrf: w.csrf, action: "choose-picture", node: "d-tall", document: "doc-quay", marking: "OFFICIAL", ...fields });
       expect(errorSaid(res.text), sentence).toEqual([sentence]);
     }
@@ -324,7 +324,7 @@ describe("a drawn item's picture on a board, GOV.UK tree (scenario BD, slice GG4
     expect(bannerOf((await getAs(w, boardOf())).text)).toBe(ADDED("Tall man"));
     // The scan whose file is not a picture: SE9g's refusal, said in the page's words; the page does not repeat the check.
     const plan = await postAs(w, boardOf(), { ...(choose?.hidden ?? {}), document: "doc-plan", marking: "OFFICIAL" });
-    expect(errorSaid(plan.text)).toEqual(["That is not one of this board's pictures"]);
+    expect(errorSaid(plan.text)).toEqual(["That is not one of this sketch's pictures"]);
     const bare = await getAs(w, pictureOf("i-tall", "b-bare"));
     expect(mainText(bare.text)).toContain(NO_IMAGES);
     expect(formFor(bare.text, "choose-picture")).toBeUndefined();
@@ -393,17 +393,18 @@ describe("a drawn item's picture on a board, GOV.UK tree (scenario BD, slice GG4
     const w = await world();
     const page = await getAs(w, pictureOf("i-tall"));
     const main = mainOf(page.text);
-    const stopsOf = [...main.matchAll(/<(a|button)\b[^>]*>([\s\S]*?)<\/\1>|<(input|textarea)\b([^>]*)>/g)].flatMap((m) => {
+    const stopsOf = [...main.matchAll(/<(a|button)\b[^>]*>([\s\S]*?)<\/\1>|<(input|textarea|select)\b([^>]*)>/g)].flatMap((m) => {
       if (m[1] !== undefined) return [`${m[1]}: ${unescape(textOf(m[2] as string)).trim()}`];
       const a = m[4] as string;
       return attr(a, "type") === "hidden" ? [] : [`${m[3] as string}: ${attr(a, "name") ?? ""}${attr(a, "type") === "radio" ? `=${attr(a, "value") ?? ""}` : ""}`];
     });
     expect(stopsOf).toEqual([
-      "input: marking=OFFICIAL", "input: marking=OFFICIAL-SENSITIVE", "textarea: source_note", "input: file", "button: Upload the picture",
-      "input: document=doc-quay", "input: document=doc-plan", "input: marking=OFFICIAL", "input: marking=OFFICIAL-SENSITIVE", "button: Use this picture",
-      "a: Cancel and go back to the board", "a: Back to Home",
+      // UX21 M8: each form's marking is the shared drop-down.
+      "select: marking", "textarea: source_note", "input: file", "button: Upload the picture",
+      "input: document=doc-quay", "input: document=doc-plan", "select: marking", "button: Use this picture",
+      "a: Cancel and go back to the sketch", "a: Back to Home",
     ]);
-    for (const id of [...main.matchAll(/<(?:input|textarea)\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1] as string)) expect(main, id).toMatch(new RegExp(`<label\\b[^>]*for="${id}"`));
+    for (const id of [...main.matchAll(/<(?:input|textarea|select)\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1] as string)) expect(main, id).toMatch(new RegExp(`<label\\b[^>]*for="${id}"`));
     for (const tag of strip(page.text).matchAll(/<script\b([^>]*)>/g)) expect(attr(tag[1] as string, "type")).toBe("application/json");
     expect(strip(page.text)).not.toMatch(/\son[a-z]+\s*=|\sstyle\s*=|tabindex="[1-9]/i);
   });

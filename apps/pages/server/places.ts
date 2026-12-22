@@ -38,7 +38,11 @@ import type { PlaceId } from "@ospreyflow/glass-shared";
 import { conduitFor, v1 } from "./conduit.js";
 import { sectionsFor, treeFor } from "./navSections.js";
 import { aboutFromFrame, carriesTheCase } from "./caseBar.js";
+import { ASK_MODEL } from "./views/askWords.js";
+import { HELP_ASK_PATH, HELP_ASK_WORDS } from "./views/helpAskWords.js";
 import { caseTabsForRights } from "./caseTabs.js";
+import { levelOfPerson } from "./mayDo.js";
+import type { Level } from "./mayDo.js";
 import type { CaseTabs } from "./caseTabs.js";
 import type { ForwardSettings } from "./config.js";
 import { CASE_BAR_WORDS } from "./views/caseBarWords.js";
@@ -101,6 +105,12 @@ export interface PlacesView {
    * analyst's screens only where this holds (the owner's R109: "All dataset level features are for the data engineers"). Presentation
    * only: Load data's own routes refuse whoever they refuse. */
   loadData: boolean;
+  /** Whether the person's rights open Rules and alerts, the same way: Your account's "Alerts you have claimed" is offered only then (a
+   * link into a place is drawn only where the rights open it). Presentation only: the queue's routes refuse whoever they refuse. */
+  rules: boolean;
+  /** The places the person's rights open (`placesFor`), by id: Help offers a place's guide only where this holds (065 item 1, p08; D-225:
+   * hidden, not disabled). Presentation only: `/v1/guides/{guide}` refuses whoever it refuses. */
+  opens: string[];
 }
 
 /**
@@ -240,8 +250,13 @@ export function placesInFrame(settings: PlacesSettings): RequestHandler {
         let rights: Set<string> | null = null;
         let order: PlaceId[] = [];
         let named = where;
+        // Hand-off 060: the person's level on the case, read only where an offer in the frame needs it (the case menu's Add items from a list,
+        // the rules tree's One kind of item), from this request's own read of their case list where one was made. Unread: no offer.
+        let level: Level | undefined;
+        let conduitOf: Awaited<ReturnType<typeof conduitFor>> | undefined;
         try {
           const conduit = await conduitFor(forward, auth);
+          conduitOf = conduit;
           const reply = await conduit({ path: v1("me", "rights") });
           if (reply.status === 200) {
             rights = rightsOf(reply.json);
@@ -268,10 +283,21 @@ export function placesInFrame(settings: PlacesSettings): RequestHandler {
         res.locals["rightsRead"] = rights;
         // With the rights unread the frame is as it was before this part: no places, and the context bar says the page's title alone.
         const places: PlacesView | undefined =
-          rights === null ? undefined : { links: placeLinks(rights, settings.served, current, chosen, order), where: named, loadData: placesFor(rights).includes("ingest") };
+          rights === null ? undefined : { links: placeLinks(rights, settings.served, current, chosen, order), where: named, loadData: placesFor(rights).includes("ingest"), rules: placesFor(rights).includes("rules"), opens: placesFor(rights) };
         // A section's side tree (Rules and alerts'), its leaves drawn only where the reader can open the page (review should-fix 2).
         const tree = res.locals["placeTree"] as (Parameters<typeof treeFor>[0] & { groups: { items: { text?: string; current: boolean }[] }[] }) | undefined;
-        if (rights !== null && tree !== undefined) res.locals["placeTree"] = treeFor(tree, rights);
+        const bar0 = (opts as { caseBar?: { caseId?: string; tabs?: CaseTabs } }).caseBar;
+        const needsLevel = (tree?.groups.some((g) => g.items.some((i) => (i as { level?: string }).level !== undefined && !i.current)) ?? false) || (bar0?.tabs?.more.some((l) => l.atLeast !== undefined) ?? false);
+        const levelCase = bar0?.caseId ?? chosen;
+        if (rights !== null && needsLevel && conduitOf !== undefined && typeof levelCase === "string" && levelCase !== "") {
+          try {
+            const got = await levelOfPerson(conduitOf, levelCase);
+            level = got === "ended" ? undefined : got;
+          } catch {
+            level = undefined;
+          }
+        }
+        if (rights !== null && tree !== undefined) res.locals["placeTree"] = treeFor(tree, rights, level);
         // The page's own leaf, the crumb after the place (S2): the tree's current item, where the page is one.
         // A page with no side tree may name its own (`whereHere`): an Admin section, "Admin › People" (the 6 December prototype), or
         // "Analyse networks › ‹case› › Dossiers" (the FS2 review, S5).
@@ -280,28 +306,38 @@ export function placesInFrame(settings: PlacesSettings): RequestHandler {
         const titled = typeof (opts as { title?: unknown }).title === "string" ? ((opts as { title: string }).title).trim() : "";
         const ownTitle =
           current === "glass" && ((req.path.startsWith("/cases/") && !NAMED_BY_THE_CASE.has(req.path)) || req.path === "/connection-strength") && where.inCase && where.place !== null && titled !== "" && titled !== named.caseName && titled !== where.place.name ? titled : undefined;
-        const leaf =
-          (tree?.groups.flatMap((g) => g.items).find((i) => i.current) as { text?: string } | undefined)?.text ??
-          (typeof told.whereHere === "string" && told.whereHere !== "" ? told.whereHere : undefined) ??
-          ownTitle;
+        // Adviser hand-off 051 item 3 (the frozen v9 prototype's one context row): inside a case of Analyse networks the crumb stops at
+        // the case ("Analyse networks › ‹case›"); the page's own name is its h1, so neither its `whereHere` nor its title is drawn after
+        // the case. A page outside a case (an Admin section, Load data) keeps its own.
+        // Adviser hand-off 054 item 2: Rules and alerts the same, with a case chosen ("Rules and alerts › ‹case›"; its side tree's leaf is
+        // the page's h1 and the tree's current item); with none, its leaf stays ("Rules and alerts › Open alerts").
+        const stopsAtCase = (current === "glass" || current === "rules") && named.caseName !== null;
+        const leaf = stopsAtCase
+          ? undefined
+          : ((tree?.groups.flatMap((g) => g.items).find((i) => i.current) as { text?: string } | undefined)?.text ??
+            (typeof told.whereHere === "string" && told.whereHere !== "" ? told.whereHere : undefined) ??
+            ownTitle);
         if (places !== undefined && leaf !== undefined && places.where.place !== null) places.where = { ...places.where, here: leaf };
-        // A page of a side tree is drawn the window's width, the tree at its edge (the final prototype's Rules and alerts). Only here, on
-        // a page's own render below 400, so a refusal stays the unknown path's page byte for byte.
-        const width = tree !== undefined && (tree as { layout?: string }).layout === undefined ? { frameWidth: "full" } : {};
+        // (A page of a side tree, its tree at the page's edge, is drawn the window's width: by its type since adviser 054, `frameColumn.ts`.)
         // FE2: the case's own navigation offers only the pages the reader's rights open (R54), the rights read here.
         const bar = (opts as { caseBar?: { tabs?: CaseTabs; aboutPending?: boolean } }).caseBar;
         // R121: Ask and the case's search ask investigate; a reader known not to hold it is offered neither (the navigation then searches
         // their cases). Rights unread: both stay, and each page says.
         const lacksInvestigate = rights !== null && !rights.has("investigate");
-        if (bar !== undefined) (opts as { caseBar: object }).caseBar = { ...bar, ...(bar.aboutPending === true ? aboutFromFrame({}, "", {}, rights) : {}), ...(bar.tabs === undefined ? {} : { tabs: caseTabsForRights(bar.tabs, rights) }), ...(lacksInvestigate ? { askOffered: false, searchOffered: false } : {}) };
-        // R109: on a Rules and alerts page with a case chosen, the navigation's search is the case's own (`views/nav-search.njk`), as on the
+        if (bar !== undefined) (opts as { caseBar: object }).caseBar = { ...bar, ...(bar.aboutPending === true ? aboutFromFrame({}, "", {}, rights) : {}), ...(bar.tabs === undefined ? {} : { tabs: caseTabsForRights(bar.tabs, rights, level) }), ...(lacksInvestigate ? { askOffered: false, searchOffered: false } : {}) };
+        // R109: on a Rules and alerts page with a case chosen, the frame's search is the case's own (`views/frame-search.njk`), as on the
         // case's own pages, where the case bar holds it. It reads nothing: the case is the page's. By R121's same check, a reader whose
         // rights are known to lack investigate (a Reports viewer) keeps "Search your cases" (CFU10); with the rights unread it is the
         // case's own, as before, and the route answers for itself.
         const search = chosen !== null && current === "rules" && !lacksInvestigate ? { frameCaseSearch: { caseId: chosen, words: CASE_BAR_WORDS, q: "", searchHere: false } } : {};
-        // R223 P2: on the cases' list the frame's search box is the page's own, shown at every width (`views/nav-search.njk`).
-        const here = req.path === "/cases" && chosen === null ? { frameSearchHere: true } : {};
-        render(view, places === undefined ? { ...(opts as object), ...width, ...search, ...here } : { ...(opts as object), ...width, ...search, ...here, framePlaces: places }, cb);
+        // (R223 P2's `frameSearchHere`, the box shown at every width on the cases' list alone, went with UX foundations 3.0.0: the box is
+        // in the row under the navigation and drawn at every width on every page.)
+        // Adviser hand-off 053 (ADR-098 Amendment 18, PROPOSED; D-218; v9: "Search and Ask AI side by side on every screen"): outside a
+        // case, "Ask AI" beside the row's Search (on Home, beside Home's own), to Ask's start page of the help guides; only for a person
+        // whose rights, read here, hold `ask_model`, and not drawn at all otherwise or with the rights unread. Inside a case the case's own
+        // Ask stands (`case-bar.njk`). Presentation only: the route answers `ask_model` alone (`services/api/help_ask.py`).
+        const ask = rights !== null && rights.has(ASK_MODEL) ? { frameAsk: { words: HELP_ASK_WORDS.button, href: HELP_ASK_PATH, here: req.path === HELP_ASK_PATH } } : {};
+        render(view, places === undefined ? { ...(opts as object), ...search } : { ...(opts as object), ...search, ...ask, framePlaces: places }, cb);
       })().catch(next);
     }) as typeof res.render;
     next();

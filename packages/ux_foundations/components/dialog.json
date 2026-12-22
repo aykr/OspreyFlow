@@ -1,0 +1,17 @@
+{
+  "params": {
+    "id": "send-to-dossier",
+    "title": "Send to a dossier",
+    "opener": {
+      "text": "Send to a dossier",
+      "href": "/sample/send-to-dossier"
+    },
+    "html": "<p>The answer and its sources are sent to the dossier you choose.</p>",
+    "close": "Cancel"
+  },
+  "shows": [
+    "Send to a dossier",
+    "The answer and its sources are sent to the dossier you choose.",
+    "Cancel"
+  ]
+}

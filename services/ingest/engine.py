@@ -108,6 +108,7 @@ from .recipe_rules import (
     literal_handling,
     template_elements,
 )
+from .seed_marking import recipe_at, seed_marking
 from .staging import ObjectStorageConfig, StagedEdge, StagedEntity, StagedRow
 from .staging import read_staged_rows as _read_staged_rows
 from .staging import stage_raw_rows as _stage_raw_rows
@@ -636,64 +637,38 @@ def row_handling_override(
     *,
     scheme: HandlingScheme | None,
 ) -> dict[str, Any] | None:
-    """The element's `handling` for one row, with each bound part read from its column (ADR-127
-    decision 3). No bound part: `override` as it is. Otherwise a plain override (literals and the
-    cells' values), or `RowRejected` with the cause:
-
-    - a bound column the row does not have (the source has no such column);
-    - an empty cell takes the element's default for that part (none, for the action and
-      sanitisation codes, unless the default has one): it is left out of the override;
-    - a code the scheme does not define;
-    - an `originator` or `owning_unit` the recipe does not declare in `defaults.units`;
-    - a part looser than the element's default, by `merge_handling`'s order: the cell may only
-      tighten the marking (ADR-102 decision 1), in every part, not classification alone."""
+    """The element's `handling` for one row. D-213 (the owner's ruling of 19 December 2026; hand-off
+    049; it amends ADR-127 decision 3): a part bound to a column no longer reads its cell, so the
+    element is at its own literal parts and the recipe's default, whatever the row states; what it
+    states is recorded (`stated_marking`), never a restriction. A bound column the row does not have
+    still rejects the row: that is the pipeline's fault, not a value's. `scheme` is no longer
+    read."""
+    del scheme
     bindings = handling_bindings(override)
     if not bindings:
         return override
-    if scheme is None:
-        raise RowRejected("this run has no handling scheme to judge a bound marking against")
-    literal = literal_handling(override) or {}
-    base = _merge_override(recipe.defaults.handling, literal)
-    try:
-        default = _handling(base)
-        # The scheme refuses a default it does not define, as it does a cell's.
-        merge_handling(default, default, scheme)
-    except HandlingSchemeError as exc:
-        raise RowRejected(f"the element's default marking is not valid: {exc}") from exc
-    values: dict[str, str] = {}
     for part, column in bindings.items():
-        label = _PART_LABELS[part]
         if column not in row:
             raise RowRejected(
-                f"{label} is bound to column {column!r}, which this source does not have"
+                f"{_PART_LABELS[part]} is bound to column {column!r}, which this source does not "
+                "have"
             )
-        cell = (row[column] or "").strip()
-        if not cell:
-            continue
-        # A reason names the part and the column, never the cell: a rejection is read by people who
-        # may not be cleared for what the cell says (rule 3).
-        if part in ("originator", "owning_unit"):
-            if cell not in recipe.defaults.units:
-                raise RowRejected(
-                    f"column {column!r} gives a {label} the pipeline does not declare "
-                    f"(declared: {', '.join(recipe.defaults.units) or 'none'})"
-                )
-        elif cell not in _defined_values(scheme, part):
-            raise RowRejected(
-                f"column {column!r} gives a {label} the handling scheme {scheme.name!r} "
-                "does not define"
-            )
-        values[part] = cell
-    bound = _handling({**base, **values})
-    merged = merge_handling(bound, default, scheme)
-    if merged != bound:
-        for part in ("classification", "handling_code", "action_code", "sanitisation_code"):
-            if getattr(merged, part) != getattr(bound, part):
-                raise RowRejected(
-                    f"column {bindings[part]!r} gives a {_PART_LABELS[part]} looser than the "
-                    "element's default; a column may only tighten a marking"
-                )
-    return {**literal, **values}
+    literal = literal_handling(override) or {}
+    return literal or None
+
+
+def stated_marking(override: dict[str, Any] | None, row: Mapping[str, str]) -> str | None:
+    """D-213: what a row stated in the columns an element's handling parts are bound to, in the six
+    parts' order, as recorded on the item ("Classification: SECRET; Handling code: R"); `None` where
+    no bound cell holds anything. Recorded as given: a value outside the managed list is recorded
+    too."""
+    bindings = handling_bindings(override)
+    said = []
+    for part, label in _PART_LABELS.items():
+        cell = (row.get(bindings[part]) or "").strip() if part in bindings else ""
+        if cell:
+            said.append(f"{label[0].upper()}{label[1:]}: {cell}")
+    return "; ".join(said) or None
 
 
 def _fold_group_handling(
@@ -810,7 +785,7 @@ def row_marking(recipe: Recipe, row: Mapping[str, str], scheme: HandlingScheme) 
     markings.sort(
         key=lambda h: (
             scheme.handling_codes[h.handling_code].dissemination == "restricted",
-            scheme.classification.index(h.classification),
+            scheme.rank(h.classification),
         ),
         reverse=True,
     )
@@ -1074,7 +1049,7 @@ class _RunState:
 
 
 class _ResolvedEntity:
-    __slots__ = ("entity", "properties", "content", "handling")
+    __slots__ = ("entity", "properties", "content", "handling", "stated")
 
     def __init__(
         self,
@@ -1082,7 +1057,10 @@ class _ResolvedEntity:
         properties: dict[str, Any] | None,
         content: dict[str, str] | None = None,
         handling: dict[str, Any] | None = None,
+        stated: str | None = None,
     ) -> None:
+        #: D-213: the marking the row stated in the bound columns, recorded on its provenance.
+        self.stated = stated
         #: This row's `handling` override, columns read (`row_handling_override`).
         self.handling = handling
         #: ADR-094: `{"kind", "value"}` when this entity holds content this row.
@@ -1179,7 +1157,11 @@ def _resolve_row(
                 "none is not loaded"
             )
         handling = row_handling_override(recipe, entity.handling, row, scheme=scheme)
-        entities.append(_ResolvedEntity(entity, properties, content, handling))
+        entities.append(
+            _ResolvedEntity(
+                entity, properties, content, handling, stated_marking(entity.handling, row)
+            )
+        )
 
     edges = []
     for edge in recipe.row_template.edges:
@@ -1262,6 +1244,7 @@ def _to_staged_row(
                 properties=e.properties,
                 content=e.content,
                 handling=e.handling,
+                stated=e.stated,
             )
             for e in resolved_entities
             if e.properties is not None
@@ -1682,6 +1665,9 @@ async def _write_entity(
         row_index,
         state.fuzzy is not None and state.fuzzy.entity_inferred(entity),
     )
+    if resolved.stated is not None:
+        # D-213: what the row stated, recorded with the item, never its marking.
+        provenance = provenance.model_copy(update={"marking_stated": resolved.stated})
 
     if match_key is not None:
         cached = state.local_index.get(match_key)
@@ -2119,10 +2105,21 @@ async def _hold_edge(
         )
         state.held_links[key] = held
     else:
-        (folded,) = aggregate_edge_writes(
-            [held.write, write], directed=directed, handling=handling, audience=audience
+        # The two share this key, so they are one link whatever the held write's handling now
+        # reads: combining them may change the
+        # audience the held write is keyed by (a one-marking scheme reads a stored PUBLIC as its
+        # label once two are merged, 046), so
+        # the fold is of one group by construction, never regrouped by an audience the combining
+        # itself changed.
+        folded_writes = aggregate_edge_writes(
+            [held.write, write], directed=directed, handling=handling, audience=lambda _edge: ()
         )
-        held.write = folded.write
+        if len(folded_writes) != 1:
+            raise RuntimeError(
+                f"{len(folded_writes)} links from the writes of one pair: "
+                "a write was not folded into the link held for it"
+            )
+        held.write = folded_writes[0].write
     if event is not None:
         held.events.append(event)
     held.row_indices.append(row_index)
@@ -2660,7 +2657,9 @@ async def dry_run_recipe(
 def _staged_entity_to_resolved(staged: StagedEntity, recipe: Recipe) -> _ResolvedEntity:
     entities_by_ref = {e.ref: e for e in recipe.row_template.entities}
     recipe_entity = entities_by_ref[staged.ref]
-    return _ResolvedEntity(recipe_entity, staged.properties, staged.content, staged.handling)
+    return _ResolvedEntity(
+        recipe_entity, staged.properties, staged.content, staged.handling, staged.stated
+    )
 
 
 def _staged_edge_to_resolved(staged: StagedEdge) -> _ResolvedEdge:
@@ -2721,6 +2720,11 @@ async def run_recipe(
     only" item not found) for a person, as `studio_publish.load_with_rules` does; a caller that
     does not (a seed, the CLI, the site grid) is refused in words if any row needs holding, before
     the report is made, so no row is dropped silently (rule 2) and the caller rolls back."""
+    # D-219 question 2 (a): a seed's run in a single-marking deployment is at the one marking, its
+    # default and its literal
+    # markings (`seed_marking`: the seed's switch and the `off` mode together; any other run is as
+    # published).
+    recipe = recipe_at(recipe, seed_marking())
     if recipe.ontology_version != ontology.version:
         raise StaleRecipeError(
             f"pipeline {recipe.id!r} targets ontology version {recipe.ontology_version}, but the "

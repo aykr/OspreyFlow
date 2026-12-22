@@ -109,7 +109,7 @@ async function press(page: Page, name: string, key = "Enter"): Promise<void> {
 export async function importsATemplateList(page: Page, base: string, conduit: FakeConduit): Promise<void> {
   seedManaging(conduit);
   await openStudio(page, base, PATH);
-  await press(page, "a: Import a list");
+  await press(page, "a: Add a screening list");
   await chooseRadio(page, "input: OFAC SDN", "input: OFAC SDN");
   await press(page, "button: Continue");
   await typeAt(page, "input: List name", "Sanctions sample C");

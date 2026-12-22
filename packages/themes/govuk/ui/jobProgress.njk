@@ -1,0 +1,44 @@
+{#- jobProgress (UX foundations 1.5.0, 0.7.6 F11; D-048): a job's button with its progress next to it, in words. The frozen v8 prototype's
+    nearest drawing is Ask's wait line (`ask.html`'s `.wait`, `role='status'`: "Waiting for <model>. … You can leave this page: the answer
+    will be here."); Runs and schedules (`loaddata.html`) and the report export say only the outcome, after the press.
+    Parameters:
+      id        the stem of its ids
+      button    { text, name, value, kind } the page form's own submit button (the pattern draws the button, not the form); absent: the
+                status content alone, which is what a status page (scripts off) draws
+      job       absent or null: no job yet, and the status line is drawn empty (so that it is in the page before anything is said in it)
+                { state: "waiting" | "running" | "done" | "failed", lead (optional, said in bold first), words, result { href, text } (done),
+                  failure (failed: what went wrong, in words), href (the status page; while not final), poll (the status address the
+                  module reads; `href` when absent) }
+      words     { see (the status page link's words), sending (said from the press until the page answers), lost (said when the
+                status can no longer be read) }
+    With scripts off the button submits the page's form as it does today and the page that comes back is the status page: this pattern
+    drawn with the job, its words, and, while the job is not final, the link to see how it is going (a GET of the same status, drawn again).
+    Nothing reloads on its own. With scripts on (`apps/pages/modules/job-progress.ts`) the status line is kept up to date in place and the
+    link is hidden while it is (pattern 2). The button is never hidden: while a job is not final it is drawn `aria-disabled`, still
+    focusable, and described by the status line. No motion: no spinner, no transition (a static state, as the prototype's words-only line). -#}
+{% from "ui/button.njk" import button as uiButton %}
+{% macro jobProgress(p) -%}
+{%- set job = p.job if p.job else none -%}
+{%- set state = job.state if job else "none" -%}
+{%- set final = state == "done" or state == "failed" -%}
+{%- set busy = job and not final -%}
+{%- set poll = (job.poll or job.href) if busy else none -%}
+{%- set w = p.words or {} -%}
+<div class="app-job" id="{{ p.id }}" data-job data-job-state="{{ state }}" data-job-link-class="govuk-link"{% if poll %} data-job-poll="{{ poll }}"{% endif %}{% if w.sending %} data-job-sending="{{ w.sending }}"{% endif %}{% if w.lost %} data-job-lost="{{ w.lost }}"{% endif %}>
+{%- if p.button %}
+{%- set attrs = { "aria-describedby": p.id + "-state", "data-job-button": "" } -%}
+{%- if busy %}{% set attrs = { "aria-describedby": p.id + "-state", "data-job-button": "", "aria-disabled": "true" } %}{% endif %}
+{{ uiButton({ text: p.button.text, name: p.button.name, value: p.button.value, kind: p.button.kind, class: "app-job__button", attributes: attrs }) }}
+{%- endif %}
+<div class="app-job__state" id="{{ p.id }}-state" role="status">
+{%- if job -%}
+<p class="app-job__words">{% if job.lead %}<b>{{ job.lead }}</b> {% endif %}{{ job.words }}</p>
+{%- if state == "failed" and job.failure %}<p class="app-job__failure">{{ job.failure }}</p>{% endif -%}
+{%- if state == "done" and job.result %}<p class="app-job__result"><a class="govuk-link" href="{{ job.result.href }}">{{ job.result.text }}</a></p>{% endif -%}
+{%- endif -%}
+</div>
+{%- if busy and job.href and w.see %}
+<p class="app-job__see"><a class="govuk-link" href="{{ job.href }}" data-job-see>{{ w.see }}</a></p>
+{%- endif %}
+</div>
+{%- endmacro %}

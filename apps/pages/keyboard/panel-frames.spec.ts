@@ -585,7 +585,9 @@ for (const tree of TREES) {
       covered(tree, "on", "resize-the-timeline-by-keyboard");
     });
 
-    test("Details closes and opens the side panel, docked at 1200px and wider and over the canvas below it", async ({ page }) => {
+    // Hand-off 114 (D-342): the dock breakpoint is 1024px since 079 step 4 (7a1c13d51; the owner via hand-off 079: "At 1024 the panel stays
+    // open, narrower, as v9"). This spec still opened the overlay at 1100px, which now docks; its narrow window is 1000px, below the breakpoint.
+    test("Details closes and opens the side panel, docked at 1024px and wider and over the canvas below it", async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await open(page, tree);
       const details = button(page, "Details");
@@ -599,7 +601,7 @@ for (const tree of TREES) {
       await expect(details).toHaveAttribute("aria-pressed", "true");
       await expect(side(page)).toHaveAttribute("data-panel-mode", "normal");
 
-      await page.setViewportSize({ width: 1100, height: 900 });
+      await page.setViewportSize({ width: 1000, height: 900 });
       await page.reload();
       // Closed to start with, and no strip: Details brings it back.
       await expect(side(page)).toBeHidden();
@@ -625,10 +627,10 @@ for (const tree of TREES) {
       covered(tree, "on", "close-and-open-the-details-panel-by-keyboard");
     });
 
-    // Below 1200px a closed column on a page with *Details* has no strip, so *Show* cannot be shown: *Details* is what undoes
+    // Below 1024px (079 step 4) a closed column on a page with *Details* has no strip, so *Show* cannot be shown: *Details* is what undoes
     // the column's own *Hide* there, from the overlay and from the full width.
-    test("below 1200px the column's own Hide, on a page with Details, leaves focus on Details, which opens it again", async ({ page }) => {
-      await page.setViewportSize({ width: 1100, height: 900 });
+    test("below 1024px the column's own Hide, on a page with Details, leaves focus on Details, which opens it again", async ({ page }) => {
+      await page.setViewportSize({ width: 1000, height: 900 });
       await open(page, tree);
       const details = button(page, "Details");
       await press(page, details);
@@ -650,13 +652,13 @@ for (const tree of TREES) {
     });
 
     test("a page that passes no timeline and no Details gets neither, and its closed column keeps a strip that opens it", async ({ page }) => {
-      await page.setViewportSize({ width: 1100, height: 800 });
+      await page.setViewportSize({ width: 1000, height: 800 });
       await open(page, tree, SIDE_ONLY_PATH);
       await expect(timeline(page)).toHaveCount(0);
       await expect(button(page, "Details")).toHaveCount(0);
       await expect(button(page, "Show the timeline")).toHaveCount(0);
       expect(await slotOrder(page)).toEqual(["inspector", "metrics"]);
-      // Below 1200px the column starts closed; with no Details on the page, its strip is the way back.
+      // Below 1024px (079 step 4) the column starts closed; with no Details on the page, its strip is the way back.
       await expect(side(page)).toHaveAttribute("data-panel-mode", "collapsed");
       await press(page, button(page, "Show the side panel"));
       await expect(side(page)).toHaveAttribute("data-panel-mode", "normal");
@@ -753,7 +755,16 @@ for (const tree of TREES) {
       await press(page, button(page, "Show the timeline"));
       await top();
       await timelineBody(page).scrollIntoViewIfNeeded();
-      const standing = await scrolled();
+      // 087 R9: bringing it in, the frame sizes itself to the window once more (the page's height dips 24px and returns
+      // within a frame or two), and the browser's scroll anchoring keeps the timeline where it stands on the screen by
+      // moving the page. So where the page stands is read once it has settled, before the wheel, not in the middle of that.
+      let standing = -1;
+      for (let read = 0; read < 10; read += 1) {
+        await page.waitForTimeout(200);
+        const now = await scrolled();
+        if (now === standing) break;
+        standing = now;
+      }
       await wheelOver(timelineBody(page), 40);
       expect((await state(timelineBody(page))).atEnd, "the timeline scrolled to its end").toBe(true);
       expect(await scrolled(), "the page did not move").toBe(standing);

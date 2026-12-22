@@ -27,7 +27,7 @@ import type { PageModule } from "../../server/pages.js";
 import { functionIdsFromFile } from "../../server/pages.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { testClock } from "../support/clock.js";
-import { CASE_FRAME_PATHS, FRAME_PATHS } from "../support/frameRead.js";
+import { FRAME_PATHS } from "../support/frameRead.js";
 import { goldenConduit, goldenOf } from "../support/goldenConduit.js";
 import type { GoldenConduit, GoldenReader } from "../support/goldenConduit.js";
 import { request, signIn } from "../support/http.js";
@@ -99,7 +99,7 @@ interface Table {
 }
 
 function sectionOf(html: string, heading: string): string {
-  return [...mainOf(html).matchAll(/<section\b[^>]*>([\s\S]*?)<\/section>/g)].map((s) => s[1] as string).find((s) => textOf(/<h2\b[^>]*>([\s\S]*?)<\/h2>/.exec(s)?.[1] ?? "") === heading) ?? "";
+  return [...mainOf(html).matchAll(/<section\b[^>]*>([\s\S]*?)<\/section>/g)].map((s) => s[1] as string).find((s) => textOf(/<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(s)?.[1] ?? "") === heading) ?? "";
 }
 
 function tablesOf(fragment: string): Table[] {
@@ -139,7 +139,28 @@ interface Kyc {
   by_band: { label: string; value: number }[];
 }
 
-const bodyOf = (world: string, reader: GoldenReader): Record<string, unknown> => goldenOf("report-route", world, reader, "weeks=12").body as Record<string, unknown>;
+const bodyOf = (world: string, reader: GoldenReader): Record<string, unknown> => goldenOf("report-route", world, reader, "weeks=12&page_size=100").body as Record<string, unknown>;
+
+/**
+ * The route's POLE figures as the page is sent them (D-204, hand-off 043: the classes as the `pole` table, the types as `pole_types`, each
+ * a page, and the card's links and day counted), read back into the card's own shape: every table here fits one page.
+ */
+function poleOf(body: Record<string, unknown>): Pole {
+  const card = body["pole"] as { links: number; counted_at: string };
+  const tables = body["tables"] as { id: string; total: number; rows: { label: string; typology: string; counts: number[] }[] }[];
+  const rows = (id: string): { label: string; typology: string; counts: number[] }[] => {
+    const table = tables.find((t) => t.id === id) as { total: number; rows: { label: string; typology: string; counts: number[] }[] };
+    expect(table.rows.length, `the ${id} table fits one page`).toBe(table.total);
+    return table.rows;
+  };
+  const types = rows("pole_types");
+  return {
+    classes: rows("pole").filter((c) => c.label !== "other").map((c) => ({ pole_class: c.label, total: c.counts[0] as number, types: types.filter((t) => t.typology === c.label).map((t) => ({ entity_type: t.label, count: t.counts[0] as number })) })),
+    other: types.filter((t) => t.typology === "other").map((t) => ({ entity_type: t.label, count: t.counts[0] as number })),
+    links: card.links,
+    counted_at: card.counted_at,
+  };
+}
 
 /** Every way the POLE section is not the route's `pole`, in words: the same function reads the real page and each plant (AM12). */
 function poleProblems(html: string, pole: Pole): string[] {
@@ -193,7 +214,7 @@ describe("the POLE summary and customers by KYC status (the govuk tree)", () => 
   it("AM12: the POLE summary is the route's classes in its order, Other, each type, the links and the day counted, a chart before its table", async () => {
     const v = await visit("official-editor");
     const html = (await v.get(`/reports?case=${CARDS}`)).text;
-    const pole = bodyOf("cards", "official-editor")["pole"] as Pole;
+    const pole = poleOf(bodyOf("cards", "official-editor"));
     expect(poleProblems(html, pole)).toEqual([]);
     const section = sectionOf(html, "POLE summary");
     expect(section.indexOf("<svg")).toBeLessThan(section.indexOf("<table"));
@@ -230,7 +251,7 @@ describe("the POLE summary and customers by KYC status (the govuk tree)", () => 
     const official = (await asOfficial.get(`/reports?case=${CARDS}`)).text;
     const secret = (await asSecret.get(`/reports?case=${CARDS}`)).text;
     expect(kycProblems(secret, bodyOf("cards", "secret-editor")["kyc"] as Kyc)).toEqual([]);
-    expect(poleProblems(secret, bodyOf("cards", "secret-editor")["pole"] as Pole)).toEqual([]);
+    expect(poleProblems(secret, poleOf(bodyOf("cards", "secret-editor")))).toEqual([]);
     expect(words(official)).toContain("4 customers");
     expect(words(secret)).toContain("5 customers");
     expect(words(official)).not.toContain("5 customers");
@@ -257,7 +278,7 @@ describe("the POLE summary and customers by KYC status (the govuk tree)", () => 
     const cuts: [string, (b: Record<string, Record<string, unknown>>) => void][] = [
       ["kyc.customers", (b) => delete (b["kyc"] as Record<string, unknown>)["customers"]],
       ["kyc.by_band", (b) => delete (b["kyc"] as Record<string, unknown>)["by_band"]],
-      ["pole.classes", (b) => delete (b["pole"] as Record<string, unknown>)["classes"]],
+      ["pole.links", (b) => delete (b["pole"] as Record<string, unknown>)["links"]],
       ["pole.counted_at", (b) => delete (b["pole"] as Record<string, unknown>)["counted_at"]],
       ["kyc", (b) => delete (b as Record<string, unknown>)["kyc"]],
       ["pole", (b) => delete (b as Record<string, unknown>)["pole"]],
@@ -432,8 +453,9 @@ describe("the Reports places (the govuk tree)", () => {
   it("AM17: one render is one reports read and one rights read, whatever the places; the download is one feed read", async () => {
     const v = await visit("analyst", { pages: LATER });
     await v.get(`/reports?case=${MAIN}`);
-    // GR3d adds the queue's rows, once, for the newest alerts.
-    expect(v.conduit.calls.map((c) => c.path)).toEqual([`/v1/investigations/${MAIN}/reports`, "/v1/me/rights", `/v1/investigations/${MAIN}/alert-queue`, ...CASE_FRAME_PATHS]);
+    // GR3d adds the queue's rows, once, for the newest alerts. Hand-off 088 item 3: for a reader holding the rights to make a report, the
+    // page reads the case list itself (their level, for the frame's Create a new report), and the frame reuses that read: still one.
+    expect(v.conduit.calls.map((c) => c.path)).toEqual([`/v1/investigations/${MAIN}/reports`, "/v1/me/rights", `/v1/investigations/${MAIN}/alert-queue`, "/v1/investigations", ...FRAME_PATHS]);
   });
 });
 
@@ -443,7 +465,7 @@ describe("each check of GR3c is red against the real page with one thing changed
   it("AM12: the POLE check is red for the classes sorted by count, a type dropped, and the day counted left out", async () => {
     const v = await visit("official-editor");
     const html = (await v.get(`/reports?case=${CARDS}`)).text;
-    const pole = bodyOf("cards", "official-editor")["pole"] as Pole;
+    const pole = poleOf(bodyOf("cards", "official-editor"));
     // 0.7.5 batch 4: the plants follow the pack's table, its classes and its line breaks between cells.
     const person = /<tr\b[^>]*>\s*<th scope="row"[^>]*>Person<\/th>\s*<td\b[^>]*>12<\/td>\s*<\/tr>/;
     const object = /<tr\b[^>]*>\s*<th scope="row"[^>]*>Object<\/th>\s*<td\b[^>]*>11<\/td>\s*<\/tr>/;

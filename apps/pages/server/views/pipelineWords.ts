@@ -133,12 +133,31 @@ export const DERIVE_OPERATIONS: Record<string, string> = {
 };
 
 /** A fuzzy match's comparisons and blocking keys (`ExpertStepDrawer.tsx`, `METHOD_WORDS` and `BLOCK_WORDS`). */
+/** Said as Probable-match rules says them (P.B p's `FUNCTION_NAMES`; 0.7.6 item P.A). */
 export const FUZZY_METHODS: Record<string, string> = {
-  jaro_winkler: "Name similarity (Jaro-Winkler)",
-  levenshtein: "Spelling distance (Levenshtein)",
-  exact: "Exactly the same",
+  jaro_winkler: "Is similar (Jaro-Winkler)",
+  levenshtein: "Is a few edits apart (Levenshtein)",
+  exact: "Is the same",
 };
-export const FUZZY_BLOCKS: Record<string, string> = { exact: "the same value", soundex: "the same sound (Soundex)", year: "the same year" };
+export const FUZZY_BLOCKS: Record<string, string> = { exact: "Is the same", soundex: "Sounds alike (Soundex)", year: "Has the same year" };
+
+/** The probable-match settings' detents (`01_DOMAIN_MODEL.md` §4): a threshold that is one of them is named with it (P.A). */
+export const THRESHOLD_NAMES: readonly (readonly [number, string])[] = [
+  [0.99, "Strict"],
+  [0.95, "Balanced"],
+  [0.8, "Broad"],
+];
+export const THRESHOLD_HINT = "Strict 0.99, Balanced 0.95, Broad 0.80: the probable-match settings' names for the thresholds they set.";
+/** A threshold said with the setting's name where it is one. */
+export function thresholdSaid(value: unknown): string {
+  const n = typeof value === "number" ? value : Number(value);
+  const name = THRESHOLD_NAMES.find(([t]) => t === n)?.[1];
+  const said = typeof value === "number" || typeof value === "string" ? String(value) : "";
+  return name === undefined ? said : said + " (" + name + ")";
+}
+/** What a matched link of this step is said to be made by (`match_provenance`'s `pipeline_step`), and the library that scored it. */
+export const MATCH_MADE_BY = "Each link it writes is said to be: Matched at load, by a pipeline's matching step.";
+export const MATCH_LIBRARY_SAID = (library: string): string => "Probable matches are scored with " + library + ".";
 
 /** A target item's three choices (ADR-140 Amendment 23 point 5), none chosen for the person. */
 export const ON_MATCH: Record<string, string> = { reference: "use it, or create", reference_only: "use it only", create: "create" };
@@ -147,6 +166,7 @@ export const ON_MATCH: Record<string, string> = { reference: "use it, or create"
 export const EXTRACT_LIBRARIES: Record<string, string> = {
   stanza: "Stanza (fast recogniser)",
   spacy: "spaCy (fast recogniser)",
+  transformers: "Transformers NER (fast recogniser)",
   model: "The deployment's language model (deep)",
   whisper: "faster-whisper (audio transcription)",
   vision: "The deployment's vision model (image and video)",
@@ -165,6 +185,8 @@ export const GEOCODERS: Record<string, string> = {
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === "string";
+/** UX07: a source file as a person reads it, its name, never the server's path the registry holds. */
+const fileShown = (file: string): string => file.slice(file.lastIndexOf("/") + 1);
 
 /**
  * `StudioRecipeDraft`'s required fields (`packages/schemas/ingest.py`), each with the test of its type: a body missing one, or
@@ -359,7 +381,7 @@ function stepRows(kind: string, s: Record<string, unknown>, nodes: ReturnType<ty
     case "domain_model":
       return { lines: [DRAWER_WORDS.domain], rows: [row(L.pack, textOr(s["pack"]))] };
     case "source": {
-      const rows = [row(L.connectorProfile, textOr(s["connector_profile"])), row(L.sourceLocation, textOr(s["source_location"]))];
+      const rows = [row(L.connectorProfile, textOr(s["connector_profile"])), row(L.sourceLocation, isText(s["source_location"]) && s["source_location"] !== "" ? fileShown(s["source_location"]) : textOr(s["source_location"]))];
       if (isText(s["source_id"]) && s["source_id"] !== "") rows.push(row(L.registeredSource, s["source_id"]));
       return { lines: [], rows };
     }
@@ -416,7 +438,7 @@ function stepRows(kind: string, s: Record<string, unknown>, nodes: ReturnType<ty
           row(L.rightTable, tableName(s["right"], nodes)),
           row(L.comparisons, comparisons(s["compare"], FUZZY_METHODS)),
           row(L.blocking, comparisons(s["block_on"], FUZZY_BLOCKS)),
-          row(L.threshold, textOr(s["threshold"])),
+          row(L.threshold, thresholdSaid(s["threshold"])),
           row(L.bringAcross, addedColumns(s["add"])),
           row(L.leftElement, textOr(same["left"])),
           row(L.matchedElement, textOr(same["right"])),

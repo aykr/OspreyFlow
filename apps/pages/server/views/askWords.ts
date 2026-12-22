@@ -20,6 +20,7 @@
  * **The field census.** `CENSUS` names, for each model, the fields the page draws and the fields it leaves out; Scenario AC's "Left out,
  * by field name" sentence names the same, and `tests/glass_trees/test_govuk_ask_scenario.py` holds both to the models' own fields.
  * Who asked (`author`, and `author_name`, which the route resolves) is left out for 0.7.0 (the owner, 26 November 2026).
+ * What an answer read, by name (`read_names`, ADR-098 Amendment 16, proposed), is read strictly as `ReadNames` and drawn in "What it read".
  *
  * The view keeps every answer, citation, proposal and source the Conduit sent, in the order it sent them: nothing here removes, cuts,
  * sorts or counts (decision 5). What a reader may see is the route's to decide (`QuestionsService.history`, rule 3). Plain words,
@@ -33,6 +34,9 @@ import { ADD_WORDS } from "./batchWords.js";
 const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 const COUNT = new Intl.NumberFormat("en-GB");
 
+/** D-157: no AI model is ready yet (the case's engines say `no_model_ready`), on the Ask page and beside the graph alike. */
+const NOT_READY = "No AI model is ready to answer questions yet. A model is offered once it has finished downloading and answers. Try again in a few minutes.";
+
 /** Every answer's label, with the AI mark (0.7.5 batch 8; the owner's ruling R50 F), and the line under it. Exported for the graph page,
  * which says the same of an answer it shows. */
 export const suggestedByAi = "Suggested by AI";
@@ -41,6 +45,9 @@ export const checkAgainstCase = "Check it against the case before you rely on it
 /** Batch 8 (R50 B, F): Ask beside the graph, on the graph page. */
 export const ASK_BESIDE_WORDS = {
   heading: "Ask AI about this case",
+  /** 0.7.6 item 5.10: the items chosen on the graph the question is asked over (proposed words). */
+  about: (n: number): string => `Asking about the ${n === 1 ? "item" : `${n} items`} you chose on the graph, and the links around ${n === 1 ? "it" : "them"}.`,
+  aboutAll: "Ask about the whole graph instead",
   says: "Answers are suggested by AI. Check them against the case before you rely on them.",
   latest: "The latest answer",
   /** FC3 (C-2108): before the answer's Try links, each a question for the Analyse panel's tool. */
@@ -54,6 +61,14 @@ export const ASK_BESIDE_WORDS = {
   mayUnread: "Whether you may ask questions here could not be read just now, so the question box is not shown. Nothing has changed. Try again in a few minutes.",
   modelUnread: "Whether an AI model is set up for this case could not be read just now, so the question box is not shown. Try again in a few minutes.",
   noModel: "No AI model is set up that may read this case, so a question cannot be answered here yet. An administrator sets one up in Settings, under Models.",
+  // D-157 (the owner, 18 December 2026; ADR-135 Amendment 20): a model is offered only once its whole download has finished and it
+  // answers; where none is yet, said plainly, with nothing to pick and no form.
+  notReady: NOT_READY,
+  // 0.7.6 item 3b.1 (the release brief's group 3b: "cited items not yet on the graph can be brought in"; not drawn in v9): each cited
+  // source whose items are not all on the graph, by its number and the words already drawn in Sources, and its one button.
+  bringHeading: "Cited but not on the graph",
+  bring: "Bring onto the graph",
+  bringFor: (label: string, name: string): string => `Bring onto the graph: ${label} ${name}`,
 } as const;
 
 export const ASK_WORDS = {
@@ -72,6 +87,9 @@ export const ASK_WORDS = {
   readNotRecorded: "What was read was not recorded.",
   read: (what: string): string => `Read: ${what}.`,
   readNoDocuments: (what: string): string => `No documents were read: the answer comes from the links and events (read: ${what}).`,
+  readHelp: (sections: number): string =>
+    `Read from the help guides: ${sections} ${sections === 1 ? "section" : "sections"}, and nothing of this case.`,
+  helpMore: "More sections of the guides matched the question than were read.",
   readWholeCase: (what: string): string => `Read from the whole case: ${what}. ${ASK_WORDS.wholeCaseLine}`,
   wholeCaseLine: "Whole case finds things by their names and words, not by what they mean.",
   countsIncomplete: "The search's counts may be incomplete.",
@@ -96,11 +114,19 @@ export const CENSUS = {
   // An answer's `id` is drawn only as its actions' hidden value (slice GA1e), never as words; its markers' `node_ids` and `link_ids` are never
   // on the Ask page: the server half reads them again after a post (`answerNamed`). Beside the graph (FC3, C-2108), a cited item's id is in
   // a Try link's address alone, as the Analyse panel's own form carries its items' ids: never in words (rule 7).
-  QuestionAnswer: { drawn: ["question", "answer", "citations", "candidates", "unplaced", "created_at", "graph_citations", "engine", "model", "read", "search_citations", "id", "in_dataset"], left: ["author", "author_name"] },
-  Citation: { drawn: ["title"], left: ["document_id"] },
+  // 0.7.6 P1 (the Ask page redesigned, F6's `askPanel`): `author` is drawn only as whether the reader asked it ("You", never a name or an
+  // account), `conversation_id` as the address of the conversation's page and of its follow-up's hidden field, `carried` in "How this was
+  // answered", `flagged` as the flag lines, `sentences` as the source numbers and the "No source" marks, `trace` as "How this was answered"
+  // and the checklist, `help_citations` as Sources. 0.7.6 P1b (item 3.6): `revision_of` and `version` group an answer's versions as tabs, and
+  // `revision` (what the person changed: the sources left out, the model, the note) is said in "Revised by you". Left out still:
+  // `author_name` (who asked, the 0.7.0 ruling) and `marked_wrong` ("Wrong?" needs a write this page does not make yet: no new call in P1).
+  // ADR-098 Amendment 16 (proposed): `read_names` as the names in "What it read" and its "and N more", for an answer the reader asked.
+  QuestionAnswer: { drawn: ["question", "answer", "citations", "candidates", "unplaced", "created_at", "graph_citations", "engine", "model", "read", "search_citations", "id", "in_dataset", "author", "conversation_id", "carried", "flagged", "sentences", "trace", "help_citations", "revision_of", "version", "revision", "read_names"], left: ["author_name", "marked_wrong"] },
+  // D-207 (hand-off 044): each citation's `classification`, as the reader reads it, drawn as the marking line of the send to a dossier.
+  Citation: { drawn: ["title", "classification"], left: ["document_id"] },
   ExtractionCandidateRecord: { drawn: ["id", "entity_type", "properties", "confidence", "model", "status"], left: ["document_id", "locator", "excerpt_hash", "handling", "owning_unit", "created_by", "created_at", "reviewed_by", "reviewed_at", "node_id", "dataset_id", "view_id", "placed_board_id", "placed_item_id", "review_reason"] },
-  GraphCitation: { drawn: ["label", "about"], left: ["number", "node_ids", "link_ids"] },
-  SearchCitation: { drawn: ["label", "name", "type", "why"], left: ["number", "node_ids"] },
+  GraphCitation: { drawn: ["label", "about", "classification"], left: ["number", "node_ids", "link_ids"] },
+  SearchCitation: { drawn: ["label", "name", "type", "why", "classification"], left: ["number", "node_ids"] },
   ReadSummary: { drawn: ["read_from", "documents", "documents_without_text", "items", "links", "events", "found", "passages", "limited_reason", "counts_exact", "more"], left: ["selected", "first_selected"] },
 } as const;
 
@@ -109,7 +135,7 @@ type Model = keyof typeof CENSUS;
 // The values each closed field may take: the models' own (`CandidateStatus`, `ReadSummary.read_from`), which
 // `tests/glass_trees/test_govuk_ask_scenario.py` holds these lists to.
 export const STATUSES = ["pending", "accepted", "rejected", "placed"] as const;
-export const READ_FROM = ["selection", "graph", "case"] as const;
+export const READ_FROM = ["selection", "graph", "case", "help"] as const;
 
 // ---------------------------------------------------------------------------------------------------- the strict reader
 
@@ -134,27 +160,63 @@ const shaped = <M extends Model>(shape: Shape<M>): Check => (value) =>
   // No separate presence check: `undefined` (a missing field) is no field's type, so each check refuses it (as `casesWords.ts` found).
   isObject(value) && Object.entries<Check>(shape).every(([field, check]) => check(value[field]));
 
-const isCitation = shaped<"Citation">({ document_id: isText, title: orNull(isText) });
+const isCitation = shaped<"Citation">({ document_id: isText, title: orNull(isText), classification: orNull(isText) });
 const isCandidate = shaped<"ExtractionCandidateRecord">({
   id: isText, document_id: isText, entity_type: isText, properties: isObject, confidence: isNumber, model: isText, locator: isText,
   excerpt_hash: isText, handling: isObject, status: oneOf(STATUSES), owning_unit: isText, created_by: orNull(isText), created_at: isTime,
   reviewed_by: orNull(isText), reviewed_at: orNull(isTime), node_id: orNull(isText), dataset_id: orNull(isText), view_id: orNull(isText),
   placed_board_id: orNull(isText), placed_item_id: orNull(isText), review_reason: orNull(isText),
 });
-const isGraphCitation = shaped<"GraphCitation">({ number: isCount, label: isText, node_ids: isTexts, link_ids: isTexts, about: isText });
-const isSearchCitation = shaped<"SearchCitation">({ number: isCount, label: isText, name: isText, type: isText, why: isText, node_ids: isTexts });
+const isGraphCitation = shaped<"GraphCitation">({ number: isCount, label: isText, node_ids: isTexts, link_ids: isTexts, about: isText, classification: orNull(isText) });
+const isSearchCitation = shaped<"SearchCitation">({ number: isCount, label: isText, name: isText, type: isText, why: isText, node_ids: isTexts, classification: orNull(isText) });
 const isRead = shaped<"ReadSummary">({
   read_from: oneOf(READ_FROM), documents: isCount, documents_without_text: isCount, items: isCount, links: isCount, events: isCount,
   selected: isCount, first_selected: orNull(isText), found: isCount, passages: isCount, limited_reason: orNull(isText),
   counts_exact: isFlag, more: isFlag,
 });
+// 0.7.6 P1: the four fields the redesigned page draws from, read as strictly as the rest: a body whose answer carries one of another shape
+// is not the route's (rule 2). Each names the fields P1 draws, as its model writes them; a field the model adds later is not read.
+const isSentence = shapedAs({ start: isCount, end: isCount, sourced: isFlag });
+const isFlaggedMaterial = shapedAs({ document_id: orNull(isText), question_id: orNull(isText), source: orNull(isCount), title: isText });
+const isHelpCitation = shapedAs({ number: isCount, label: isText, guide: isText, section: isText });
+const RESULTS = ["passed", "warned", "stopped", "not_reached", "waiting"] as const;
+const STEPS = ["changed_by_you", "asked", "read_from", "said", "carried_forward", "checks", "routed", "model_called", "after"] as const;
+const isTrace = shapedAs({
+  changed_by_you: orNull(shapedAs({ revises: isText, changed: isTexts, note: isFlag })),
+  asked: shapedAs({ rights: isTexts, case_level: isText }),
+  read: isRead,
+  said: listOf(shapedAs({ kind: isText, count: orNull(isCount), words: orNull(isText) })),
+  carried_forward: isCount,
+  checks: listOf(shapedAs({ check: isText, result: oneOf(RESULTS), used: orNull(isCount), limit: orNull(isCount), found: orNull(isCount) })),
+  routed: shapedAs({ asked_for: orNull(isText), engine: orNull(isText), engine_label: orNull(isText), model: orNull(isText), unusable: listOf(shapedAs({ name: isText, label: isText, reason: isText })) }),
+  model_called: shapedAs({ engine: orNull(isText), model: isText, seconds: orNull(isNumber) }),
+  after: shapedAs({ documents_cited: isCount, graph_facts_cited: isCount, sources_cited: isCount, citations_dropped: isCount, proposals_waiting: isCount, proposals_unplaced: isCount, sentences_unsourced: isCount }),
+  marks: listOf(shapedAs({ step: oneOf(STEPS), result: oneOf(RESULTS) })),
+});
+
 const isAnswer = shaped<"QuestionAnswer">({
   id: isText, author: orNull(isText), author_name: orNull(isText), question: isText, answer: isText, citations: listOf(isCitation),
   candidates: listOf(isCandidate), unplaced: isCount, created_at: isTime, graph_citations: listOf(isGraphCitation), engine: orNull(isText),
   model: orNull(isText), read: orNull(isRead), search_citations: listOf(isSearchCitation), in_dataset: isTexts,
+  // ADR-098 Amendment 11 (0.7.6 item 2.2): drawn since P1 (the conversations, and "Carried forward").
+  conversation_id: orNull(isText), carried: isCount,
+  // ADR-098 Amendment 12 (0.7.6 item 2.3): drawn since P1b (Revise, item 3.6): the versions, and what a revision changed (`RevisionRecord`).
+  revision_of: orNull(isText), version: isCount, revision: orNull(shapedAs({ revises: isText, note: orNull(isText), left_out: isTexts, engine: orNull(isText), changed: isTexts })),
+  // AS-12 (0.7.6 item 2.1): the flag lines, drawn since P1; each read as `FlaggedMaterial` (`services/api/questions.py`).
+  flagged: listOf(isFlaggedMaterial),
+  // AS-13 (0.7.6 item 2.4): each sentence's span and whether it is sourced (`AnswerSentence`, `services/api/sentences.py`).
+  sentences: listOf(isSentence),
+  // AS-17 (0.7.6 item 2.5): "How this was answered" (`AnswerTrace`, `services/api/ask_trace.py`), the fields P1 draws.
+  trace: orNull(isTrace),
+  // S.6 (ADR-098 Amendment 13): the guide sections a help answer cites (`HelpCitation`), drawn in Sources since P1.
+  help_citations: listOf(isHelpCitation),
+  // 3.13: the asker's own "Wrong?" mark; left out by P1 (no new call: the mark is a write).
+  marked_wrong: isFlag,
+  // ADR-098 Amendment 16 (proposed): what it read, by name (`ReadNames`, `packages/schemas/questions.py`), the asker's alone.
+  read_names: orNull(shapedAs({ names: listOf(shapedAs({ id: isText, name: isText, type: isText })), more: isCount })),
 });
 
-interface Read {
+export interface Read {
   read_from: (typeof READ_FROM)[number];
   documents: number;
   documents_without_text: number;
@@ -170,21 +232,56 @@ interface Read {
 
 /** What `isAnswer` has proved of an answer, in the fields the page draws, and the markers' ids its actions are worked out from (slice
  * GA1e), which are never drawn. */
-interface Answer {
+export interface Answer {
   id: string;
   question: string;
   answer: string;
-  citations: { title: string | null }[];
+  citations: { document_id: string; title: string | null; classification: string | null }[];
   candidates: EmailCandidate[];
   unplaced: number;
   created_at: string;
-  graph_citations: { label: string; about: string; node_ids: string[]; link_ids: string[] }[];
+  graph_citations: { label: string; about: string; node_ids: string[]; link_ids: string[]; classification: string | null }[];
   engine: string | null;
   model: string | null;
   read: Read | null;
   /** FC10, the owner's ruling of 9 December: the pending proposals already in the dataset, as the route reads them for this reader. */
   in_dataset: string[];
-  search_citations: { label: string; name: string; type: string; why: string; node_ids: string[] }[];
+  search_citations: { label: string; name: string; type: string; why: string; node_ids: string[]; classification: string | null }[];
+  // 0.7.6 P1: what the redesigned page draws besides (read by `isAnswer` above; `views/askPanel.ts` draws them).
+  author: string | null;
+  conversation_id: string | null;
+  carried: number;
+  flagged: { document_id: string | null; question_id: string | null; source: number | null; title: string }[];
+  sentences: { start: number; end: number; sourced: boolean }[];
+  trace: Trace | null;
+  help_citations: { number: number; label: string; guide: string; section: string }[];
+  // 0.7.6 P1b (item 3.6): a revision's first version and its number, and what it changed (`left_out` are ids: never drawn, only matched to
+  // the earlier version's sources by this server).
+  revision_of: string | null;
+  version: number;
+  revision: { revises: string; note: string | null; left_out: string[]; engine: string | null; changed: string[] } | null;
+  /** ADR-098 Amendment 16 (proposed): what it read, by name, the first ten and how many more; `null` for a help answer. */
+  read_names: { names: { id: string; name: string; type: string }[]; more: number } | null;
+}
+
+/** AS-17's record (`AnswerTrace`), the fields P1 draws. */
+export interface Trace {
+  changed_by_you: { revises: string; changed: string[]; note: boolean } | null;
+  asked: { rights: string[]; case_level: string };
+  read: Read;
+  said: { kind: string; count: number | null; words: string | null }[];
+  carried_forward: number;
+  checks: { check: string; result: (typeof RESULTS)[number]; used: number | null; limit: number | null; found: number | null }[];
+  routed: { asked_for: string | null; engine: string | null; engine_label: string | null; model: string | null; unusable: { name: string; label: string; reason: string }[] };
+  model_called: { engine: string | null; model: string; seconds: number | null };
+  after: { documents_cited: number; graph_facts_cited: number; sources_cited: number; citations_dropped: number; proposals_waiting: number; proposals_unplaced: number; sentences_unsourced: number };
+  marks: { step: (typeof STEPS)[number]; result: (typeof RESULTS)[number] }[];
+}
+
+/** The route's answers, read strictly, in the order sent (0.7.6 P1: the conversations are worked out from them); `undefined` when the body
+ * is not the route's. */
+export function answersOf(body: unknown): Answer[] | undefined {
+  return Array.isArray(body) && (body as unknown[]).every(isAnswer) ? (body as unknown as Answer[]) : undefined;
 }
 
 // ---------------------------------------------------------------------------------------------------- the view
@@ -198,7 +295,7 @@ const withoutText = (read: Read): string =>
 
 /** What an answer read, in the workspace's words: under *Whole case* what the search found, by how each is read; otherwise the
  * documents, the other items, the links and the events counted on them. */
-function readWords(read: Read): string {
+export function readWords(read: Read): string {
   if (read.read_from === "case") {
     const parts: string[] = [];
     if (read.documents > 0) parts.push(`${counted(read.documents, "document", "documents")} whole`);
@@ -212,8 +309,10 @@ function readWords(read: Read): string {
 }
 
 /** The lines that say what was read: and under *Whole case* what limits the reading, each said once (rule 2). */
-function readLines(read: Read | null): string[] {
+export function readLines(read: Read | null): string[] {
   if (read === null) return [ASK_WORDS.readNotRecorded];
+  // S.6 (ADR-098 Amendment 13): a question about using OspreyFlow read the help guides alone, `found` of their sections.
+  if (read.read_from === "help") return [ASK_WORDS.readHelp(read.found), ...(read.more ? [ASK_WORDS.helpMore] : [])];
   if (read.read_from !== "case") {
     return [read.documents === 0 ? ASK_WORDS.readNoDocuments(readWords(read)) : ASK_WORDS.read(readWords(read))];
   }
@@ -225,7 +324,7 @@ function readLines(read: Read | null): string[] {
 }
 
 /** Which engine and model answered. An answer kept before engines were recorded says so, whatever model name it holds. */
-function engineWords(engine: string | null, model: string | null): string {
+export function engineWords(engine: string | null, model: string | null): string {
   if (!engine) return ASK_WORDS.engineNotRecorded;
   return ASK_WORDS.answeredBy(engine === "local" ? ASK_WORDS.localEngine : engine, model ?? "");
 }
@@ -257,7 +356,7 @@ export type AskView = { kind: "none" } | { kind: "conversation"; entries: Entry[
 /** Whether the route says this proposal is already in the dataset for this reader (FC10): said so, with no review. */
 const known = (answer: Answer, candidate: EmailCandidate): boolean => candidate.status === "pending" && answer.in_dataset.includes(candidate.id);
 
-function entryOf(answer: Answer): Entry {
+export function entryOf(answer: Answer): Entry {
   return {
     question: answer.question,
     asked: ASK_WORDS.askedOn(utcStampOf(answer.created_at)),
@@ -309,13 +408,15 @@ const ADMINISTRATOR = "Ask an administrator to give it to you.";
  * (`require_right`), so the route's 403 `right_required` is the same for any case, one that does not exist included: naming the right
  * reveals nothing of the case. Each page says what was refused, the right by its name (never its code: REQ-058) and who gives it.
  */
-export type RefusedFor = "read" | "ask" | "show" | "save" | "review";
+export type RefusedFor = "read" | "ask" | "show" | "save" | "review" | "send";
 export const RIGHT_WORDS: Record<RefusedFor, { title: string; toDo: string; nothing: string }> = {
   read: { title: "You cannot read this case's conversation", toDo: "read a case's conversation with the model", nothing: "" },
   ask: { title: "You cannot ask questions in this case", toDo: "ask the model a question", nothing: " Nothing was sent to the model." },
   show: { title: "You cannot change this case's graph", toDo: "put an answer's items on a case's graph", nothing: " Nothing was added." },
   save: { title: "You cannot save views in this case", toDo: "save a view", nothing: " Nothing was saved." },
   review: { title: "You cannot review the model's proposals in this case", toDo: "review the model's proposals", nothing: " Nothing was changed." },
+  // 0.7.6 item 3.10: a send to a dossier, refused by the dossier routes' own right (`record_assessment`, then `investigate`).
+  send: { title: "You cannot send to a dossier in this case", toDo: "add to a case's dossiers", nothing: " Nothing was sent." },
 };
 export const needsRightWords = (name: string, refused: RefusedFor): { happened: string; todo: string } => ({
   happened: `You need the right “${name}” to ${RIGHT_WORDS[refused].toDo}.${RIGHT_WORDS[refused].nothing}`,
@@ -354,6 +455,8 @@ export const ASK_FORM_WORDS = {
   tooLong: "Your question must be 2,000 characters or fewer",
   notAskedAsIs: "Your question could not be asked as it is. Nothing was sent to the model.",
   offerUnread: "Whether you may ask a question in this case could not be read just now. Try again in a few minutes.",
+  /** D-157: in place of the form while no model is ready. */
+  notReady: NOT_READY,
   // Slice A2 (REQ-044): what the form needs when it is not offered: the right by the name the Admin console gives it (`rightName`, the
   // shared package's), and who gives it; or the case's level, which the case's Authors give.
   needsRight: (name: string): string => `To ask a question you need the right “${name}”. ${ADMINISTRATOR}`,
@@ -372,8 +475,10 @@ export const ASK_FORM_WORDS = {
 /** What a post sends of each request model, and what it leaves out (Scenario AC's "Sent and read" sentence names the same). */
 // `view_id` was sent in a saved view's conversation alone (slice GA1d), which FC1 took away (C-0154, Q1 (a)): it is never sent now.
 export const SENT = {
-  AskRequest: { sent: ["question", "read_from"], left: ["selected_node_ids", "selected_link_ids", "window", "engine", "view_id"] },
-  WillReadRequest: { sent: ["question", "read_from"], left: ["selected_node_ids", "selected_link_ids", "window", "engine", "view_id"] },
+  // 0.7.6 P1 (items 3.1 and 3.2): the composer's two chips send `engine` (the model chosen; none for Recommended, the route's default)
+  // and `read_from`; a follow-up sends its conversation's `conversation_id` (ADR-098 Amendment 11), the asker's own, which the route checks.
+  AskRequest: { sent: ["question", "read_from", "engine", "conversation_id"], left: ["selected_node_ids", "selected_link_ids", "window", "view_id"] },
+  WillReadRequest: { sent: ["question", "read_from", "engine", "conversation_id"], left: ["selected_node_ids", "selected_link_ids", "window", "view_id"] },
 } as const;
 
 /** Each model of the will-read's answer: the fields the page draws and the fields it leaves out. */
@@ -396,10 +501,57 @@ const LEVELS: readonly string[] = ["viewer", "editor", "author"];
  * since FC1). Asked beside the graph (`back=graph`, the case's own
  * conversation), Everything on the graph instead (PV-ASK, the conductor's 12:13 of 6 December; spec 08 GA1b): there the reader sees
  * what it reads, and the whole case's search, which takes the question whole, finds no item by a question's words. */
-export const askBody = (question: string, back?: string): { question: string; read_from: string } => ({ question, read_from: back === "graph" ? READ_FROM_GRAPH : READ_FROM_CASE });
+export const askBody = (question: string, back?: string, chosen: Chosen = {}): { question: string; read_from: string; engine?: string; conversation_id?: string; selected_node_ids?: string[] } => ({
+  question,
+  // 0.7.6 item 5.10: beside the graph, about the items chosen there: the Conduit reads those and one link around them, as the asker.
+  // 0.7.6 item 3b.1: otherwise the composer's Reading chip is sent, Everything on the graph unless chosen otherwise beside the graph.
+  ...(back === "graph" && chosen.about !== undefined
+    ? { read_from: READ_FROM_SELECTION, selected_node_ids: [...chosen.about] }
+    : { read_from: chosen.readFrom ?? (back === "graph" ? READ_FROM_GRAPH : READ_FROM_CASE) }),
+  ...(chosen.engine !== undefined ? { engine: chosen.engine } : {}),
+  ...(chosen.conversation !== undefined ? { conversation_id: chosen.conversation } : {}),
+});
+
+/** 0.7.6 P1: what the composer's chips and a follow-up add to a post (items 3.1 and 3.2): the model chosen (none is Recommended, the
+ * route's default), what it reads, and the asker's own conversation to continue. Each is the route's to refuse. */
+export interface Chosen {
+  engine?: string;
+  readFrom?: (typeof ASK_READS)[number];
+  conversation?: string;
+  /** 0.7.6 item 5.10: the items chosen on the graph, asked about beside it (`selected_node_ids`). */
+  about?: readonly string[];
+}
+
+/** What the Reading chip offers on this page (item 3.1): the graph, the whole case or the help guides. "Your selection" is not offered: a
+ * page with no graph has no selection to send. */
+export const ASK_READS = ["graph", "case", "help"] as const;
+/** 0.7.6 item 5.10: at most this many chosen items are asked about from the selection bar (as many as a dossier is picked from); more is
+ * said on the bar, never cut short (rule 2). */
+export const ABOUT_MOST = 25;
+/** An item's id as an address and a form carry it: a plain value. */
+const ITEM_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+
+/** The chosen items, from the address's `about` (comma-separated) or the form's `selected_node_ids` (once or repeated): each a plain id,
+ * each once, 1 to `ABOUT_MOST` of them; `undefined` for none given, "refused" for anything else. */
+export function aboutOf(value: unknown): string[] | undefined | "refused" {
+  if (value === undefined) return undefined;
+  const parts = typeof value === "string" ? value.split(",") : Array.isArray(value) && value.every((v) => typeof v === "string") ? (value as string[]) : null;
+  if (parts === null || parts.length === 0 || parts.length > ABOUT_MOST) return "refused";
+  if (!parts.every((p) => ITEM_ID.test(p)) || new Set(parts).size !== parts.length) return "refused";
+  return parts;
+}
+
+/** The graph with Ask beside it, asking about `ids` (the selection bar's "Ask about these"). */
+export const askAboutHref = (caseId: string, ids: readonly string[]): string =>
+  `/cases/graph?case=${encodeURIComponent(caseId)}&ask=open&about=${ids.map(encodeURIComponent).join(",")}#graph-ask`;
+
+/** An engine's name as the route takes it (`ScopeRequest.engine`, 1 to 64 characters): a plain word. */
+const ENGINE_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 
 /** *Everything on the graph*: what the case's graph holds (`ReadFrom`, `packages/schemas/questions.py`). */
 export const READ_FROM_GRAPH = "graph";
+/** 0.7.6 item 5.10: the items chosen on the graph (`ReadFrom` "selection", with `selected_node_ids`). */
+export const READ_FROM_SELECTION = "selection";
 
 /**
  * Whether the form is offered: `GET /v1/me/rights` holds `ask_model`, and the case is among the reader's cases at Editor or Author
@@ -418,7 +570,7 @@ export const EXTRACT_FILES = "extract_files";
  * Editor or Author (`GET /v1/investigations`, as the case's page reads the level). `undefined` when either body is not the route's:
  * nothing is offered, and it is said. Words only: the routes refuse a post all the same.
  */
-export function offers(rights: unknown, cases: unknown, caseId: string): { ask: boolean; askNeeds: string[]; review: boolean; show: boolean; save: boolean } | undefined {
+export function offers(rights: unknown, cases: unknown, caseId: string): { ask: boolean; askNeeds: string[]; review: boolean; show: boolean; save: boolean; revise: boolean; send: boolean } | undefined {
   if (!isObject(rights) || !isTexts(rights["rights"])) return undefined;
   if (!Array.isArray(cases) || !(cases as unknown[]).every((row) => isObject(row) && isText(row["id"]) && oneOf(LEVELS)(row["level"]))) return undefined;
   const held = rights["rights"] as string[];
@@ -427,12 +579,17 @@ export function offers(rights: unknown, cases: unknown, caseId: string): { ask: 
   // Slice A2 (REQ-044): when the form is not offered, what it needs, the right first (an administrator gives it), then the level.
   const askNeeds = [...(held.includes(ASK_MODEL) ? [] : [ASK_FORM_WORDS.needsRight(rightName(ASK_MODEL))]), ...(level ? [] : [ASK_FORM_WORDS.needsLevel])];
   // Slice GA1e, as the routes are: *Show all on graph* adds to the case's graph (`investigate` at Editor or Author, `InvestigationEditorDep`);
-  // *Save as a view* saves a view private to its maker (`investigate`, the Viewer's gate).
-  return { ask: level && held.includes(ASK_MODEL), askNeeds, review: level && held.includes(EXTRACT_FILES), show: level && held.includes(INVESTIGATE), save: anyLevel && held.includes(INVESTIGATE) };
+  // *Save as a view* saves a view private to its maker (`investigate`, the Viewer's gate). 0.7.6 P1b: *Revise* is `revise_question_route`'s
+  // (`services/api/app.py`): `ask_model` and `investigate`, at Editor or Author (`InvestigationEditorDep`).
+  // 0.7.6 item 3.10: *Choose for a dossier* is the dossier writes' (`_CHANGE_DOSSIERS` in `services/api/app.py`): `record_assessment` and
+  // `investigate`, at Editor or Author (`InvestigationEditorDep`). Words only: each write asks the route, which decides.
+  return { ask: level && held.includes(ASK_MODEL), askNeeds, review: level && held.includes(EXTRACT_FILES), show: level && held.includes(INVESTIGATE), save: anyLevel && held.includes(INVESTIGATE), revise: level && held.includes(ASK_MODEL) && held.includes(INVESTIGATE), send: level && held.includes(RECORD_ASSESSMENT) && held.includes(INVESTIGATE) };
 }
 
 /** The right both of an answer's writes ask (slice GA1e). */
 export const INVESTIGATE = "investigate";
+/** The right a dossier's writes ask first (0.7.6 item 3.10; `Right.RECORD_ASSESSMENT`). */
+export const RECORD_ASSESSMENT = "record_assessment";
 
 export type AskAction = "check" | "ask";
 export type ReviewAction = "accept" | "reject";
@@ -442,12 +599,14 @@ export type ReviewAction = "accept" | "reject";
 /** A review's form as posted (slice GA1c): exactly `action` (`accept` or `reject`), `candidate` and `answer` (the answer's position,
  * 1 to 9,999, for the way back to it), each once; `undefined` for anything else. Whether the candidate is a plain value is the page's
  * own check (`plain`). */
-export function reviewFields(posted: unknown): { action: ReviewAction; candidate: string; answer: number } | undefined {
+export function reviewFields(posted: unknown): { action: ReviewAction; candidate: string; answer: number; conversation?: string } | undefined {
   if (!isObject(posted)) return undefined;
-  const { action, candidate, answer, ...rest } = posted;
+  const { action, candidate, answer, conversation, ...rest } = posted;
   if (Object.keys(rest).some((key) => key !== "_csrf")) return undefined;
   if ((action !== "accept" && action !== "reject") || typeof candidate !== "string" || typeof answer !== "string" || !/^[1-9][0-9]{0,3}$/.test(answer)) return undefined;
-  return { action, candidate, answer: Number(answer) };
+  // 0.7.6 P1: the conversation the proposal's answer is a turn of, for the way back to it (the page's own address; the page checks it is plain).
+  if (conversation !== undefined && typeof conversation !== "string") return undefined;
+  return typeof conversation === "string" ? { action, candidate, answer: Number(answer), conversation } : { action, candidate, answer: Number(answer) };
 }
 
 /** What reviewing says (slice GA1c): what each button does before it is pressed, never "confirm" of an accept (rule 5). */
@@ -557,12 +716,15 @@ export type ActionKind = "show";
 
 /** An action's form as posted: exactly `action` `show` (R146: `save` went) and `answer_id`, each once (and the anti-forgery
  * token, checked before); `undefined` for anything else. Whether the answer's id is a plain value is the page's own check (`plain`). */
-export function actionFields(posted: unknown): { action: ActionKind; answerId: string; name?: string; marker?: string } | undefined {
+export function actionFields(posted: unknown): { action: ActionKind; answerId: string; name?: string; marker?: string; back?: "graph" } | undefined {
   if (!isObject(posted)) return undefined;
-  const { action, answer_id: answerId, name, marker, ...rest } = posted;
+  const { action, answer_id: answerId, name, marker, back, ...rest } = posted;
   if (Object.keys(rest).some((key) => key !== "_csrf") || typeof answerId !== "string") return undefined;
+  // 0.7.6 item 3b.1: *Bring onto the graph* beside the graph is a marker's post with `back=graph` (and nothing else in `back`), so the
+  // page it lands on is the graph with Ask open. Only a marker's post carries it.
+  if (back !== undefined && (back !== "graph" || marker === undefined)) return undefined;
   // Slice A3: *Show on the graph* for one marker carries its place in the answer, `marker`, and nothing else of it.
-  if (action === "show" && marker !== undefined) return name === undefined && typeof marker === "string" && MARKER_CODE.test(marker) ? { action, answerId, marker } : undefined;
+  if (action === "show" && marker !== undefined) return name === undefined && typeof marker === "string" && MARKER_CODE.test(marker) ? { action, answerId, marker, ...(back === "graph" ? { back } : {}) } : undefined;
   if (marker !== undefined) return undefined;
   if (action === "show") return name === undefined ? { action, answerId } : undefined;
   return undefined;
@@ -587,14 +749,44 @@ export function notShownOf(body: unknown): number | undefined {
   return body["not_shown"] as number;
 }
 
-export function askFields(posted: unknown): { question: string; action: AskAction; back?: "graph" } | undefined {
+export function askFields(posted: unknown): { question: string; action: AskAction; back?: "graph"; chosen: Chosen } | undefined {
   if (!isObject(posted)) return undefined;
-  const { question, action, back, ...rest } = posted;
+  const { question, action, back, engine, read_from: readFrom, conversation_id: conversation, selected_node_ids: selected, ...rest } = posted;
   if (Object.keys(rest).some((key) => key !== "_csrf")) return undefined;
   if (typeof question !== "string" || (action !== "check" && action !== "ask")) return undefined;
   // Batch 8 (R50 B): the form beside the graph says so, `back=graph`, and nothing else; anything else in `back` is not this form.
   if (back !== undefined && back !== "graph") return undefined;
-  return back === "graph" ? { question, action, back } : { question, action };
+  // 0.7.6 P1: the composer's chips (each once: a select sends one value) and a follow-up's conversation. Empty is the chip's Recommended.
+  if (engine !== undefined && (typeof engine !== "string" || (engine !== "" && !ENGINE_NAME.test(engine)))) return undefined;
+  if (readFrom !== undefined && !oneOf(ASK_READS)(readFrom)) return undefined;
+  if (conversation !== undefined && typeof conversation !== "string") return undefined;
+  // 0.7.6 item 5.10: the chosen items, only from the form beside the graph, each a plain id, at most ABOUT_MOST.
+  const about = aboutOf(selected);
+  if (about === "refused" || (about !== undefined && back !== "graph")) return undefined;
+  const chosen: Chosen = {
+    ...(about !== undefined ? { about } : {}),
+    ...(typeof engine === "string" && engine !== "" ? { engine } : {}),
+    ...(readFrom !== undefined ? { readFrom: readFrom as Chosen["readFrom"] } : {}),
+    ...(typeof conversation === "string" ? { conversation } : {}),
+  };
+  return back === "graph" ? { question, action, back, chosen } : { question, action, chosen };
+}
+
+/**
+ * A revision's form as posted (0.7.6 P1b, item 3.6; `POST .../questions/{id}/revise`'s body is built from it by the page): exactly `action`
+ * `revise`, `answer_id`, and optionally `keep` (the sources and items still read, each a place in the answer, `d1`, `s2`: repeated, or one),
+ * `engine` (a radio's value; empty is none) and `note`; each field once, and the anti-forgery token checked before. `undefined` for
+ * anything else. Whether the answer's id is a plain value is the page's own check (`plain`).
+ */
+export function reviseFields(posted: unknown): { answerId: string; keep: string[]; engine?: string; note: string } | undefined {
+  if (!isObject(posted)) return undefined;
+  const { action, answer_id: answerId, keep, engine, note, ...rest } = posted;
+  if (action !== "revise" || typeof answerId !== "string" || Object.keys(rest).some((key) => key !== "_csrf")) return undefined;
+  const kept = keep === undefined ? [] : typeof keep === "string" ? [keep] : Array.isArray(keep) ? (keep as unknown[]) : undefined;
+  if (kept === undefined || !kept.every((k) => typeof k === "string" && /^[ds][1-9][0-9]{0,3}$/.test(k))) return undefined;
+  if (engine !== undefined && (typeof engine !== "string" || (engine !== "" && !ENGINE_NAME.test(engine)))) return undefined;
+  if (note !== undefined && typeof note !== "string") return undefined;
+  return { answerId, keep: kept as string[], ...(typeof engine === "string" && engine !== "" ? { engine } : {}), note: typeof note === "string" ? note : "" };
 }
 
 export interface Problem {
@@ -603,11 +795,14 @@ export interface Problem {
   text: string;
 }
 
+/** The question's field: the composer's (`askComposer`, id `ask`), since 0.7.6 P1. */
+export const QUESTION_FIELD = "#ask-question";
+
 /** What is wrong with a question before anything is sent, counted as the Conduit counts it (by code point). */
 export function questionProblems(question: string): Problem[] {
   // Spaces alone are no question: the route would take them, and ask the model nothing (stricter than the route; nothing is sent).
-  if (question.trim() === "") return [{ href: "#question", text: ASK_FORM_WORDS.enterQuestion }];
-  if ([...question].length > MAX_QUESTION_CHARS) return [{ href: "#question", text: ASK_FORM_WORDS.tooLong }];
+  if (question.trim() === "") return [{ href: QUESTION_FIELD, text: ASK_FORM_WORDS.enterQuestion }];
+  if ([...question].length > MAX_QUESTION_CHARS) return [{ href: QUESTION_FIELD, text: ASK_FORM_WORDS.tooLong }];
   return [];
 }
 

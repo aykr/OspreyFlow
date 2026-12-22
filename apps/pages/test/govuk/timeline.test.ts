@@ -27,6 +27,7 @@
  *  - its end not the window's last day or the count's last day, or taken from an event the reader may not see (rule 3)    -> TL29
  *  - the player inside the part a step swaps, or a page whose views, window, week and body are not inside that part        -> TL30
  *  - a step that follows any link but the server's Next week, swaps the player, or plays past the end; a live line misread -> TL31
+ *  - UX10 slice A (D-209): the events table off the List view, dates from lists, a kind's colour without its name, a count line missing -> TL41 to TL44
  * Every planted fault is the real page (or the real view) with one thing changed, run through the same function that finds nothing in
  * the real one (TL16, rule 15).
  */
@@ -39,24 +40,26 @@ import type { Express } from "express";
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { closeAll, openPage } from "../kit/page.js";
+
 import { firstWeekOf, isPastEnd, nextWeekOf, stepInto, weekSaid, weekStartOf } from "../../modules/timeline/play.js";
 import { sharedPackageEntries } from "../../scripts/sharedEntries.mjs";
 import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { caseView } from "../../server/views/casesWords.js";
-import { BAR_BASE, CENSUS, PERIODS_A_PAGE, PLOT_LEFT, PLOT_WIDTH, REQUIRED, TALLEST, TIMELINE_WORDS, pageOfPeriods } from "../../server/views/timelineWords.js";
+import { BAR_BASE, CENSUS, LANE_BAND, PERIODS_A_PAGE, PLOT_LEFT, PLOT_WIDTH, REQUIRED, TALLEST, TIMELINE_WORDS, datePick, pageOfPeriods } from "../../server/views/timelineWords.js";
 import { RIGHT_NEEDED_WORDS } from "../../server/views/rightNeededWords.js";
 import { refusalWords } from "../../server/views/studioWords.js";
 import type * as Stub from "../../server/types/glassShared.js";
 import { testClock } from "../support/clock.js";
 import { FOOTER_HREFS } from "../support/footerStops.js";
-import { CASE_FRAME_READS, FRAME_READS } from "../support/frameRead.js";
+import { CASE_LIST_READ, FRAME_READ, FRAME_READS, SCHEME_READ } from "../support/frameRead.js";
 import { partHrefs } from "../support/caseParts.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor } from "../support/studioWorld.js";
-import { EVENTS, FIELD_REQUIRED, HISTOGRAM, INTERVAL_REQUIRED, NOT_FOUND_CASE, RIGHT_REFUSAL, UNKNOWN_BEARER, eventOf, eventPageOf, histogramOf, timelineConduit } from "./timelineConduit.js";
+import { EVENTS, FIELD_REQUIRED, HISTOGRAM, INTERVAL_REQUIRED, ITEMS, NOT_FOUND_CASE, RIGHT_REFUSAL, UNKNOWN_BEARER, eventOf, eventPageOf, histogramOf, itemPageOf, timelineConduit } from "./timelineConduit.js";
 import type { Reader, TimelineCase, TimelineConduit, TimelineConduitOptions } from "./timelineConduit.js";
 import { closedAddress } from "./pageChecks.js";
 import { withoutCaseBar } from "../support/caseBar.js";
@@ -171,7 +174,18 @@ const getAs = (w: World, path: string) => request(w.app).get(path).set("Cookie",
 /** FC6 S1: the page's own read of the person's rights, once a render and only where Save as a trend would be drawn (the kinds counted
  * or chosen), before the frame's reads. The frame's own read of the same path is `FRAME_READ`, within `FRAME_READS`. */
 const RIGHTS_READ = "GET /v1/me/rights";
-const calls = (c: TimelineConduit): string[] => c.calls.map((call) => `${call.method} ${call.url}${call.body === "" ? "" : ` ${call.body}`}`);
+/** The reads a page made, as each was sent. UX10 slice B (D-210) draws Over time as a lane for each kind, which adds reads these rows are not
+ * about: each kind's own count at the settled step (after the kinds' counts) and the window's events, one by one, at a limit of 200. Those
+ * are left out here and held by TL46 and TL47 (`analyticsCalls`), so each earlier row still says what it said of the reads it is about. */
+/** Every read a page made, as each was sent, none left out. */
+const allCalls = (c: TimelineConduit): string[] => c.calls.map((one) => `${one.method} ${one.url}${one.body === "" ? "" : ` ${one.body}`}`);
+/** UX10 point 4 (D-210 point 4): the items to choose from (`POST /v1/analytics/event-items`, once a render after the kinds' counts) are left
+ * out here too, and held by TL50 to TL53 from `allCalls`. */
+const calls = (c: TimelineConduit, kindsFirst = false): string[] => {
+  const all = allCalls(c);
+  const counts = kindsFirst ? -1 : all.findIndex((line) => line.includes('"bucketing":"categorical"'));
+  return all.filter((line, i) => !(line.includes('"limit":200}') || line.startsWith(`POST ${ITEMS} `) || (counts !== -1 && i > counts && line.includes('"bucketing":"fixed_interval"') && /"edge_types":\["[^"]*"\]/.test(line))));
+};
 const ask = (caseId: string, bucketing: "fixed_interval" | "weekday_hour", interval?: number): string =>
   `POST ${HISTOGRAM} ${JSON.stringify(bucketing === "weekday_hour" ? { filter: { investigation_scope: caseId }, bucketing } : { filter: { investigation_scope: caseId }, bucketing, interval_seconds: interval })}`;
 /** FC6 part 4: the kinds' counts, one read a render: the case, and the window and the item when set, in the filter; never the kinds chosen. */
@@ -201,7 +215,10 @@ interface Stop {
 function focusable(html: string): Stop[] {
   const stops: Stop[] = [];
   // FC6 part 3: the player, hidden until the module shows it, adds no stop with scripts off.
-  const shown = strip(html).replace(/<section id="timeline-player"[^>]*\shidden>[\s\S]*?<\/section>/, "");
+  // 0.7.6 item 5.25: nor does a chart's row of the shared canvas frame, drawn hidden for the same reason.
+  const shown = strip(html)
+    .replace(/<section id="timeline-player"[^>]*\shidden>[\s\S]*?<\/section>/, "")
+    .replace(/<div class="canvas-zoom [^"]*"[^>]*\shidden[\s>][\s\S]*?<\/div>/g, "");
   for (const m of shown.matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>|<(input|select|textarea)\b([^>]*)>/g)) {
     const tag = (m[1] ?? m[4]) as string;
     const attrs = (m[2] ?? m[5]) as string;
@@ -284,7 +301,9 @@ function structureProblems(html: string): string[] {
   }
   for (const svg of mainOf(page).matchAll(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/g)) {
     const attrs = svg[1] as string;
-    if (attr(attrs, "role") !== "img") found.push('a chart is not role="img"');
+    // UX10 slice B: a chart is an image, or (where its events are marks that are links) a group.
+    const role = attr(attrs, "role");
+    if (role !== "img" && !(role === "group" && /<a href=[^>]*timeline-lanes__link/.test(svg[2] as string))) found.push('a chart is not role="img"');
     const named = (attr(attrs, "aria-labelledby") ?? "").split(" ");
     const title = /<title id="([^"]+)">([^<]+)<\/title>/.exec(svg[2] as string);
     const desc = /<desc id="([^"]+)">([^<]+)<\/desc>/.exec(svg[2] as string);
@@ -301,7 +320,12 @@ function structureProblems(html: string): string[] {
   const player = /<section id="timeline-player"[^>]*>[\s\S]*?<\/section>/.exec(mainOf(page))?.[0];
   if (player !== undefined && !/^<section id="timeline-player"[^>]*\shidden>/.test(player)) found.push("the player is shown without a script");
   // FC6 part 4: the kinds' form is the second GET of this page's own path, labelled by its heading; no other form or control.
-  const outsideWindow = mainOf(page).replace(player ?? "", "").replace(/<form method="get" action="\/cases\/timeline" aria-labelledby="timeline-window-heading"[\s\S]*?<\/form>/, "").replace(/<form method="get" action="\/cases\/timeline" aria-labelledby="timeline-kinds-heading"[\s\S]*?<\/form>/, "").replace(/<form method="post" action="\/reports\/trends\?case=[^"]*"[\s\S]*?<\/form>/, "");
+  // 0.7.6 item 5.25: each chart's row of the shared canvas frame (`ui/canvasZoom.njk`) is the module's too, drawn hidden as the player is.
+  const rows = [...mainOf(page).matchAll(/<div class="canvas-zoom [^"]*"[^>]*>[\s\S]*?<\/div>/g)].map((m) => m[0]);
+  if (rows.some((row) => !/^<div [^>]*\shidden[\s>]/.test(row))) found.push("a chart's zoom row is shown without a script");
+  const outsideWindow = rows.reduce((text, row) => text.replace(row, ""), mainOf(page)).replace(player ?? "", "").replace(/<form method="get" action="\/cases\/timeline" aria-labelledby="timeline-window-heading"[\s\S]*?<\/form>/, "").replace(/<details class="app-timeline__typed"[\s\S]*?<\/details>/, "").replace(/<form method="get" action="\/cases\/timeline" aria-labelledby="timeline-kinds-heading"[\s\S]*?<\/form>/, "")
+    // UX10 point 4: the item's form is the third GET of this page's own path, labelled by its heading.
+    .replace(/<form method="get" action="\/cases\/timeline" aria-labelledby="timeline-item-heading"[\s\S]*?<\/form>/, "").replace(/<form method="post" action="\/reports\/trends\?case=[^"]*"[\s\S]*?<\/form>/, "");
   if (/<(form|button|input|select|textarea)\b/.test(outsideWindow)) found.push("the main landmark holds a control or a form outside the window's, the kinds' and Save as a trend's");
   return found;
 }
@@ -335,7 +359,10 @@ function idProblems(html: string, ids: readonly string[]): string[] {
     .replace(/\shref="\/cases(?:\/timeline|\/graph)?\?case=[^"]*"/g, "")
     // FC6 part 5: Save as a trend's form sends the case in its address, as a link's query does.
     .replace(/\saction="\/reports\/trends\?case=[^"]*"/g, "")
-    .replace(/<input type="hidden" name="case" value="[^"]+">/g, "");
+    .replace(/<input type="hidden" name="case" value="[^"]+">/g, "")
+    // UX10 point 4: the item's form sends each item's id as its own value, as the `&item=` of a link's query does.
+    .replace(/<option value="[^"]*"/g, "<option")
+    .replace(/(<input\b[^>]*\sname="item"[^>]*?)\svalue="[^"]*"/g, "$1");
   for (const id of ids) if (page.includes(id)) found.push(`the page shows the id ${JSON.stringify(id)} outside a link's query`);
   return found;
 }
@@ -381,7 +408,7 @@ function densityProblems(pages: string | readonly string[], buckets: readonly Bu
   const first = tables[0];
   if (!first || tables.some((t) => t === undefined)) return ["a page has no table of the periods"];
   const table = { columns: first.columns, rows: tables.flatMap((t) => t?.rows ?? []) };
-  if (JSON.stringify(table.columns) !== JSON.stringify(TIMELINE_WORDS.periodColumns)) found.push(`the columns are ${JSON.stringify(table.columns)}`);
+  if (JSON.stringify(table.columns.slice(0, 2)) !== JSON.stringify(TIMELINE_WORDS.periodColumns)) found.push(`the columns are ${JSON.stringify(table.columns)}`);
   if (table.rows.length !== buckets.length) found.push(`the table has ${table.rows.length} rows, the route sent ${buckets.length}`);
   const bars = rectsOf(html, "timeline-chart__bar");
   if (bars.length !== buckets.length) found.push(`the chart has ${bars.length} bars, the route sent ${buckets.length}`);
@@ -401,7 +428,7 @@ function densityProblems(pages: string | readonly string[], buckets: readonly Bu
     const x = r2(PLOT_LEFT + ((Date.parse(b.start) - t0) / span) * PLOT_WIDTH);
     const width = r2(((Date.parse(b.end) - Date.parse(b.start)) / span) * PLOT_WIDTH);
     if (bar.x !== x || bar.width !== width) found.push(`bar ${i} is at ${bar.x} ${bar.width} wide, not at ${x} ${width} wide for its period`);
-    if (row && bar.title !== `${row.head}: ${row.cells[0] as string} ${b.count === 1 ? "event" : "events"}`) found.push(`bar ${i}'s title ${JSON.stringify(bar.title)} is not its row's`);
+    if (row && !bar.title.endsWith(`, ${row.head}: ${row.cells[0] as string} ${b.count === 1 ? "event" : "events"}`)) found.push(`bar ${i}'s title ${JSON.stringify(bar.title)} is not its row's`);
   });
   return found;
 }
@@ -498,6 +525,12 @@ const CHANGES: Record<string, (body: Record<string, unknown>) => void> = {
   "CaseEventRow.target": (b) => void ((b["events"] as Record<string, unknown>[])[0]!["target"] = { id: "n-elsewhere", label: "Somewhere else" }),
   "CaseEventEnd.id": (b) => void (((b["events"] as Record<string, unknown>[])[0]!["source"] as Record<string, unknown>)["id"] = "n-another"),
   "CaseEventEnd.label": (b) => void (((b["events"] as Record<string, unknown>[])[0]!["source"] as Record<string, unknown>)["label"] = "Another name"),
+  // UX10 point 4: the items to choose from (more than fifty, so how many there are is said) and each item; its count only orders them.
+  "CaseEventItemPage.total": (b) => void (b["total"] = (b["total"] as number) + 1),
+  "CaseEventItemPage.items": (b) => void (b["items"] = (b["items"] as unknown[]).slice(1)),
+  "CaseEventItem.id": (b) => void ((b["items"] as Record<string, unknown>[])[0]!["id"] = "n-another"),
+  "CaseEventItem.label": (b) => void ((b["items"] as Record<string, unknown>[])[0]!["label"] = "Another name"),
+  "CaseEventItem.count": (b) => void ((b["items"] as Record<string, unknown>[])[0]!["count"] = 7),
 };
 
 /** Which page a field is seen on: the grid for a weekday or an hour, the holders' sentence for theirs, the count over time otherwise. */
@@ -523,6 +556,12 @@ async function pagesFor(worlds: CensusWorlds, field: string, change?: (body: Rec
     const body = eventPageOf(FORTY.map(eventOf).filter((e) => e.marking <= CLEARANCE), 0, 1);
     worlds.counts.fixture.events_answer = () => ({ status: 200, body: real(body) });
     return (await getAs(worlds.counts, `${pageOf(CASE, "list")}&event=ev-0099`)).text;
+  }
+  if (model === "CaseEventItemPage" || model === "CaseEventItem") {
+    // UX10 point 4: the items to choose from, on the count over time: the item's form, and how many there are past those listed.
+    const body = itemPageOf(FORTY.map(eventOf).filter((e) => e.marking <= CLEARANCE), 0, 50);
+    worlds.counts.fixture.items_answer = () => ({ status: 200, body: real(body) });
+    return (await getAs(worlds.counts, pageOf(CASE))).text;
   }
   const week = field === "HistogramBucket.weekday" || field === "HistogramBucket.hour";
   // FC6 part 4: a bucket's label is drawn by the kinds' counts (`categorical`), so it is tried there; every other field on the count or
@@ -566,10 +605,15 @@ const sourcesOfThePage = (): { name: string; text: string }[] =>
  * every row (TL40 proves it); its body alone is passed over, and a cut anywhere else is still found (TL16's plants).
  */
 const PAGE_OF_PERIODS = /export function pageOfPeriods\b[\s\S]*?\n\}\n/;
+/** UX10 slice B: the one cut of the lanes (past twelve kinds), said in words (TL49). */
+const LANES_CHOSEN = /export function lanesChosen\b[\s\S]*?\n\}\n/;
+/** UX10d: the date axis's ticks and the From and To drop-downs' choices are labels and the list of days, not events: they leave nothing out of the chart (UXD2, UXD5). */
+const AXIS_TICKS = /export function axisTicks\b[\s\S]*?\n\}\n/;
+const DATE_PICK = /export function datePick\b[\s\S]*?\n\}\n/;
 function choosingProblems(sources: readonly { name: string; text: string }[]): string[] {
   const found: string[] = [];
   for (const s of sources) {
-    const code = withoutComments(s.name === "server/views/timelineWords.ts" ? s.text.replace(PAGE_OF_PERIODS, "") : s.text);
+    const code = withoutComments(s.name === "server/views/timelineWords.ts" ? s.text.replace(PAGE_OF_PERIODS, "").replace(LANES_CHOSEN, "").replace(AXIS_TICKS, "").replace(DATE_PICK, "") : s.text);
     for (const m of code.matchAll(/\.(filter|sort|slice|splice|toSorted)\(|\|\s*(sort|truncate|first|last|batch|slice)\b/g)) found.push(`${s.name} chooses what is drawn: ${m[0]}`);
   }
   return found;
@@ -670,17 +714,22 @@ describe("a case's timeline, on the GOV.UK tree (scenario TL)", () => {
       const res = await getAs(w, pageOf(CASE, view));
       expect(structureProblems(res.text), view).toEqual([]);
       expect(scriptsOffProblems(res.text), view).toEqual([]);
-      const other = view === "week" ? { href: pageOf(CASE, "time"), text: "Over time" } : { href: pageOf(CASE, "week"), text: "By weekday and hour" };
+      const other = view === "week" ? { href: pageOf(CASE, "time"), text: "Over time" } : { href: pageOf(CASE, "week"), text: "By day and hour" };
       // GG3h's window form comes after the views' links: its two date boxes and Show, in that order. FC6: List is the third view; on the
       // count over time, Show one week at a time follows the forms. FC6 part 4: the kinds' form follows the window's: a box (FORTY's one
-      // kind, Called) and Show these kinds.
+      // kind, Called) and Show these kinds. UX10 point 4: the item's form follows the kinds' (its select, FORTY's many items) and Show these events.
+      // UX10d: where the page knows the dates it shows (Over time), the typed dates are a second form (its two boxes and Show) in a fold after the drop-downs.
+      const typedDates = view === "week" ? [] : ["", "", "Show"];
       const weekByWeek = view === "week" ? [] : [`${pageOf(CASE, "time")}&from=2026-03-02&to=2026-03-08`];
       // FC6 part 5 and S1: Save as a trend's form is drawn only for a holder of run_analysis, and this file's reader's rights are not
       // read here (the fixture serves them only where a test asks: TL36 to TL38), so no form and no stop; the walks hold the right.
       const trend: string[] = [];
       // R208 (TL40): FORTY's 40 periods page at 26, so the count over time's table is followed by its Next page.
       const periodPages = view === "week" ? [] : [`${pageOf(CASE, "time")}&page=2`];
-      expect(focusable(res.text).map((s) => unescape(s.href ?? s.text))).toEqual(["#main", "/", "/account", "Sign out", other.href, pageOf(CASE, "lanes"), pageOf(CASE, "list"), "", "Show these kinds", "", "", "Show", ...weekByWeek, ...periodPages, ...trend, `/cases?case=${CASE}`, "/", ...FOOTER_HREFS]);
+      // UX10 slice B: FORTY holds fewer than 200 events, so on Over time each is a mark in its lane, a link, after Show one week at a time.
+      const marks = view === "week" ? [] : [...res.text.matchAll(/<a href="([^"]+)" class="timeline-lanes__link"/g)].map((m) => unescape(m[1] as string));
+      if (view !== "week") expect(marks.length).toBe(countOf(FORTY));
+      expect(focusable(res.text).map((s) => unescape(s.href ?? s.text))).toEqual(["#main", "/", "/account", "Sign out", other.href, pageOf(CASE, "list"), "", "Show these kinds", "", "Show these events", "", "", "Show", ...typedDates, ...weekByWeek, ...marks, ...periodPages, ...trend, `/cases?case=${CASE}`, "/", ...FOOTER_HREFS]);
       expect(focusable(res.text)[4]?.text).toBe(other.text);
     }
   });
@@ -955,7 +1004,7 @@ describe("a case's timeline, on the GOV.UK tree (scenario TL)", () => {
       expect(scriptsOffProblems(real.replace("</main>", "<p data-x=\"innerHTML\"></p></main>"))).not.toEqual([]);
       expect(structureProblems(real)).toEqual([]);
       expect(structureProblems(real.replace("</h1>", '</h1><form method="post" action="/x"><button>Go</button></form>'))).not.toEqual([]);
-      expect(structureProblems(real.replace(' role="img"', ""))).not.toEqual([]);
+      expect(structureProblems(real.replace(/(<svg class="timeline-chart[^>]*?) role="(?:img|group)"/, "$1"))).not.toEqual([]);
       expect(structureProblems(real.replace(TIMELINE_WORDS.tableFollows, ""))).not.toEqual([]);
       expect(structureProblems(real.replace(/<caption[^>]*>[^<]*<\/caption>/, ""))).not.toEqual([]);
       expect(structureProblems(real.replace("</h1>", "</h1><h3>Skipped</h3>"))).not.toEqual([]);
@@ -1089,7 +1138,11 @@ describe("a case's timeline, on the GOV.UK tree (scenario TL)", () => {
 describe("a window of dates on the timeline (slice GG3h)", () => {
   const WINDOW = { valid_from: "2026-03-03T00:00:00Z", valid_to: "2026-03-10T00:00:00Z" };
   const windowed = (caseId: string, view?: string): string => `${pageOf(caseId, view)}&from=2026-03-03&to=2026-03-09`;
-  const filters = (c: TimelineConduit): unknown[] => c.calls.filter((call) => call.url === HISTOGRAM).map((call) => (JSON.parse(call.body) as { filter: unknown }).filter);
+  // The reads this window's rows are about; each kind's own lane read (UX10 slice B, TL46) is not one of them.
+  const filters = (c: TimelineConduit): unknown[] => {
+    const lane = new Set(c.calls.filter((one) => one.url === HISTOGRAM).map((one) => one.body).filter((body) => !calls(c).some((line) => line.endsWith(body))));
+    return c.calls.filter((one) => one.url === HISTOGRAM && !lane.has(one.body)).map((one) => (JSON.parse(one.body) as { filter: unknown }).filter);
+  };
 
   it("TL17: from 3 to 9 March, each read's filter is the case and the window, its end the 10th's start, and the page says it", async () => {
     const w = await world();
@@ -1208,7 +1261,7 @@ describe("the list, this week and choosing an event (FC6 part 2; R100; the final
     expect(linkTo(first.text, `${newest.source.label} to ${newest.target.label}`)).toBe(`/cases/timeline?case=${CASE}&view=list&event=${newest.event_id}`);
     // The three views, the current one not a link.
     expect(linkTo(first.text, "Over time")).toBe(`/cases/timeline?case=${CASE}&view=time`);
-    expect(linkTo(first.text, "By weekday and hour")).toBe(`/cases/timeline?case=${CASE}&view=week`);
+    expect(linkTo(first.text, "By day and hour")).toBe(`/cases/timeline?case=${CASE}&view=week`);
     expect(mainOf(first.text)).toContain('<strong aria-current="page">List</strong>');
     expect(structureProblems(first.text)).toEqual([]);
     w.conduit.calls.splice(0);
@@ -1372,7 +1425,7 @@ describe("Play and Speed, week by week, with scripts on (FC6 part 3; R100; the f
   const dataOf = (html: string): Record<string, unknown> => JSON.parse(/<script type="application\/json" id="page-data"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "{}") as Record<string, unknown>;
   const docOf = (html: string): Document => new JSDOM(html).window.document;
 
-  it("TL28: a page that offers week by week draws the player hidden, Play, Speed as three radios at the prototype's speeds, and an empty live line", async () => {
+  it("TL28: a page that offers week by week draws the player hidden, Play, Speed as a drop-down (v9's) at the prototype's speeds, and an empty live line", async () => {
     const w = await world();
     for (const path of [pageOf(CASE), pageOf(CASE, "time"), week("2026-03-02", "2026-03-20"), week("2026-03-02", "2026-03-20", "list"), week("2026-03-02", "2026-03-20", "week")]) {
       const html = (await getAs(w, path)).text;
@@ -1385,9 +1438,9 @@ describe("Play and Speed, week by week, with scripts on (FC6 part 3; R100; the f
       expect(play?.textContent?.trim()).toBe("Play");
       expect(play?.getAttribute("type")).toBe("button");
       expect(play?.getAttribute("aria-pressed")).toBe("false");
-      expect(section.querySelector("legend")?.textContent?.trim()).toBe("Speed");
-      const radios = [...section.querySelectorAll<HTMLInputElement>("input[type=radio][name=timeline_speed]")];
-      expect(radios.map((r) => [r.value, r.checked, section.querySelector(`label[for="${r.id}"]`)?.textContent?.trim()])).toEqual([
+      const speed = section.querySelector<HTMLSelectElement>("select[name=timeline_speed]") as HTMLSelectElement;
+      expect(section.querySelector(`label[for="${speed.id}"]`)?.textContent?.trim()).toBe("Speed");
+      expect([...speed.options].map((o) => [o.value, o.selected, o.textContent?.trim()])).toEqual([
         ["2000", false, "Slow: a week every 2 seconds"],
         ["1000", true, "Normal: a week a second"],
         ["400", false, "Fast: a week every 0.4 seconds"],
@@ -1588,7 +1641,7 @@ describe("kinds of event and an item (FC6 part 4; R100; the final prototype's ti
     const some = await getAs(w, `${pageOf(CASE)}&choose=kinds&kind=MET`);
     expect(some.status).toBe(200);
     // (The one meeting is on one day, so it is asked again by the hour: TL2.)
-    expect(calls(w.conduit)).toEqual([kindsAsk(CASE), histogramAsk({ edge_types: ["MET"] }), histogramAsk({ edge_types: ["MET"] }, "fixed_interval", 3600), RIGHTS_READ, ...FRAME_READS]);
+    expect(calls(w.conduit, true)).toEqual([kindsAsk(CASE), histogramAsk({ edge_types: ["MET"] }), histogramAsk({ edge_types: ["MET"] }, "fixed_interval", 3600), RIGHTS_READ, ...FRAME_READS]);
     expect(boxesOf(some.text)).toEqual([["CALLED", "Called (2)", false], ["MET", "Met (1)", true], ["VISITED", "Visited (1)", false]]);
     // Twenty-two kinds: the default form, every box ticked (22 of them), draws the page whole, never the 404.
     const many: TimelineCase["events"] = Array.from({ length: 22 }, (_, i) => ({ at: `2026-03-${String(2 + (i % 20)).padStart(2, "0")}T09:00:00Z`, edge_type: `KIND_${String(i).padStart(2, "0")}` }));
@@ -1660,11 +1713,111 @@ describe("kinds of event and an item (FC6 part 4; R100; the final prototype's ti
     expect(linkTo(chosen, "Only events with Pryce, Jamie")).toBe(`/cases/timeline?case=${CASE}&view=list&kind=MET&item=n-pryce`);
   });
 
+  /** UX10 point 4: the items' read, one a render beside the kinds' counts: the case, and the window when set; never the kinds or the item. */
+  const itemsAskOf = (extra: Record<string, unknown> = {}): string => `POST ${ITEMS} ${JSON.stringify({ filter: sentFilter(extra), offset: 0, limit: 50 })}`;
+  /** The choices of the item's form: each value, its words, and whether it is the one chosen, in the page's order. */
+  const choicesOf = (html: string): [string, string, boolean][] => {
+    const form = /<form\b[^>]*aria-labelledby="timeline-item-heading"[\s\S]*?<\/form>/.exec(mainOf(html))?.[0] ?? "";
+    const options = [...form.matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/g)].map((m): [string, string, boolean] => [unescape(attr(m[1] as string, "value") ?? ""), textOf(m[2] as string), /\sselected\b/.test(m[1] as string)]);
+    const radios = [...form.matchAll(/<input\b([^>]*)\stype="radio"([^>]*)>\s*<label\b[^>]*>([\s\S]*?)<\/label>/g)].map((m): [string, string, boolean] => {
+      const attrs = `${m[1] as string} ${m[2] as string}`;
+      return [unescape(attr(attrs, "value") ?? ""), textOf(m[3] as string), /\schecked\b/.test(attrs)];
+    });
+    return [...options, ...radios];
+  };
+
+  it("TL50: Only events with, as v9 draws it: a GET form of the items in the events the reader may see, most first, Any item first; one read, the case and the window alone", async () => {
+    const w = await kinded();
+    const res = await getAs(w, pageOf(CASE));
+    expect(res.status).toBe(200);
+    // One read of the items, after the kinds' counts and before the rights (`calls` leaves it out for the rows it is not about).
+    const raw = allCalls(w.conduit);
+    expect(raw.filter((line) => line.includes(ITEMS))).toEqual([itemsAskOf()]);
+    expect(raw.indexOf(kindsAsk(CASE))).toBeLessThan(raw.indexOf(itemsAskOf()));
+    expect(raw.indexOf(itemsAskOf())).toBeLessThan(raw.indexOf(RIGHTS_READ));
+    // Pryce in three events, the number and Vance in two each, the gate lodge in one; the item above the reader never (rule 3, the store's).
+    // Five choices, so radios, not a select (REQ-006).
+    expect(choicesOf(res.text)).toEqual([["", "Any item", true], ["n-pryce", "Pryce, Jamie", false], ["n-number", "07700 900418", false], ["n-vance", "Vance, Ryan", false], ["n-gate", "Gate lodge", false]]);
+    expect(res.text).not.toMatch(/n-secret|A secret item/);
+    expect(hiddenOf(res.text, "timeline-item-heading")).toEqual([`case=${CASE}`, "view=time", "choose=item"]);
+    expect(structureProblems(res.text)).toEqual([]);
+    // With an item chosen, a window and kinds: it is the one chosen, the form keeps the window and the kinds, and the read is narrowed by
+    // the window alone.
+    w.conduit.calls.splice(0);
+    const narrowed = await getAs(w, `${pageOf(CASE, "list")}&from=2026-03-02&to=2026-03-04&kind=MET&item=n-vance`);
+    expect(narrowed.status).toBe(200);
+    expect(allCalls(w.conduit)).toContain(itemsAskOf({ window: { valid_from: "2026-03-02T00:00:00Z", valid_to: "2026-03-05T00:00:00Z" } }));
+    expect(choicesOf(narrowed.text)).toEqual([["", "Any item", false], ["n-number", "07700 900418", false], ["n-pryce", "Pryce, Jamie", false], ["n-vance", "Vance, Ryan", true]]);
+    expect(hiddenOf(narrowed.text, "timeline-item-heading")).toEqual([`case=${CASE}`, "view=list", "from=2026-03-02", "to=2026-03-04", "kind=MET", "choose=item"]);
+    expect(mainText(narrowed.text)).toContain("Only events with Vance, Ryan");
+    expect(linkTo(narrowed.text, "Show events with any item")).toBe(`/cases/timeline?case=${CASE}&view=list&from=2026-03-02&to=2026-03-04&kind=MET`);
+  });
+
+  it("TL51: the item's form with scripts off: choose=item answers with the page's own address, Any item with none; a bad one is the one 404 and nothing is asked", async () => {
+    const w = await kinded();
+    const from = `${pageOf(CASE, "list")}&from=2026-03-02&to=2026-03-08&kind=MET&choose=item`;
+    const chosen = await getAs(w, `${from}&item=n-vance`);
+    expect(chosen.status).toBe(303);
+    expect(chosen.headers["location"]).toBe(`/cases/timeline?case=${CASE}&view=list&from=2026-03-02&to=2026-03-08&kind=MET&item=n-vance`);
+    const any = await getAs(w, `${from}&item=`);
+    expect(any.status).toBe(303);
+    expect(any.headers["location"]).toBe(`/cases/timeline?case=${CASE}&view=list&from=2026-03-02&to=2026-03-08&kind=MET`);
+    expect(calls(w.conduit)).toEqual([]);
+    // An item the reader may not see, chosen at the form (a hand-made address), is answered as one that does not exist, at the address.
+    const hidden = await getAs(w, `${pageOf(CASE)}&choose=item&item=n-secret`);
+    expect(hidden.headers["location"]).toBe(`/cases/timeline?case=${CASE}&view=time&item=n-secret`);
+    const unknown = await getAs(w, NOWHERE);
+    for (const id of ["n-secret", "n-nobody"]) {
+      const followed = await getAs(w, `${pageOf(CASE)}&item=${id}`);
+      expect(followed.status, id).toBe(404);
+      expect(withoutNonce(strip(followed.text)), id).toBe(withoutNonce(strip(unknown.text)));
+    }
+    w.conduit.calls.splice(0);
+    for (const query of ["&choose=item", "&choose=item&item=.", "&choose=item&item=a&item=b", "&choose=item&item=a&choose=kinds", "&choose=item&item=a&page=2", "&choose=item&item=a&event=ev-met"]) {
+      expect((await getAs(w, `${pageOf(CASE, "list")}${query}`)).status, query).toBe(404);
+    }
+    expect(calls(w.conduit)).toEqual([]);
+  });
+
+  it("TL52: past six items a select; past fifty, the fifty in the most events and the whole count said; an item chosen beyond them still offered, chosen", async () => {
+    const many: TimelineCase["events"] = Array.from({ length: 60 }, (_, i) => ({ at: plusDays("2026-03-02T00:00:00Z", i % 20, 9), source: { id: "n-hub", label: "Hub" }, target: { id: `n-spoke-${String(i).padStart(2, "0")}`, label: `Spoke ${i}` } }));
+    const w = await world({ cases: CASES_OF(FORTY).map((c) => (c.id === CASE ? harbour(many) : c)) });
+    const res = await getAs(w, pageOf(CASE));
+    expect(res.status).toBe(200);
+    const choices = choicesOf(res.text);
+    expect(/<select\b[^>]*name="item"/.test(mainOf(res.text))).toBe(true);
+    expect(choices.length).toBe(51);
+    expect(choices.slice(0, 3)).toEqual([["", "Any item", true], ["n-hub", "Hub", false], ["n-spoke-00", "Spoke 0", false]]);
+    expect(mainText(res.text)).toContain("The 50 items in the most events are listed, of 61. Choose an event to narrow by any of its items.");
+    expect(structureProblems(res.text)).toEqual([]);
+    const beyond = await getAs(w, `${pageOf(CASE)}&item=n-spoke-59`);
+    expect(beyond.status).toBe(200);
+    const offered = choicesOf(beyond.text);
+    expect(offered.length).toBe(52);
+    expect(offered[1]).toEqual(["n-spoke-59", "Spoke 59", true]);
+    expect(offered.filter((c) => c[2]).length).toBe(1);
+  });
+
+  it("TL53: the items not read is said in their place, and the events are drawn; a session ended there is the one sign-in again", async () => {
+    const odd = { status: 200, body: { total: 1, items: [{ id: "n-x" }] } };
+    const failed = { status: 500, body: { detail: "The case's items could not be read just now." } };
+    for (const canned of [failed, odd]) {
+      const w = await world({ cases: CASES_OF(FORTY).map((c) => (c.id === CASE ? harbour(KINDED) : c)), items_answer: () => canned });
+      const res = await getAs(w, pageOf(CASE));
+      expect(res.status).toBe(200);
+      expect(mainText(res.text)).toContain("The items to choose from could not be read just now.");
+      expect(mainText(res.text)).toContain("4 events in all.");
+      expect(choicesOf(res.text)).toEqual([]);
+    }
+    const ended = await world({ cases: CASES_OF(FORTY).map((c) => (c.id === CASE ? harbour(KINDED) : c)), items_answer: () => ({ status: 401, body: { detail: "Not authenticated" } }) });
+    expect((await getAs(ended, pageOf(CASE))).status).toBe(401);
+  });
+
   it("TL34: the kinds and the item ride every link the page draws, so the views, the window, the weeks and Play keep them", async () => {
     const w = await kinded();
     const keep = "&kind=MET&item=n-vance";
     const windowed = (await getAs(w, `${pageOf(CASE)}&from=2026-03-02&to=2026-03-20${keep}`)).text;
-    expect(linkTo(windowed, "By weekday and hour")).toBe(`/cases/timeline?case=${CASE}&view=week&from=2026-03-02&to=2026-03-20${keep}`);
+    expect(linkTo(windowed, "By day and hour")).toBe(`/cases/timeline?case=${CASE}&view=week&from=2026-03-02&to=2026-03-20${keep}`);
     expect(linkTo(windowed, "List")).toBe(`/cases/timeline?case=${CASE}&view=list&from=2026-03-02&to=2026-03-20${keep}`);
     expect(linkTo(windowed, "Show the whole case")).toBe(`/cases/timeline?case=${CASE}&view=time${keep}`);
     expect(linkTo(windowed, "Show every kind")).toBe(`/cases/timeline?case=${CASE}&view=time&from=2026-03-02&to=2026-03-20&item=n-vance`);
@@ -1717,12 +1870,15 @@ describe("save as a trend (FC6 part 5; R135 (a); the final prototype's timeline 
   ];
   /** FC6 S1: the trends page's save asks `run_analysis`, so the form is offered to a holder of it alone, as `GET /v1/me/rights` says. */
   const HOLDER = { status: 200, body: { rights: ["investigate", "run_analysis"] } };
+  // RR1-F4: the save is the case's Editor's, read from the case list (`cases_list`), so these readers are the case's Editor.
+  const EDITOR = { cases_list: true, levels: { ...LEVELS, [CASE]: "editor" as const } };
 
   it("TL36: Save as a trend posts the kinds shown, by week and split by kind, over the window's length counted back from now, said plainly; nothing more is asked", async () => {
-    const w = await world({ rights_answer: HOLDER });
+    const w = await world({ rights_answer: HOLDER, ...EDITOR });
     const whole = await getAs(w, pageOf(CASE));
-    // FC6 S1: the person's rights, read once by the page for the save, before the frame's own (which then name the case from the case list).
-    expect(calls(w.conduit)).toEqual([ask(CASE, "fixed_interval", DAY), kindsAsk(CASE), RIGHTS_READ, ...CASE_FRAME_READS]);
+    // FC6 S1: the person's rights, read once by the page for the save, then (RR1-F4) their level from the case list, before the frame's
+    // own rights; the frame names the case from the page's read of the list, not a second.
+    expect(calls(w.conduit)).toEqual([ask(CASE, "fixed_interval", DAY), kindsAsk(CASE), RIGHTS_READ, CASE_LIST_READ, FRAME_READ, SCHEME_READ]);
     // FORTY's events run from 2 March to 27 June: 118 days, so 17 weeks.
     expect(formOf(whole.text)).toMatch(new RegExp(`^<form method="post" action="/reports/trends\\?case=${CASE}"`));
     expect(formOf(whole.text)).toMatch(/<input type="hidden" name="_csrf" value="[^"]+">/);
@@ -1747,7 +1903,7 @@ describe("save as a trend (FC6 part 5; R135 (a); the final prototype's timeline 
     // A week: one week.
     expect(fieldsOf((await getAs(w, `${pageOf(CASE)}&from=2026-03-02&to=2026-03-08`)).text)).toContain("weeks=1");
     // The kinds chosen, and an item: the item is not kept, and the page says so.
-    const k = await world({ rights_answer: HOLDER, cases: CASES_OF(FORTY).map((c) => (c.id === CASE ? harbour(KINDED) : c)) });
+    const k = await world({ rights_answer: HOLDER, ...EDITOR, cases: CASES_OF(FORTY).map((c) => (c.id === CASE ? harbour(KINDED) : c)) });
     const narrowed = (await getAs(k, `${pageOf(CASE)}&from=2026-03-02&to=2026-03-08&kind=MET&item=n-vance`)).text;
     expect(fieldsOf(narrowed)).toEqual(["action=save", "source=events", "types=MET", "measure=count", "interval=week", "weeks=1", "group_by=event_type"]);
     expect(said(narrowed)).toContain("It counts every event of these kinds, not only those with Vance, Ryan: a trend does not keep an item.");
@@ -1755,14 +1911,14 @@ describe("save as a trend (FC6 part 5; R135 (a); the final prototype's timeline 
     // Every kind shown, when none is chosen: both, in the route's order.
     expect(fieldsOf((await getAs(k, pageOf(CASE))).text).filter((f) => f.startsWith("types="))).toEqual(["types=CALLED", "types=MET"]);
     // A span longer than a trend holds: 104 weeks, and said.
-    const decades = await world({ rights_answer: HOLDER, events: DECADES });
+    const decades = await world({ rights_answer: HOLDER, ...EDITOR, events: DECADES });
     const long = (await getAs(decades, pageOf(CASE))).text;
     expect(fieldsOf(long)).toContain("weeks=104");
     expect(said(long)).toContain("A trend counts back at most 104 weeks.");
   });
 
   it("TL37: where the page has no length to count back over, or more kinds than a trend holds, it says how to save one and draws no form", async () => {
-    const w = await world({ rights_answer: HOLDER });
+    const w = await world({ rights_answer: HOLDER, ...EDITOR });
     for (const view of ["week", "list"]) {
       const page = (await getAs(w, pageOf(CASE, view))).text;
       expect(formOf(page), view).toBe("");
@@ -1772,17 +1928,17 @@ describe("save as a trend (FC6 part 5; R135 (a); the final prototype's timeline 
     expect(fieldsOf((await getAs(w, `${pageOf(CASE, "list")}&from=2026-03-02&to=2026-03-20`)).text)).toContain("weeks=3");
     // Thirteen kinds shown: more than a trend counts.
     const many: TimelineCase["events"] = Array.from({ length: 13 }, (_, i) => ({ at: `2026-03-${String(2 + i).padStart(2, "0")}T09:00:00Z`, edge_type: `KIND_${String(i).padStart(2, "0")}` }));
-    const wide = await world({ rights_answer: HOLDER, cases: CASES_OF(FORTY).map((c) => (c.id === CASE ? harbour(many) : c)) });
+    const wide = await world({ rights_answer: HOLDER, ...EDITOR, cases: CASES_OF(FORTY).map((c) => (c.id === CASE ? harbour(many) : c)) });
     const page = (await getAs(wide, pageOf(CASE))).text;
     expect(formOf(page)).toBe("");
     expect(said(page)).toContain("Choose at most twelve kinds to save as a trend: a trend counts at most twelve.");
     // A case with no events offers no trend at all, and its rights are not read for one.
-    const none = await world({ rights_answer: HOLDER, events: [] });
+    const none = await world({ rights_answer: HOLDER, ...EDITOR, events: [] });
     expect(trendSection((await getAs(none, pageOf(CASE))).text)).toBe("");
     expect(calls(none.conduit).filter((c) => c === RIGHTS_READ)).toEqual([RIGHTS_READ]);
     // FC6 S1: a window holding none of the case's events reads the kinds and counts none, so no save is drawn and the page reads no
     // rights for one: the one rights read is the frame's (a plant reading them on every render stayed green on the case above).
-    const quiet = await world({ rights_answer: HOLDER });
+    const quiet = await world({ rights_answer: HOLDER, ...EDITOR });
     const empty = await getAs(quiet, `${pageOf(CASE)}&from=2025-01-06&to=2025-01-12`);
     expect(empty.status).toBe(200);
     expect(calls(quiet.conduit)).toContain(kindsAsk(CASE, { window: { valid_from: "2025-01-06T00:00:00Z", valid_to: "2025-01-13T00:00:00Z" } }));
@@ -1790,29 +1946,35 @@ describe("save as a trend (FC6 part 5; R135 (a); the final prototype's timeline 
     expect(calls(quiet.conduit).filter((c) => c === RIGHTS_READ)).toEqual([RIGHTS_READ]);
   });
 
-  it("TL38: a reader without the right to run analysis is told the right in place of the form, before any work; rights that cannot be read offer no save", async () => {
-    const said38 = "Save as a trend Saving a trend needs the right to run analysis, which you do not hold.";
-    // A reader whose rights are investigate alone (the timeline's own right), as a Viewer of the case.
-    const w = await world({ rights_answer: { status: 200, body: { rights: ["investigate"] } } });
+  it("TL38: (RR1-F4) Save as a trend is drawn only to an Editor or Author holding run_analysis; without the right, as a Viewer, or with rights unread, it is absent (not disabled, not said)", async () => {
+    // A reader whose rights are investigate alone (the timeline's own right), at the Editor level.
+    const w = await world({ rights_answer: { status: 200, body: { rights: ["investigate"] } }, cases_list: true, levels: { ...LEVELS, [CASE]: "editor" } });
     const page = await getAs(w, pageOf(CASE));
     expect(page.status).toBe(200);
-    expect(calls(w.conduit)).toEqual([ask(CASE, "fixed_interval", DAY), kindsAsk(CASE), RIGHTS_READ, ...CASE_FRAME_READS]);
     expect(formOf(page.text)).toBe("");
-    expect(trendSection(page.text)).not.toMatch(/<input|<button|<form/);
-    expect(said(page.text)).toBe(said38);
+    expect(trendSection(page.text)).toBe("");
+    expect(page.text).not.toContain("Save as a trend");
+    expect(page.text).not.toContain("disabled");
     expect(structureProblems(page.text)).toEqual([]);
-    // The same where the page has no length to count back over: the right, not how to save one.
-    for (const view of ["week", "list"]) expect(said((await getAs(w, pageOf(CASE, view))).text), view).toBe(said38);
+    for (const view of ["week", "list"]) expect(trendSection((await getAs(w, pageOf(CASE, view))).text), view).toBe("");
+    // A holder of run_analysis who is a Viewer of the case: the save is the route's Editor write, so it is not offered either.
+    const viewer = await world({ rights_answer: HOLDER, cases_list: true, levels: { ...LEVELS, [CASE]: "viewer" } });
+    const asViewer = await getAs(viewer, pageOf(CASE));
+    expect(trendSection(asViewer.text)).toBe("");
+    expect(asViewer.text).not.toContain("Save as a trend");
+    // The same holder at the Editor level is offered it.
+    const editor = await world({ rights_answer: HOLDER, cases_list: true, levels: { ...LEVELS, [CASE]: "editor" } });
+    expect(formOf((await getAs(editor, pageOf(CASE))).text)).toMatch(/^<form method="post" action="\/reports\/trends/);
     // Rights that cannot be read: no form, and no sentence about a right the page does not know is missing.
-    expect(trendSection((await getAs(await world(), pageOf(CASE))).text)).toBe("");
+    expect(trendSection((await getAs(await world({ cases_list: true, levels: { ...LEVELS, [CASE]: "editor" } }), pageOf(CASE))).text)).toBe("");
     for (const status of [500, 403]) {
-      const unread = await world({ rights_answer: { status, body: { detail: "no" } } });
+      const unread = await world({ rights_answer: { status, body: { detail: "no" } }, cases_list: true, levels: { ...LEVELS, [CASE]: "editor" } });
       const shown = await getAs(unread, pageOf(CASE));
       expect(shown.status, String(status)).toBe(200);
       expect(trendSection(shown.text), String(status)).toBe("");
     }
     // A body that is not the route's is not read as rights either.
-    const odd = await world({ rights_answer: { status: 200, body: { rights: "run_analysis" } } });
+    const odd = await world({ rights_answer: { status: 200, body: { rights: "run_analysis" } }, cases_list: true, levels: { ...LEVELS, [CASE]: "editor" } });
     expect(trendSection((await getAs(odd, pageOf(CASE))).text)).toBe("");
   });
 
@@ -1879,60 +2041,62 @@ describe("The Timeline's filter rail and swimlanes (0.7.5 group 2)", () => {
     const w = await world();
     const res = await getAs(w, pageOf(CASE));
     const rail = /<aside[^>]*data-timeline-rail[^>]*>([\s\S]*?)<\/aside>/.exec(res.text)?.[1] ?? "";
-    expect(rail).toContain("Show a window of dates");
+    expect(rail).toContain(">Dates<");
     expect(rail).toContain("Show events of these kinds");
     const main = /<div class="app-timeline__main">([\s\S]*)/.exec(res.text)?.[1] ?? "";
     expect(main).toContain('id="density"');
     expect(rail).not.toContain('id="density"');
   });
 
-  it("TS2: Swimlanes is the List view's own read (one page of 50 from the offset, total said), drawn a row for each kind with a link for each event, and the same events in the table", async () => {
+  it("TS2: Over time's marks (UX10 slice B: the swimlanes are its lanes): a link for each event of a window of 200 or fewer, each with a name of its own, no events table under it", async () => {
     const w = await world();
     const res = await getAs(w, pageOf(CASE, "lanes"));
     expect(res.status).toBe(200);
-    const lanes = /<svg class="timeline-lanes"[\s\S]*?<\/svg>/.exec(res.text)?.[0] ?? "";
+    const lanes = /<svg class="timeline-chart timeline-lanes[ "][\s\S]*?<\/svg>/.exec(res.text)?.[0] ?? "";
     expect(lanes).not.toBe("");
     const kinds = [...lanes.matchAll(/data-lane="([^"]*)"/g)].map((m) => m[1]);
     expect(kinds.length).toBeGreaterThan(0);
     const marks = [...lanes.matchAll(/<a href="([^"]+)" class="timeline-lanes__link"[^>]*>/g)].map((m) => unescape(m[1] as string));
-    const table = [...mainOf(res.text).matchAll(/<td[^>]*><a href="([^"]+event=[^"]+)">/g)].map((m) => unescape(m[1] as string));
-    // Every event in the table is a mark on a row, none moved or left out (rule 2), and the list view's own paging holds.
-    expect([...marks].sort()).toEqual([...table].sort());
-    expect(marks.every((m) => m.includes("view=lanes&"))).toBe(true);
-    // Each mark is a link with a name of its own, the event's (axe's link-name; the circle's title alone names no link).
+    expect(mainOf(res.text)).not.toMatch(/<td[^>]*><a href="[^"]+event=/);
+    // Every event of the window is a mark on a lane, none left out (rule 2); and the marks keep the view.
+    expect(marks.length).toBe(countOf(FORTY));
+    expect(marks.every((m) => m.includes("view=time&"))).toBe(true);
+    // Each mark is a link with a name of its own, the event's (axe's link-name; the mark's title alone names no link).
     expect([...lanes.matchAll(/<a [^>]*class="timeline-lanes__link"[^>]*>/g)].every((m) => / aria-label="[^"]+"/.test(m[0]))).toBe(true);
-    expect(calls(w.conduit).filter((c) => c.includes("/analytics/events")).length).toBe(1);
+    expect(calls(w.conduit).filter((c) => c.includes("/analytics/events")).length).toBe(0);
+    expect(w.conduit.calls.filter((c) => c.url.includes("/analytics/events")).length).toBe(1);
   });
 
-  it("TS3: a mark chooses the event on the same view, and the swimlanes keep the kinds and the item", async () => {
+  it("TS3: a mark chooses the event on the same view, and the lanes keep the kinds and the item", async () => {
     const w = await world();
-    const first = await getAs(w, pageOf(CASE, "lanes"));
+    const first = await getAs(w, pageOf(CASE));
     const href = unescape(/<a href="([^"]+event=[^"]+)" class="timeline-lanes__link"[^>]*>/.exec(first.text)?.[1] ?? "");
-    expect(href).toContain("view=lanes");
+    expect(href).toContain("view=time");
     const chosen = await getAs(w, href);
     expect(chosen.status).toBe(200);
     expect(chosen.text).toContain('id="event-heading"');
   });
 
-  it("TS4: the views are four, Swimlanes between Over time and List; an unknown view is still the 404", async () => {
+  it("TS4: the views are three, Over time, By day and hour and List (UX10 slice B: Swimlanes is folded in); an unknown view is still the 404", async () => {
     const w = await world();
-    const res = await getAs(w, pageOf(CASE, "lanes"));
+    const res = await getAs(w, pageOf(CASE));
     const nav = /<nav aria-label="Show the timeline"[\s\S]*?<\/nav>/.exec(res.text)?.[0] ?? "";
-    expect([...nav.matchAll(/(?:<a [^>]*>|<strong[^>]*>)([^<]+)</g)].map((m) => m[1])).toEqual(["Over time", "By weekday and hour", "Swimlanes", "List"]);
+    expect([...nav.matchAll(/(?:<a [^>]*>|<strong[^>]*>)([^<]+)</g)].map((m) => m[1])).toEqual(["Over time", "By day and hour", "List"]);
     expect((await getAs(w, pageOf(CASE, "swim"))).status).toBe(404);
   });
 });
 
-describe("the view the timeline page opens on (izi 009; the frozen prototype's Timeline opens on its swimlanes)", () => {
+describe("the view the timeline page opens on (izi 009; UX10 slice B: Over time, whose lanes are the swimlanes)", () => {
   const bare = `${PATH}?case=${CASE}`;
   const withCookie = (w: World, value: string) => request(w.app).get(bare).set("Cookie", `${w.cookie}; ofx-timeline-view=${value}`);
 
-  it("TD1: a bare address opens on the swimlanes, not the density chart", async () => {
+  it("TD1: a bare address opens on Over time, drawn as lanes, and a cookie of the old Swimlanes view opens the same", async () => {
     const w = await world();
     const res = await getAs(w, bare);
     expect(res.status).toBe(200);
-    expect(res.text).toContain('id="lanes"');
-    expect(res.text).not.toContain('id="density"');
+    expect(res.text).toContain('id="density"');
+    expect(res.text).toContain("timeline-lanes");
+    expect((await withCookie(w, "lanes")).text).toContain('id="density"');
   });
 
   it("TD2: naming a view keeps it, and the bare address then opens on it", async () => {
@@ -1941,16 +2105,391 @@ describe("the view the timeline page opens on (izi 009; the frozen prototype's T
     expect(String(named.headers["set-cookie"] ?? "")).toContain("ofx-timeline-view=time");
     const again = await withCookie(w, "time");
     expect(again.text).toContain('id="density"');
-    expect(again.text).not.toContain('id="lanes"');
     const list = await withCookie(w, "list");
-    expect(list.text).not.toContain('id="lanes"');
+    expect(list.text).not.toContain('id="density"');
   });
 
-  it("TD3: a cookie that is not a view's name is ignored (the swimlanes), and is never set from one", async () => {
+  it("TD3: a cookie that is not a view's name is ignored (Over time), and is never set from one", async () => {
     const w = await world();
     const res = await withCookie(w, "<script>");
     expect(res.status).toBe(200);
-    expect(res.text).toContain('id="lanes"');
+    expect(res.text).toContain('id="density"');
     expect(String(res.headers["set-cookie"] ?? "")).not.toContain("ofx-timeline-view");
+  });
+});
+
+const UX_CASE = "c-quay";
+const uxAt = (view: string, more = ""): string => `/cases/timeline?case=${UX_CASE}&view=${view}${more}`;
+const uxDom = (html: string): Document => new JSDOM(html).window.document;
+const uxEventsTables = (doc: Document): Element[] => Array.from(doc.querySelectorAll("main table")).filter((t) => /event=/.test(t.innerHTML));
+const uxSaid = (doc: Document, selector: string): string | undefined => doc.querySelector(selector)?.textContent?.replace(/\s+/g, " ").trim();
+
+describe("UX10 slice A: the timeline's table, dates, colours and count line (0.7.6; D-209)", () => {
+  afterEach(closeAll);
+
+  it("TL41: the events table is on the List view only, not under the swimlanes or the count over time", async () => {
+    const list = uxDom((await openPage(uxAt("list"), { recording: "timeline-list" })).html);
+    expect(uxEventsTables(list)).toHaveLength(1);
+    const lanes = uxDom((await getAs(await world({ events: KINDS_SIX }), pageOf(CASE))).text);
+    expect(uxEventsTables(lanes)).toEqual([]);
+    expect(lanes.querySelectorAll("a.timeline-lanes__link").length).toBe(6);
+    const time = uxDom((await openPage(uxAt("time"), { recording: "timeline-days" })).html);
+    expect(uxEventsTables(time)).toEqual([]);
+    const week = uxDom((await openPage(uxAt("week"), { recording: "timeline-week" })).html);
+    expect(uxEventsTables(week)).toEqual([]);
+  });
+
+  it("TL42: the dates are headed Dates, with From and To as v9 has them (drop-downs; the typed dates are kept in a fold: UXD4)", async () => {
+    const doc = uxDom((await openPage(uxAt("time"), { recording: "timeline-days" })).html);
+    const rail = doc.querySelector("[data-timeline-rail]") as Element;
+    const headings = Array.from(rail.querySelectorAll("h2")).map((h) => h.textContent?.trim());
+    expect(headings).toContain("Dates");
+    expect(headings).not.toContain("Show a window of dates");
+    const form = "form[aria-labelledby=timeline-window-heading]";
+    expect(Array.from(rail.querySelectorAll(`${form} label`)).map((l) => l.textContent?.trim())).toEqual(["From", "To"]);
+    expect(rail.querySelectorAll(`${form} select`)).toHaveLength(2);
+    expect(rail.querySelector("details.app-timeline__typed input#timeline-window-from")?.getAttribute("type")).toBe("text");
+    expect(rail.querySelector("details.app-timeline__typed input#timeline-window-to")?.getAttribute("type")).toBe("text");
+  });
+
+  it("TL43: each kind has a colour and is named in words; its lane is in the same colour as its box", async () => {
+    const doc = uxDom((await getAs(await world({ events: KINDS_SIX }), pageOf(CASE))).text);
+    const boxes = Array.from(doc.querySelectorAll("[data-timeline-rail] .govuk-checkboxes__item label"));
+    expect(boxes.map((b) => b.textContent?.trim())).toEqual(["Called (3)", "Threw (1)", "Visited (2)"]);
+    const colours = boxes.map((b) => b.querySelector("[data-kind-colour]")?.getAttribute("data-kind-colour") ?? "");
+    expect(colours.every((c) => /^[0-8]$/.test(c))).toBe(true);
+    expect(new Set(colours).size).toBe(3);
+    for (const label of boxes) expect(label.querySelector("[data-kind-colour]")?.getAttribute("aria-hidden")).toBe("true");
+    const byName = new Map(boxes.map((b, i) => [(b.textContent ?? "").split(" (")[0]?.trim(), colours[i]]));
+    const lanes = Array.from(doc.querySelectorAll("g[data-lane]"));
+    expect(lanes.map((l) => l.getAttribute("data-lane"))).toEqual(["Called", "Threw", "Visited"]);
+    const marks = new Map([["Called", 3], ["Threw", 1], ["Visited", 2]]);
+    for (const lane of lanes) {
+      const name = lane.getAttribute("data-lane") ?? "";
+      expect(lane.getAttribute("data-kind-colour"), name).toBe(byName.get(name));
+      expect(lane.querySelector("text")?.textContent, name).toContain(name);
+      expect(lane.querySelectorAll("rect.timeline-lanes__mark").length, name).toBe(marks.get(name));
+    }
+  });
+
+  it("TL44: the count line says the route's total and the dates: the window's, or the count's own span", async () => {
+    const time = uxDom((await openPage(uxAt("time"), { recording: "timeline-days" })).html);
+    expect(uxSaid(time, ".app-timeline__count")).toBe("5 events, 2 March 2026 to 4 March 2026");
+    expect(time.querySelector(".app-timeline__count strong")?.textContent).toBe("5 events");
+    const windowed = uxDom((await openPage(uxAt("list", "&from=2026-03-03&to=2026-03-09"), { recording: "timeline-days" })).html);
+    expect(uxSaid(windowed, ".app-timeline__count")).toBe("2 events, 3 March 2026 to 9 March 2026");
+    const list = uxDom((await openPage(uxAt("list"), { recording: "timeline-list" })).html);
+    expect(uxSaid(list, ".app-timeline__count")).toBe("5 events");
+    const empty = uxDom((await openPage(uxAt("time"), { recording: "timeline-empty" })).html);
+    expect(empty.querySelector(".app-timeline__count")).toBeNull();
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ UX10 slice B (D-210)
+
+/** Six events on three days, of three kinds: Called three (two on the first day, one on the third), Visited two (the second), Threw one (the third). */
+const KINDS_SIX: TimelineCase["events"] = [
+  { at: "2026-03-02T08:00:00Z", edge_type: "CALLED" },
+  { at: "2026-03-02T09:30:00Z", edge_type: "CALLED" },
+  { at: "2026-03-03T11:00:00Z", edge_type: "VISITED" },
+  { at: "2026-03-03T12:00:00Z", edge_type: "VISITED" },
+  { at: "2026-03-04T07:00:00Z", edge_type: "CALLED" },
+  { at: "2026-03-04T21:00:00Z", edge_type: "THREW" },
+];
+/** `n` events of one kind, a minute apart on one day. */
+const MANY = (n: number): TimelineCase["events"] => Array.from({ length: n }, (_, i) => ({ at: new Date(Date.parse("2026-04-01T06:00:00Z") + i * 60_000).toISOString(), edge_type: "CALLED" }));
+const uxDoc = (html: string): Document => new JSDOM(html).window.document;
+const analyticsCalls = (w: World): string[] => w.conduit.calls.filter((call) => call.url.startsWith("/v1/analytics")).map((call) => `${call.url.slice("/v1/analytics/".length)} ${call.body}`);
+
+describe("UX10 slice B: Over time as one coloured lane per kind (0.7.6; D-210)", () => {
+  it("TL45: the views are three, Over time, By day and hour and List; Swimlanes is folded into Over time, and the page opens on it", async () => {
+    const w = await world({ events: KINDS_SIX });
+    const bare = await getAs(w, `${PATH}?case=${CASE}`);
+    expect(bare.text).toContain('id="density"');
+    expect(bare.text).not.toContain('id="lanes"');
+    const nav = /<nav aria-label="Show the timeline"[\s\S]*?<\/nav>/.exec(bare.text)?.[0] ?? "";
+    expect([...nav.matchAll(/(?:<a [^>]*>|<strong[^>]*>)([^<]+)</g)].map((m) => m[1])).toEqual(["Over time", "By day and hour", "List"]);
+    // An old address for the Swimlanes still opens, as Over time.
+    const old = await getAs(w, pageOf(CASE, "lanes"));
+    expect(old.status).toBe(200);
+    expect(old.text).toContain('id="density"');
+    expect((await getAs(w, pageOf(CASE, "swim"))).status).toBe(404);
+  });
+
+  it("TL46: a lane for each kind, in the kind's colour and named in words, a bar for each period the kind has events in, its height that kind's count", async () => {
+    const w = await world({ events: KINDS_SIX });
+    const doc = uxDoc((await getAs(w, pageOf(CASE))).text);
+    const lanes = Array.from(doc.querySelectorAll("svg.timeline-chart g[data-lane]"));
+    expect(lanes.map((l) => l.getAttribute("data-lane"))).toEqual(["Called", "Threw", "Visited"]);
+    const boxes = Array.from(doc.querySelectorAll("[data-timeline-rail] .govuk-checkboxes__item label"));
+    const colourOf = new Map(boxes.map((b) => [(b.textContent ?? "").split(" (")[0]?.trim(), b.querySelector("[data-kind-colour]")?.getAttribute("data-kind-colour")]));
+    const heights = (lane: Element): number[] => Array.from(lane.querySelectorAll("rect.timeline-chart__bar")).map((r) => Number(r.getAttribute("height")));
+    for (const lane of lanes) expect(lane.getAttribute("data-kind-colour"), lane.getAttribute("data-lane") ?? "").toBe(colourOf.get(lane.getAttribute("data-lane") ?? ""));
+    const [called, threw, visited] = lanes as [Element, Element, Element];
+    expect(heights(called)).toHaveLength(2);
+    expect(heights(called)[0]).toBe(2 * (heights(called)[1] as number));
+    expect(heights(threw)).toHaveLength(1);
+    expect(heights(visited)).toHaveLength(1);
+    expect(called.querySelector("rect.timeline-chart__bar title")?.textContent).toBe("Called, Monday 2 March 2026: 2 events");
+    expect(called.querySelector("text.timeline-lanes__kind")?.textContent).toContain("Called");
+    // One read for each kind, at the interval the count settled on, each narrowed to its kind by the route's own filter; no new route.
+    const asked = analyticsCalls(w);
+    for (const kind of ["CALLED", "THREW", "VISITED"]) expect(asked.filter((a) => a.includes(`"edge_types":["${kind}"]`) && a.includes('"bucketing":"fixed_interval"')), kind).toHaveLength(1);
+    // UX10 point 4: the items to choose from are the item's form's own read, once, beside them.
+    expect(asked.every((a) => a.startsWith("histogram ") || a.startsWith("events ") || a.startsWith("event-items "))).toBe(true);
+  });
+
+  it("TL47: single events are drawn in the lanes only when the window holds 200 or fewer; above that it says so in words and offers to narrow the dates", async () => {
+    const few = await world({ events: MANY(200) });
+    const at200 = uxDoc((await getAs(few, pageOf(CASE))).text);
+    expect(at200.querySelectorAll("a.timeline-lanes__link")).toHaveLength(200);
+    expect(at200.querySelector(".app-timeline__singles")?.textContent).toContain("Each event is a mark in its lane");
+    expect(analyticsCalls(few).filter((a) => a.startsWith("events "))).toHaveLength(1);
+    const many = await world({ events: MANY(201) });
+    const at201 = uxDoc((await getAs(many, pageOf(CASE))).text);
+    expect(at201.querySelectorAll("a.timeline-lanes__link")).toHaveLength(0);
+    expect(at201.querySelectorAll("rect.timeline-chart__bar").length).toBeGreaterThan(0);
+    const said = at201.querySelector(".app-timeline__singles");
+    expect(said?.textContent?.replace(/\s+/g, " ")).toContain("This window holds 201 events, more than 200, so each lane shows counts for each period and not each event.");
+    expect(said?.querySelector("a")?.getAttribute("href")).toBe("#timeline-window-from");
+    expect(said?.querySelector("a")?.textContent).toBe("Narrow the dates to see each event");
+    expect(analyticsCalls(many).filter((a) => a.startsWith("events "))).toEqual([]);
+    // The window narrows what the count is of: a day that holds 200 or fewer is drawn event by event.
+    const narrowed = await world({ events: [...MANY(201), { at: "2026-05-01T06:00:00Z", edge_type: "CALLED" }] });
+    const one = uxDoc((await getAs(narrowed, pageOf(CASE) + "&from=2026-05-01&to=2026-05-01")).text);
+    expect(one.querySelectorAll("a.timeline-lanes__link")).toHaveLength(1);
+  });
+
+  it("TL48: the table of the same figures stays: a row for each period, its count and each kind's, so the chart has an equivalent without a script", async () => {
+    const w = await world({ events: KINDS_SIX });
+    const table = tablesOf((await getAs(w, pageOf(CASE))).text)[0] as Table;
+    expect(table.columns).toEqual(["Period", "Events", "Called", "Threw", "Visited"]);
+    expect(table.rows.map((r) => [r.head, ...r.cells])).toEqual([
+      ["Monday 2 March 2026", "2", "2", "0", "0"],
+      ["Tuesday 3 March 2026", "2", "0", "0", "2"],
+      ["Wednesday 4 March 2026", "2", "1", "1", "0"],
+    ]);
+  });
+
+  it("TL49: past twelve kinds the lanes are the twelve with most events, and the page says how many kinds there are", async () => {
+    const events = Array.from({ length: 14 }, (_, k) => Array.from({ length: k + 1 }, () => ({ at: "2026-03-02T08:00:00Z", edge_type: `KIND_${String(k).padStart(2, "0")}` }))).flat();
+    const w = await world({ events });
+    const doc = uxDoc((await getAs(w, pageOf(CASE))).text);
+    expect(doc.querySelectorAll("svg.timeline-chart g[data-lane]")).toHaveLength(12);
+    const said = doc.querySelector(".app-timeline__lanes-said")?.textContent?.replace(/\s+/g, " ") ?? "";
+    expect(said).toContain("This case has 14 kinds of event; the lanes show the 12 with most events. Choose kinds to see the others.");
+    // The kinds' boxes still hold all fourteen, each with its count.
+    expect(doc.querySelectorAll("[data-timeline-rail] .govuk-checkboxes__item")).toHaveLength(14);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ UX10d: Over time as v9's lane chart
+describe("UX10d: Over time drawn as v9's one panel of lanes (0.7.6 hand-off 027; D-209, D-210)", () => {
+  const MARCH_DAYS: TimelineCase["events"] = Array.from({ length: 30 }, (_, i) => ({ at: new Date(Date.parse("2026-03-01T08:00:00Z") + i * 86_400_000).toISOString(), edge_type: i % 3 === 0 ? "CALLED" : "VISITED" }));
+  const svgOf = async (events: TimelineCase["events"], more = ""): Promise<{ doc: Document; svg: Element }> => {
+    const doc = uxDoc((await getAs(await world({ events }), pageOf(CASE) + more)).text);
+    return { doc, svg: doc.querySelector("svg.timeline-lanes") as Element };
+  };
+  const num = (el: Element | null | undefined, name: string): number => Number(el?.getAttribute(name));
+
+  it("UXD1: one panel: each kind's name in a label column at the left (030: alone, its total in the row's title), one row height for every kind, and each row's bars and marks inside it", async () => {
+    const { doc, svg } = await svgOf(KINDS_SIX);
+    expect(doc.querySelectorAll("svg.timeline-lanes")).toHaveLength(1);
+    const lanes = Array.from(svg.querySelectorAll("g[data-lane]"));
+    expect(lanes).toHaveLength(3);
+    lanes.forEach((lane, i) => {
+      const name = lane.querySelector("text.timeline-lanes__kind") as Element;
+      expect(name.textContent, "the name alone, not a heading with its total").toBe(lane.getAttribute("data-lane"));
+      expect(num(name, "x"), "in the label column").toBeLessThan(PLOT_LEFT);
+      expect(lane.querySelector(":scope > title")?.textContent, "030: the total is the row's title (v9 draws the name alone)").toMatch(/^.+: \d[\d,]* events?$/);
+      for (const part of Array.from(lane.querySelectorAll("rect.timeline-chart__bar"))) {
+        expect(num(part, "y"), "a bar is inside its row").toBeGreaterThanOrEqual(i * LANE_BAND);
+        expect(num(part, "y") + num(part, "height")).toBeLessThanOrEqual((i + 1) * LANE_BAND);
+        expect(num(part, "x"), "a bar is in the plot, right of the label column").toBeGreaterThanOrEqual(PLOT_LEFT);
+      }
+      for (const mark of Array.from(lane.querySelectorAll("rect.timeline-lanes__mark"))) {
+        expect(num(mark, "y")).toBeGreaterThan(i * LANE_BAND);
+        expect(num(mark, "y") + num(mark, "height")).toBeLessThan((i + 1) * LANE_BAND);
+      }
+    });
+    // Thin dividers between the rows, a row's height the same for every kind.
+    const rules = Array.from(svg.querySelectorAll("line.timeline-lanes__rule")).filter((l) => l.getAttribute("y1") === l.getAttribute("y2"));
+    expect(rules.map((l) => num(l, "y1"))).toEqual([LANE_BAND, 2 * LANE_BAND]);
+    // The kinds' names are not headings drawn above bars (the owner's run 4).
+    expect(svg.querySelector(".timeline-lanes__kind--above")).toBeNull();
+  });
+
+  it("UXD2: one date axis under all the rows, a few ticks, whatever the number of kinds", async () => {
+    for (const [events, lanes] of [[KINDS_SIX, 3], [MARCH_DAYS, 2]] as const) {
+      const { svg } = await svgOf(events);
+      expect(svg.querySelectorAll("g[data-lane]")).toHaveLength(lanes);
+      const ticks = Array.from(svg.querySelectorAll("text.timeline-chart__axis"));
+      expect(ticks.length).toBeGreaterThanOrEqual(2);
+      expect(ticks.length).toBeLessThanOrEqual(7);
+      expect(new Set(ticks.map((t) => t.getAttribute("y"))).size, "all on one line").toBe(1);
+      expect(num(ticks[0], "y")).toBeGreaterThan(lanes * LANE_BAND);
+      for (const t of ticks) expect(num(t, "x")).toBeGreaterThanOrEqual(PLOT_LEFT);
+      const xs = ticks.map((t) => num(t, "x"));
+      expect(xs, "in date order").toEqual([...xs].sort((a, b) => a - b));
+      expect(ticks[0]?.textContent).toMatch(/\d/);
+    }
+    // Over several months the ticks fall on round days (the first of the month), not odd ones.
+    const { svg } = await svgOf(Array.from({ length: 150 }, (_, i) => ({ at: new Date(Date.parse("2026-01-01T08:00:00Z") + i * 86_400_000).toISOString(), edge_type: "CALLED" })));
+    const labels = Array.from(svg.querySelectorAll("text.timeline-chart__axis")).map((t) => t.textContent);
+    expect(labels.filter((l) => /^1 /.test(l ?? "")).length, labels.join("|")).toBeGreaterThanOrEqual(3);
+  });
+
+  it("UXD3: the counts table is the keyboard and screen-reader route, in a closed fold under the chart, open on a later page of it", async () => {
+    const { doc } = await svgOf(MARCH_DAYS);
+    const fold = doc.querySelector("details.app-timeline__counts") as Element;
+    expect(fold.querySelector("summary")?.textContent?.trim()).toBe("Show the counts as a table");
+    expect(fold.hasAttribute("open")).toBe(false);
+    expect(fold.querySelector("table")?.querySelector("caption")?.textContent).toContain("Events in each period");
+    expect(doc.querySelectorAll("main table")).toHaveLength(1);
+    expect(fold.contains(doc.querySelector("main table"))).toBe(true);
+    const page2 = uxDoc((await getAs(await world({ events: MARCH_DAYS }), pageOf(CASE, "time") + "&page=2")).text);
+    expect(page2.querySelector("details.app-timeline__counts")?.hasAttribute("open")).toBe(true);
+  });
+
+  it("UXD4: Speed is a drop-down before Play (v9), the kinds' boxes are small, and the dates are From and To drop-downs with the typed dates kept", async () => {
+    const doc = uxDoc((await getAs(await world({ events: KINDS_SIX }), pageOf(CASE))).text);
+    const player = doc.getElementById("timeline-player") as Element;
+    expect(player.querySelectorAll("input[type=radio]")).toHaveLength(0);
+    const speed = player.querySelector("select[name=timeline_speed]") as HTMLSelectElement;
+    expect(player.querySelector(`label[for="${speed.id}"]`)?.textContent?.trim()).toBe("Speed");
+    expect(Array.from(speed.options).map((o) => [o.value, o.selected])).toEqual([["2000", false], ["1000", true], ["400", false]]);
+    expect(speed.closest("[data-timeline-compact]")).not.toBeNull();
+    const order = Array.from(player.querySelectorAll("select, button, a")).map((e) => e.tagName.toLowerCase());
+    expect(order.slice(0, 2)).toEqual(["select", "button"]);
+    expect(doc.querySelector("[data-timeline-rail] .govuk-checkboxes--small")).not.toBeNull();
+    // The dates: v9's From and To, a form of its own that works with no script (a GET with Show), one choice for each of the three days.
+    const form = doc.querySelector("form[aria-labelledby=timeline-window-heading]") as Element;
+    const from = form.querySelector("select[name=from]") as HTMLSelectElement;
+    const to = form.querySelector("select[name=to]") as HTMLSelectElement;
+    expect(form.querySelector(`label[for="${from.id}"]`)?.textContent?.trim()).toBe("From");
+    expect(form.querySelector(`label[for="${to.id}"]`)?.textContent?.trim()).toBe("To");
+    expect(Array.from(from.options).map((o) => [o.value, o.text])).toEqual([["2026-03-02", "2 March 2026"], ["2026-03-03", "3 March 2026"], ["2026-03-04", "4 March 2026"]]);
+    expect(from.value).toBe("2026-03-02");
+    expect(to.value).toBe("2026-03-04");
+    expect(from.closest("[data-timeline-compact]")).not.toBeNull();
+    expect(form.querySelector("button")?.textContent?.trim()).toBe("Show");
+    // The typed dates stay, as the fallback and for any day (D-209), in a fold of their own, its form a GET of the same page.
+    const typed = doc.querySelector("details.app-timeline__typed") as Element;
+    expect(typed.hasAttribute("open")).toBe(false);
+    expect(typed.querySelector("input#timeline-window-from")?.getAttribute("name")).toBe("from");
+    expect(typed.querySelector("input#timeline-window-to")?.getAttribute("name")).toBe("to");
+    expect(typed.querySelector("form")?.getAttribute("action")).toBe("/cases/timeline");
+    expect(typed.querySelector("form input[name=case]")?.getAttribute("value")).toBe(CASE);
+  });
+
+  it("UXD5: a case's list of days is never cut silently: a long span is listed by the month (or the year) with the exact first and last day and the day asked for, and the page says so", () => {
+    const short = datePick("2026-03-01", "2026-03-30", "2026-03-01", "2026-03-30");
+    expect(short.grain).toBe("day");
+    expect(short.from).toHaveLength(30);
+    expect(short.to).toHaveLength(30);
+    const long = datePick("2024-06-01", "2026-07-22", "2024-06-01", "2026-07-22");
+    expect(long.grain).toBe("month");
+    expect(long.from.map((c) => c.value).slice(0, 3)).toEqual(["2024-06-01", "2024-07-01", "2024-08-01"]);
+    expect(long.from.at(-1)?.value).toBe("2026-07-01");
+    expect(long.to.map((c) => c.value).slice(0, 2)).toEqual(["2024-06-30", "2024-07-31"]);
+    expect(long.to.at(-1)).toEqual({ value: "2026-07-22", text: "22 July 2026", selected: true });
+    expect(long.from[0]?.selected).toBe(true);
+    // A window already asked for that no month boundary holds is still one of the choices, in its place, and chosen.
+    const kept = datePick("2024-06-01", "2026-07-22", "2025-03-17", "2025-04-02");
+    expect(kept.from.filter((c) => c.selected).map((c) => c.value)).toEqual(["2025-03-17"]);
+    expect(kept.to.filter((c) => c.selected).map((c) => c.value)).toEqual(["2025-04-02"]);
+    for (const list of [long.from, long.to, kept.from, kept.to]) expect(list.map((c) => c.value)).toEqual([...list.map((c) => c.value)].sort());
+    const decade = datePick("2005-02-03", "2026-07-22", "2005-02-03", "2026-07-22");
+    expect(decade.grain).toBe("year");
+    expect(decade.from.length).toBeLessThanOrEqual(30);
+    expect(decade.from[1]?.value).toBe("2006-01-01");
+    expect(decade.to[0]?.value).toBe("2005-12-31");
+    expect(TIMELINE_WORDS.pickGrain("month")).toContain("month");
+    expect(TIMELINE_WORDS.pickGrain("year")).toContain("year");
+    expect(TIMELINE_WORDS.pickGrain("day")).toBe("");
+  });
+
+  it("UXD6: a long case's page says its dates are listed by the month, and the picker sends a window the page reads", async () => {
+    const span = Array.from({ length: 40 }, (_, i) => ({ at: new Date(Date.parse("2024-06-01T08:00:00Z") + i * 20 * 86_400_000).toISOString(), edge_type: "CALLED" }));
+    const w = await world({ events: span });
+    const doc = uxDoc((await getAs(w, pageOf(CASE))).text);
+    const form = doc.querySelector("form[aria-labelledby=timeline-window-heading]") as Element;
+    expect(form.textContent).toContain(TIMELINE_WORDS.pickGrain("month"));
+    expect(form.querySelectorAll("select[name=from] option").length).toBeGreaterThan(20);
+    const chosen = await getAs(w, pageOf(CASE) + "&from=2024-08-01&to=2024-09-30");
+    expect(chosen.status).toBe(200);
+    const picked = uxDoc(chosen.text).querySelector("select[name=from]") as HTMLSelectElement;
+    expect(picked.value).toBe("2024-08-01");
+  });
+
+  it("UXD7: the zoom row stays (hidden until the module shows it) and is drawn small at the panel's corner; the panel still grows with its lanes (030: its border is drawn round the rows in the chart)", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "packages", "themes", "govuk", "plain.css"), "utf8");
+    const rule = (sel: RegExp): string => css.split("}").find((r) => sel.test(r.split("{")[0] ?? "")) ?? "";
+    expect(rule(/\.timeline-canvas--density\s+\.timeline-canvas__zoom/)).toMatch(/align-self:\s*flex-end/);
+    expect(rule(/\.timeline-canvas--density\s+\.timeline-canvas__scroll\s*$/)).not.toMatch(/border:/);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ 030: the lanes' drawing brought to v9's numbers
+describe("TL030: the lane chart drawn to v9's numbers (0.7.6 hand-off 030; v9 timeline.html's .lane, .ln, .ev, .span and .wkax)", () => {
+  const svgOf = async (events: TimelineCase["events"]): Promise<Element> => {
+    const doc = uxDoc((await getAs(await world({ events }), pageOf(CASE))).text);
+    return doc.querySelector("svg.timeline-lanes") as Element;
+  };
+  const num = (el: Element | null | undefined, name: string): number => Number(el?.getAttribute(name));
+
+  it("T30-1: each event is a 16-pixel square (v9's .ev), not a circle, in the middle of its row, and still a link named by its event", async () => {
+    const svg = await svgOf(KINDS_SIX);
+    expect(svg.querySelectorAll("circle")).toHaveLength(0);
+    const lanes = Array.from(svg.querySelectorAll("g[data-lane]"));
+    expect(svg.querySelectorAll("rect.timeline-lanes__mark")).toHaveLength(6);
+    lanes.forEach((lane, i) => {
+      for (const mark of Array.from(lane.querySelectorAll("a.timeline-lanes__link > rect.timeline-lanes__mark"))) {
+        // 16 across with its 2px white border: a 14 square whose stroke (the stylesheet's, T30-4) is 2, drawn from its own middle (`data-half`).
+        expect(num(mark, "width")).toBe(14);
+        expect(num(mark, "data-half")).toBe(7);
+        expect(num(mark, "width")).toBe(num(mark, "height"));
+        expect(num(mark, "x") + num(mark, "data-half"), "its middle is the event's place").toBeGreaterThanOrEqual(PLOT_LEFT);
+        expect(num(mark, "y") + num(mark, "height") / 2, "centred in its row").toBe(i * LANE_BAND + LANE_BAND / 2);
+        expect(mark.parentElement?.getAttribute("aria-label")).toMatch(/\S/);
+      }
+    });
+  });
+
+  it("T30-2: the label column is v9's 130 wide, a kind's name alone in it (15px bold), its total in the lane's title and not drawn as a second line", async () => {
+    expect(PLOT_LEFT).toBe(130);
+    const svg = await svgOf(KINDS_SIX);
+    for (const lane of Array.from(svg.querySelectorAll("g[data-lane]"))) {
+      expect(lane.querySelector("text.timeline-lanes__total"), "v9 draws the name alone").toBeNull();
+      const name = lane.querySelector("text.timeline-lanes__kind") as Element;
+      expect(num(name, "y") % LANE_BAND, "the name sits on the row's middle line").toBeGreaterThan(20);
+      expect(num(name, "y") % LANE_BAND).toBeLessThan(30);
+      expect(lane.querySelector(":scope > title")?.textContent, "the figure is kept for a reader").toMatch(/^.+: \d[\d,]* events?$/);
+    }
+  });
+
+  it("T30-3: the panel is a frame round the rows only, the window's span is v9's pale blue box with a 2px blue edge each side, and there are no tick marks under the axis", async () => {
+    const svg = await svgOf(KINDS_SIX);
+    const rows = 3 * LANE_BAND;
+    const frame = Array.from(svg.querySelectorAll("line.timeline-lanes__frame"));
+    expect(frame, "top, bottom, left and right").toHaveLength(4);
+    for (const line of frame) expect(Math.max(num(line, "y1"), num(line, "y2"))).toBeLessThanOrEqual(rows);
+    const span = svg.querySelector("rect.timeline-lanes__span") as Element;
+    expect([num(span, "x"), num(span, "y"), num(span, "width"), num(span, "height")]).toEqual([PLOT_LEFT, 0, PLOT_WIDTH, rows]);
+    const edges = Array.from(svg.querySelectorAll("line.timeline-lanes__span-edge")).map((l) => num(l, "x1")).sort((a, b) => a - b);
+    expect(edges).toEqual([PLOT_LEFT, PLOT_LEFT + PLOT_WIDTH]);
+    expect(svg.querySelectorAll("line.timeline-chart__tick"), "v9's axis is its words alone").toHaveLength(0);
+    expect(svg.querySelector(".timeline-lanes__rule--edge")).toBeNull();
+  });
+
+  it("T30-4: the stylesheets give the span v9's tint and edge, the rows v9's divider, and the player sits under the views on one row (no wrap at 80em)", () => {
+    const plain = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "packages", "design", "primitives.css"), "utf8");
+    const rule = (sel: RegExp): string => plain.split("}").filter((r) => sel.test(r.split("{").at(-2) ?? "")).join(" ");
+    expect(rule(/\.timeline-lanes__mark\s*$/)).toMatch(/stroke-width:\s*2\b/);
+    expect(rule(/\.timeline-lanes__span\s*$/)).toMatch(/fill-opacity:\s*0?\.1\b/);
+    expect(rule(/\.timeline-lanes__span-edge/)).toMatch(/stroke-width:\s*2\b/);
+    expect(plain).not.toMatch(/@media \(max-width: 80em\) \{ \.app-timeline__speed/);
+    expect(rule(/^\s*\.app-timeline__views\s*$/)).toMatch(/grid-row:\s*2/);
+    expect(rule(/^\s*\.app-timeline__player\s*$/)).toMatch(/grid-row:\s*3/);
   });
 });

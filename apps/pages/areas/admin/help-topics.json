@@ -1,0 +1,38 @@
+{
+  "//": "Admin's help topics (ADR-160 decision 5; D-112): read by the shell's help index as data, never imported. Each topic: slug, title, audience (who it is for), keywords (words search matches, with the title), summary (one sentence) and link (the page or guide section it opens, a path). Kept by the area's owner.",
+  "area": "admin",
+  "topics": [
+    {
+      "slug": "how-access-works",
+      "title": "How access works",
+      "audience": "Administrators",
+      "keywords": "access unit role clearance handling code permission who sees",
+      "summary": "Units, roles, clearance and handling codes decide what each person sees.",
+      "link": "/how-this-works#access"
+    },
+    {
+      "slug": "add-a-person-and-give-them-a-role",
+      "title": "Add a person and give them a role",
+      "audience": "Administrators",
+      "keywords": "person people user add role account invite",
+      "summary": "Add someone to a unit and give them a role.",
+      "link": "/how-this-works#access"
+    },
+    {
+      "slug": "create-a-custom-role",
+      "title": "Create a custom role",
+      "audience": "Administrators",
+      "keywords": "custom role right rights permission create",
+      "summary": "Build a role from the fixed rights, such as Edit matching rules.",
+      "link": "/how-this-works#access"
+    },
+    {
+      "slug": "manage-markings",
+      "title": "Manage markings",
+      "audience": "Administrators",
+      "keywords": "marking markings official grading handling admin",
+      "summary": "The list analysts choose from is kept in Admin.",
+      "link": "/how-this-works#access"
+    }
+  ]
+}

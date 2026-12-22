@@ -5,6 +5,11 @@ description = "The ospreyflow command: install, start, stop and look after an Os
 requires-python = ">=3.11"
 dependencies = ["pyyaml>=6"]
 
+[project.optional-dependencies]
+# The terminal screen (0.7.6; ADR-114 decision 3, amended): optional, imported only inside a function,
+# and pinned with hashes in screen.requirements.txt. Without it the plain prompts are the install.
+screen = ["textual==8.2.8"]
+
 [project.scripts]
 ospreyflow = "ospreyflow.main:main"
 

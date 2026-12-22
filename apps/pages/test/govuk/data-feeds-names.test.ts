@@ -28,12 +28,13 @@ describe("data feed names (hand-off 007, p41)", () => {
     expect([alone?.title, alone?.blurb]).toEqual(["Visit bookings", ""]);
   });
 
-  it("DFN5 (sol 037, the pictures' minor): no backtick is drawn in a cell either; a failed run's file name stays", () => {
+  it("DFN5 (sol 037; hand-off 086): no backtick is drawn in a cell either; a failed run is v9's Failed tag, its words Load data's", () => {
     // The shape a failed run is stored in: the Conduit's sentence names the file in markdown backticks.
-    const failed = { ...feed("Load `pid_anr_cameras.csv`"), lastRun: { outcome: "failed", withheld: false, rowsRead: null, nodesCreated: null, nodesReferenced: null, rowsRejected: null, rowsHeld: null, failure: "`pid_anr_cameras.csv` has no header row.", finishedAt: null } } as never;
+    const failed = { ...feed("Load `pid_anr_cameras.csv`"), lastRun: { outcome: "failed", withheld: false, itemsAdded: null, itemsChanged: null, startedAt: "2026-11-30T06:00:00Z", finishedAt: "2026-11-30T06:01:00Z" } } as never;
     const [row] = feedRows([failed]);
-    expect(row?.cells.join(" ")).not.toContain("`");
-    expect(row?.cells.join(" ")).toContain("pid_anr_cameras.csv has no header row.");
+    const cells = [row?.runs, row?.lastRun, row?.items.text, row?.state?.text].join(" ");
+    expect(cells).not.toContain("`");
+    expect(row?.state).toEqual({ text: "Failed on 30 Nov", kind: "bad" });
   });
 
   it("DFN3 (hand-off 030, p41): a file in a feed's name is drawn as code, not as backticks", () => {
@@ -42,14 +43,14 @@ describe("data feed names (hand-off 007, p41)", () => {
     expect(feedRows([feed("A <b>name</b> with `x<y`")])[0]?.titleHtml, "markup in a name is escaped").toBe("A &lt;b&gt;name&lt;/b&gt; with <code>x&lt;y</code>");
   });
 
-  it("DFN4 (hand-off 030, p41): the last run's counts are a short line, with the full sentence kept in the row's details", () => {
-    const run = { outcome: "succeeded", rowsRead: 9, nodesCreated: 9, nodesReferenced: 0, rowsRejected: 0, rowsHeld: 0, withheld: false, failure: null, finishedAt: "2026-11-24T06:00:00Z" };
-    const [row] = feedRows([{ ...feed("Load"), lastRun: run } as never]);
-    expect(row?.lastShort).toBe("Succeeded: 9 read, 9 created");
-    expect(row?.lastFull).toBe("Succeeded: 9 rows read, 9 created, 0 referenced, 0 rejected");
+  it("DFN4 (hand-off 086, v9's columns): a run's items added and changed are one count; withheld is v9's Not shown; none run is Not run yet", () => {
+    const run = { outcome: "succeeded", withheld: false, itemsAdded: 1000, itemsChanged: 204, startedAt: "2026-11-24T06:00:00Z", finishedAt: "2026-11-24T06:00:00Z" };
+    const [row] = feedRows([{ ...feed("Load"), schedule: "every week on Monday", lastRun: run } as never]);
+    expect([row?.runs, row?.items, row?.state]).toEqual(["Every week on Monday", { text: "1,204", notShown: false }, { text: "Ran", kind: "good" }]);
+    const [held] = feedRows([{ ...feed("Load"), lastRun: { ...run, withheld: true, itemsAdded: null, itemsChanged: null } } as never]);
+    expect(held?.items).toEqual({ text: "Not shown: the source is above your clearance", notShown: true });
     const [none] = feedRows([feed("Load")]);
-    expect(none?.lastShort).toBe("Not run yet");
-    expect(none?.lastFull).toBe("");
+    expect([none?.runs, none?.lastRun, none?.items.text, none?.state]).toEqual(["Run by hand", "Not run yet", "—", null]);
   });
 });
 

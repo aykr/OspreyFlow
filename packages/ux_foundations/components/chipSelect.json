@@ -1,0 +1,48 @@
+{
+  "params": {
+    "name": "model",
+    "id": "ask-model",
+    "label": "Model",
+    "groups": [
+      {
+        "label": "Recommended",
+        "items": [
+          {
+            "value": "harbour-small",
+            "text": "Harbour Small",
+            "hint": "Chosen by your administrator. Stays on this service.",
+            "selected": true
+          }
+        ]
+      },
+      {
+        "label": "On this service",
+        "items": [
+          {
+            "value": "harbour-large",
+            "text": "Harbour Large",
+            "hint": "Loads on first use, about a minute."
+          }
+        ]
+      },
+      {
+        "label": "Subscriptions",
+        "items": [
+          {
+            "value": "cloud-summary",
+            "text": "Cloud Summary",
+            "disabled": true,
+            "reason": "Your administrator has not turned this on."
+          }
+        ]
+      }
+    ]
+  },
+  "shows": [
+    "Model",
+    "Harbour Small",
+    "Harbour Large",
+    "Cloud Summary",
+    "Your administrator has not turned this on."
+  ]
+}

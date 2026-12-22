@@ -3938,7 +3938,7 @@
       "body": {
         "detail": {
           "error": "not_the_home_cases_author",
-          "message": "Only the Authors of the dataset's home case close a dataset alert."
+          "message": "Only the Authors of the dataset's case close a dataset alert."
         }
       },
       "json": {

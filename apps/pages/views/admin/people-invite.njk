@@ -10,6 +10,7 @@
 {% from "ui/errorSummary.njk" import errorSummary %}
 {% from "ui/notification.njk" import notification %}
 {% from "ui/radios.njk" import radios %}
+{% from "clearanceChoice.njk" import clearanceChoice %}
 {% from "ui/textField.njk" import textField %}
 {% block section %}
 {% if view.kind == "form" %}
@@ -23,11 +24,11 @@
 {{ textField({ name: "first_name", label: words.firstName, value: view.kept.first_name if view.kept else "", error: view.errorOn.first_name, autocomplete: "off" }) }}
 {{ textField({ name: "last_name", label: words.lastName, value: view.kept.last_name if view.kept else "", error: view.errorOn.last_name, autocomplete: "off" }) }}
 {{ textField({ name: "email", label: words.email, value: view.kept.email if view.kept else "", error: view.errorOn.email, autocomplete: "off", attributes: { maxlength: "254" } }) }}
-{% set items = [] %}{% for l in view.levels %}{% set items = (items.push({ value: l.value, text: l.value, checked: l.checked }), items) %}{% endfor %}
-{{ radios({ name: "clearance", legend: words.clearance, items: items, error: view.errorOn.clearance }) }}
+{{ clearanceChoice({ legend: words.clearance, levels: view.levels, error: view.errorOn.clearance }) }}
 {{ radios({ name: "org_unit", id: "org_unit", legend: words.unit, hint: words.unitHint, items: view.unitChoices, error: view.errorOn.org_unit }) }}
-{% if view.codes | length %}{% set items = [] %}{% for c in view.codes %}{% set items = (items.push({ value: c.value, text: c.value, checked: c.checked }), items) %}{% endfor %}
-{{ checkboxes({ name: "receivable_handling_codes", id: "codes", legend: words.codes, items: items, error: view.errorOn.codes }) }}
+{% if view.alsoChoices | length > 1 %}{{ checkboxes({ name: "also_units", id: "also_units", legend: words.alsoUnits, hint: words.alsoUnitsHint, items: view.alsoChoices }) }}
+{% endif %}{% if view.codes | length %}{% set items = [] %}{% for c in view.codes %}{% set items = (items.push({ value: c.value, text: c.label, checked: c.checked }), items) %}{% endfor %}
+{{ checkboxes({ name: "receivable_handling_codes", id: "codes", legend: words.codes, hint: words.codesHint, items: items, error: view.errorOn.codes }) }}
 {% else %}<h2>{{ words.codes }}</h2>
 <p>{{ words.noCodes }}</p>
 {% endif %}{% set items = [] %}{% for r in view.roles %}{% set items = (items.push({ value: r.value, text: r.label, checked: r.checked, disabled: r.withheld, hint: r.withheld or none }), items) %}{% endfor %}

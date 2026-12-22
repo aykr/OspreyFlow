@@ -9,7 +9,8 @@ Run inside the deployment, where Postgres and the identity provider are reachabl
 A dataset made live from now on gets its home case at its first *Make live*, whose owners become its
 Authors. A dataset that existed before has none, so each is given one now:
 
-- **named for the dataset**, of its unit, reading it;
+- **named for the dataset**, of its unit, reading it ("<name> (dataset)" only where a same-named
+  live case of the unit is one this script's own principal may open: D-170);
 - **its Author is the dataset's `created_by`**, named in the output, when the identity provider's
   directory holds that account as a person (the orchestrator's answer, 8 November 2026);
 - **where `created_by` is a service account, a disabled account or one gone**, or the directory
@@ -79,8 +80,8 @@ class DryRun:
         self._writes = writes
 
     async def make(self, dataset: DatasetRow, author: str | None) -> bool:
-        self._writes.append(f"make the home case of {dataset.id}")
-        self._writes.append(f"record {dataset.id}'s home case")
+        self._writes.append(f"make the case of {dataset.id}")
+        self._writes.append(f"record {dataset.id}'s case")
         self._writes.append(f"case reads {dataset.id}")
         self._writes.append(f"make {author} its Author" if author else "leave it with no Author")
         return True
@@ -103,9 +104,19 @@ class Real:
         dataset another run (or a *Make live*) claimed meanwhile keeps its own, and the case made
         here is removed, so a dataset never has two (the round-1 review's must-fix 8)."""
         from services.api.datasets import HomeCaseHeld
+        from services.api.investigations import case_name_for_a_dataset
 
+        # D-170: the name check asks of the dataset's own unit, where the case is made, as the
+        # maker, this script's own principal, which holds no role and so opens only a case it is
+        # still Author of (one a run cut short made): a same-named case it cannot open marks
+        # nothing.
         maker = Principal(id=ACTOR, clearance="OFFICIAL", org_unit=dataset.owning_unit)
-        home = await self._investigations.create(maker, name=dataset.name)
+        home = await self._investigations.create(
+            maker,
+            name=await case_name_for_a_dataset(
+                self._investigations, maker, dataset.owning_unit, dataset.name
+            ),
+        )
         self._writes.append(f"create {home.id}")
         try:
             await self._datasets.set_home_case(
@@ -114,7 +125,7 @@ class Real:
             )  # fmt: skip
         except HomeCaseHeld:
             await self._investigations.remove(home.id, by=maker)
-            self._writes.append(f"remove {home.id}: {dataset.id} has its home case already")
+            self._writes.append(f"remove {home.id}: {dataset.id} has its case already")
             return False
         self._writes.append(f"set_home_case {dataset.id}")
         await self.finish(dataset, home.id, author)
@@ -157,29 +168,31 @@ async def make_homes(
         if dataset.id in (unfinished or {}):
             await through.finish(dataset, (unfinished or {})[dataset.id], author)
             report.finished.append(label)
-            say(f"  {label}: finished the home case a run cut short had made")
+            say(f"  {label}: finished the case a run cut short had made")
             continue
         if dataset.id in with_a_home:
             report.kept.append(label)
             continue
         if not await through.make(dataset, author):
             report.kept.append(label)
-            say(f"  {label}: kept the home case it was given meanwhile")
+            say(f"  {label}: kept the case it was given meanwhile")
             continue
         if author is None:
             report.needs_an_owner.append(label)
-            say(f"  {label}: home case made, needs an owner (made by {dataset.created_by})")
+            say(f"  {label}: its case made, needs an owner (made by {dataset.created_by})")
         else:
             report.owned.append((label, author))
-            say(f"  {label}: home case made, its Author {author}")
+            say(f"  {label}: its case made, its Author {author}")
     if report.needs_an_owner:
         count = len(report.needs_an_owner)
         say(
-            f"  {count:,} {'home case needs' if count == 1 else 'home cases need'} an owner, "
+            f"  {count:,} "
+            f"{'case for a dataset needs' if count == 1 else 'cases for datasets need'} "
+            "an owner, "
             "for Admin › Datasets' Change owner…: " + ", ".join(report.needs_an_owner)
         )
     if report.kept:
-        say(f"  {len(report.kept):,} already had a home case: " + ", ".join(report.kept))
+        say(f"  {len(report.kept):,} already had a case: " + ", ".join(report.kept))
     return report
 
 
@@ -235,7 +248,7 @@ async def _main(argv: list[str] | None = None, *, dsn: str | None = None, names:
     args = _parse(argv)
     write = not args.dry_run
     print(
-        "Dry run: nothing will be written." if not write else "Giving each dataset its home case."
+        "Dry run: nothing will be written." if not write else "Giving each dataset its case."
     )
     dsn = dsn or PostgresConfig.from_env().dsn
     conn = await asyncpg.connect(dsn)
@@ -274,7 +287,7 @@ async def _main(argv: list[str] | None = None, *, dsn: str | None = None, names:
         )  # fmt: skip
     made = len(report.owned) + len(report.needs_an_owner)
     print(
-        f"{made} home cases {'made' if write else 'to make'}, {len(report.needs_an_owner)} "
+        f"{made} dataset cases {'made' if write else 'to make'}, {len(report.needs_an_owner)} "
         f"needing an owner, {len(report.kept)} already had one; {len(report.writes)} writes "
         + ("made." if write else "planned.")
         + (f" {len(report.finished)} finished from a run cut short." if report.finished else "")

@@ -301,11 +301,16 @@ class Mart:
         role = _identifier(role)
         async with self._pool.acquire() as conn:
             exists = await conn.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", role)
-            escaped = password.replace("'", "''")
-            if exists:
-                await conn.execute(f"ALTER ROLE {role} WITH LOGIN PASSWORD '{escaped}'")
-            else:
-                await conn.execute(f"CREATE ROLE {role} WITH LOGIN PASSWORD '{escaped}'")
+            # `ALTER/CREATE ROLE ... PASSWORD` takes no bind parameter, so the server makes the
+            # statement itself from the password as a parameter (`%L` is its own quoting): the
+            # password is never put into SQL text here (pen test 027, S-07).
+            verb = "ALTER" if exists else "CREATE"
+            statement = await conn.fetchval(
+                f"SELECT format('{verb} ROLE %I WITH LOGIN PASSWORD %L', $1::text, $2::text)",
+                role,
+                password,
+            )
+            await conn.execute(statement)
             # CONNECT by name: the render takes PUBLIC's CONNECT off the Conduit's database
             # (`harness.render`, AD1c round 10), so the reader is no longer let in by default.
             database = await conn.fetchval("SELECT quote_ident(current_database())")

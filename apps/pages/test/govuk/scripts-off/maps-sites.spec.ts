@@ -54,7 +54,7 @@ test("MS-O2: Add a site's four steps by plain posts: the name, the plan, a press
       await openSites(page, base, LIST_PATH);
       await page.locator('a[href$="&add=1"]').click();
       await page.getByLabel("Name").fill("Mouse yard");
-      await page.locator('input[name="marking"]').first().check();
+      await page.locator('select[name="marking"]').selectOption({ index: 1 });
       await page.getByRole("button", { name: "Continue" }).click();
       await page.locator('input[name="image"]').setInputFiles({ name: "yard.png", mimeType: "image/png", buffer: solidPng(16, 16, tokenColour("ch-jade")) });
       await page.getByRole("button", { name: "Continue" }).click();
@@ -91,7 +91,7 @@ test("MS-O3: a PDF plan by plain posts (SITE-STEP2, C-0137b): sent with no page,
       for (const [chosen, placed] of [["Page 2: Wing F, ground floor", true], ["Page 1: Site layout", false]] as const) {
         await openSites(page, base, `/cases/sites?case=${CASE}&add=1`);
         await page.getByLabel("Name").fill(placed ? "Placed depot" : "Plain depot");
-        await page.locator('input[name="marking"]').first().check();
+        await page.locator('select[name="marking"]').selectOption({ index: 1 });
         await page.getByRole("button", { name: "Continue" }).click();
         await expect(page.locator('input[name="page"]')).toHaveCount(0);
         await page.locator('input[name="image"]').setInputFiles({ name: "depot.pdf", mimeType: "application/pdf", buffer: pdfOf(2, [2], ["Site layout", "Wing F, ground floor"]) });
@@ -132,7 +132,7 @@ test("MS-O4: a TIFF plan by plain posts (the SITE-STEP2 review's S5): a GeoTIFF 
       for (const placed of [true, false]) {
         await openSites(page, base, `/cases/sites?case=${CASE}&add=1`);
         await page.getByLabel("Name").fill(placed ? "GeoTIFF depot" : "Plain TIFF depot");
-        await page.locator('input[name="marking"]').first().check();
+        await page.locator('select[name="marking"]').selectOption({ index: 1 });
         await page.getByRole("button", { name: "Continue" }).click();
         await page.locator('input[name="image"]').setInputFiles({ name: "depot.tif", mimeType: "image/tiff", buffer: tiffOf(400, 300, placed) });
         await page.getByRole("button", { name: "Continue" }).click();

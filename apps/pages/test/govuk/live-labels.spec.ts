@@ -11,7 +11,7 @@ import { CANVAS_ACTIONS } from "@ospreyflow/glass-shared";
 import { LABEL_LIVE_ACTIONS, NOT_OFFERED_LIVE_ACTIONS, OFFERED_LIVE_ACTIONS } from "../../modules/graph/liveActions.js";
 import { buildScratchAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
-import { READY, edgeOf, nodeOf, openLive, withLive } from "./liveGraphServer.js";
+import { READY, edgeOf, nodeOf, openLive, withLive, openMore } from "./liveGraphServer.js";
 import type { LiveServer } from "./liveGraphServer.js";
 
 let assets: Assets;
@@ -121,6 +121,7 @@ function run(body: Body, options: { entityTypes?: unknown[]; init?: () => void }
 /** Opens Labels by its button's own key (the live Matrix lies over the graph region's controls for a pointer: the spine's
  * `.matrix-view`, `position: absolute; inset: 0`, said in the slice's report). */
 async function openLabels(page: Page): Promise<void> {
+  await openMore(page); // 083 step 5 (v9's toolbar): the display group is in Tools.
   await labelsButton(page).focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("#live-graph-labels")).toBeVisible();

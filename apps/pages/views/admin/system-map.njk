@@ -1,0 +1,67 @@
+{#- Admin › System map, read-only (0.7.6 item WM-1; D-185, D-186): v9's one-line lede, then "About this map" closed (the release the map is
+    of and its counts; the library's details part; 086 n04), then the drawing, its stories each as a table, and the links table, the map's keyboard and screen-reader route: a plain GET form for the level and the installation, a hundred links a page, and
+    Earlier and Later as links. No script. The words are `server/views/adminSystemMapWords.ts`'s. -#}
+{% extends "admin/frame.njk" %}
+{% from "ui/button.njk" import button %}
+{% from "ui/canvasFrame.njk" import canvasFrame %}
+{% from "ui/details.njk" import details %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/select.njk" import select %}
+{% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% block section %}
+{% if view.kind == "map" %}
+{#- 100: the release being run, read from the build, leads when it is not the map's own (said once, so not again in About this map). -#}
+<p>{% if view.build and view.build != view.release %}{{ words.ledeRunning(view.build, view.release) }}{% else %}{{ words.lede(view.release) }}{% endif %}</p>
+{% set about %}<p>{{ words.aboutCode }}</p>
+<p>{{ words.release(view.release, view.commit, view.generated) }}</p>
+<p>{{ words.counts(view.routes, view.pages, view.linkCount) }} {% if view.previous %}{{ words.previous(view.previous) }}{% else %}{{ words.noPrevious }}{% endif %}</p>{% endset %}
+{{ details({ summary: words.aboutSummary, html: about }) }}
+{% if view.drawing %}<section class="system-map-explorer" id="drawing" aria-labelledby="drawing-heading" data-system-map-explorer data-unreadable="{{ words.drawingUnreadable }}" hidden>
+<h2 id="drawing-heading">{{ words.drawingHeading }}</h2>
+<p class="app-hint">{{ view.drawing.lede }}</p>
+<div class="system-map-explorer__tools" data-explorer-tools hidden>
+<div role="group" aria-label="{{ words.viewGroup }}">{{ button({ text: words.viewSankey, kind: "secondary", type: "button", attributes: { "data-explorer-view": "sankey", "aria-pressed": "true" } }) }} {{ button({ text: words.viewMatrix, kind: "secondary", type: "button", attributes: { "data-explorer-view": "matrix", "aria-pressed": "false" } }) }} {{ button({ text: words.download, kind: "secondary", type: "button", attributes: { "data-explorer-download": "" } }) }}</div>
+{{ select({ id: "explorer-choose", label: words.chooseLabel, items: [], attributes: { "data-explorer-choose": "" } }) }}
+</div>
+{{ canvasFrame({ hidden: true, classes: "system-map-explorer__zoom" }) }}
+<p role="status" data-explorer-status></p>
+<div class="system-map-explorer__scroll" data-explorer-scroll tabindex="0" role="region" aria-label="{{ words.scrollLabel }}"><svg id="system-map-svg" width="960" height="360" viewBox="0 0 960 360" role="img" aria-label="{{ view.drawing.label }}"></svg></div>
+<div class="system-map-explorer__tree" data-explorer-tree aria-live="polite"></div>
+</section>
+<noscript><p>{{ words.noDrawing }}</p></noscript>
+{% endif %}
+<h2>{{ words.stories }}</h2>
+{% for story in view.stories %}<h3 id="story-{{ story.id }}">{{ story.title }}</h3>
+<p>{{ story.message }}</p>
+{% if story.rows | length %}{% set head = [] %}{% for column in story.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
+{% set rows = [] %}{% for row in story.rows %}{% set cells = [] %}{% for cell in row %}{% set cells = (cells.push({ text: cell }), cells) %}{% endfor %}{% set rows = (rows.push(cells), rows) %}{% endfor %}
+{% call listTableFrame() %}{{ table({ framed: true, caption: story.title, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{% else %}<p>{{ words.noRows }}</p>
+{% endif %}{% endfor %}
+<h2 id="links">{{ words.linksHeading }}</h2>
+<p>{{ words.linksLede }}</p>
+<form method="get" action="/admin">
+<input type="hidden" name="section" value="system-map">
+{% set items = [] %}{% for l in levels %}{% set items = (items.push({ value: l.value, text: l.text, selected: l.value == view.asked.level }), items) %}{% endfor %}
+{{ select({ name: "level", label: words.levelLabel, items: items }) }}
+{% set items = [] %}{% for p in profiles %}{% set items = (items.push({ value: p.value, text: p.text, checked: p.value == view.asked.profile }), items) %}{% endfor %}
+{{ radios({ name: "profile", legend: words.profileLabel, items: items }) }}
+{{ button({ text: words.show }) }}
+</form>
+<p role="status">{% if view.shown %}{{ view.shown }}{% else %}{{ words.noLinks }}{% endif %}</p>
+{% if view.links | length %}{% set head = [] %}{% for column in words.linkColumns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
+{% set rows = [] %}{% for row in view.links %}{% set cells = [] %}{% for cell in row %}{% set cells = (cells.push({ text: cell }), cells) %}{% endfor %}{% set rows = (rows.push(cells), rows) %}{% endfor %}
+{% call listTableFrame() %}{{ table({ framed: true, caption: view.linksCaption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{% endif %}{% if view.earlier or view.later %}<nav aria-label="{{ view.linksCaption }}"><ul>{% if view.earlier %}<li><a href="{{ view.earlier }}#links">{{ words.earlier }}</a></li>{% endif %}{% if view.later %}<li><a href="{{ view.later }}#links">{{ words.later }}</a></li>{% endif %}</ul></nav>
+{% endif %}{% elif view.kind == "none" %}
+<p>{{ words.noMap }}</p>
+{% elif view.kind == "ended" %}
+<p role="alert">{{ ended }}</p>
+{% else %}
+<p role="alert">{{ words.unreadable }}</p>
+{% endif %}
+<p><a href="/">{{ adminWords.back }}</a></p>
+{% endblock %}
+{% block page_data %}{% if pageData %}<script type="application/json" id="page-data" nonce="{{ cspNonce }}">{{ pageData | safe }}</script>{% else %}{{ super() }}{% endif %}{% endblock %}
+{% block scripts %}{{ super() }}{% if pageData %}{% set explorer = assetIfBuilt('modules/system-map/system-map.page.ts') %}{% if explorer %}<script type="module" src="{{ explorer }}" nonce="{{ cspNonce }}"></script>{% endif %}{% endif %}{% endblock %}

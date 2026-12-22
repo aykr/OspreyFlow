@@ -33,6 +33,7 @@ import { COMING } from "./coming.js";
 import { ask, refused } from "./section.js";
 import type { Access, AdminSection, ComingSection, SectionOutcome } from "./section.js";
 import { SECTIONS } from "./sections.js";
+import { mayDo } from "./mayDo.js";
 import { summaryOf } from "./summaries.js";
 import { formKind } from "../csrf.js";
 import { drainBody } from "../upload.js";
@@ -235,6 +236,9 @@ async function index(req: Request, res: Response): Promise<void> {
 async function draw(res: Response, outcome: SectionOutcome, access: Access, current: string): Promise<void> {
   if (outcome.kind === "not-found") return notFound(res);
   if (outcome.kind === "see-other") return void res.redirect(303, outcome.location);
+  if (outcome.kind === "file") {
+    return void res.status(outcome.status).set({ "Content-Type": outcome.type, "Content-Disposition": `attachment; filename="${outcome.filename}"`, "Cache-Control": "no-store" }).send(outcome.body);
+  }
   // The person's rights, for a section that offers a form only to the holders of a route's rights (an offer, never the control:
   // the route refuses all the same). Read once, unless the section read them itself (the invite form, slice AD3d): they are not
   // asked a second time. None when they could not be read. (The section list they once drew is the index's alone now.)
@@ -245,7 +249,15 @@ async function draw(res: Response, outcome: SectionOutcome, access: Access, curr
   }
   // "Where you are: Admin › <section>": the section's own name, the last crumb after the place (the 6 December prototype).
   const whereHere = SECTIONS.find((s) => s.id === current)?.label;
-  res.status(outcome.status).render(outcome.template, { ...outcome.context, adminWords: ADMIN_WORDS, rights: rights ?? [], adminFrame: frameOf(outcome, current), whereHere: typeof outcome.context["whereHere"] === "string" ? outcome.context["whereHere"] : whereHere });
+  res.status(outcome.status).render(outcome.template, { ...outcome.context, adminWords: ADMIN_WORDS, ...rightsForTemplate(rights), adminFrame: frameOf(outcome, current), whereHere: typeof outcome.context["whereHere"] === "string" ? outcome.context["whereHere"] : whereHere });
+}
+
+/**
+ * The person's rights as an Admin template reads them: the list, and `mayDo(needed)` over that same list (RR-1 F4; D-225, D-228), for a
+ * template that draws a write only to a holder of its route's right(s). No second read; rights unread (`undefined`) allow nothing.
+ */
+export function rightsForTemplate(rights: readonly string[] | undefined): { rights: readonly string[]; mayDo: (needed: string | readonly string[]) => boolean } {
+  return { rights: rights ?? [], mayDo: (needed) => mayDo(rights, needed) };
 }
 
 /**

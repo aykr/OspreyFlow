@@ -80,11 +80,13 @@ export interface Result {
 
 export interface Entry {
   id: string;
-  kind: "item" | "dossier" | "result";
+  kind: "item" | "dossier" | "result" | "answer";
   side: "for" | "against";
   ref: string;
   comment: string;
   version?: number;
+  /** D-206: a cited Ask answer as its person sent it, and the items it rests on (each reader must see every one, as the service decides). */
+  answer?: { question: string; words: string; sources: string[]; rests: string[] };
 }
 
 export interface Content {
@@ -245,6 +247,7 @@ function readable(world: World, who: Person, dossier: Dossier, through = Infinit
         const r = world.results.find((x) => x.id === e.ref);
         return r !== undefined && resultReadable(who, r);
       }
+      if (e.kind === "answer") return (e.answer?.rests ?? []).every((id) => sees(who, ITEMS.find((i) => i.id === id)!));
       return true;
     }),
   );
@@ -280,6 +283,12 @@ export async function dossiersConduit(readers: { token: string; key: string }[],
       const r = world.results.find((x) => x.id === e.ref);
       if (r === undefined || !resultReadable(who, r)) return undefined;
       return { id: e.id, kind: "result", side: e.side, ref: e.ref, comment: e.comment, title: r.title, detail: r.summary, marking: resultMarking(r), version: null, latest_version: null };
+    }
+    if (e.kind === "answer") {
+      const a = e.answer;
+      if (a === undefined || !a.rests.every((id) => sees(who, ITEMS.find((i) => i.id === id)!))) return undefined;
+      const marking = a.rests.map((id) => ITEMS.find((i) => i.id === id)!.marking).reduce((top, m) => (RANK(m) > RANK(top) ? m : top), "OFFICIAL");
+      return { id: e.id, kind: "answer", side: e.side, ref: e.ref, comment: e.comment, title: a.question, detail: a.words, marking, version: e.version ?? 1, latest_version: null, sources: a.sources };
     }
     // R131 re-check M-R2: inside a publication, a cited dossier is shown by the version it pins, as the service decides.
     const whole = world.dossiers.find((x) => x.id === e.ref);

@@ -29,10 +29,15 @@ export const BATCH_WORDS = {
   back: "Back to Home",
 } as const;
 
+/** 083 step 7b (D-298): what may be pasted, the identifier reader's four kinds (`identifier_reading.py`; it reads no vehicle
+ *  registration), said in these words alone, on the add page and in the graph's Where to start. */
+export const PASTE_WHAT = "Paste prison numbers, National Insurance numbers, phone numbers or account references, one to a line or separated by commas.";
+
 export const ADD_WORDS = {
   // A refusal page has no case name to give: its title is then the page's own, never one that ends at its colon (GRAPH1 review).
-  title: (name: string): string => (name === "" ? "Add many to the graph" : `Add many to the graph: ${name}`),
-  lede: "Paste prison numbers, National Insurance numbers, phone numbers or account references, one to a line or separated by commas. They are counted first, and nothing is added until you say so.",
+  // 083 step 7b: the Case menu's and v9's words for the page.
+  title: (name: string): string => (name === "" ? "Add items from a list" : `Add items from a list: ${name}`),
+  lede: `${PASTE_WHAT} They are counted first, and nothing is added until you say so.`,
   notRead: "A name or a record id finds nothing here: to add a person by name, search this case.",
   label: "Identifiers",
   hint: "At most 5,000 at once.",
@@ -48,6 +53,8 @@ export const ADD_WORDS = {
   nothingAdded: "Nothing has been added.",
   fewer: "Add fewer at once",
   editorNeeded: "You need the Editor level on this case to change its graph. Nothing was added.",
+  /** RR1-F4 (D-225): the form is not drawn to a reader whose rights or level the add would refuse; this is said in its place. */
+  noAdd: "Adding items to this case's graph needs the right to investigate and the Editor level on the case. Ask the case's Author for the level, or an administrator for the right.",
   rightNeeded: "Adding items to the graph needs the right to investigate, which your account does not hold. Ask an administrator to give it to you. Nothing was added.",
   failed: "The list could not be counted or added just now. Nothing was added. Try again in a few minutes.",
   unreadable: "This case could not be read just now. Nothing is shown. Try again in a few minutes.",

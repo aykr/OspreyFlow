@@ -90,13 +90,13 @@ describe("load rules on the GOV.UK tree (Scenario CH)", () => {
     expect(res.text.match(/>\s*Load rules\s*(?:<span[^>]*>[^<]*<\/span>)?\s*<\/h[1-6]>/g)).toHaveLength(1);
     expect(place).toMatch(/<h2 class="govuk-heading-l">Calls into events<\/h2>/);
     expect(textOf(place)).toContain(
-      "Choose which rules judge this pipeline's loads and what a hit does here. Rules are written by analysts in Monitoring; here you attach them. A rule for the whole deployment applies to every pipeline. Nothing has been chosen yet, so every rule offered here judges these loads.",
+      "Choose which rules judge this pipeline's loads and what a hit does here. Rules are written by analysts in Rules and alerts; here you attach them. A rule for the whole deployment applies to every pipeline. Nothing has been chosen yet, so every rule offered here judges these loads.",
     );
     expect([...place.matchAll(/<th scope="col" class="govuk-table__header">([^<]*)<\/th>/g)].map((m) => m[1])).toEqual(["Apply", "Rule", "Runs", "A hit here"]);
     const rows = rowsOf(place);
     expect(rows.map((r) => r.name)).toEqual(["Repeated caller", "Late-night calls", "Blocked numbers"]);
     expect(rows[0]?.cells.slice(1)).toEqual([
-      "Repeated caller This case · medium severity A caller seen more than 20 times in one load",
+      "Repeated caller A case reading this dataset · medium severity A caller seen more than 20 times in one load",
       "before each load commits",
       "A hit of Repeated caller loads with an alert holds the rows for review",
     ]);

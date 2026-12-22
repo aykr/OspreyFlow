@@ -1,0 +1,35 @@
+{#- askComposer (UX foundations 1.8.0, 0.7.6 F6, items 3.1 and 3.8; the frozen v8 prototype's `ask.html` `composer(start)`, `.comp`,
+    `.comp-start`): where a question is asked. The two chips (the model, and what it reads), each the `chipSelect` atom (F1); the question,
+    the `textarea` atom; Ask, the `button` atom; then the line on time and the limit, and "Questions and answers are recorded and may be
+    reviewed" (AS-08's line, always drawn) with the guide's link when given.
+    Parameters: id (the form's); start (true for the start page's form: larger, its chips opening down, no follow-up sentence; otherwise the
+    conversation's, held at the foot with its chips opening up); form { action, csrf (the anti-forgery token, sent as `_csrf`), hidden
+    [{ name, value }] (the conversation's id, say) }; model and reads (each a `chipSelect`'s parameters, passed through whole: name, label,
+    groups; `opens` is set here); question { name, value (what was typed, kept after a refusal), error (the caller's words, such as AS-14's
+    refusal, item 3.8), hint, autofocus (optional: true where the page opens on the question, as Ask beside the graph does, 1.10.0) }; ask { name, value } (optional: the Ask button's own name and value); limit { used, of } (optional: "6 of your 40
+    questions this hour"); guide (optional: How Ask AI is kept safe's address); wait and recorded (optional, hand-off 053: the caller's own
+    words for the time line and the recorded line, where its answers are not kept, as Ask outside a case's).
+    One POST form to the caller's action. With scripts off the chips are native selects with their labels, so the form works whole
+    (pattern 2); `modules/chip-select.ts` makes them chips, and the form sends the same thing. The pattern decides nothing: which models may
+    answer, and why one may not, are the caller's (a disabled option with its reason). -#}
+{% from "ui/chipSelect.njk" import chipSelect %}
+{% from "ui/textarea.njk" import textarea %}
+{% from "ui/button.njk" import button %}
+{% macro askComposer(p) -%}
+{%- set opens = none if p.start else "up" -%}
+<form method="post" action="{{ p.form.action }}" id="{{ p.id }}" class="app-ask-composer{% if p.start %} app-ask-composer--start{% endif %}" novalidate>
+<input type="hidden" name="_csrf" value="{{ p.form.csrf }}">
+{% for h in p.form.hidden %}<input type="hidden" name="{{ h.name }}" value="{{ h.value }}">
+{% endfor -%}
+<div class="app-ask-composer__chips">
+{{ chipSelect({ name: p.model.name, label: p.model.label, id: p.model.id or (p.id + "-model"), groups: p.model.groups, opens: opens }) }}
+{% if p.reads %}{{ chipSelect({ name: p.reads.name, label: p.reads.label, id: p.reads.id or (p.id + "-reads"), groups: p.reads.groups, opens: opens }) }}{% endif %}
+</div>
+<div class="app-ask-composer__row">
+{{ textarea({ name: p.question.name, id: p.id + "-question", label: "Your question", hint: (p.question.hint if p.question.hint is defined else ("For example: who was on Wing F when the handset was found?" if p.start else "Ask a follow-up, or a new question")), value: p.question.value, error: p.question.error, rows: 3 if p.start else 1, attributes: ({ autofocus: "" } if p.question.autofocus else none) }) }}
+{{ button({ text: "Ask", name: p.ask.name if p.ask else none, value: p.ask.value if p.ask else none }) }}
+</div>
+<p class="app-ask-composer__note" data-ask-composer-note>{% if not p.start %}A follow-up carries this conversation with it. {% endif %}{{ p.wait if p.wait else "A local model can take a few minutes: you can leave and the answer will be here." }}{% if p.limit %} {{ p.limit.used }} of your {{ p.limit.of }} questions this hour.{% endif %}</p>
+<p class="app-ask-composer__note" data-ask-composer-recorded>{{ p.recorded if p.recorded else "Questions and answers are recorded and may be reviewed." }}{% if p.guide %} <a class="govuk-link" href="{{ p.guide }}">How Ask AI is kept safe</a>{% endif %}</p>
+</form>
+{%- endmacro %}

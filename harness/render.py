@@ -45,10 +45,12 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import io
 import json
 import os
 import subprocess
 import sys
+import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -57,7 +59,7 @@ from typing import Any, cast
 
 import yaml
 
-from harness import local_ca, page_addresses, pages_service
+from harness import access_token_sign_in, local_ca, page_addresses, pages_service
 from harness.images import (
     DigestResolver,
     ServiceImage,
@@ -260,25 +262,21 @@ _OLLAMA_HEALTHCHECK = [
 #: Three places have to agree or the Conduit gets a 401 from its own proxy: the `litellm`
 #: service's `LITELLM_MASTER_KEY`, the `master_key` inside the rendered `litellm.yaml`, and the
 #: Conduit's `LITELLM_API_KEY` (`adapters/model_litellm/client.py`'s `LiteLLMConfig.from_env`).
+#: A first attempt wrote a `${…:-default}` into all three; Compose expands that in a *service
+#: environment* but not inside a config file it merely mounts, so litellm's own key became the
+#: literal `${…}` text while the Conduit sent the default (measured, a 401). The file therefore
+#: names the proxy's own variable (`os.environ/LITELLM_MASTER_KEY`), which LiteLLM reads itself;
+#: `test_the_model_proxy_and_the_conduit_agree_on_one_key` fails if the three drift apart.
 #:
-#: A first attempt wrote `${OSPREY_LITELLM_KEY:-sk-ospreyflow-dev}` into all three. Compose
-#: expands that in a *service environment*; it does not expand it inside a config file it merely
-#: mounts, so litellm's own key became the eleven-character string `${OSPREY_LITELLM...}` while
-#: the Conduit sent the default — measured, `401 Unauthorized for url
-#: http://litellm:4000/chat/completions`, and confirmed by reading the file inside the container.
-#:
-#: The value is a fixed dev-tier credential, the same posture as `dev.yaml`'s: the proxy publishes
-#: no port and is reachable only on the deployment's internal network (`05_DEPLOYMENT.md` §7), so
-#: this is not a secret an operator supplies. `test_the_model_proxy_and_the_conduit_agree_on_one
-#: _key` is what fails if the three drift apart again.
-LITELLM_KEY = "sk-ospreyflow-dev"
-
 #: ADR-135 Amendment 2 decision 3: the gateway keeps engines and keys in its own database, so its
-#: master key is no longer a fixed development value but minted per deployment, like the database's
-#: password and the encryption key ("salt") the stored keys are sealed with. Each name ends in
-#: SECRET or PASSWORD so `harness.apply.keep_existing_secrets` keeps it across every `apply`: a
-#: different salt silently drops every stored engine (measured), so it is minted once and never
-#: again. `LITELLM_KEY` above stays for the developer stack (`deploy/compose/dev.yaml`).
+#: master key is minted per deployment at apply (`harness.apply.gateway_secret_lines`), like the
+#: database's password and the encryption key ("salt") the stored keys are sealed with. Each name
+#: ends in SECRET or PASSWORD so `harness.apply.keep_existing_secrets` keeps it across every
+#: `apply`: a different salt silently drops every stored engine (measured), so it is minted once and
+#: never again. Pen test PT 027, K-05: the fixed development key this module and the developer stack
+#: once held is gone; no gateway key is committed anywhere (`test_no_committed_gateway_key.py`), the
+#: developer stack's is generated into an untracked file (`scripts/dev_gateway_key.py`), and a
+#: deployment still holding the retired one is given a new one at its next apply.
 GATEWAY_MASTER = "OSPREY_LITELLM_MASTER_SECRET"
 GATEWAY_SALT = "OSPREY_LITELLM_SALT_SECRET"
 GATEWAY_DB_PASSWORD = "OSPREY_LITELLM_DB_PASSWORD"
@@ -754,8 +752,9 @@ def service_images(config: OspreyConfig, *, build_context: str = "../../..") -> 
     # `pages_service.service_environment` lists.
     images.append(_owned(pages_service.SERVICE, pages_service.DOCKERFILE, reads_env_file=False))
     if config.components.graph_store.value == "arcadedb":
-        # ADR-101: 26.10.1, where an update no longer drops other records from an index key.
-        images.append(ServiceImage("arcadedb", "arcadedata/arcadedb:26.10.1"))
+        # ADR-101: the pin (`ARCADEDB_IMAGE`), where an update no longer drops other records from
+        # an index key (fixed in 26.10.1).
+        images.append(ServiceImage("arcadedb", ARCADEDB_IMAGE))
     else:
         images.append(ServiceImage("janusgraph", "janusgraph/janusgraph:1.0.0"))
     images.extend(
@@ -847,7 +846,7 @@ def build_context_for(out_dir: Path, source_path: str | None) -> str:
 #: specification's (`05_DEPLOYMENT.md` §3: the workspace at 8080, the Conduit at 8000), so a
 #: deployment that overrides nothing matches the documentation exactly.
 #:
-#: **ADR-114 Amendment 4: the front proxy is the only door.** The Glass, Keycloak and Superset are
+#: **ADR-114 Amendment 4: the front proxy is the only door.** The Glass and Keycloak are
 #: reached through it by name and publish nothing; the proxy publishes `network.public_origin`'s
 #: own port (`harness/site.py`). What is left here is opt-in or loopback-only.
 PORT_OVERRIDES: dict[str, tuple[str, int]] = {
@@ -872,6 +871,79 @@ _CONTAINER_PORTS: dict[str, int] = {
     "api": 8000,
     "arcadedb": 2480,
 }
+
+#: **The graph store's image: the one pin** (ADR-101; its Amendment 3 and 0.7.6 item 5.13 moved it
+#: to 26.11.1). Every target is rendered from it (compose here, the cluster's values and the
+#: cloud-platform profile's from compose), and the MCP jar's path below is derived from its tag, so
+#: a later upgrade cannot leave the mask on the old version's path.
+ARCADEDB_IMAGE = "arcadedata/arcadedb:26.11.1"
+ARCADEDB_VERSION = ARCADEDB_IMAGE.rpartition(":")[2]
+
+#: **ArcadeDB's built-in MCP server, off** (0.7.6 item 5.13; ADR-101 Amendment 3). From 26.11.1 the
+#: image ships `lib/arcadedb-mcp-<version>.jar`, registered as a server plugin that always loads
+#: (`MCPPlugin.isAutoDiscovered` answers true; `arcadedb.server.plugins` only adds plugins, it
+#: cannot leave one out). Its own switch (`config/mcp-config.json`, `enabled: false`) is not off:
+#: root can turn it on at runtime with `POST /api/v1/mcp/config`, read-only file or not (measured
+#: on 26.11.1: the save fails, the switch in memory takes, and `tools/list` answers 200), and the
+#: Conduit holds root. So the jar itself is replaced, read-only, by an empty one (a valid zip with
+#: no entries): the plugin is never on the class path, `/api/v1/mcp` and `/api/v1/mcp/config`
+#: answer 404, and the server still starts. The empty jar is written by the render, never kept
+#: in the repository: `ARCADEDB_MCP_MASK` beside the compose file (`write_store_files`), and a
+#: `binaryData` entry of the files ConfigMap on a cluster (`harness/cluster.py`).
+ARCADEDB_MCP_JAR = f"/home/arcadedb/lib/arcadedb-mcp-{ARCADEDB_VERSION}.jar"
+ARCADEDB_MCP_MASK = "arcadedb-mcp-off.jar"
+
+#: **ArcadeDB's remote JMX, off** (0.7.6 item 5.13). The image sets `ARCADEDB_JMX` to an
+#: unauthenticated, unencrypted JMX agent on ports 9999 and 9998 (`authenticate=false`,
+#: `ssl=false`), reachable from anything on the store's network: a known path to running code in
+#: the store. An empty value is no use (`bin/server.sh` puts the image's default back when it is
+#: empty); this one starts no agent (measured: 9999 closed, the server serving).
+ARCADEDB_JMX_OFF = "-Dcom.sun.management.jmxremote=false"
+
+
+#: **ArcadeDB's root password, off the command line** (0.7.6 hand-off 003, S-01). A `-D` in
+#: `JAVA_OPTS` is expanded by `bin/server.sh` into the java process's argv, readable by every
+#: local account in `/proc/<pid>/cmdline` for the server's whole life. 26.11.1 reads the password
+#: from a file instead (`arcadedb.server.rootPasswordPath`, at first start, as the `-D` was): on
+#: compose a secret sourced from `deployment.env` (`COMPOSE_SECRETS`), which compose writes into
+#: the container at `/run/secrets/<name>`; on a cluster the Secret's key mounted as a file
+#: (`harness/cluster.py`), and the HA cluster token beside it (`arcadedb.ha.clusterTokenPath`).
+ARCADEDB_ROOT_PASSWORD_SECRET = "arcadedb_root_password"
+ARCADEDB_ROOT_PASSWORD_FILE = f"/run/secrets/{ARCADEDB_ROOT_PASSWORD_SECRET}"
+ARCADEDB_CLUSTER_TOKEN_FILE = "/run/secrets/arcadedb_cluster_token"
+#: Each compose secret the render uses, and the `deployment.env` variable it is made from. `docker
+#: compose up` refuses to start when the variable is not set ("required by secret ... is not set").
+COMPOSE_SECRETS = {ARCADEDB_ROOT_PASSWORD_SECRET: "OSPREY_ARCADEDB_PASSWORD"}
+
+
+def empty_jar() -> bytes:
+    """A valid jar with nothing in it: an empty zip (its end-of-directory record alone, 22 bytes),
+    made here rather than kept in the repository."""
+    buffer = io.BytesIO()
+    zipfile.ZipFile(buffer, "w").close()
+    return buffer.getvalue()
+
+
+def write_store_files(config: OspreyConfig, folder: Path) -> list[Path]:
+    """The files a store mounts from the deployment's folder that hold no secret, written readable
+    by every account (`SHARED_FILE_MODE`) as the other mounted files are: ArcadeDB's MCP mask, when
+    the deployment runs ArcadeDB. Called by `harness.apply.stage_deployment`."""
+    if config.components.graph_store.value != "arcadedb":
+        return []
+    return [write_arcadedb_mcp_mask(folder)]
+
+
+def write_arcadedb_mcp_mask(folder: Path) -> Path:
+    """The empty jar ArcadeDB's compose stanza mounts over its MCP server's, beside the compose
+    file, readable by every account (`SHARED_FILE_MODE`): written by `write_store_files` and by
+    the files pass of `scripts.refresh` (which `ospreyflow update` runs)."""
+    target = folder / ARCADEDB_MCP_MASK
+    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, SHARED_FILE_MODE)
+    with os.fdopen(descriptor, "wb") as handle:
+        os.fchmod(handle.fileno(), SHARED_FILE_MODE)
+        handle.write(empty_jar())
+    return target
+
 
 #: Services whose published port is bound to 127.0.0.1, not every interface.
 LOOPBACK_ONLY = frozenset({"arcadedb"})
@@ -953,7 +1025,8 @@ _SERVICE_EXTRAS: dict[str, dict[str, object]] = {
         "environment": {
             # ADR-101: the adapter's Gremlin is Groovy (bound variables, closures); 26.10.1's
             # default grammar parser refuses it, and runs Groovy only for `root`, as we connect.
-            "JAVA_OPTS": "-Darcadedb.server.rootPassword=${OSPREY_ARCADEDB_PASSWORD:?} "
+            # S-01: the root password from a file, never a `-D` (`ARCADEDB_ROOT_PASSWORD_FILE`).
+            "JAVA_OPTS": f"-Darcadedb.server.rootPasswordPath={ARCADEDB_ROOT_PASSWORD_FILE} "
             "-Darcadedb.gremlin.engine=groovy",
             # **An explicit heap, not JVM ergonomics.** Unset, this image's heap is ~25% of the
             # memory Docker exposes to the container — about 2GiB on a 10GiB VM — and the HMP
@@ -973,7 +1046,13 @@ _SERVICE_EXTRAS: dict[str, dict[str, object]] = {
             "ARCADEDB_OPTS_MEMORY": (
                 "${OSPREY_ARCADEDB_HEAP:-" + arcadedb_java_memory_opts() + "}"
             ),
+            # 0.7.6 item 5.13: no remote JMX (`ARCADEDB_JMX_OFF` has why).
+            "ARCADEDB_JMX": ARCADEDB_JMX_OFF,
         },
+        # 0.7.6 item 5.13: the MCP server's jar replaced, read-only, by an empty one
+        # (`ARCADEDB_MCP_JAR` has why). The stores' named volumes follow (`name_the_stores`).
+        "volumes": [f"./{ARCADEDB_MCP_MASK}:{ARCADEDB_MCP_JAR}:ro"],
+        "secrets": [ARCADEDB_ROOT_PASSWORD_SECRET],
         "healthcheck": {
             # Not `/dev/tcp`: that is a bash builtin and `CMD-SHELL` runs `/bin/sh`, where the check
             # failed every time with "cannot create /dev/tcp/...: Directory nonexistent". And not
@@ -1275,6 +1354,24 @@ def compose_services(config: OspreyConfig, images: Sequence[ServiceImage]) -> di
             # ADR-098 decision 2: the fast recogniser. Not in `depends_on` below: without it the
             # rest of the Glass still works, and Extract entities says so and offers the model.
             api_environment["OSPREY_RECOGNISER_URL"] = "http://ner:8000"
+            # The owner's word of 18 December 2026 (D-159): the party who implements and supports
+            # the installation, the install's answer, which Admin › System shows read-only. The
+            # Conduit's alone, and only when one is recorded, so a deployment recording none
+            # renders as it did. Its `$` doubled: Compose reads `$$` as one `$`, never a variable
+            # from the env file (which holds the secrets); the cluster's chart reads it back.
+            party = config.governance.implementation_party
+            if party:
+                api_environment["OSPREY_IMPLEMENTATION_PARTY"] = party.replace("$", "$$")
+            # 0.7.6 item UX20 M7 (D-175): the starting markings profile, only when one is named, so
+            # a deployment naming none (an existing one, a test, CI) renders as it did.
+            if config.markings.profile:
+                api_environment["OSPREY_MARKINGS_PROFILE"] = config.markings.profile
+            # D-217: the single-marking deployment, only when a mode is named.
+            if config.markings.mode == "off":
+                api_environment["OSPREY_MARKINGS_MODE"] = "off"
+                api_environment["OSPREY_MARKING_LABEL"] = (
+                    (config.markings.label or "OFFICIAL").strip().replace("$", "$$")
+                )
             service["environment"] = api_environment
             # The Conduit reads `osprey.yaml` at startup for its map-provider registry, and the
             # image does not contain it — the Dockerfile copies `packages/` and `services/` only,
@@ -1451,13 +1548,9 @@ def compose_services(config: OspreyConfig, images: Sequence[ServiceImage]) -> di
                 user="0",
             )
         services[entry.service] = service
-    # ADR-111 Amendment 2: report-sync (the Conduit's own image) and Superset, when switched on.
+    # ADR-111 Amendment 2: report-sync (the Conduit's own image), when switched on.
     api = next(entry for entry in images if entry.service == "api")
-    services.update(
-        reporting_services(
-            config, api_image=api.image, building=api.building, build_context=api.build_context
-        )
-    )
+    services.update(reporting_services(config, api_image=api.image))
     # ADR-135 Amendment 6 (P12 part 2): Laurium's service, when it is the extraction engine.
     services.update(
         laurium_services(
@@ -1465,6 +1558,8 @@ def compose_services(config: OspreyConfig, images: Sequence[ServiceImage]) -> di
         )
     )
     _keys_for_the_gateway_alone(config, services)
+    # ADR-159: access-token sign-in's issuer, keys and claim mapping, over the realm's.
+    access_token_sign_in.apply_to_services(config, services)
     _connection_secrets_for_the_conduit_alone(config, services)
     _gateway_database(config, services)
     if "keycloak" in services and ("postgres" in services or config.external.postgres is not None):
@@ -1511,6 +1606,12 @@ def _render_compose(config: OspreyConfig, images: Sequence[ServiceImage]) -> str
         # ADR-114 Amendment 7: `osprey` has no route out; `egress` only for what needs one.
         "networks": {"osprey": {"internal": True}, "egress": {}},
     }
+    # S-01: each secret a service names, made from its `deployment.env` variable.
+    named = {s for service in services.values() for s in service.get("secrets", [])}
+    if named:
+        document["secrets"] = {
+            name: {"environment": COMPOSE_SECRETS[name]} for name in sorted(named)
+        }
     body = yaml.safe_dump(document, sort_keys=False, default_flow_style=False)
     return _comment_block(_BANNER, "#") + body
 
@@ -1656,7 +1757,7 @@ def egress_needs(config: OspreyConfig) -> set[str]:
     external = config.external
     if external.postgres is not None:
         # 05 §3a: everything that reads Postgres reaches the managed server.
-        needs |= {"api", "keycloak", "keycloak-db", "report-sync", "superset"}
+        needs |= {"api", "keycloak", "keycloak-db", "report-sync"}
     if external.object_store is not None:
         needs |= {"api", "ingest"}  # staging, site images, the tile cache, media: the cloud's S3
     if external.media is not None:
@@ -1718,20 +1819,19 @@ _KEYCLOAK_DATABASE_SQL_OPENING = (
 #:
 #: What each service connects as, read before this was written: the gateway as `litellm` to
 #: `litellm` (`DATABASE_URL`) and the token reader to it; Keycloak as `keycloak` to `keycloak`
-#: (`KC_DB_URL`); the Conduit's services (the Conduit, report-sync, the workers) and Superset's own
-#: metadata database as the login the steps run as (`POSTGRES_USER`); and Superset reads the report
-#: mart as `REPORT_MART_READER` (`deploy/superset/osprey_entrypoint.py`) in the Conduit's database,
-#: so that role is granted `CONNECT` by name where it exists (`report_sync.mart.Mart.ensure_reader`
-#: grants it when it makes the role). **On a managed server** a login may not own every database: a
-#: revoke it may not make leaves PUBLIC's grant in place, and the step says so in words (the
+#: (`KC_DB_URL`); the Conduit's services (the Conduit, report-sync, the workers) as the login the
+#: steps run as (`POSTGRES_USER`); and the report mart's reader, `REPORT_MART_READER`, in the
+#: Conduit's database, so that role is granted `CONNECT` by name where it exists
+#: (`report_sync.mart.Mart.ensure_reader` grants it when it makes the role). **On a managed
+#: server** a login may not own every database: a revoke it may not make leaves PUBLIC's grant in
+#: place, and the step says so in words (the
 #: catalogue is asked after, so the words are only ever true) on its error output and goes on. It
 #: never stops the gateway. The `postgres` and `template1` databases the server makes itself are
 #: not made by the deployment and are not changed. **The other databases the deployment's own code
 #: makes on the server are closed where each is made** (AD1c round 11: the owner's ruling of 25
-#: November 2026): Superset's metadata database by its entrypoint
-#: (`deploy/superset/osprey_entrypoint.py`, `close_to_public`, at every start of Superset, which
-#: makes that database after this step has run) and each database the restore makes by
-#: `harness.restore` (`public_closing_command`). `tests/harness/test_gateway_token_reader_role.py`
+#: November 2026): each database the restore makes, by `harness.restore`
+#: (`public_closing_command`). Superset's metadata database, closed by its own entrypoint, went
+#: with Superset in 0.7.6 (ADR-156). `tests/harness/test_gateway_token_reader_role.py`
 #: reads every maker from the code (`census`) and fails for one that does not close what it makes.
 _CLOSED_DATABASE_WORDS = (
     "\\warn this login could not take CONNECT and TEMPORARY from PUBLIC on the database :db, "
@@ -1789,7 +1889,7 @@ _KEYCLOAK_DATABASE_SQL = (
 )
 
 #: The report mart's reader: the one name `harness.reporting` writes (`REPORT_MART_READER=`) and
-#: report-sync and Superset read. A literal in the step, not a variable of its own: a variable would
+#: report-sync reads. A literal in the step, not a variable of its own: a variable would
 #: be one more key in the cluster's Secret and the cloud platform's, for a name the product never
 #: varies (and `Mart.ensure_reader` grants whatever name it is given, at every report-sync start).
 MART_READER = "osprey_reports_reader"
@@ -1815,7 +1915,10 @@ def _keycloak_database_step(config: OspreyConfig) -> dict[str, object]:
     script = (
         f'psql -h {host} -p {port} -U "$$OSPREY_POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 '
         + _CONDUIT_DATABASE_PSQL_VARIABLES
-        + "-v pw=\"$$OSPREY_KEYCLOAK_DB_PASSWORD\" <<'SQL'\n"
+        # S-01: the password read by psql from its environment (`\getenv`, psql 15 and later),
+        # never `-v pw=...`, which put it in psql's argv.
+        + "<<'SQL'\n"
+        + "\\getenv pw OSPREY_KEYCLOAK_DB_PASSWORD\n"
         + _KEYCLOAK_DATABASE_SQL
         + "SQL\n"
     )
@@ -1983,6 +2086,8 @@ _VERIFIER_COMMAND = (
     + "PL\n"
     + ") || { rv=''; echo 'the token reader role has no password: its verifier could not be "
     + "made' >&2; }\n"
+    # For psql's `\getenv rv rv` (S-01): in its environment, not its argv.
+    + "export rv\n"
 )
 
 
@@ -2045,10 +2150,11 @@ def _gateway_database(config: OspreyConfig, services: dict[str, Any]) -> None:
         _VERIFIER_COMMAND
         + f'psql -h {host} -p {port} -U "$$OSPREY_POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 '
         + _CONDUIT_DATABASE_PSQL_VARIABLES
-        + '-v pw="$$'
-        + GATEWAY_DB_PASSWORD
-        + '" -v rv="$$rv" <<'
-        + "'SQL'\n"
+        # S-01: the password and the verifier read by psql from its environment (`\getenv`),
+        # never `-v`, which put them in psql's argv.
+        + "<<'SQL'\n"
+        + f"\\getenv pw {GATEWAY_DB_PASSWORD}\n"
+        + "\\getenv rv rv\n"
         + _GATEWAY_DATABASE_SQL
         + "SQL\n"
     )
@@ -2196,6 +2302,17 @@ def _render_env(config: OspreyConfig) -> str:
         f"OSPREY_HANDLING_SCHEME={config.governance.handling_scheme}",
         # ADR-148 decision 10: the deployment's marking ceiling, the scheme's highest when unset.
         f"OSPREY_HIGHEST_MARKING={highest_marking(config)}",
+        # 150: with markings off (D-217) the host's tools (`scripts/seed_internal.py`) read the
+        # mode and the label from this file alone, as the Conduit reads them from its compose
+        # environment; with no mode named nothing is added, so such a deployment renders as it did.
+        *(
+            [
+                "OSPREY_MARKINGS_MODE=off",
+                f"OSPREY_MARKING_LABEL={(config.markings.label or 'OFFICIAL').strip()}",
+            ]
+            if config.markings.mode == "off"
+            else []
+        ),
         f"OSPREY_ONTOLOGY={config.governance.ontology}",
         f"OSPREY_REAL_DATA_EXCEPTIONS={config.governance.real_data_exceptions}",
         f"OSPREY_MODELS_LOCAL_ONLY={'true' if config.models.local_only else 'false'}",
@@ -2228,7 +2345,6 @@ def _render_env(config: OspreyConfig) -> str:
         # ADR-114 Amendment 4: the addresses, for the tools on the host (not secrets).
         f"OSPREY_GLASS_ORIGIN={sites(config).glass}",
         f"OSPREY_IDENTITY_ORIGIN={sites(config).identity}",
-        f"OSPREY_DASHBOARDS_ORIGIN={sites(config).dashboards}",
         # ADR-114 Amendment 5: invitations and resets by the identity provider's emailed link.
         *(["OSPREY_SIGN_IN_EMAIL=true"] if config.mail is not None else []),
         # ADR-112 Amendment 3 (b): the organisation's sign-in, whose refused arrivals Admin ->
@@ -2444,7 +2560,7 @@ published but what is listed here.
 | --- | --- |
 | Workspace | `{sites(config).glass}` |
 | Identity provider | `{sites(config).identity}` |
-{f"| Dashboards | `{sites(config).dashboards}` |" + chr(10) if config.reporting.superset else ""}{
+{
         "| Conduit (network.expose_conduit) | `http://localhost:8000` |" + chr(10)
         if config.network.expose_conduit
         else ""

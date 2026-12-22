@@ -16,6 +16,7 @@
 {% from "ui/radios.njk" import radios %}
 {% from "ui/table.njk" import table %}
 {% from "ui/textarea.njk" import textarea %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% macro hidden(csrf, action) %}<input type="hidden" name="_csrf" value="{{ csrf }}">
 <input type="hidden" name="action" value="{{ action }}">
 {% endmacro %}
@@ -80,7 +81,7 @@
 {% set doing %}{% if r.placeHref %}<a href="{{ r.placeHref }}">{{ words.place }}<span class="visually-hidden"> {{ r.name }}</span></a>{% endif %}{% if r.placeHref and r.dismissHref %}<br>
 {% endif %}{% if r.dismissHref %}<a href="{{ r.dismissHref }}">{{ words.dismiss }}<span class="visually-hidden"> {{ r.name }}</span></a>{% endif %}{% if r.showHref %}<a href="{{ r.showHref }}">{{ words.show }}<span class="visually-hidden"> {{ r.name }}</span></a>{% endif %}{% endset %}
 {% set rows = (rows.push([{ text: r.name }, { text: r.type }, { text: r.where }, { text: r.state }, { html: doing }]), rows) %}{% endfor %}
-{{ table({ caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% elif view.act %}
 {{ emptyState({ text: words.noFindings, next: { text: words.noFindingsNext, href: "#scan" } }) }}
 {% else %}
@@ -96,6 +97,8 @@
 <p role="alert">{{ words.listUnread }}</p>
 {% elif view.kind == "boards-unread" %}
 <p role="alert">{{ words.boardsUnread }}</p>
+{% elif view.kind == "markings-unread" %}
+<p role="alert">{{ view.said }}</p>
 {% elif view.kind == "failed" %}
 <p role="alert">{{ words.failed }}</p>
 {% elif view.kind == "deadline" %}

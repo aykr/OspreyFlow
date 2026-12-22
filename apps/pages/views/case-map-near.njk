@@ -10,6 +10,7 @@
 {% from "ui/inset.njk" import inset %}
 {% from "ui/problem.njk" import problem %}
 {% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% from "ui/textField.njk" import textField %}
 {% block content %}
 {% if view.kind == "near" %}
@@ -57,7 +58,7 @@
 <div id="near-inferred">{{ inset({ text: words.inferred }) }}</div>
 <p>{{ r.incidents }}</p>
 {% if r.rows.length %}{% set rows = [] %}{% for row in r.rows %}{% set rows = (rows.push([{ text: row.who }, { text: row.near }, { text: row.where }]), rows) %}{% endfor %}
-{{ table({ caption: r.caption, head: [{ text: words.headers.who }, { text: words.headers.near }, { text: words.headers.where }], rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame(none, { keep: "case-map-near" }) %}{{ table({ framed: true, caption: r.caption, head: [{ text: words.headers.who }, { text: words.headers.near }, { text: words.headers.where }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% else %}<p>{{ r.nobody }}</p>{% endif %}
 {% if r.others %}<p id="near-others">{{ r.others }}</p>{% endif %}
 {% endif %}

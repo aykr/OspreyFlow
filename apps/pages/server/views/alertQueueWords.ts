@@ -18,6 +18,8 @@
 import { NOT_FOUND } from "./notFoundWords.js";
 
 export const ALERT_QUEUE_WORDS = {
+  /** D-202: the name of the way between the queue's pages (the pagination's landmark). */
+  pagesLabel: "Pages of the queue",
   // The walkthrough v0.4, step 1: the page is "Alerts", captioned "Rules and alerts" (group 4, gap row 13).
   title: "Alerts",
   queueLede: "The alerts the service sends you for this case. This page only shows them.",

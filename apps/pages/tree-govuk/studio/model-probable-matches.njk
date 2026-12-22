@@ -1,0 +1,59 @@
+{#- Studio › 1 Domain model › Probable-match rules, on the GOV.UK tree (0.7.6 item P.B p; ADR-021 Amendment 1; D-194): each type's rules
+    as a GOV.UK table, said in words, with its version and the library named with its version; Change opens the type's form in the
+    table, as Proposals and versions opens its decision (`model-proposals.njk`): each rule a function and a property chosen from
+    drop-downs, never typed (rule 8), "Add another …" a button of the form, an optional reason, the anti-forgery token, the dataset and
+    the type. A save just made is a notification banner in the Conduit's words; a problem is an error summary. Complete without a
+    script. The words are `server/views/probableMatchWords.ts`'s. -#}
+{% extends "studio/frame.njk" %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/emptyState.njk" import emptyState %}
+{% macro ruleRows(rows, place) %}{% for r in rows %}{% set n = loop.index %}<div class="govuk-form-group app-rule-row">
+<label class="govuk-label" for="{{ place }}-fn-{{ n }}">{{ mw.functionLabel(n) }}</label>
+<select class="govuk-select" id="{{ place }}-fn-{{ n }}" name="{{ place }}_fn">{% for c in r.fns %}<option value="{{ c.value }}"{% if c.selected %} selected{% endif %}>{{ c.text }}</option>{% endfor %}</select>
+<label class="govuk-label" for="{{ place }}-property-{{ n }}">{{ mw.propertyLabel(n) }}</label>
+<select class="govuk-select" id="{{ place }}-property-{{ n }}" name="{{ place }}_property">{% for c in r.properties %}<option value="{{ c.value }}"{% if c.selected %} selected{% endif %}>{{ c.text }}</option>{% endfor %}</select>
+</div>
+{% endfor %}{% endmacro %}
+{% block place %}
+{% if mv.kind == "refused" %}
+<p class="govuk-body" role="note">{{ mv.words }}</p>
+{% elif mv.kind == "unreadable" %}
+<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ mw.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ mw.unreadable }}</p></div></div>
+{% elif mv.kind == "list" %}
+{% if mv.banner %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="rules-banner-title">
+<div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="rules-banner-title">{{ mw.saved }}</h2></div>
+<div class="govuk-notification-banner__content"><p class="govuk-notification-banner__heading">{{ mv.banner }}</p></div>
+</div>
+{% endif %}{% if mv.problem %}<div class="govuk-error-summary" role="alert" tabindex="-1"><h2 class="govuk-error-summary__title">{{ mw.problemTitle }}</h2><div class="govuk-error-summary__body"><ul class="govuk-list govuk-error-summary__list"><li>{% if mv.form %}<a href="#blocking-fn-1">{{ mv.problem }}</a>{% else %}{{ mv.problem }}{% endif %}</li></ul></div></div>
+{% endif %}<p class="govuk-body">{{ mw.intro }}</p>
+<p class="govuk-body">{{ mw.library(mv.library) }}</p>
+{% if mv.rows.length == 0 %}{{ emptyState({ text: mw.noTypes }) }}
+{% else %}{% call listTableFrame() %}<table class="govuk-table">
+<caption class="govuk-table__caption govuk-table__caption--m">{{ mw.caption }}</caption>
+<thead class="govuk-table__head"><tr class="govuk-table__row">{% for c in mw.columns %}<th scope="col" class="govuk-table__header">{{ c }}</th>{% endfor %}</tr></thead>
+<tbody class="govuk-table__body">
+{% for r in mv.rows %}<tr class="govuk-table__row" id="rules-{{ loop.index }}"><th scope="row" class="govuk-table__header">{{ r.type }}</th><td class="govuk-table__cell">{{ r.blocking }}</td><td class="govuk-table__cell">{{ r.comparisons }}</td><td class="govuk-table__cell">{{ r.version }}</td><td class="govuk-table__cell">{% if r.changeHref %}<a class="govuk-link" href="{{ r.changeHref }}">{{ mw.change(r.type) }}</a>{% endif %}</td></tr>
+{% if mv.form and mv.form.type == r.type %}{% set fm = mv.form %}<tr class="govuk-table__row"><td class="govuk-table__cell" colspan="5">
+<h2 class="govuk-heading-m">{{ fm.heading }}</h2>
+<p class="govuk-body">{{ mw.formIntro }}</p>
+<form method="post" action="/studio/model/probable-matches" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
+<input type="hidden" name="type" value="{{ fm.type }}">
+<fieldset class="govuk-fieldset"><legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ mw.blockingLegend }}</legend>
+{{ ruleRows(fm.blocking, "blocking") }}<button type="submit" class="govuk-button govuk-button--secondary" name="action" value="more-blocking">{{ mw.moreBlocking }}</button>
+</fieldset>
+<fieldset class="govuk-fieldset"><legend class="govuk-fieldset__legend govuk-fieldset__legend--s">{{ mw.comparisonLegend }}</legend>
+{{ ruleRows(fm.comparisons, "comparison") }}<button type="submit" class="govuk-button govuk-button--secondary" name="action" value="more-comparison">{{ mw.moreComparison }}</button>
+</fieldset>
+<div class="govuk-form-group"><label class="govuk-label" for="rules-reason">{{ mw.reasonLabel }}</label>
+<div id="rules-reason-hint" class="govuk-hint">{{ mw.reasonHint }}</div>
+<textarea class="govuk-textarea" id="rules-reason" name="reason" rows="3" aria-describedby="rules-reason-hint">{{ fm.reason }}</textarea></div>
+<div class="govuk-button-group"><button type="submit" class="govuk-button" name="action" value="save">{{ fm.save }}</button>
+<a class="govuk-link" href="{{ fm.cancel }}">{{ mw.cancel }}</a></div>
+</form></td></tr>
+{% endif %}{% endfor %}</tbody>
+</table>{% endcall %}
+{% if mv.trainLinks.length %}<ul class="govuk-list">{% for l in mv.trainLinks %}<li><a class="govuk-link" href="{{ l.href }}">{{ l.text }}</a></li>{% endfor %}</ul>
+{% endif %}{% endif %}{% endif %}
+{% endblock %}

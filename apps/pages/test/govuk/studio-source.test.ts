@@ -71,7 +71,17 @@ const summaryList = (html: string, id: string): [string, string][] => {
   const list = new RegExp(`<dl class="govuk-summary-list" id="${id}">([\\s\\S]*?)</dl>`).exec(html)?.[1] ?? "";
   return [...list.matchAll(/<dt class="govuk-summary-list__key">([\s\S]*?)<\/dt><dd class="govuk-summary-list__value">([\s\S]*?)<\/dd>/g)].map((m) => [textOf(m[1] as string), textOf(m[2] as string)]);
 };
-const sourceCalls = (w: World, method = "GET") => w.conduit.calls.filter((c) => c.method === method && /^\/v1\/datasets\/[^/]+\/sources\/.+/.test(c.path));
+/** A summary list drawn by the pack's macro (hand-off 088): each row's key, value and its action's link (text and address). */
+function recordOf(html: string, id: string): { key: string; value: string; action: string; href: string }[] {
+  const list = new RegExp(`<dl[^>]*id="${id}"[^>]*>([\\s\\S]*?)</dl>`).exec(html)?.[1] ?? "";
+  return [...list.matchAll(/<div class="govuk-summary-list__row[^"]*">([\s\S]*?)<\/div>/g)].map((m) => {
+    const row = m[1] as string;
+    const cell = (cls: string): string => new RegExp(`<d[td] class="govuk-summary-list__${cls}">([\\s\\S]*?)</d[td]>`).exec(row)?.[1] ?? "";
+    const link = /<a[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/.exec(cell("actions"));
+    return { key: textOf(cell("key")), value: textOf(cell("value")), action: textOf(link?.[2] ?? ""), href: (link?.[1] ?? "").replace(/&amp;/g, "&") };
+  });
+}
+const sourceCalls =(w: World, method = "GET") => w.conduit.calls.filter((c) => c.method === method && /^\/v1\/datasets\/[^/]+\/sources\/.+/.test(c.path));
 const bannerOf = (html: string): string => textOf(/<div class="govuk-notification-banner__content">([\s\S]*?)<\/div>/.exec(html.slice(html.indexOf("<main")))?.[1] ?? "");
 const act = (w: World, fields: Record<string, string>, csrf?: string | false) => w.post("/studio/sources", { dataset: DATASET, ...fields }, csrf);
 
@@ -79,12 +89,14 @@ describe("one source's page on the GOV.UK tree (Scenario SN, IS5b2)", () => {
   it("SN11: opened from its name, the source's page shows its governance, default marking, profile and lineage", async () => {
     const w = await make();
     const list = await w.get(LIST);
-    expect(list.text).toContain(`<th scope="row" class="govuk-table__header"><a class="govuk-link" href="/studio/sources?dataset=${DATASET}&amp;source=src-calls">Call records 2026</a></th>`);
+    expect(list.text).toContain(`<th scope="row" class="govuk-table__header"><a class="govuk-link" href="/studio/sources?dataset=${DATASET}&amp;source=src-calls">Call records 2026</a><span class="govuk-hint govuk-!-font-size-16 govuk-!-margin-bottom-0">calls_2026.csv</span></th>`); // the file under the name (hand-off 057)
     const res = await w.get(page("src-calls"));
     expect(res.status).toBe(200);
     const place = placeOf(res.text);
-    expect(place).toMatch(/<h2 class="govuk-heading-l" id="source-heading">Call records 2026 <span class="govuk-caption-m">version 2<\/span><\/h2>/);
-    expect(place).toContain(`<a class="govuk-link" href="/studio/sources?dataset=${DATASET}">Back to sources</a>`);
+    // Hand-off 088: the name is the page's h1 (the next case); the version is said in the fold, and Back to sources is the side
+    // navigation's Sources.
+    expect(textOf(place)).toContain("version 2");
+    expect(place).not.toContain("Back to sources");
     expect(summaryList(place, "source-governance")).toEqual([
       ["Marking", "OFFICIAL · H1"],
       ["Legal basis", "Synthetic test basis"],
@@ -112,6 +124,45 @@ describe("one source's page on the GOV.UK tree (Scenario SN, IS5b2)", () => {
     ]);
     expect(textOf(placeOf(watched.text))).toContain("No pipeline reads this source yet.");
     expect(textOf(placeOf(watched.text))).toContain("None declared: this source's table, when it has no marking column, is unmarked and is never joined to a marked one.");
+  });
+
+  it("SN11 (hand-off 088, v9's \"A source and its settings\"): headed by the source's own name, over v9's short list and See its profile; the rest folded", async () => {
+    const w = await make();
+    const res = await w.get(page("src-calls"));
+    expect(res.status).toBe(200);
+    // v9 (loaddata.html, R.source): the h1 is the source's name, not "Source".
+    expect(textOf(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(res.text)?.[1] ?? "")).toBe("Call records 2026");
+    const place = placeOf(res.text);
+    const fold = place.indexOf("<details");
+    expect(fold).toBeGreaterThan(0);
+    const top = place.slice(0, fold);
+    // v9's list: Kind, Highest marking (Change), Refreshed (Change), Pipelines that read it. "Last read" is left out (no read gives it:
+    // seat 1's ruling on 088's data gap).
+    // The list is the pack's summary list (`ui/summaryList.njk`), read row by row; each Change link says what it changes to a screen reader.
+    const edit = `/studio/sources?dataset=${DATASET}&source=src-calls&edit=governance`;
+    expect(recordOf(top, "source-settings")).toEqual([
+      { key: "Kind", value: "A file you upload: calls_2026.csv", action: "", href: "" },
+      { key: "Highest marking", value: "OFFICIAL · H1", action: "Change highest marking", href: edit },
+      { key: "Refreshed", value: "by hand", action: "Change refreshed", href: edit },
+      { key: "Pipelines that read it", value: "Calls into events, Calls, a second look", action: "", href: "" },
+    ]);
+    expect(top).toMatch(/Change<span class="govuk-visually-hidden"> highest marking<\/span>/);
+    // "See its profile" alone in its line ("Remove the source" left out: no route removes a source).
+    expect(top).toContain(`<p class="govuk-body" id="source-links"><a class="govuk-link" href="/studio/sources?dataset=${DATASET}&amp;source=src-calls&amp;view=profile">See its profile</a></p>`);
+    for (const gone of ["Remove the source", "Last read", "Re-profile", "Open in a pipeline", "Governance", "Default marking", "Lineage", "Back to sources", "Its settings", "<table"]) {
+      expect(top).not.toContain(gone);
+    }
+    // The rest, kept behind one fold, closed: the version, Re-profile, Open in a pipeline, the governance, the refresh's forms, the
+    // default marking, the profile and the lineage.
+    const rest = place.slice(fold);
+    expect(rest).toMatch(/^<details id="source-more" class="govuk-details"( open)?>\s*<summary class="govuk-details__summary">\s*<span class="govuk-details__summary-text">\s*More about this source\s*<\/span>/);
+    expect(rest).not.toMatch(/^<details[^>]*\sopen/);
+    for (const kept of ["version 2", "Re-profile", "Open in a pipeline", "Governance", "Edit governance", "Default marking", "Change the default marking", "Profile", "Lineage"]) {
+      expect(textOf(rest)).toContain(kept);
+    }
+    // Re-profiled, or a problem to say, the fold is drawn open: the person acted inside it.
+    const again = placeOf((await w.get(`${page("src-calls")}&reprofile=1`)).text);
+    expect(again).toMatch(/<details id="source-more" class="govuk-details" open>/);
   });
 
   it("SN12: a masked profile says so, and no sample value is anywhere in the page", async () => {
@@ -212,7 +263,7 @@ describe("one source's page on the GOV.UK tree (Scenario SN, IS5b2)", () => {
     expect(summaryOf(forged.text)).toBe(FILE_READ_WORDS);
     expect(textOf(forged.text)).not.toContain("Nothing was changed. Try again");
     // The source's page is still drawn under it.
-    expect(placeOf(forged.text)).toContain('id="source-heading"');
+    expect(placeOf(forged.text)).toContain('id="source-settings"');
     const capped = await act(w, { source: "src-capped", action: "read" });
     expect(capped.status).toBe(422);
     expect(summaryOf(capped.text)).toBe("This read is over the deployment's cap of rows; narrow it and try again.");
@@ -253,12 +304,15 @@ describe("one source's page on the GOV.UK tree (Scenario SN, IS5b2)", () => {
     expect(posts()).toHaveLength(4);
   });
 
-  it("SN18: without the right to schedule pipelines, Pause is disabled with the reason, and a pause posted all the same is sent and refused", async () => {
+  it("SN18 (D-229): without the right to schedule pipelines, Pause is left out, and a pause posted all the same is sent and refused", async () => {
     const w = await make(person({ rights: ALL_RIGHTS, sources: SEEDED() }));
     const res = await w.get(page("src-watch"));
-    expect(placeOf(res.text)).toMatch(
-      /<button type="submit" class="govuk-button" name="action" value="pause" disabled aria-describedby="why-pause">Pause the refresh<\/button>\s*<p id="why-pause" class="govuk-hint" data-why-not>You need Schedule pipelines\. Ask an administrator to give it to you\.<\/p>/,
-    );
+    // D-229 (hand-off 053): Pause the refresh is left out without Schedule pipelines; no disabled button, no reason. The source's details stay.
+    expect(placeOf(res.text)).not.toContain('value="pause"');
+    expect(placeOf(res.text)).not.toContain("data-why-not");
+    // Hand-off 088: the name is the page's h1, above the place; the source's list stays.
+    expect(textOf(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(res.text)?.[1] ?? "")).toBe("Watched calls");
+    expect(placeOf(res.text)).toContain('id="source-settings"');
     const forged = await act(w, { source: "src-watch", action: "pause", reason: "Forged" });
     expect(sourceCalls(w, "POST")).toHaveLength(1);
     expect(forged.status).toBe(403);
@@ -271,14 +325,17 @@ describe("one source's page on the GOV.UK tree (Scenario SN, IS5b2)", () => {
     expect(summaryOf(refused.text)).toBe(COMPOSITE_WORDS);
   });
 
-  it("SN18: without the right to schedule pipelines, Resume on a paused refresh is disabled with the reason, and a resume posted all the same is sent and refused", async () => {
+  it("SN18 (D-229): without the right to schedule pipelines, Resume on a paused refresh is left out, and a resume posted all the same is sent and refused", async () => {
     // Catch-up, 29 November 2026: the brief's SN18 names Pause and Resume; the case above holds Pause alone.
     const paused = [seed(source({ id: "src-watch", name: "Watched calls", location: "ingest/calls_watch.csv", refresh: { ...WATCH, paused: true, paused_reason: "Supplier is late" } }), {})];
     const w = await make(person({ rights: ALL_RIGHTS, sources: paused }));
     const res = await w.get(page("src-watch"));
-    expect(placeOf(res.text)).toMatch(
-      /<button type="submit" class="govuk-button" name="action" value="resume" disabled aria-describedby="why-resume">Resume the refresh<\/button>\s*<p id="why-resume" class="govuk-hint" data-why-not>You need Schedule pipelines\. Ask an administrator to give it to you\.<\/p>/,
-    );
+    // D-229 (hand-off 053): Resume the refresh is left out without Schedule pipelines; no disabled button, no reason. The source's details stay.
+    expect(placeOf(res.text)).not.toContain('value="resume"');
+    expect(placeOf(res.text)).not.toContain("data-why-not");
+    // Hand-off 088: the name is the page's h1, above the place; the source's list stays.
+    expect(textOf(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(res.text)?.[1] ?? "")).toBe("Watched calls");
+    expect(placeOf(res.text)).toContain('id="source-settings"');
     const forged = await act(w, { source: "src-watch", action: "resume" });
     expect(sourceCalls(w, "POST").map((c) => c.path)).toEqual([`/v1/datasets/${DATASET}/sources/src-watch/refresh/resume`]);
     expect(forged.status).toBe(403);

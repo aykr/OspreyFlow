@@ -70,27 +70,33 @@ describe("the AI mark, a pack component (R50 F; REQ-012)", () => {
 });
 
 describe("every answer on the Ask page is labelled (R50 F)", () => {
+  // 0.7.6 P1 (the Ask page redesigned, F6's `askAnswer`): each answer is on its conversation's page, and its "Suggested by AI" with the mark
+  // is the first thing on its one quiet line (v9's `.quiet`; F6 draws R50 F's label there), after the answer's words and before Sources.
+  // v9 draws no line under each answer to check it: the page says it once, as every case page does, in the words the Ask link is
+  // described by ("Answers are suggested by AI. Check them against the case before you rely on them."; proposed, P1).
   it("B8F3: each answer of the conversation says Suggested by AI, with the mark, and to check it against the case", async () => {
-    const page = await openPage("/cases/ask?case=c-harbour", { recording: "ask-editor" });
-    expect(page.status).toBe(200);
-    const d = new JSDOM(page.html).window.document;
-    const answers = Array.from(d.querySelectorAll("main ol > li"));
-    expect(answers).toHaveLength(5);
-    for (const answer of answers) {
-      const label = answer.querySelector("[data-ai-label]");
-      expect(label, answer.querySelector("h2")?.textContent ?? "").not.toBeNull();
-      expect(spoken(label as Element)).toBe("Suggested by AI. Check it against the case before you rely on it.");
+    const start = await openPage("/cases/ask?case=c-harbour", { recording: "ask-editor" });
+    expect(start.status).toBe(200);
+    const links = Array.from(new JSDOM(start.html).window.document.querySelectorAll("main a")).map((a) => a.getAttribute("href") ?? "").filter((h) => h.includes("&conversation="));
+    expect(links).toHaveLength(5);
+    for (const href of links) {
+      const page = await openPage(href, { recording: "ask-editor" });
+      expect(page.status, href).toBe(200);
+      const d = new JSDOM(page.html).window.document;
+      const answers = Array.from(d.querySelectorAll("main li.app-ask-panel__turn"));
+      expect(answers, href).toHaveLength(1);
+      const answer = answers[0] as Element;
+      const label = answer.querySelector("[data-ask-quiet] .app-ai-label");
+      expect(label, href).not.toBeNull();
+      expect(spoken(label as Element)).toBe("Suggested by AI");
       expect(label?.querySelector("[data-ai-mark]")?.textContent?.trim()).toBe("AI");
-      // Under its question, before the answer's own words and who answered.
-      const parts = Array.from(answer.children);
-      expect(parts[0]?.tagName).toBe("H2");
-      const answeredBy = parts.findIndex((p) => /^(Answered by|The model that answered)/.test(p.textContent ?? ""));
-      expect(answeredBy).toBeGreaterThan(0);
-      expect(parts.indexOf(label as Element)).toBeGreaterThan(0);
-      expect(parts.indexOf(label as Element)).toBeLessThan(answeredBy - 1);
+      // After the answer's own words, before its Sources.
+      const order = Array.from(answer.querySelectorAll("[data-ask-text], [data-ask-quiet], [data-ask-sources]"));
+      expect(order.map((el) => (el.hasAttribute("data-ask-text") ? "text" : el.hasAttribute("data-ask-quiet") ? "quiet" : "sources"))).toEqual(["text", "quiet", "sources"]);
+      expect(spoken(d.querySelector("#ask-ai-said") as Element)).toBe("Answers are suggested by AI. Check them against the case before you rely on them.");
+      await checkPage(page);
     }
-    await checkPage(page);
-  });
+  }, 60_000);
 
   it("B8F4: the words are exported from askWords.ts, for the graph page to reuse", () => {
     const words = askWords as unknown as Record<string, unknown>;

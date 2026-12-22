@@ -15,3 +15,18 @@ The model gateway's image (deploy/litellm/) installs LiteLLM 1.101.3 and litellm
 unmodified from PyPI, Copyright (c) 2023 Berri AI, under the MIT licence; it leaves out the
 publisher's commercially licensed folder and package, and its folder carries a NOTICE (deploy/litellm/NOTICE)
 with the full licence text.
+
+The `ospreyflow` command's optional install screen (cli/, the `screen` extra) installs Textual 8.2.8 and
+its tree from PyPI, unmodified, each as the package's own metadata gives its licence:
+
+  textual 8.2.8, Copyright (c) 2021 Will McGugan (MIT)
+  rich 15.0.0, Copyright (c) 2020 Will McGugan (MIT)
+  markdown-it-py 4.3.0, Copyright (c) 2020 ExecutableBookProject (MIT)
+  mdit-py-plugins 0.7.0, Copyright (c) 2020 ExecutableBookProject (MIT)
+  linkify-it-py 2.2.0, Copyright (c) 2020 tsutsu3 (MIT)
+  mdurl 0.1.2, Copyright (c) 2015 Vitaly Puzrin, Alex Kocharin; (c) 2021 Taneli Hukkinen (MIT)
+  platformdirs 4.14.10, Copyright (c) 2010-202x The platformdirs developers (MIT)
+  pygments 2.21.0, Copyright (c) 2006-2022 by the respective authors (BSD-2-Clause)
+  typing-extensions 4.16.0, Python Software Foundation (PSF-2.0)
+
+Their full notices are in notices/SCREEN_NOTICE.

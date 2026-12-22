@@ -47,7 +47,15 @@ export const LOAD_DATA_NAV_WORDS = {
  * source" that the 13 December amendment had taken off the menu); "Who can work on it" and "Change dataset" are reached from the dataset line. The prototype's "Patterns" group is not navigation and is not here.
  */
 export const GROUPS: readonly LeafGroup[] = [
-  { heading: "Domain model", leaves: [{ id: "studio-model-text", text: "The model" }, { id: "studio-model-proposals", text: "Proposals and versions" }] },
+  // 0.7.6 item P.B p (D-194): Probable-match rules, under the Domain model whose types they match.
+  {
+    heading: "Domain model",
+    leaves: [
+      { id: "studio-model-text", text: "The model" },
+      { id: "studio-model-proposals", text: "Proposals and versions" },
+      { id: "studio-model-probable-matches", text: "Probable-match rules" },
+    ],
+  },
   {
     heading: "Data sources",
     leaves: [
@@ -79,6 +87,8 @@ export const GROUPS: readonly LeafGroup[] = [
       { id: "studio-runs", text: "One run, and undoing it", view: "run" },
       { id: "studio-publish", text: "Run now and schedules" },
       { id: "studio-releases", text: "Releases" },
+      // Hand-off 058 part 1 (v9's "Promote to live", between Releases and Publish and export): the import on the live install.
+      { id: "studio-publish-export", text: "Promote to live", view: "promote" },
       { id: "studio-publish-export", text: "Publish and export" },
       // Held rows is no leaf of the prototype (owner, 14 December): a run that held rows links to it; kept so its page opens the step.
       { id: "studio-runs-held", text: "Held rows", hidden: true },

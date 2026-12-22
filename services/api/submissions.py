@@ -234,7 +234,14 @@ class SubmissionStore(Protocol):
         *,
         state: SubmissionStateName | None = None,
     ) -> list[Submission]: ...
-    async def history(self, item_id: str) -> list[SubmissionEvent]: ...
+    async def history(
+        self, item_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[SubmissionEvent]:
+        """The item's steps, oldest first, only when `reader` may view the item: decided in the
+        store's own read, as `get` is (0.7.6 item 0.2 (c2)); a hidden item's are none, as a
+        missing one's."""
+        ...
+
     async def take_back_type_proposal(self, item_id: str, *, case_id: str) -> bool: ...
 
 
@@ -464,7 +471,13 @@ class InMemorySubmissionStore:
             key=lambda s: (s.added_at, s.item_id),
         )
 
-    async def history(self, item_id: str) -> list[SubmissionEvent]:
+    async def history(
+        self, item_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[SubmissionEvent]:
+        if item_id not in self.items or not handlings_visible(
+            self.handlings.get(item_id), reader, scheme
+        ):
+            return []
         return [e for e in self.events if e.item_id == item_id]
 
     async def take_back_type_proposal(self, item_id: str, *, case_id: str) -> bool:
@@ -953,12 +966,17 @@ class PostgresSubmissionStore:
             )
         return [_row(r) for r in rows]
 
-    async def history(self, item_id: str) -> list[SubmissionEvent]:
+    async def history(
+        self, item_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[SubmissionEvent]:
+        viewable, params = _viewable(reader, scheme, 2)
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT item_id, action, by_account AS by, at, words FROM submission_events "
-                "WHERE item_id = $1 ORDER BY id",
+                "SELECT e.item_id, e.action, e.by_account AS by, e.at, e.words "
+                "FROM submission_events e JOIN submission_states s ON s.item_id = e.item_id "
+                f"WHERE e.item_id = $1 AND {viewable} ORDER BY e.id",  # noqa: S608
                 item_id,
+                *params,
             )
         return [SubmissionEvent(**dict(r)) for r in rows]
 

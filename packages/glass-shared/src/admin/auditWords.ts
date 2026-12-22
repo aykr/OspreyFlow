@@ -18,6 +18,7 @@ export const AUDIT_KINDS: { value: string; label: string }[] = [
   { value: "people_and_roles", label: "People" },
   { value: "access_sources", label: "Sign-in and access" },
   { value: "datasets", label: "Datasets" },
+  { value: "ask_safeguards", label: "Ask safeguards" },
   { value: "reads_and_other", label: "Reads and refusals" },
 ];
 export const AUDIT_KIND_LABEL: Record<AuditSectionEntry["kind"], string> = {
@@ -29,6 +30,7 @@ export const AUDIT_KIND_LABEL: Record<AuditSectionEntry["kind"], string> = {
   datasets: "Dataset",
   rules: "Rule",
   models: "Engine",
+  ask_safeguards: "Ask safeguards",
   reads_and_other: "Read or refusal",
 };
 

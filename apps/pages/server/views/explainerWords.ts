@@ -28,18 +28,23 @@ export interface ExplainerBlock {
   paragraphs?: string[];
   list?: string[];
   table?: { caption: string; head: string[]; rows: string[][] };
+  /** 065 item 1 (p09): v9 draws this block's list as joined, numbered boxes, each item's first sentence its title. */
+  gates?: true;
 }
 export interface Explainer {
   id: "access" | "data" | "analyst";
   heading: string;
   audience: string;
   guideChapter: string;
+  /** 065 item 1 (p09): v9's caption over the chapter's title, the guide (by Help's names) and where in it the chapter is. */
+  caption: string;
   lead: string;
   blocks: ExplainerBlock[];
 }
 
 const THREE_THINGS: ExplainerBlock = {
   heading: "Three things decide what a person sees",
+  gates: true,
   list: [
     "Your units. Every dataset belongs to one unit and a person belongs to one or more. You see only your units' datasets and the cases on them. Anything else is not there for you.",
     "Your role. It decides what you can do with them: an Analyst works cases, a Reports Viewer reads reports, a Data Engineer loads the data.",
@@ -52,6 +57,7 @@ const ACCESS: Explainer = {
   heading: "How access works",
   audience: "For administrators",
   guideChapter: "The opening of the administration guide, before section 1",
+  caption: "Administration guide · its opening",
   lead: "Nobody is given a dataset or a case one person at a time: people get units and a role, and their clearance and handling codes do the rest.",
   blocks: [
     THREE_THINGS,
@@ -107,6 +113,7 @@ const DATA: Explainer = {
   heading: "How data reaches a dataset",
   audience: "For data engineers",
   guideChapter: "Section 1 of the developer guide, for data engineers",
+  caption: "Data engineer guide · section 1",
   lead: "A dataset changes only through Load data: your own pipelines, and what you merge of what analysts submit from their cases.",
   blocks: [
     { ...THREE_THINGS, heading: "Who sees what you load" },
@@ -147,6 +154,7 @@ const ANALYST: Explainer = {
   heading: "How cases and data work",
   audience: "For analysts and reports viewers",
   guideChapter: "Section 1 of the user guide, for analysts",
+  caption: "Analyst guide · section 1",
   lead: "You work on your units' datasets through cases. What you add stays in your case until another analyst verifies it and a data engineer merges it into the dataset.",
   blocks: [
     { ...THREE_THINGS, heading: "What you can see" },
@@ -183,12 +191,15 @@ const ANALYST: Explainer = {
 
 export const EXPLAINER_WORDS: {
   title: "How this works";
+  /** 065 item 1 (p09): the page's heading in v9's words; the page is still called How this works wherever it is linked (its title). */
+  heading: "How access, cases and data work";
   lead: string;
   explainers: readonly [Explainer, Explainer, Explainer];
   glossary: { heading: "Words used"; head: readonly ["Word", "What it means here"]; rows: readonly (readonly [string, string])[] };
 } = {
   title: "How this works",
-  lead: "One model, told three ways: for administrators, for data engineers and for analysts.",
+  heading: "How access, cases and data work",
+  lead: "One model, told three ways: for administrators, data engineers and analysts. In the service, each is the first chapter of that role's guide and is linked from their screens as \u201cHow this works\u201d.",
   explainers: [ACCESS, DATA, ANALYST],
   glossary: {
     heading: "Words used",

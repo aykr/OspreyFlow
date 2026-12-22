@@ -635,6 +635,11 @@ class LinkTypeService:
             views.append(view if may_read_words else view.without_words())
         return views
 
+    async def dataset_proposal(self, dataset_id: str, proposal_id: str) -> LinkTypeProposal:
+        """One proposal of this dataset (0.7.6 item 8.18r): the store's query names the dataset, so
+        another's is `ProposalNotFoundError`, as a missing one (rule 3)."""
+        return await self._store.get_for_dataset(proposal_id, dataset_id)
+
     async def open_proposal_count(self, dataset_id: str) -> int:
         """How many of this dataset's proposals are still to decide (pending, or accepted and lost
         from both the live model and the draft), as a number alone: *Needs you* asks it only for a
@@ -917,6 +922,31 @@ class LinkTypeProposalList(BaseModel):
     proposals: list[LinkTypeProposal]
 
 
+class ProposalSubmission(BaseModel):
+    """0.7.6 item 8.18r: the submission a proposal came in as (submitted data's *Added*,
+    *Verified*, *Merged*): who added it and who verified it, as the submission store gives it to
+    the reader (rule 3, in its query)."""
+
+    state: str
+    added_by: str
+    added_at: datetime
+    verified_by: str | None = None
+    verified_at: datetime | None = None
+
+
+class ProposalImpact(BaseModel):
+    """0.7.6 item 8.18r: what making a proposal live would touch, as the reader may know it. `items`
+    are the proposal's own links the reader can see (rule 7: never an unfiltered count); `pipelines`
+    the deployed pipelines of the dataset the reader may see whose rows write the type. To a reader
+    the proposal's words are withheld from, `withheld` and nothing else."""
+
+    proposal_id: str
+    items: int | None = None
+    pipelines: list[str] = Field(default_factory=list)
+    words: str = ""
+    withheld: bool = False
+
+
 class ModelProposalView(BaseModel):
     """A proposal as the Studio's Model tab shows it to a data engineer of its dataset (ADR-143
     decision 9): what it means and who proposed it, never the case it was proposed in (rule 3: the
@@ -943,6 +973,9 @@ class ModelProposalView(BaseModel):
     #: True when the reader is not cleared for the case's marking: the proposal's words (name,
     #: label, meaning, proposer, reasons) are left out and it cannot be decided by them.
     withheld: bool = False
+    #: 0.7.6 item 8.18r, the fuller *From*: the submission it came in as, who added and who verified
+    #: it; `None` when there is none the reader may view, and always when `withheld`.
+    submission: ProposalSubmission | None = None
 
     def without_words(self) -> ModelProposalView:
         """That a proposal exists and is above the reader's clearance, and nothing else: no word
@@ -957,7 +990,9 @@ class ModelProposalView(BaseModel):
     def of(
         cls, proposal: LinkTypeProposal, in_model: Literal["live", "draft"] | None = None
     ) -> ModelProposalView:
-        fields = proposal.model_dump(include=set(cls.model_fields) - {"in_model", "withheld"})
+        fields = proposal.model_dump(
+            include=set(cls.model_fields) - {"in_model", "withheld", "submission"}
+        )
         return cls.model_validate({**fields, "in_model": in_model})
 
 

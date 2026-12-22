@@ -13,6 +13,11 @@
 {% else %}{{ emptyState({ text: empty }) }}
 {% endif %}{% endmacro %}
 {% block place %}
+{% if added %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="make-live-added-title">
+<div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="make-live-added-title">{{ liveWords.addedTitle }}</h2></div>
+<div class="govuk-notification-banner__content"><p class="govuk-notification-banner__heading">{{ added }}</p></div>
+</div>
+{% endif %}
 {% if problem %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><ul class="govuk-list govuk-error-summary__list"><li>{% if lv.kind == "impact" and lv.askOwners and not lv.readOnly %}<a href="#owners">{{ problem }}</a>{% else %}{{ problem }}{% endif %}</li></ul></div></div>
 {% endif %}
 {% if lv.kind == "refused" %}

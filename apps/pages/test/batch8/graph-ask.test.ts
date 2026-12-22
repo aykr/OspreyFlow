@@ -15,11 +15,15 @@
  *  - a question asked beside the graph reading the whole case's search, not what the graph holds (spec 08 GA1b)       -> B8G7
  *  - the panel not marked for the frame to open, or its question box not taking focus with scripts off               -> B8G8
  *  - the rights unread, or no model set up for the case, and the panel saying nothing about asking                   -> B8G9
+ *  0.7.6 item 5.10 (the selection bar's "Ask about these"):
+ *  - the chosen items not carried in the form, or not said, or no way to ask about the whole graph instead           -> B8G10
+ *  - a question about them not sent over them (read_from selection, selected_node_ids), or sent with more            -> B8G11
+ *  - chosen items without Ask open, more than 25, an id not plain, or one twice, quietly drawn or sent               -> B8G12
  */
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { ASK_BESIDE_WORDS, checkAgainstCase, suggestedByAi } from "../../server/views/askWords.js";
+import { ABOUT_MOST, ASK_BESIDE_WORDS, aboutOf, askFields, checkAgainstCase, suggestedByAi } from "../../server/views/askWords.js";
 import { rightName } from "../../server/views/helpWords.js";
 import { closeAll, openPage, recording } from "../kit/page.js";
 import type { Recording } from "../kit/page.js";
@@ -73,9 +77,13 @@ describe("Ask beside the graph (R50 B, F)", () => {
     expect(ask?.closest('[data-panel-frame="side"]')).not.toBeNull();
     expect(words(ask?.querySelector("h3"))).toBe("AI Ask AI about this case");
     expect(words(ask)).toContain("Where is the Kestrel mentioned?");
-    expect(words(ask)).toContain("The Kestrel is in the ledger [S-1].");
-    expect(words(ask?.querySelector("[data-ai-label]"))).toBe(`AI ${suggestedByAi}. ${checkAgainstCase}`);
-    expect(Array.from(ask?.querySelectorAll("a") ?? []).some((a) => a.getAttribute("href") === "/cases/ask?case=c-harbour")).toBe(true);
+    // 0.7.6 item 3b.1: the answer is the askPanel's (`askAnswer`), its source numbers drawn as links after its words, labelled on its
+    // quiet line "Suggested by AI" as the Ask page's (P1); the panel's own sentence says to check answers against the case (B8G-AI).
+    expect(words(ask?.querySelector("[data-ask-text]"))).toBe("The Kestrel is in the ledger. [S-1]");
+    expect(words(ask?.querySelector("[data-ask-quiet]"))).toContain(`AI ${suggestedByAi}`);
+    expect(words(ask?.querySelector("#ask-ai-said"))).toBe(ASK_BESIDE_WORDS.says);
+    // The full page: the answer's own conversation on the Ask page (3b.1).
+    expect(Array.from(ask?.querySelectorAll("a") ?? []).some((a) => a.getAttribute("href") === "/cases/ask?case=c-harbour&conversation=q-case")).toBe(true);
     await checkPage(page);
   });
 
@@ -113,11 +121,48 @@ describe("Ask beside the graph (R50 B, F)", () => {
     expect(asked.map((s) => JSON.parse(s.body))).toEqual([{ question: "Who is connected to Fenwick Moor Prison?", read_from: "case" }]);
   });
 
+  it("B8G10: asked about chosen items, the panel says how many, carries them in its form, and offers the whole graph instead", async () => {
+    const page = await openPage(`${OPEN}&about=n-vance,n-quay`, { recording: "batch8-graph-ask" });
+    expect(page.status).toBe(200);
+    const ask = docOf(page.html).querySelector("#graph-ask");
+    expect(words(ask)).toContain(ASK_BESIDE_WORDS.about(2));
+    const carried = Array.from(ask?.querySelectorAll('input[name="selected_node_ids"]') ?? []).map((i) => i.getAttribute("value"));
+    expect(carried).toEqual(["n-vance", "n-quay"]);
+    const all = Array.from(ask?.querySelectorAll("a") ?? []).find((a) => words(a) === ASK_BESIDE_WORDS.aboutAll);
+    expect(all?.getAttribute("href")).toBe(`${OPEN}#graph-ask`);
+    await checkPage(page);
+  });
+
+  it("B8G11: a question about the chosen items is sent over them alone (read_from selection), and comes back to the graph", async () => {
+    const page = await openPage(`${OPEN}&about=n-vance,n-quay`, { recording: "batch8-graph-ask" });
+    const after = await submit(page, { button: "Ask" }, { question: "How are these two connected?" });
+    const sent = page.conduit.sent.filter((s) => s.request === "POST /v1/investigations/c-harbour/questions");
+    expect(sent.map((s) => JSON.parse(s.body))).toEqual([{ question: "How are these two connected?", read_from: "selection", selected_node_ids: ["n-vance", "n-quay"] }]);
+    expect(after.url).toMatch(/^\/cases\/graph\?case=c-harbour&ask=open/);
+  });
+
+  it("B8G12: chosen items without Ask open, more than 25, an id not plain, or one twice: the one 404, and a post carrying them is not asked", async () => {
+    const many = Array.from({ length: ABOUT_MOST + 1 }, (_, i) => `n-${i}`).join(",");
+    for (const asked of [`&about=n-vance`, `&ask=open&about=${many}`, "&ask=open&about=n-vance,n%20quay", "&ask=open&about=n-vance,n-vance", "&ask=open&about="]) {
+      const page = await openPage(`${GRAPH}${asked}`, { recording: { answers: [] } });
+      expect(page.status, asked).toBe(404);
+      expect(page.calls, asked).toEqual([]);
+    }
+    // The form's own rule: chosen items only beside the graph, at most 25, each plain and once.
+    const form = { question: "Who?", action: "ask" };
+    expect(askFields({ ...form, back: "graph", selected_node_ids: ["n-vance", "n-quay"] })?.chosen.about).toEqual(["n-vance", "n-quay"]);
+    expect(askFields({ ...form, back: "graph", selected_node_ids: "n-vance" })?.chosen.about).toEqual(["n-vance"]);
+    expect(askFields({ ...form, selected_node_ids: ["n-vance"] })).toBeUndefined();
+    expect(askFields({ ...form, back: "graph", selected_node_ids: many.split(",") })).toBeUndefined();
+    expect(aboutOf(["n-vance", "<b>"])).toBe("refused");
+  });
+
   it("B8G8: opened, the panel is marked for the frame to open (data-open-asked) and its question box takes focus, scripts off too", async () => {
     const page = await openPage(OPEN, { recording: "batch8-graph-ask" });
     const doc = docOf(page.html);
     expect(doc.querySelector("#graph-ask")?.hasAttribute("data-open-asked")).toBe(true);
-    expect(doc.querySelector("#graph-ask-question")?.hasAttribute("autofocus")).toBe(true);
+    // 0.7.6 item 3b.1: the question is the askComposer's (`graph-ask-form`), its field taking focus (`question.autofocus`).
+    expect(doc.querySelector("#graph-ask-form-question")?.hasAttribute("autofocus")).toBe(true);
     expect(doc.querySelectorAll("[autofocus]")).toHaveLength(1);
     // Closed, nothing is marked and nothing takes focus.
     const closed = docOf((await openPage(GRAPH, { recording: "batch8-graph-ask" })).html);
@@ -143,6 +188,19 @@ describe("Ask beside the graph (R50 B, F)", () => {
     }
   });
 
+  // D-157 (the owner, 18 December 2026; ADR-135 Amendment 20): no model ready yet, the Conduit says (`no_model_ready`): the plain
+  // sentence, no form and nothing to pick, never the "no model is set up" words (one is set up: it is still downloading, or not answering).
+  it("B8G9b: no AI model ready yet: the panel says so plainly and offers no form", { timeout: 15_000 }, async () => {
+    const waiting = { engines: [{ name: "local", label: "The deployment’s own model", roles: ["extraction"], default_for: ["extraction"], privacy_contract: false, available: true, reason: null }], no_model_ready: true };
+    const page = await openPage(OPEN, { recording: answering(ENGINES, 200, waiting) });
+    expect(page.status).toBe(200);
+    const ask = docOf(page.html).querySelector("#graph-ask");
+    expect(ask?.querySelector("textarea, select")).toBeNull();
+    expect(words(ask)).toContain(ASK_BESIDE_WORDS.notReady);
+    expect(words(ask)).not.toContain(ASK_BESIDE_WORDS.noModel);
+    await checkPage(page);
+  });
+
   // FC3 (R97; the conductor's C-2108): under the latest answer, Try: How is A connected to B? for up to three pairs of the items the
   // answer itself cites on the graph (`graph_citations`, filtered for the reader by the route), both on the reader's graph (the members
   // route as this reader is sent it); each the Analyse panel's own address with `&via=ai`.
@@ -155,7 +213,7 @@ describe("Ask beside the graph (R50 B, F)", () => {
       answers: base.answers.map((a) => {
         if (a.request === "GET /v1/investigations/c-harbour/questions") {
           const list = a.body as Record<string, unknown>[];
-          const last = { ...list[list.length - 1], graph_citations: citations.map((c, i) => ({ number: i + 1, label: `[G-${i + 1}]`, node_ids: c.node_ids, link_ids: [], about: "named" })) };
+          const last = { ...list[list.length - 1], graph_citations: citations.map((c, i) => ({ number: i + 1, label: `[G-${i + 1}]`, node_ids: c.node_ids, link_ids: [], about: "named", classification: "OFFICIAL" })) };
           return { ...a, body: [...list.slice(0, -1), last] };
         }
         if (a.request === "GET /v1/investigations/c-harbour/working-set/members") return { ...a, body: { nodes: members.map((id) => node(id, NAMES[id] ?? id)), edges: [] } };

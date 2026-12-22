@@ -24,8 +24,9 @@ function mark(on: boolean): void {
       rect.setAttribute("class", "model-diagram__mark");
       rect.setAttribute("x", String(Number(box.getAttribute("x")) - 6));
       rect.setAttribute("y", String(Number(box.getAttribute("y")) - 6));
-      rect.setAttribute("width", "182");
-      rect.setAttribute("height", "46");
+      // Six pixels round the box, whatever its size (a box grows to hold its links to itself: 0.7.6 UX05).
+      rect.setAttribute("width", String(Number(box.getAttribute("width")) + 12));
+      rect.setAttribute("height", String(Number(box.getAttribute("height")) + 12));
       node.insertBefore(rect, box);
     } else if (!on && existing !== null) {
       existing.remove();

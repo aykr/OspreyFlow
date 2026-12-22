@@ -81,8 +81,9 @@ const words = (html: string): string => unescaped(textOf(mainOf(html))).replace(
 const drawn = (html: string): string[] =>
   [...((/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(mainOf(html))?.[1] as string | undefined) ?? "").matchAll(/<th scope="row"[^>]*><a [^>]*>([\s\S]*?)<\/a>/g)].map((m) => unescaped(m[1] as string));
 /** The queue reads made, each as the query it carried. */
+// D-202: each read also names the first page (`page=1`), the same for every filter, which `page-row-cap.test.ts` holds; it is no filter.
 const reads = (p: Person): Record<string, string>[] =>
-  p.conduit.calls.filter((c) => c.path === QUEUE).map((c) => Object.fromEntries(new URL(c.url, "http://conduit").searchParams));
+  p.conduit.calls.filter((c) => c.path === QUEUE).map((c) => Object.fromEntries([...new URL(c.url, "http://conduit").searchParams].filter(([k, v]) => !(k === "page" && v === "1"))));
 /** What each of the form's fields shows: a select's or a radio group's chosen value, the day count's value. */
 function shown(html: string): Record<string, string> {
   const main = mainOf(html);

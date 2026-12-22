@@ -37,6 +37,9 @@ test.describe("batch 1's Studio actions by keyboard", () => {
       async (base, conduit) => {
         seedModel(conduit);
         await openModel(page, base);
+        // izi 074 (p44): the full form is folded; its summary is a stop and Enter opens it.
+        await tabTo(page, page.locator("summary", { hasText: "Add an entity type" }));
+        await page.keyboard.press("Enter");
         await tabTo(page, page.getByLabel("Name of the entity type"));
         await page.keyboard.type("Wharf");
         await page.keyboard.press("Tab");
@@ -47,7 +50,7 @@ test.describe("batch 1's Studio actions by keyboard", () => {
         await expect(klass.getByLabel("Location")).toBeChecked();
         await tabTo(page, page.getByRole("button", { name: "Add the entity type" }));
         await page.keyboard.press("Enter");
-        await expect(page.getByRole("status").filter({ hasNotText: /%$/ })).toContainText("Wharf is added to the draft");
+        await expect(page.locator(".govuk-inset-text[role=status], .govuk-notification-banner[role=status]").filter({ hasNotText: /%$/ })).toContainText("Wharf is added to the draft");
       },
       MODEL_PERSON,
     );
@@ -59,15 +62,15 @@ test.describe("batch 1's Studio actions by keyboard", () => {
       async (base, conduit) => {
         seedModel(conduit);
         await openModel(page, base);
-        await tabTo(page, page.getByLabel("Name of the link type"));
+        await tabTo(page, page.getByLabel("New link type"));
         await page.keyboard.type("Moored at");
         await page.keyboard.press("Tab");
         await page.keyboard.press("ArrowDown"); // from: the second choice
         await page.keyboard.press("Tab");
         await page.keyboard.press("ArrowDown"); // to: the second choice
-        await tabTo(page, page.getByRole("button", { name: "Add the link type" }));
+        await tabTo(page, page.getByRole("button", { name: "Add link type" }));
         await page.keyboard.press("Enter");
-        await expect(page.getByRole("status").filter({ hasNotText: /%$/ })).toContainText("MOORED_AT, from Person to Person, is added to the draft");
+        await expect(page.locator(".govuk-inset-text[role=status], .govuk-notification-banner[role=status]").filter({ hasNotText: /%$/ })).toContainText("MOORED_AT, from Person to Person, is added to the draft");
       },
       MODEL_PERSON,
     );
@@ -128,8 +131,11 @@ test.describe("batch 1's Studio actions by keyboard", () => {
         await tabTo(page, page.getByRole("group", { name: "Register visits.csv?" }).getByLabel("Register this file"));
         await page.keyboard.press("Space");
         const first = page.getByRole("region", { name: "calls_2026.csv" });
-        await tabTo(page, first.getByRole("group", { name: "Marking" }).getByLabel("OFFICIAL", { exact: true }));
-        await page.keyboard.press("Space");
+        // ADR-157 decision 7 (UX18 M5; 096): the marking is the one drop-down, its empty first choice chosen; ArrowDown chooses Official.
+        const marking = first.getByLabel("Marking (required)");
+        await tabTo(page, marking);
+        await page.keyboard.press("ArrowDown");
+        await expect(marking.locator("option:checked")).toHaveText("Official");
         await tabTo(page, first.getByRole("group", { name: "Handling code" }).getByLabel("HC-1: Share within the team"));
         await page.keyboard.press("Space");
         await tabTo(page, first.getByLabel("Originator"));
@@ -160,12 +166,12 @@ test.describe("batch 1's Studio actions by keyboard", () => {
         seedModel(conduit);
         conduit.planted.set("/v1/ontology", { status: 200, body: { version: 1, entity_types: [], edge_types: [], packs: { fibo: 2, niem: 3, stix: 1 }, type_packs: {} } });
         await openModel(page, base);
-        const start = page.getByRole("region", { name: "Starting point" });
+        const start = page.locator("form.studio-model-built-on");
         await tabTo(page, start.getByLabel("Financial fraud and AML (FIBO)", { exact: true }));
         await page.keyboard.press("Space");
         await tabTo(page, start.getByRole("button", { name: "Save the starting point" }));
         await page.keyboard.press("Enter");
-        await expect(page.getByRole("status").filter({ hasNotText: /%$/ })).toContainText("Draft saved as version");
+        await expect(page.locator(".govuk-inset-text[role=status], .govuk-notification-banner[role=status]").filter({ hasNotText: /%$/ })).toContainText("Draft saved as version");
         const put = conduit.calls.filter((c) => c.method === "PUT").pop();
         expect(JSON.parse(put?.body ?? "{}").packs).toMatchObject({ fibo: 2 });
       },

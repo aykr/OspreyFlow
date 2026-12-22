@@ -191,7 +191,8 @@ describe("from the graph or the map to a board (R94 (2); FC9)", { timeout: 60_00
     expect(d.querySelector("main h1")?.textContent?.trim()).toBe("Attach evidence to Mercer");
     expect(d.querySelector("main form[enctype='multipart/form-data']")).not.toBeNull();
     expect(mainText(form.html)).toContain("What it shows");
-    expect(radiosOf(form.html, "marking")).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE"]);
+    // UX21 M8: the shared drop-down, the board's markings by label, after its empty first choice, sending the code.
+    expect([...d.querySelectorAll<HTMLOptionElement>("main select[name='marking'] option")].map((o) => [o.value, o.textContent?.trim()])).toEqual([["", "Choose a marking"], ["OFFICIAL", "Official"], ["OFFICIAL-SENSITIVE", "Official sensitive"]]);
     expect(mainText(form.html)).toContain("The file and what it shows are added to this case as Added, with your name. Another analyst verifies them before a data engineer can merge them.");
     await checkPage(form);
   });

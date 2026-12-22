@@ -14,9 +14,9 @@ export const BAR_WORDS = {
   showOnMap: "Show on the map",
   // Group 5: the chosen items to a dossier, by the Dossiers page's own add-item route (the page chooses the dossier and the side).
   addToDossier: "Add to a dossier",
-  // The prototype's "Ask about these". Ask is 0.7.6: in 0.7.5 the bar shows it as the prototype does and says so when it is used.
+  // The prototype's "Ask about these" (0.7.6 item 5.10): Ask beside the graph, about the chosen items.
   ask: "Ask about these",
-  askLater: "Asking about the chosen items arrives in the next release.",
+  askTooMany: (most: number): string => `Choose ${most} items or fewer to ask about them.`,
   more: "More",
   moreName: "More actions on the selection",
   clear: "Clear (Esc)",
@@ -95,7 +95,7 @@ export function drawSelectionBar(host: HTMLElement, model: SelectionBarModel): v
 export const OFFERED_SELECTION_BAR_ACTIONS = [
   "provenance-link-on-the-selection-bar-by-keyboard",
   "show-on-the-map-link-on-the-selection-bar-by-keyboard",
-  "ask-about-these-button-on-the-selection-bar-by-keyboard",
+  "ask-about-these-link-on-the-selection-bar-by-keyboard",
   "add-to-a-dossier-link-on-the-selection-bar-by-keyboard",
   "more-menu-opens-and-does-an-action-by-keyboard",
   "more-menu-closes-on-escape-and-returns-focus",

@@ -23,6 +23,8 @@ afterEach(closeAll);
 afterEach(closeBodies);
 
 const GRAPH = "/cases/graph?case=c-harbour";
+// UX09a (v9): the sections under the graph (the matrix among them) open hidden; shown, the jumps reach them in place.
+const SHOWN = "/cases/graph?case=c-harbour&below=shown";
 
 /** Every word in the served page, hidden parts included: what a crawler, or a reader whose script has not run, is given. */
 const allWords = (html: string): string => (new JSDOM(html).window.document.body.textContent ?? "").replace(/\s+/g, " ");
@@ -79,7 +81,7 @@ describe("the graph page's ways to its family (F1 look: the query builder and th
   });
 
   it("B2L3: the matrix view has its own entry point, a link to its section, above the canvas", async () => {
-    const page = await openPage(GRAPH, { recording: "graph" });
+    const page = await openPage(SHOWN, { recording: "graph" });
     const main = mainOf(page.html);
     // The Preview's graph gaps (item 3): one of the jumps behind How to use the graph, above the canvas.
     const entry = linksIn(main.querySelector("#live-graph-jumps")).find(([words]) => words === "Matrix view: the graph as two tables");
@@ -92,7 +94,7 @@ describe("the graph page's ways to its family (F1 look: the query builder and th
   });
 
   it("B2L5: the main controls, the ranking by a measure and Communities, are reached from links above the canvas (REQ-033)", async () => {
-    const page = await openPage(GRAPH, { recording: "graph" });
+    const page = await openPage(SHOWN, { recording: "graph" });
     const main = mainOf(page.html);
     const entries = linksIn(main.querySelector("#live-graph-jumps"));
     expect(entries).toEqual([

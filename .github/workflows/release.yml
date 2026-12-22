@@ -62,8 +62,6 @@ jobs:
           # ADR-114 Amendment 10 point 6: the workers as images of their own (Enterprise's chart).
           - { service: worker, dockerfile: services/worker/Dockerfile }
           - { service: report-sync, dockerfile: services/report_sync/Dockerfile }
-          # Built from its own folder, not the repository root.
-          - { service: superset, dockerfile: deploy/superset/Dockerfile, context: deploy/superset }
           # The model gateway, built from the publisher's MIT files alone (the owner's ruling of 21 November
           # 2026): its commercially licensed folder and package are never in it (its own licence gate fails
           # the build on either), and it is built from its own folder. Scanned and signed below like every image.
@@ -133,7 +131,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       # Pull mode (no `source_path`): every image locked by the digest the registry holds — the
       # owned ones just pushed, by this commit's tag — or the render refuses. Every image any
-      # option can run (Superset, ClickHouse…), not only what the committed answers switch on, so a
+      # option can run (ClickHouse…), not only what the committed answers switch on, so a
       # deployment that turns one on can take it from the release or a bundle (step 20a).
       - name: The release's versions.lock
         run: |

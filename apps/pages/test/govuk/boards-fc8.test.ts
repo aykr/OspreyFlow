@@ -99,7 +99,7 @@ describe("the board is where data is submitted (R94, R127 Q3; FC8)", { timeout: 
   it("FB2: a person without Submit data is told that right, and never the retired one", async () => {
     const page = await open(LIST, ["investigate"]);
     expect(page.status).toBe(200);
-    expect(mainText(page.html)).toContain("To make a board here, you need the right to submit data.");
+    expect(mainText(page.html)).toContain("To make a sketch here, you need the right to submit data.");
     expect(mainText(page.html)).not.toContain("draw on boards");
   });
 

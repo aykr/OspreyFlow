@@ -96,7 +96,8 @@ test("BR3 (rule 13): Arrange is one stop, the arrow keys move its choice, and th
       await expect(hierarchy).toBeChecked();
       await expect(top).toBeVisible();
       await page.keyboard.press("Shift+Tab");
-      await expect(page.locator("#board-add")).toBeFocused();
+      // 071: the stop before Arrange is the toolbar's last, Same as… (v9's toolbar, 0.7.6 041, p32).
+      await expect(page.getByRole("button", { name: "Same as…", exact: true })).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(hierarchy).toBeFocused();
     },

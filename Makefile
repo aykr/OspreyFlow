@@ -1,4 +1,4 @@
-.PHONY: check lint typecheck no-react-check trivy trivy-image-ingest trivy-image-api trivy-image-pages trivy-image-harness trivy-image-ner trivy-image-worker trivy-image-report-sync trivy-image-superset trivy-image-laurium test-js dev-up dev-down docker-clean
+.PHONY: check lint typecheck no-react-check trivy trivy-image-ingest trivy-image-api trivy-image-pages trivy-image-harness trivy-image-ner trivy-image-worker trivy-image-report-sync trivy-image-laurium test-js dev-up dev-down docker-clean
 
 # The day's stamp each image's upgrade layer is keyed on (`harness/upgrade_stamp.py`, v0.6.0): an
 # upgrade layer is made again each day, never kept from a builder's cache.
@@ -10,7 +10,7 @@ MYPY := .venv/bin/mypy
 # What runs from this folder alone (`06_DECISIONS.md` ADR-114 Amendment 2). The specification's own
 # gates and the test suites are the developer repository's, in its Makefile; its `ci` runs this
 # `check` first. A user of this repository needs nothing from it.
-check: lint typecheck no-react-check trivy trivy-image-ingest trivy-image-api trivy-image-pages trivy-image-harness trivy-image-ner trivy-image-worker trivy-image-report-sync trivy-image-superset trivy-image-laurium
+check: lint typecheck no-react-check trivy trivy-image-ingest trivy-image-api trivy-image-pages trivy-image-harness trivy-image-ner trivy-image-worker trivy-image-report-sync trivy-image-laurium
 
 lint:
 	$(RUFF) check .
@@ -65,9 +65,9 @@ trivy-image-harness:
 	docker build --pull --build-arg OSPREY_UPGRADE_STAMP=$(UPGRADE_STAMP) -f harness/Dockerfile -t ospreyflow/harness:ci .
 	trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed ospreyflow/harness:ci
 
-# The four images the release scans and these checks did not (ADR-111 Amendment 7): v0.4.0's release
-# was the first to meet their findings. Same reasoning as the ones above; Superset builds from its own
-# folder.
+# The images the release scans and these checks did not (ADR-111 Amendment 7): v0.4.0's release was
+# the first to meet their findings. Same reasoning as the ones above. (Superset's, the fourth, went
+# with Superset in 0.7.6, ADR-156.)
 trivy-image-ner:
 	docker build --pull --build-arg OSPREY_UPGRADE_STAMP=$(UPGRADE_STAMP) -f services/ner/Dockerfile -t ospreyflow/ner:ci .
 	trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed ospreyflow/ner:ci
@@ -77,9 +77,6 @@ trivy-image-worker:
 trivy-image-report-sync:
 	docker build --pull --build-arg OSPREY_UPGRADE_STAMP=$(UPGRADE_STAMP) -f services/report_sync/Dockerfile -t ospreyflow/report-sync:ci .
 	trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed ospreyflow/report-sync:ci
-trivy-image-superset:
-	docker build --pull --build-arg OSPREY_UPGRADE_STAMP=$(UPGRADE_STAMP) -f deploy/superset/Dockerfile -t ospreyflow/superset:ci deploy/superset
-	trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed ospreyflow/superset:ci
 
 # ADR-135 Amendments 6 and 9: Laurium's own image, built from its folder alone, scanned as every image of ours.
 trivy-image-laurium:

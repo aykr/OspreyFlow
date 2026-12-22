@@ -5,6 +5,7 @@
     each message at its field (REQ-008). A saved draft says what was made and where to find it (REQ-027). No id is drawn as text. The words
     are `server/views/ruleDraftWords.ts`'s. No script, no handler, no inline style. -#}
 {% extends "layout.njk" %}
+{% from "ui/canvasFrame.njk" import canvasFrame %}
 {% from "ui/sideNav.njk" import sideNav %}
 {% from "ui/button.njk" import button %}
 {% from "ui/errorMessage.njk" import errorMessage %}
@@ -140,6 +141,7 @@
 <div id="case-map" hidden>
 <p class="case-map__status" id="case-map-status">{{ EW.mapDrawing }}</p>
 <p id="case-map-keys">{{ EW.mapKeys }}</p>
+{{ canvasFrame({ classes: "rule-area__zoom", hidden: true }) }}
 <div class="case-map__map" id="map" role="region" aria-label="{{ EW.mapLabel }}" aria-describedby="case-map-keys"></div>
 <p class="case-map__place" id="case-map-place" aria-live="polite"></p>
 <div id="case-map-draw" role="group" aria-label="{{ EW.drawGroup }}" hidden>

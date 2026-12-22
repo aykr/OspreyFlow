@@ -43,6 +43,9 @@ export const CENSUS = {
   CaseEventPage: { drawn: ["total", "events"], left: [] },
   CaseEventRow: { drawn: ["event_id", "edge_type", "occurred_at", "source", "target"], left: [] },
   CaseEventEnd: { drawn: ["id", "label"], left: [] },
+  // UX10 point 4: the items to choose from; each item's count orders them (the route's), and v9 names an item alone.
+  CaseEventItemPage: { drawn: ["total", "items"], left: [] },
+  CaseEventItem: { drawn: ["id", "label"], left: ["count"] },
 } as const;
 
 type Model = keyof typeof CENSUS;
@@ -75,14 +78,38 @@ export function pageOfPeriods<T>(rows: readonly T[], page: number): { rows: T[];
   return { rows: shown, first: shown.length === 0 ? 0 : from + 1, last: from + shown.length, of: rows.length, pages };
 }
 
-// The count over time's chart, in its own units.
-export const PLOT_LEFT = 40;
-export const PLOT_WIDTH = 640;
-/** The tallest a bar is drawn: the largest count is this tall and the rest are in proportion. */
-export const TALLEST = 160;
-/** Where the bars stand. */
-export const BAR_BASE = 180;
-const DENSITY_VIEW = `0 0 ${PLOT_LEFT * 2 + PLOT_WIDTH} ${BAR_BASE + 28}`;
+// The count over time's chart, in its own units. UX10d (0.7.6 hand-off 027): v9's one panel: a label column on the left (`PLOT_LEFT` wide),
+// one row for each kind, every row `LANE_BAND` high, and one date axis under the rows. Hand-off 030: v9's numbers (timeline.html's `.lane .ln`
+// 130px, `.ev` 16px, rows of 44px); the drawing is 1,090 wide, the events part's width at 1440, and the timeline module lays it out again to
+// the box's width when it is drawn, so a unit is a pixel at 1024 too (`modules/timeline/chart.ts`).
+export const PLOT_LEFT = 130;
+export const PLOT_WIDTH = 946;
+/** The room to the right of the plot, so the last tick's words stand inside the panel. */
+const PLOT_RIGHT = 14;
+/** One row's height, the same for every kind (v9's rows are 44px). */
+export const LANE_BAND = 44;
+/** The tallest a bar is drawn in its row: the row's largest count is this tall and the rest are in proportion (each row its own scale,
+ * said in its bars' titles by the exact count). */
+export const TALLEST = 28;
+/** Where the first row's bars stand (the row's foot, less a margin); each row below is `LANE_BAND` further down. */
+export const BAR_BASE = LANE_BAND - 6;
+/** The axis under the rows: its ticks' marks, and its words below them. */
+const AXIS_WORDS_AT = 17;
+const AXIS_ROOM = 24;
+/** Where the kind's name stands in the label column, from the top of its row (15px bold, on the row's middle line, as v9's `.ln`); its marks stand at the row's middle. */
+const LANE_NAME_AT = 27;
+const LABEL_AT = 10;
+/** A mark is v9's 16px square (`.ev`): a 14 square with a 2px white border, drawn about its own middle (`HALF_MARK`, 7). */
+export const MARK_SIDE = 14;
+export const HALF_MARK = MARK_SIDE / 2;
+/** Seat 5 (tracker run 8): the room a kind's name has in the label column, and the width a name is reckoned at (15 px bold, about 9 units a
+ * letter). A name wider than the room is drawn fitted to it (`textLength`), never over the bars; a name that fits is drawn as it is. */
+export const LABEL_ROOM = PLOT_LEFT - LABEL_AT - 10;
+const NAME_LETTER = 9;
+export const laneNameFit = (name: string): number | undefined => (name.length * NAME_LETTER > LABEL_ROOM ? LABEL_ROOM : undefined);
+/** The most kinds drawn as lanes (each is a read of the route's own histogram), and the most events drawn singly in them. */
+export const MOST_LANES = 12;
+export const MOST_SINGLE = 200;
 
 // The weekday and hour grid's chart.
 const GRID_LEFT = 84;
@@ -103,7 +130,7 @@ export const TIMELINE_WORDS = {
   whereHere: "Timeline",
   views: "Show the timeline",
   overTime: "Over time",
-  byWeek: "By weekday and hour",
+  byWeek: "By day and hour",
   // REQ-058: no tool named on the screen.
   utc: "Times are in UTC.",
   densityHeading: "Events over time",
@@ -115,6 +142,16 @@ export const TIMELINE_WORDS = {
   densityCaption: "Events in each period",
   periodColumns: ["Period", "Events"],
   tableFollows: "The table that follows gives the same figures.",
+  /** UX10 slice B (D-210): the lanes' words. */
+  /** UX10d: a kind's total, in small text after its name in the label column. */
+  laneTotal: (n: number): string => `${formatNumber(n)} ${n === 1 ? "event" : "events"}`,
+  laneBar: (kind: string, period: string, n: number): string => `${kind}, ${period}: ${formatNumber(n)} ${n === 1 ? "event" : "events"}`,
+  allKinds: "All kinds",
+  singlesDrawn: "Each event is a mark in its lane; choose a mark to see the event.",
+  singlesAbove: (n: number): string => `This window holds ${formatNumber(n)} events, more than ${MOST_SINGLE}, so each lane shows counts for each period and not each event.`,
+  singlesNarrow: "Narrow the dates to see each event",
+  lanesCapped: (kinds: number, shown: number): string => `This case has ${formatNumber(kinds)} kinds of event; the lanes show the ${shown} with most events. Choose kinds to see the others.`,
+  lanesChartDesc: "One row for each kind of event, in the kind's colour and named at the left with its total, a bar for each period with the kind's count, and one date axis under the rows.",
   gridHeading: "Events by weekday and hour",
   gridCaption: "Events by weekday and hour, in UTC",
   gridDesc: "Each cell is an hour of a day of the week, darker for more events.",
@@ -132,11 +169,21 @@ export const TIMELINE_WORDS = {
   toCase: "Back to the case",
   back: "Back to Home",
   // GG3h: the window of dates, a GET form of two plain dates.
-  windowHeading: "Show a window of dates",
+  windowHeading: "Dates",
+  /** UX10 (D-209): v9's count line, "15 events, 1 March to 30 April": the events in bold, then the dates when they are known. */
+  countEvents: (n: number): string => `${formatNumber(n)} ${n === 1 ? "event" : "events"}`,
+  countDates: (from: string, to: string): string => `${from} to ${to}`,
   windowFrom: "From",
   windowTo: "To",
   windowShow: "Show",
   windowHint: "Each as a year, a month and a day, for example 2026-03-03. The window takes in the whole of its last day.",
+  /** UX10d (D-209): v9's From and To drop-downs, with the typed dates kept in a fold as the way to any day. */
+  windowTyped: "Type exact dates",
+  /** What a coarser list of days says of itself, so a long case's list is never cut without a word (rule 2). */
+  pickGrain: (grain: "day" | "month" | "year"): string =>
+    grain === "day" ? "" : `The dates are listed by the ${grain}, from the first day to the last. To choose any other day, type the dates below.`,
+  /** UX10d: the counts table is under the chart in a fold, the keyboard and screen-reader route to the same figures. */
+  countsTable: "Show the counts as a table",
   windowWhole: "Show the whole case",
   // REQ-058: "Light" was the graph tool's own word for it; the link says what it does.
   windowLight: "Show these dates on the graph",
@@ -152,11 +199,6 @@ export const TIMELINE_WORDS = {
   noEventsInWindow: "There are no dated events in this window.",
   // FC6 part 2 (R100; the final prototype's timeline screen): the List view, this week, and choosing an event.
   list: "List",
-  // 0.7.5 group 2 (the prototype's Timeline): one row for each kind of event, an event a mark on it, each mark a link that chooses the event.
-  lanes: "Swimlanes",
-  lanesHeading: "Events by kind",
-  lanesDesc: "One row for each kind of event on this page of events, each event a mark on its row at its time; the same events follow in the table.",
-  lanesCaption: "The same events, in the route's order",
   lanesFilterLabel: "Filter the timeline",
   listCaption: "Events, newest first",
   listColumns: ["When (UTC)", "Kind", "What happened"],
@@ -187,6 +229,13 @@ export const TIMELINE_WORDS = {
   itemHeading: "Only events with",
   itemAny: "Show events with any item",
   onlyWith: (name: string): string => `Only events with ${name}`,
+  // UX10 point 4 (the owner's D-210 point 4; v9's Only events with): the item's own form, its choices the items of the events read.
+  itemLabel: "Item",
+  itemAnyChoice: "Any item",
+  itemShow: "Show these events",
+  itemsListed: (shown: number, total: number): string =>
+    `The ${formatNumber(shown)} items in the most events are listed, of ${formatNumber(total)}. Choose an event to narrow by any of its items.`,
+  itemsUnread: "The items to choose from could not be read just now.",
   noEventsNarrowed: "No events match the kinds and item chosen.",
   // Review3's M1: more than twenty kinds chosen at the form is said there, never the page of a path nothing serves.
   kindsTooMany: "Choose at most twenty kinds, or show every kind",
@@ -342,6 +391,22 @@ export function kindsOf(body: unknown): { kinds: { label: string; count: number 
   return sum === total ? { kinds, total } : undefined;
 }
 
+/** UX10 point 4: a page of the items of the case's events, as `CaseEventItemPage` sends it: each `{id, label, count}`, at most `limit`, no
+ * more than the total. */
+export function itemsOf(body: unknown, limit: number): { total: number; items: { id: string; label: string }[] } | undefined {
+  if (!isObject(body)) return undefined;
+  const { total, items } = body;
+  if (!isCount(total) || !Array.isArray(items) || items.length > limit || items.length > total) return undefined;
+  const read: { id: string; label: string }[] = [];
+  for (const item of items as unknown[]) {
+    if (!isObject(item)) return undefined;
+    const { id, label, count } = item;
+    if (!isText(id) || id === "" || !isText(label) || !isCount(count) || count === 0) return undefined;
+    read.push({ id, label });
+  }
+  return { total, items: read };
+}
+
 export function holdersOf(body: unknown): { has_events: boolean; held_by: { investigation_id: string; name: string | null }[] } | undefined {
   if (!isObject(body)) return undefined;
   const { has_events, held_by } = body;
@@ -394,7 +459,7 @@ export function eventsOf(body: unknown, offset: number, limit: number): { total:
 
 // ------------------------------------------------------------------------------------------------ the views
 
-export type TimelineChoice = "time" | "week" | "list" | "lanes";
+export type TimelineChoice = "time" | "week" | "list";
 
 /** FC6 part 4: what narrows the page's events besides the window: the kinds chosen (none is every kind) and an item (`null`, any). */
 export interface Narrow {
@@ -430,17 +495,29 @@ export const narrowFields = (narrow: Narrow, keep: { kinds: boolean; item: boole
  * the route did not count is drawn ticked at 0 (the reader's own word, so it tells nothing), so it can be unticked. With kinds chosen, the
  * way back to every kind. `undefined` when there is no kind to draw. */
 export interface KindsPanel {
-  boxes: { value: string; text: string; checked: boolean }[];
+  boxes: { value: string; text: string; checked: boolean; colour: number }[];
   fields: { name: string; value: string }[];
   all?: string;
   /** Review3's M1: the refusal said at the form, when more than twenty kinds were chosen there. */
   refused?: string;
 }
+/** UX10 (D-209; ADR-155 decision 3): the canvas set's type colours, the nine `--ch-*` channels, one to each kind in the order the route
+ * counted them (so the kinds' boxes and the lanes agree); more than nine kinds repeat a colour, and each is named in words beside it
+ * (colour is never the only cue). A kind the count did not name takes the next. */
+export const KIND_COLOURS = 9;
+export function kindColours(counted: readonly { label: string }[]): (kind: string) => number {
+  const order = counted.map((k) => k.label);
+  return (kind) => {
+    const at = order.indexOf(kind);
+    return (at === -1 ? order.length : at) % KIND_COLOURS;
+  };
+}
 export function kindsPanel(caseId: string, view: TimelineChoice, window: DateWindow | null, narrow: Narrow, counted: { label: string; count: number }[]): KindsPanel | undefined {
   const chosen = new Set(narrow.kinds);
-  const boxes = counted.map((k) => ({ value: k.label, text: TIMELINE_WORDS.kindCount(typeWords(k.label), k.count), checked: chosen.size === 0 || chosen.has(k.label) }));
+  const colourOf = kindColours(counted);
+  const boxes = counted.map((k) => ({ value: k.label, text: TIMELINE_WORDS.kindCount(typeWords(k.label), k.count), checked: chosen.size === 0 || chosen.has(k.label), colour: colourOf(k.label) }));
   const seen = new Set(counted.map((k) => k.label));
-  for (const kind of narrow.kinds) if (!seen.has(kind)) boxes.push({ value: kind, text: TIMELINE_WORDS.kindCount(typeWords(kind), 0), checked: true });
+  for (const kind of narrow.kinds) if (!seen.has(kind)) boxes.push({ value: kind, text: TIMELINE_WORDS.kindCount(typeWords(kind), 0), checked: true, colour: boxes.length % KIND_COLOURS });
   if (boxes.length === 0) return undefined;
   return {
     boxes,
@@ -453,6 +530,39 @@ export function kindsPanel(caseId: string, view: TimelineChoice, window: DateWin
       { name: "choose", value: "kinds" },
     ],
     ...(narrow.kinds.length > 0 ? { all: timelineHref(caseId, view, window, { narrow: { kinds: [], item: narrow.item } }) } : {}),
+  };
+}
+
+/** UX10 point 4: the most items the item's form offers, most events first; past them the page says how many there are. */
+export const MOST_ITEMS = 50;
+/** REQ-006: fewer choices than this are radios, not a select. */
+const SHORT_SELECT = 7;
+
+/** UX10 point 4 (v9's Only events with): the item's GET form. Any item first, then the items read, in the route's order; the item chosen is
+ * the one chosen, offered first after Any item when the read did not list it (the reader's own word, with the name the route gave it). The
+ * form keeps the view, the window and the kinds, and says it is the form (`choose=item`). Past the items listed, how many there are. */
+export interface ItemsPanel {
+  fields: { name: string; value: string }[];
+  /** Each choice says it is the one chosen both ways: `selected` for the select, `checked` for the radios. */
+  choices: { value: string; text: string; selected: boolean; checked: boolean }[];
+  select: boolean;
+  said?: string;
+}
+export function itemsPanel(caseId: string, view: TimelineChoice, window: DateWindow | null, narrow: Narrow, read: { total: number; items: { id: string; label: string }[] }, itemName: string | undefined): ItemsPanel {
+  const listed = read.items.map((i) => ({ value: i.id, text: i.label, selected: i.id === narrow.item }));
+  const beyond = narrow.item !== null && !listed.some((c) => c.selected) ? [{ value: narrow.item, text: itemName ?? TIMELINE_WORDS.itemChosen, selected: true }] : [];
+  const choices = [{ value: "", text: TIMELINE_WORDS.itemAnyChoice, selected: narrow.item === null }, ...beyond, ...listed].map((c) => ({ ...c, checked: c.selected }));
+  return {
+    fields: [
+      { name: "case", value: caseId },
+      { name: "view", value: view },
+      ...(window ? [{ name: "from", value: window.from }, { name: "to", value: window.to }] : []),
+      ...narrowFields(narrow, { kinds: true, item: false }),
+      { name: "choose", value: "item" },
+    ],
+    choices,
+    select: choices.length >= SHORT_SELECT,
+    ...(read.total > read.items.length ? { said: TIMELINE_WORDS.itemsListed(read.items.length, read.total) } : {}),
   };
 }
 
@@ -608,6 +718,36 @@ interface Bar {
   height: number;
   title: string;
 }
+/** A mark for one event in a lane: a link that chooses the event. */
+export interface LaneMark {
+  /** The event's place along the plot (the square's middle), and the square's left edge (`x` less `HALF_MARK`). */
+  x: number;
+  left: number;
+  title: string;
+  href: string;
+  id: string;
+  lit?: boolean;
+}
+/** A lane: a kind's name in words, its colour, its bars (a period each) and, where the window is small enough, its events. */
+export interface Lane {
+  kind: string;
+  colour: number;
+  /** Where its name stands in the label column, its marks, and the rule under its row (none under the last). */
+  nameY: number;
+  /** The name's drawn width when it is wider than the label column's room (`LABEL_ROOM`); absent when it fits. */
+  fit?: number;
+  marksY: number;
+  ruleY?: number;
+  total: number;
+  bars: Bar[];
+  marks: LaneMark[];
+}
+/** A tick on the shared date axis: where it stands, its words, and which way the words hang from it. */
+export interface Tick {
+  x: number;
+  text: string;
+  anchor: "start" | "middle" | "end";
+}
 interface GridCell {
   x: number;
   y: number;
@@ -618,34 +758,31 @@ interface GridCell {
 export type Body =
   | {
       kind: "density";
+      events: number;
       firstDay: string;
       lastDay: string;
       counted: string;
       total: string;
-      chart: Chart & { bars: Bar[]; first: string; last: string; axisY: number; axisRight: number };
+      chart: Chart & { lanes: Lane[]; singles: boolean; ticks: Tick[]; axisY: number; rowsEnd: number; plotLeft: number; plotRight: number; width: number; labelAt: number; markSide: number; halfMark: number };
+      /** The table's columns: Period, Events, then each lane's kind (UX10 slice B). */
+      columns: string[];
       rows: { head: string; cells: string[] }[];
-      /** R208 (TL40): past 26 periods, which rows this page of the table holds, and the pages either side. */
+      /** UX10 slice B: what is said under the chart of its single events and of the kinds drawn. */
+      singles?: { said: string; narrow?: { text: string; href: string } };
+      capped?: string;
+      /** What the lanes were drawn from, so the page can draw them again with each kind's count: never drawn. */
+      source: { read: { periods: Period[]; total: number }; interval: number };
+      /** R208 (TL40): past 26 periods, which rows this page of the table holds, and the pages either side. UX10d: on a later page the fold
+       * the table stands in is open, as the person went there to read it. */
+      open?: true;
       showing?: string;
       previous?: string;
       next?: string;
     }
-  | { kind: "grid"; total: string; chart: Chart & { cells: GridCell[]; days: { text: string; y: number }[]; hours: { text: string; x: number }[] }; rows: { head: string; cells: string[] }[] }
+  | { kind: "grid"; events: number; total: string; chart: Chart & { cells: GridCell[]; days: { text: string; y: number }[]; hours: { text: string; x: number }[] }; rows: { head: string; cells: string[] }[] }
   | { kind: "none"; sentence: string }
   | { kind: "elsewhere"; lead: string; cases: { name: string; href: string; after: string }[] }
-  | { kind: "list"; showing: string; rows: EventRow[]; previous?: string; next?: string }
-  | { kind: "lanes"; showing: string; rows: EventRow[]; chart: LanesChart; previous?: string; next?: string };
-
-/** The swimlanes: a row for each kind in the order the route first sent one, an event a mark at its time across the page's own span. */
-export interface LanesChart {
-  title: string;
-  desc: string;
-  viewBox: string;
-  lanes: { kind: string; y: number; marks: { x: number; title: string; href: string; id: string; lit?: boolean }[] }[];
-  axisY: number;
-  first: string;
-  last: string;
-  axisRight: number;
-}
+  | { kind: "list"; showing: string; rows: EventRow[]; previous?: string; next?: string };
 
 /** An event as a row or a line of the page: when, its kind in words, its two ends, and the address that chooses it. */
 export interface EventRow {
@@ -683,6 +820,8 @@ export interface TimelineView {
   kind: "timeline";
   views: { text: string; href: string | null }[];
   body: Body;
+  /** UX10 (D-209): the count line, where the page knows its count: the events, and the dates when the window or the count gives them. */
+  count?: { events: string; dates?: string };
   caseHref: string;
   loadHref: string;
   caseId: string;
@@ -711,48 +850,251 @@ export interface TimelineView {
     refused?: string;
     /** The field the refusal is about (REQ-008). */
     field?: "from" | "to";
+    /** UX10d (D-209): v9's From and To drop-downs, where the page knows the dates it shows; else the typed dates stand alone. */
+    pick?: DatePick & { note: string };
   };
 }
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 
-/** The count over time: the words for how it was counted, the chart and its table, from the periods as sent. */
-export function densityBody(read: { periods: Period[]; total: number }, interval: number): Body {
+/**
+ * UX10 slice B (D-210): which kinds are drawn as lanes. The kinds chosen when some are (else every kind counted); past `MOST_LANES` the
+ * ones with most events, in the kinds' own order, and `all` says how many there were, so the page says so in words (rule 2: the one cut
+ * of the lanes, said). The kinds' boxes and the table of kinds' counts stay whole.
+ */
+export function lanesChosen<T extends { label: string; count: number }>(counted: readonly T[], chosen: readonly string[]): { kinds: T[]; all: number } {
+  const wanted = chosen.length > 0 ? counted.filter((k) => chosen.includes(k.label)) : [...counted];
+  if (wanted.length <= MOST_LANES) return { kinds: wanted, all: wanted.length };
+  const keep = new Set([...wanted].sort((a, b) => b.count - a.count).slice(0, MOST_LANES).map((k) => k.label));
+  return { kinds: wanted.filter((k) => keep.has(k.label)), all: wanted.length };
+}
+
+const MONTH_SHORT = MONTHS.map((m) => m.substring(0, 3));
+
+/**
+ * UX10d: the shared date axis's ticks, "a few" (two to seven) as v9 draws them: the window's first and last day at its ends and, between,
+ * round ones: the first of the month over a span of about three months or more (thinned to every 2, 3, 6, 12 or 24 months so no more than
+ * seven stand), else every day, 2, 3, 5, 7, 10 or 14 days from the first. Within a day or two, every six hours. A tick that would stand on
+ * its neighbour's words is left out; the ends are never.
+ */
+export function axisTicks(start: Date, endAt: Date, span: number, t0: number): Tick[] {
+  const days = span / (DAY_SECONDS * 1000);
+  const at = (ms: number): number => r2(PLOT_LEFT + ((ms - t0) / span) * PLOT_WIDTH);
+  const lastDay = new Date(endAt.getTime() - 1);
+  const withYear = days > 300;
+  const short = (d: Date): string => `${d.getUTCDate()} ${MONTH_SHORT[d.getUTCMonth()] ?? ""}${withYear ? ` ${d.getUTCFullYear()}` : ""}`;
+  const inner: { ms: number; text: string }[] = [];
+  if (days <= 2) {
+    const six = 6 * HOUR_SECONDS * 1000;
+    for (let ms = Math.ceil(t0 / six) * six; ms < endAt.getTime(); ms += six) {
+      const d = new Date(ms);
+      inner.push({ ms, text: `${String(d.getUTCHours()).padStart(2, "0")}:00` });
+    }
+  } else if (days >= 75) {
+    const months: number[] = [];
+    for (let y = start.getUTCFullYear(), m = start.getUTCMonth() + 1; Date.UTC(y, m, 1) < endAt.getTime(); m += 1) {
+      if (m > 11) {
+        m -= 12;
+        y += 1;
+      }
+      months.push(Date.UTC(y, m, 1));
+    }
+    const every = [1, 2, 3, 6, 12, 24, 60].find((n) => Math.ceil(months.length / n) <= 5) ?? 120;
+    months.forEach((ms, i) => {
+      if (i % every === 0) inner.push({ ms, text: short(new Date(ms)) });
+    });
+  } else {
+    const step = [1, 2, 3, 5, 7, 10, 14].find((n) => Math.ceil(days / n) <= 5) ?? 14;
+    for (let ms = t0 + step * DAY_SECONDS * 1000; ms < endAt.getTime(); ms += step * DAY_SECONDS * 1000) inner.push({ ms, text: short(new Date(ms)) });
+  }
+  const room = PLOT_WIDTH * 0.1;
+  const first: Tick = { x: PLOT_LEFT, text: days <= 2 ? `${short(start)}, ${hourWords(start)}` : short(start), anchor: "start" };
+  const last: Tick = { x: PLOT_LEFT + PLOT_WIDTH, text: short(lastDay), anchor: "end" };
+  const middle = inner.map((t) => ({ x: at(t.ms), text: t.text, anchor: "middle" as const })).filter((t) => t.text !== first.text && t.text !== last.text && t.x - first.x >= room * 1.4 && last.x - t.x >= room * 1.4);
+  return [first, ...middle, last];
+}
+
+/** One choice of a From or To drop-down. */
+export interface PickChoice {
+  value: string;
+  text: string;
+  selected: boolean;
+}
+/** The From and To drop-downs' choices, and how finely the days are listed. */
+export interface DatePick {
+  from: PickChoice[];
+  to: PickChoice[];
+  grain: "day" | "month" | "year";
+}
+/** The most days listed one by one; past it (about three months, v9's whole case) the list is by the month, and past `MOST_MONTHS` by the year. */
+export const MOST_DAYS = 92;
+export const MOST_MONTHS = 120;
+
+/**
+ * UX10d (D-209): v9's From and To drop-downs, built from the dates the page shows (`first` to `last`, plain dates) and the window asked for
+ * (`from` and `to`, chosen). Every day up to `MOST_DAYS`; a longer span by the month (From: the first day, then the first of each month; To:
+ * the last of each month, then the last day), a span of more than ten years by the year. The first and last day and the window's own days are
+ * always choices, so nothing is left out of reach and the page's own window is never lost; a coarser list is said (`pickGrain`).
+ */
+export function datePick(first: string, last: string, from: string, to: string): DatePick {
+  const ms = (d: string): number => Date.parse(`${d}T00:00:00Z`);
+  const days = Math.round((ms(last) - ms(first)) / 86_400_000) + 1;
+  const months = (Number(last.slice(0, 4)) - Number(first.slice(0, 4))) * 12 + Number(last.slice(5, 7)) - Number(first.slice(5, 7)) + 1;
+  const grain: DatePick["grain"] = days <= MOST_DAYS ? "day" : months <= MOST_MONTHS ? "month" : "year";
+  const starts = new Set<string>([first]);
+  const ends = new Set<string>([last]);
+  if (grain === "day") {
+    for (let d = first; d <= last; d = plusDays(d, 1)) {
+      starts.add(d);
+      ends.add(d);
+    }
+  } else {
+    const step = grain === "month" ? 1 : 12;
+    let y = Number(first.slice(0, 4));
+    let m = Number(first.slice(5, 7)) - 1;
+    if (grain === "year") m = 0;
+    for (;;) {
+      const monthStart = isoDay(new Date(Date.UTC(y, m, 1)));
+      const monthEnd = isoDay(new Date(Date.UTC(y, m + step, 0)));
+      if (monthStart > last) break;
+      if (monthStart > first) starts.add(monthStart);
+      if (monthEnd < last) ends.add(monthEnd);
+      m += step;
+      if (m > 11) {
+        y += Math.floor(m / 12);
+        m %= 12;
+      }
+    }
+  }
+  starts.add(from);
+  ends.add(to);
+  const list = (values: Set<string>, chosen: string): PickChoice[] => [...values].sort().map((value) => ({ value, text: dateWords(value), selected: value === chosen }));
+  return { from: list(starts, from), to: list(ends, to), grain };
+}
+
+/** What the lanes are drawn from (UX10 slice B): each kind's own count over the same periods, its colour, and, in a small window, its events. */
+export interface LaneInput {
+  label: string;
+  colour: number;
+  periods: Period[];
+}
+export interface LanesAre {
+  lanes: LaneInput[];
+  /** The window's events, one by one, when it holds `MOST_SINGLE` or fewer: each a mark in its kind's lane. */
+  singles?: { events: CaseEvent[]; choose: (id: string) => string };
+  /** How many kinds the case has, when more than the lanes drawn. */
+  kinds?: number;
+}
+
+/** The count over time: the words for how it was counted, the lanes (one a kind) and their table, from the periods as sent. `lanes` is
+ * each kind's own count over the same periods; with none, one lane of every kind. `undefined` when a kind's period is not one the
+ * overall count holds (not the route's). */
+export function densityBody(read: { periods: Period[]; total: number }, interval: number, lanesAre?: LanesAre): Body | undefined {
   const { periods, total } = read;
   const first = periods[0] as Period;
   const t0 = first.start.getTime();
-  const span = (periods[periods.length - 1] as Period).end.getTime() - t0;
-  const most = Math.max(1, ...periods.map((p) => p.count));
-  const rows = periods.map((p) => ({ head: periodWords(p.start, p.end), cells: [formatNumber(p.count)] }));
-  const bars = periods.map((p, i): Bar => {
-    const height = r2((p.count / most) * TALLEST);
+  const end = (periods[periods.length - 1] as Period).end.getTime();
+  const span = end - t0;
+  const names = periods.map((p) => periodWords(p.start, p.end));
+  const inputs: LaneInput[] = lanesAre?.lanes ?? [{ label: "", colour: 0, periods }];
+  const index = new Map(periods.map((p, i) => [p.start.getTime(), i]));
+  const laneOf = (input: LaneInput, i: number): { lane: Lane; counts: number[] } | undefined => {
+    const counts = periods.map(() => 0);
+    for (const p of input.periods) {
+      const at = index.get(p.start.getTime());
+      if (at === undefined || (periods[at] as Period).end.getTime() !== p.end.getTime()) return undefined;
+      counts[at] = p.count;
+    }
+    const most = Math.max(1, ...counts);
+    const kind = input.label === "" ? TIMELINE_WORDS.allKinds : typeWords(input.label);
+    const top = i * LANE_BAND;
+    const base = top + BAR_BASE;
+    const bars: Bar[] = [];
+    periods.forEach((p, k) => {
+      const count = counts[k] as number;
+      if (count === 0) return;
+      const height = r2((count / most) * TALLEST);
+      bars.push({
+        x: r2(PLOT_LEFT + ((p.start.getTime() - t0) / span) * PLOT_WIDTH),
+        width: r2(((p.end.getTime() - p.start.getTime()) / span) * PLOT_WIDTH),
+        y: r2(base - height),
+        height,
+        title: TIMELINE_WORDS.laneBar(kind, names[k] as string, count),
+      });
+    });
+    const sum = counts.reduce((a, b) => a + b, 0);
+    const marks: LaneMark[] = [];
+    if (lanesAre?.singles !== undefined) {
+      for (const e of lanesAre.singles.events) {
+        if (input.label !== "" && e.kind !== input.label) continue;
+        const along = (e.at.getTime() - t0) / span;
+        const at = r2(PLOT_LEFT + Math.min(1, Math.max(0, along)) * PLOT_WIDTH);
+        marks.push({ x: at, left: r2(at - HALF_MARK), title: `${whenWords(e.at)}: ${TIMELINE_WORDS.what(e.source.label, e.target.label)}`, href: lanesAre.singles.choose(e.id), id: e.id });
+      }
+    }
     return {
-      x: r2(PLOT_LEFT + ((p.start.getTime() - t0) / span) * PLOT_WIDTH),
-      width: r2(((p.end.getTime() - p.start.getTime()) / span) * PLOT_WIDTH),
-      y: r2(BAR_BASE - height),
-      height,
-      title: `${rows[i]?.head ?? ""}: ${TIMELINE_WORDS.events(p.count)}`,
+      lane: {
+        kind,
+        colour: input.colour,
+        nameY: top + LANE_NAME_AT,
+        ...(laneNameFit(kind) === undefined ? {} : { fit: laneNameFit(kind) }),
+        marksY: top + LANE_BAND / 2,
+        ...(i < inputs.length - 1 ? { ruleY: top + LANE_BAND } : {}),
+        total: sum,
+        bars,
+        marks,
+      },
+      counts,
     };
-  });
+  };
+  const drawn = inputs.map(laneOf);
+  if (drawn.some((d) => d === undefined)) return undefined;
+  const lanes = (drawn as { lane: Lane; counts: number[] }[]).map((d) => d.lane);
+  const columns = [...TIMELINE_WORDS.periodColumns, ...(lanesAre === undefined ? [] : lanes.map((l) => l.kind))];
+  const rows = periods.map((p, i) => ({
+    head: names[i] as string,
+    cells: [formatNumber(p.count), ...(lanesAre === undefined ? [] : (drawn as { counts: number[] }[]).map((d) => formatNumber(d.counts[i] as number)))],
+  }));
   const counted = interval === DAY_SECONDS ? TIMELINE_WORDS.byDay : interval < DAY_SECONDS ? TIMELINE_WORDS.byHour : TIMELINE_WORDS.byPeriod(interval / DAY_SECONDS, dayWords(first.start));
+  const rowsEnd = lanes.length * LANE_BAND;
+  const axisY = rowsEnd + AXIS_WORDS_AT;
+  const ticks = axisTicks(first.start, new Date(end), span, t0);
+  const singles =
+    lanesAre === undefined
+      ? undefined
+      : lanesAre.singles !== undefined
+        ? { said: TIMELINE_WORDS.singlesDrawn }
+        : { said: TIMELINE_WORDS.singlesAbove(total), narrow: { text: TIMELINE_WORDS.singlesNarrow, href: "#timeline-window-from" } };
+  const capped = lanesAre?.kinds !== undefined ? TIMELINE_WORDS.lanesCapped(lanesAre.kinds, lanes.length) : undefined;
   return {
     kind: "density",
+    events: total,
     firstDay: isoDay(first.start),
     // The last period's last day: its end is the start of the day after (FC6 part 3, where Play ends).
-    lastDay: isoDay(new Date((periods[periods.length - 1] as Period).end.getTime() - 1)),
+    lastDay: isoDay(new Date(end - 1)),
     counted,
     total: TIMELINE_WORDS.total(total),
     chart: {
       title: TIMELINE_WORDS.densityHeading,
-      desc: `${counted} ${TIMELINE_WORDS.tableFollows}`,
-      viewBox: DENSITY_VIEW,
-      bars,
-      first: dayWords(first.start),
-      last: dayWords(new Date((periods[periods.length - 1] as Period).end.getTime() - 1)),
-      axisY: BAR_BASE + 18,
-      axisRight: PLOT_LEFT + PLOT_WIDTH,
+      desc: `${TIMELINE_WORDS.lanesChartDesc} ${counted} ${TIMELINE_WORDS.tableFollows}`,
+      viewBox: `0 0 ${PLOT_LEFT + PLOT_WIDTH + PLOT_RIGHT} ${rowsEnd + AXIS_ROOM}`,
+      lanes,
+      singles: lanesAre?.singles !== undefined,
+      ticks,
+      axisY,
+      rowsEnd,
+      plotLeft: PLOT_LEFT,
+      plotRight: PLOT_LEFT + PLOT_WIDTH,
+      width: PLOT_LEFT + PLOT_WIDTH + PLOT_RIGHT,
+      labelAt: LABEL_AT,
+      markSide: MARK_SIDE,
+      halfMark: HALF_MARK,
     },
+    columns,
     rows,
+    ...(singles === undefined ? {} : { singles }),
+    ...(capped === undefined ? {} : { capped }),
+    source: { read, interval },
   };
 }
 
@@ -778,6 +1120,7 @@ export function gridBody(read: { cells: Cell[]; total: number }): Body {
   });
   return {
     kind: "grid",
+    events: read.total,
     total: TIMELINE_WORDS.total(read.total),
     chart: {
       title: TIMELINE_WORDS.gridHeading,
@@ -806,56 +1149,6 @@ export function listBody(read: { total: number; events: CaseEvent[] }, page: num
     ...(page > 1 ? { previous: pageHref(page - 1) } : {}),
     ...(first + read.events.length < read.total ? { next: pageHref(page + 1) } : {}),
   };
-}
-
-const LANE_LEFT = 150;
-const LANE_RIGHT = 740;
-const LANE_HEIGHT = 30;
-
-/** The Swimlanes view: the List view's own page of events (one read, 50 from the offset, the total always said: rule 2), drawn a row for
- * each kind with a mark for each event across the page's own span, and the same events in the table under it, in the route's order. Nothing
- * is left out and nothing is moved: a kind's row holds its events from this page and the table holds them all. */
-export function lanesBody(read: { total: number; events: CaseEvent[] }, page: number, choose: (id: string) => string, pageHref: (n: number) => string): Body {
-  const list = listBody(read, page, choose, pageHref);
-  if (list.kind !== "list") return list;
-  const times = read.events.map((e) => e.at.getTime());
-  const start = Math.min(...times);
-  const span = Math.max(...times) - start;
-  const kinds: string[] = [];
-  for (const e of read.events) if (!kinds.includes(e.kind)) kinds.push(e.kind);
-  const lanes = kinds.map((kind, i) => ({
-    kind: typeWords(kind),
-    y: 16 + i * LANE_HEIGHT,
-    marks: laneMarks(read.events, kind, start, span, choose),
-  }));
-  const axisY = 16 + kinds.length * LANE_HEIGHT + 14;
-  return {
-    kind: "lanes",
-    showing: list.showing,
-    rows: list.rows,
-    chart: {
-      title: TIMELINE_WORDS.lanesHeading,
-      desc: `${TIMELINE_WORDS.lanesDesc}`,
-      viewBox: `0 0 760 ${axisY + 10}`,
-      lanes,
-      axisY,
-      first: whenWords(new Date(start)),
-      last: whenWords(new Date(start + span)),
-      axisRight: LANE_RIGHT,
-    },
-    ...(list.previous === undefined ? {} : { previous: list.previous }),
-    ...(list.next === undefined ? {} : { next: list.next }),
-  };
-}
-
-function laneMarks(events: CaseEvent[], kind: string, start: number, span: number, choose: (id: string) => string): { x: number; title: string; href: string; id: string; lit?: boolean }[] {
-  const marks: { x: number; title: string; href: string; id: string; lit?: boolean }[] = [];
-  for (const e of events) {
-    if (e.kind !== kind) continue;
-    const along = span === 0 ? 0.5 : (e.at.getTime() - start) / span;
-    marks.push({ x: Math.round(LANE_LEFT + along * (LANE_RIGHT - LANE_LEFT)), title: `${whenWords(e.at)}: ${TIMELINE_WORDS.what(e.source.label, e.target.label)}`, href: choose(e.id), id: e.id });
-  }
-  return marks;
 }
 
 /** This week's panel, from the week's first page of events; `moreHref` is the List view's second page of the week. */
@@ -889,17 +1182,22 @@ export function emptyBody(parts: EventsElsewhereParts | null): Body {
 
 /** The page's view: the views' links (the current one not a link), the body, the way back to the case; each link keeps the window and
  * the kinds and the item (FC6 part 4). */
-export function timelineView(caseId: string, choice: TimelineChoice, body: Body, window: DateWindow | null = null, narrow: Narrow = NOT_NARROWED): TimelineView {
+export function timelineView(caseId: string, choice: TimelineChoice, body: Body, window: DateWindow | null = null, narrow: Narrow = NOT_NARROWED, total?: number): TimelineView {
+  const events = body.kind === "density" || body.kind === "grid" ? body.events : total;
+  const span = window ? { first: window.from, last: window.to } : body.kind === "density" ? { first: body.firstDay, last: body.lastDay } : undefined;
+  const picked = span === undefined ? undefined : datePick(span.first, span.last, window?.from ?? span.first, window?.to ?? span.last);
+  const pick = picked === undefined ? {} : { pick: { ...picked, note: TIMELINE_WORDS.pickGrain(picked.grain) } };
+  const dates = window ? TIMELINE_WORDS.countDates(dateWords(window.from), dateWords(window.to)) : body.kind === "density" ? TIMELINE_WORDS.countDates(dateWords(body.firstDay), dateWords(body.lastDay)) : undefined;
   return {
     kind: "timeline",
     views: [
       { text: TIMELINE_WORDS.overTime, href: choice === "time" ? null : timelineHref(caseId, "time", window, { narrow }) },
       { text: TIMELINE_WORDS.byWeek, href: choice === "week" ? null : timelineHref(caseId, "week", window, { narrow }) },
-      { text: TIMELINE_WORDS.lanes, href: choice === "lanes" ? null : timelineHref(caseId, "lanes", window, { narrow }) },
       { text: TIMELINE_WORDS.list, href: choice === "list" ? null : timelineHref(caseId, "list", window, { narrow }) },
     ],
     keep: narrowFields(narrow, { kinds: true, item: true }),
     body,
+    ...(events !== undefined && (body.kind === "density" || body.kind === "grid" || body.kind === "list") ? { count: { events: TIMELINE_WORDS.countEvents(events), ...(dates === undefined ? {} : { dates }) } } : {}),
     caseHref: caseHref(caseId),
     // REQ-040: where data is loaded, the next step for a case with no dated events: Load data, which is the unit's datasets' and
     // carries no case (R102, FC14).
@@ -913,7 +1211,8 @@ export function timelineView(caseId: string, choice: TimelineChoice, body: Body,
           said: TIMELINE_WORDS.windowSaid(dateWords(window.from), dateWords(window.to)),
           whole: timelineHref(caseId, choice, null, { narrow }),
           light: `/cases/graph?case=${encodeURIComponent(caseId)}&from=${window.from}&to=${window.to}`,
+          ...pick,
         }
-      : { view: choice, from: "", to: "" },
+      : { view: choice, from: "", to: "", ...pick },
   };
 }

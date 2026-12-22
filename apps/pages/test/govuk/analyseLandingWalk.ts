@@ -85,8 +85,13 @@ export async function walkToAnalyse(page: Page, assets: Assets, scripts: boolean
   await withCases(assets, async (base) => {
     await openCases(page, base, `/cases/graph?case=${CASE}`);
     if (scripts) {
-      // On the graph's plain address the Analyse panel is folded (its heading's own control says so): the landing must open it.
-      await expect(page.locator("#panel-connections-title button")).toHaveAttribute("aria-expanded", "false");
+      // 073 (a619211f2; v9): the Analyse panel is open in a new browser. The reader folds it (its heading's own control, by Enter), so the
+      // landing has a fold to undo (096).
+      const fold = page.locator("#panel-connections-title button");
+      await expect(fold).toHaveAttribute("aria-expanded", "true");
+      await fold.focus();
+      await page.keyboard.press("Enter");
+      await expect(fold).toHaveAttribute("aria-expanded", "false");
     }
     // P3 (R223, R225; the approved render, `p3_render/graph_tools_open_1440.png`, and spec 02's toolbar row): Analyse is under the graph
     // toolbar's one menu, Tools, no longer in the case row. The prototype of 6 December (`INVENTORY.md` line 120) drew it as a button in

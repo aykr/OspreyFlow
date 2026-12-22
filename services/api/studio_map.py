@@ -45,6 +45,7 @@ from .studio_profile import (
     RecipeNotReadyForProfileError,
     SourceHandlingIncompleteError,
     SourceUnreadableError,
+    missing_for_profile,
     require_available_connector,
     row_markings,
     sample_markings,
@@ -121,8 +122,10 @@ def validate_handling_tightens(
         # `_write_entity`/`_write_edge`, or `preview_handling_and_provenance`
         # here) rejects an unknown one on its own terms.
         return
-    baseline_rank = scheme.classification.index(baseline.classification)
-    override_rank = scheme.classification.index(new_classification)
+    # `rank` reads every classification as the one label with markings off (038), so nothing
+    # loosens there.
+    baseline_rank = scheme.rank(baseline.classification)
+    override_rank = scheme.rank(new_classification)
     if override_rank < baseline_rank:
         raise HandlingLoosenedError(new_classification, baseline.classification)
 
@@ -166,7 +169,7 @@ async def get_sample_row(
     the same independent-minimums rule (§3), applied to a whole row instead
     of five column samples."""
     if not draft.ready_for_profile:
-        raise RecipeNotReadyForProfileError(draft.recipe_id)
+        raise RecipeNotReadyForProfileError(draft.recipe_id, missing_for_profile(draft))
     # Round 13bf: the shared gate, not a fourth inline `{"generic-csv"}` literal.
     require_available_connector(draft)
     source_handling = resolve_source_handling(draft)

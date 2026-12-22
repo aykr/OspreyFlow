@@ -58,7 +58,8 @@ describe("the page service has one tree, the GOV.UK tree", () => {
     const home = await request(server).get("/").set("Cookie", cookie);
     expect(home.status).toBe(200);
     expect(home.text).toContain('data-tree="govuk"');
-    expect(home.text).toContain("<h1>Home</h1>");
+    // Home's heading is v9's "Search your cases" (adviser 045 item 3).
+    expect(home.text).toContain("<h1>Search your cases</h1>");
     expect((await request(server).get("/help").set("Cookie", cookie)).status).toBe(200);
     expect(loadConfig({ OSPREY_PAGES_SESSION_SECRET: generateSecret(48) }).tree).toBe("govuk");
   });

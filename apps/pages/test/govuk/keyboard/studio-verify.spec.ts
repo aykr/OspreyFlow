@@ -69,8 +69,9 @@ test.describe("Verify's graph by keyboard (VF13)", () => {
       expect(await onCanvas(page)).toBe(false);
       await page.keyboard.press("Shift+Tab");
       expect(await onCanvas(page)).toBe(true);
+      // The shared frame's last button (0.7.6 item 5.25): −, +, fit, full screen.
       await page.keyboard.press("Shift+Tab");
-      expect(await focusedName(page)).toBe("button: Fit to view");
+      expect(await focusedName(page)).toBe("button: Full screen");
       registerCovered("CANVAS_ACTIONS", "tab-leaves-the-canvas");
     }));
 
@@ -109,7 +110,7 @@ test.describe("Verify's graph by keyboard (VF13)", () => {
       const zoomedIn = await ratio(page);
       await page.keyboard.press("-");
       await expect.poll(() => ratio(page)).toBeGreaterThan(zoomedIn);
-      // The buttons, reached by Shift and Tab back from the canvas and pressed by Enter.
+      // The shared frame's buttons (0.7.6 item 5.25: −, +, fit, full screen), reached by Shift and Tab back from the canvas, pressed by Enter.
       await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Shift+Tab");
@@ -117,7 +118,7 @@ test.describe("Verify's graph by keyboard (VF13)", () => {
       const before = await ratio(page);
       await page.keyboard.press("Enter");
       await expect.poll(() => ratio(page)).toBeLessThan(before);
-      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
       expect(await focusedName(page)).toBe("button: Zoom out");
       const inAgain = await ratio(page);
       await page.keyboard.press("Enter");
@@ -134,6 +135,7 @@ test.describe("Verify's graph by keyboard (VF13)", () => {
       await expect.poll(() => ratio(page)).toBe(1);
       await page.keyboard.press("+");
       await expect.poll(() => ratio(page)).toBeLessThan(1);
+      await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Shift+Tab");
       expect(await focusedName(page)).toBe("button: Fit to view");
       await page.keyboard.press("Enter");

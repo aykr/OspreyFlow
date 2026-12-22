@@ -7,7 +7,8 @@
     with the way to mark words beside it (REQ-040). Nothing here is a form of the page's own, and nothing counts: the page draws what it is
     given, in the order given. The words are `server/views/documentWords.ts`'s.
     Adding a file (slice GG3e) is the same page's other view: a form posted as multipart/form-data to the page's own address, its
-    anti-forgery token the FIRST field, then the markings (radios, none chosen unless kept from a post), the legal basis and the file, so
+    anti-forgery token the FIRST field, then the marking (the shared drop-down, `markingSelect.njk`: `GET /v1/markings`' choices by label,
+    sending the code, lowest first and shown chosen as v8 draws it, the code kept from a post chosen again), the legal basis and the file, so
     every field comes before the file; on a refusal, the error summary above it, each line a link to its field, and each field's own
     message (REQ-008). A refusal for want of a right says which right (REQ-044). -#}
 {% extends "layout.njk" %}
@@ -17,10 +18,11 @@
 {% from "ui/fileUpload.njk" import fileUpload %}
 {% from "ui/inset.njk" import inset %}
 {% from "ui/problem.njk" import problem %}
-{% from "ui/radios.njk" import radios %}
+{% from "markingSelect.njk" import markingSelect %}
 {% from "ui/summaryList.njk" import summaryList %}
 {% from "ui/table.njk" import table %}
 {% from "ui/textField.njk" import textField %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block content %}
 {% if view.kind == "document" %}
 <h1>{{ view.title }}</h1>
@@ -32,13 +34,13 @@
 <div class="app-columns">
 <div class="app-columns__main">
 <h2>{{ words.findingsHeading }}</h2>
-<p>{{ words.findingsIntro }}</p>
+<p>{{ words.findingsIntro }} <a href="/how-this-works#analyst">{{ words.howItWorks }}</a></p>
 {% if findingsHref %}<p><a href="{{ findingsHref }}">{{ findingsLink }}</a></p>
 {% endif %}
 {% if view.rows.length %}
 {% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for row in view.rows %}{% set said %}{% if row.lines %}{% for line in row.lines %}{% if not loop.first %}<br>{% endif %}{{ line }}{% endfor %}{% else %}{{ words.notInText }}{% endif %}{% endset %}{% set rows = (rows.push([{ html: said }, { text: row.type }, { text: row.how }]), rows) %}{% endfor %}
-{{ table({ caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% if view.pieces.length and markHref %}<p><a href="{{ markHref }}">{{ markLink }}</a></p>
 {% endif %}{% elif view.pieces.length and markHref %}
 {{ emptyState({ text: words.noMarks, next: { text: markLink, href: markHref } }) }}
@@ -75,8 +77,7 @@
 {% else %}<p>{{ add.intro }}</p>
 <form method="post" action="{{ view.action }}" enctype="multipart/form-data" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-{% set markings = [] %}{% for m in view.markings %}{% set markings = (markings.push({ value: m.value, text: m.value, checked: m.checked }), markings) %}{% endfor %}
-{{ radios({ name: "classification", id: "marking", legend: add.markingLegend, hint: add.markingHint, items: markings, error: view.errors["marking"] }) }}
+{{ markingSelect({ choices: view.markings, name: "classification", id: "marking", value: view.marking, hint: add.markingHint, error: view.errors["marking"] }) }}
 {{ textField({ id: "legal-basis", name: "legal_basis", label: add.legalLabel, hint: add.legalHint, value: view.legal, error: view.errors["legal-basis"] }) }}
 {{ fileUpload({ id: "file-to-add", name: "file", label: add.fileLabel, hint: add.fileHint, error: view.errors["file-to-add"] }) }}
 {{ button({ text: add.send }) }}

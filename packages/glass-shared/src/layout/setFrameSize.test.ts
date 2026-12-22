@@ -121,15 +121,33 @@ const CHIP_HELPER =
 // as before 029; the stylesheet's own rule is scoped under `.govuk-template` and did not reach the live graph's layers on Linux (LF1b).
 const LAYER_HELPER = 'function setRegionLayerBox(layer: Element): void {\n  (layer as HTMLElement | SVGElement).style.cssText = "position:absolute;inset:0;pointer-events:none";\n}\n';
 
+// Hand-off 095: the dataset map's zoom (080), the table pattern's column widths (059) and the side panel's width (S.8), each in its one module.
+// The system map's pointer over a box is an attribute of its drawing (`cursor`), not a write: none is listed for it.
+const DATASET_MAP_MODULES = ["dataset-map.ts"].map((name) => join(MODULES, name));
+const DATASET_MAP_HELPER =
+  'function setDatasetMapZoom(cols: HTMLElement, scale: number, width: number | null): void {\n  cols.style.setProperty("zoom", String(scale));\n  if (width === null) cols.style.removeProperty("width");\n  else cols.style.setProperty("width", `${width}px`);\n}\n';
+const COLUMN_MODULES = ["list-table-columns.ts"].map((name) => join(MODULES, name));
+const COLUMN_HELPER =
+  'function setColumnWidths(table: HTMLElement, heads: readonly HTMLElement[], widths: readonly number[] | null): void {\n  if (widths === null) {\n    for (const th of heads) th.style.removeProperty("width");\n    table.style.removeProperty("width");\n  } else {\n    heads.forEach((th, i) => th.style.setProperty("width", `${widths[i]}px`));\n    // As wide as its columns, each at least the width said: a column whose words cannot break never squeezes another below its own.\n    table.style.setProperty("width", "max-content");\n  }\n}\n';
+const SIDE_PANEL_MODULES = ["resizable-side-panel.ts"].map((name) => join(MODULES, name));
+const SIDE_PANEL_HELPER = 'function setSidePanelWidth(side: HTMLElement, pixels: number): void {\n  side.style.setProperty("--app-side-panel-width", `${pixels}px`);\n}\n';
+// Hand-off 115: the trail player's height on the case map, for the scale bar lifted clear of it (the owner's R225/R231).
+const TRAIL_MODULES = ["caseMapTrail.ts"].map((name) => join(MODULES, "map", name));
+const TRAIL_HELPER = 'function setTrailPlayerHeight(element: HTMLElement, pixels: number): void {\n  element.style.setProperty("--case-map-player-height", `${pixels}px`);\n}\n';
+
 const LISTED = [
   { modules: CANVAS_MODULES, helper: CANVAS_HELPER },
   { modules: MAP_MODULES, helper: MAP_HELPER },
   { modules: SELECTION_MODULES, helper: SELECTION_HELPER },
+  { modules: TRAIL_MODULES, helper: TRAIL_HELPER },
   { modules: FULL_TOP_MODULES, helper: FULL_TOP_HELPER },
   { modules: REPORT_MODULES, helper: REPORT_BOX_HELPER },
   { modules: REPORT_MODULES, helper: REPORT_HEIGHT_HELPER },
   { modules: CHIP_MODULES, helper: CHIP_HELPER },
   { modules: CHIP_MODULES, helper: LAYER_HELPER },
+  { modules: DATASET_MAP_MODULES, helper: DATASET_MAP_HELPER },
+  { modules: COLUMN_MODULES, helper: COLUMN_HELPER },
+  { modules: SIDE_PANEL_MODULES, helper: SIDE_PANEL_HELPER },
 ];
 
 const unlisted = (file: { name: string; source: string }) =>
@@ -227,12 +245,33 @@ describe("the CSSOM writes the pattern note lists", () => {
     ["a chip given the pointer by style outside its helper", join(MODULES, "graph", "liveRegions.ts"), (s: string) => `${s}\nexport const grab = (c: HTMLElement) => { c.style.pointerEvents = "auto"; };\n`],
     ["an overlay given its position by cssText outside the layer helper", join(MODULES, "graph", "liveRegions.ts"), (s: string) => `${s}\nexport const lay = (c: HTMLElement) => { c.style.cssText = "position:absolute;inset:0;pointer-events:none"; };\n`],
     ["the pipeline canvas's pending line given no pointer by style again, as before", join(MODULES, "pipeline-canvas.ts"), (s: string) => `${s}\nexport const none = (p: SVGElement) => { p.style.pointerEvents = "none"; };\n`],
+    ["the dataset map's zoom written outside its helper, as before it", join(MODULES, "dataset-map.ts"), (s: string) => s.replace("    setDatasetMapZoom(cols, percent / 100, percent === 100 ? null : natural.width);\n", '    cols.style.setProperty("zoom", String(percent / 100));\n')],
+    ["the dataset map's helper writing more than the zoom and the width", join(MODULES, "dataset-map.ts"), (s: string) => s.replace('  cols.style.setProperty("zoom", String(scale));\n', '  cols.style.setProperty("zoom", String(scale));\n  cols.style.height = "9px";\n')],
+    ["the dataset map's helper copied twice", join(MODULES, "dataset-map.ts"), (s: string) => `${s}\n${DATASET_MAP_HELPER}`],
+    ["a column's width written outside its helper, as before it", join(MODULES, "list-table-columns.ts"), (s: string) => s.replace("    setColumnWidths(table, heads, widths);\n", '    for (const th of heads) th.style.removeProperty("width");\n')],
+    ["the column helper writing more than the widths", join(MODULES, "list-table-columns.ts"), (s: string) => s.replace('    table.style.setProperty("width", "max-content");\n', '    table.style.setProperty("width", "max-content");\n    table.style.tableLayout = "fixed";\n')],
+    ["the column helper copied twice", join(MODULES, "list-table-columns.ts"), (s: string) => `${s}\n${COLUMN_HELPER}`],
+    ["the side panel's width written outside its helper, as before it", join(MODULES, "resizable-side-panel.ts"), (s: string) => s.replace("    setSidePanelWidth(side, width);\n", '    side.style.setProperty("--app-side-panel-width", `${width}px`);\n')],
+    ["the side panel helper writing a plain width as well", join(MODULES, "resizable-side-panel.ts"), (s: string) => s.replace('  side.style.setProperty("--app-side-panel-width", `${pixels}px`);\n', '  side.style.setProperty("--app-side-panel-width", `${pixels}px`);\n  side.style.width = `${pixels}px`;\n')],
+    ["the side panel helper copied twice", join(MODULES, "resizable-side-panel.ts"), (s: string) => `${s}\n${SIDE_PANEL_HELPER}`],
+    ["a system map box given its cursor by style again, as before", join(MODULES, "system-map", "explorer.ts"), (s: string) => s.replace('    .attr("cursor", o.onChoose ? "pointer" : null)\n', '    .style("cursor", o.onChoose ? "pointer" : null)\n')],
   ])("would name %s", (_name, name, plant) => {
     const real = readFileSync(name, "utf8");
     expect(unlisted({ name, source: real })).toEqual([]);
     const source = plant(real);
     expect(source).not.toBe(real);
     expect(unlisted({ name, source }).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["the dataset map's", DATASET_MAP_HELPER],
+    ["the column", COLUMN_HELPER],
+    ["the side panel's", SIDE_PANEL_HELPER],
+  ])("would name %s helper in a module the note does not list it for", (_name, helper) => {
+    const name = join(MODULES, "panel-frame.ts");
+    const real = readFileSync(name, "utf8");
+    expect(unlisted({ name, source: real })).toEqual([]);
+    expect(unlisted({ name, source: `${real}\n${helper}` }).length).toBeGreaterThan(0);
   });
 
   it("would name the full-screen helper in a module the note does not list it for", () => {
@@ -264,11 +303,15 @@ describe("the CSSOM writes the pattern note lists", () => {
     for (const module of ["live-graph", "saved-view", "studio-verify"]) expect(note).toContain(`\`apps/pages/modules/graph/${module}.page.ts\``);
     expect(note).toContain("`setMapHeight(element, pixels)`");
     expect(note).toContain("`setSelectionHeight(element, pixels)`");
+    expect(note).toContain("`setTrailPlayerHeight(element, pixels)`");
     expect(note).toContain("`--selection-height`");
     for (const helper of ["setCanvasFullTop(root, pixels)", "setReportBlockBox(block, box)", "setReportCanvasHeight(canvas, height)", "setRegionChipPlace(chip, x, y)", "setRegionLayerBox(layer)"]) expect(note).toContain(`\`${helper}\``);
     for (const property of ["--canvas-full-top", "--report-block-left", "--report-canvas-height", "--region-chip-x"]) expect(note).toContain(`\`${property}`);
     for (const module of ["canvas-zoom.ts", "report-canvas.ts", "graph/liveRegions.ts"]) expect(note).toContain(`\`apps/pages/modules/${module}\``);
     for (const module of ["case-map", "site-plan"]) expect(note).toContain(`\`apps/pages/modules/map/${module}.page.ts\``);
     for (const property of Object.values(FRAME_SIZE_PROPERTIES)) expect(note).toContain(`\`${property}\``);
+    for (const helper of ["setDatasetMapZoom(cols, scale, width)", "setColumnWidths(table, heads, widths)", "setSidePanelWidth(side, pixels)"]) expect(note).toContain(`\`${helper}\``);
+    for (const module of ["dataset-map.ts", "list-table-columns.ts", "resizable-side-panel.ts", "system-map/explorer.ts"]) expect(note).toContain(`\`apps/pages/modules/${module}\``);
+    expect(note).toContain("`--app-side-panel-width`");
   });
 });

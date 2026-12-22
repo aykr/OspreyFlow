@@ -10,10 +10,12 @@ adapter injects the filter into the `WHERE` clause before the query runs.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from schemas.analytics import (
+    TIME_STEPS_MAX,
     ActivityRequest,
     ActivityResult,
     AlertFact,
@@ -22,6 +24,8 @@ from schemas.analytics import (
     BaselineResult,
     CrossFilterRequest,
     EndHandlingPass,
+    EventItemsRequest,
+    EventItemsResult,
     EventListRequest,
     EventListResult,
     EventRecord,
@@ -42,6 +46,9 @@ from schemas.analytics import (
     SeenTogetherResult,
     Sighting,
     SightingRequest,
+    TimeStep,
+    TimeStepsRequest,
+    TimeStepsResult,
     TrendRequest,
     TrendResult,
     WithheldRequest,
@@ -117,6 +124,62 @@ def refuse_an_amount_total_out_of_range(*totals: float | None) -> None:
         raise AmountTotalOutOfRange
 
 
+class TimeStepsLimitExceeded(Exception):
+    """A time-steps span past `TIME_STEPS_MAX` steps (ADR-087 Amendment 1, rule 2): refused whole,
+    never cut to its first steps. `would_be` is counted from the request alone (its window and its
+    step), so the refusal tells nothing of the store."""
+
+    def __init__(self, cap: int, would_be: int) -> None:
+        super().__init__(
+            f"The dates chosen would be {would_be:,} steps; at most {cap:,} are read at once. "
+            "Choose a longer step, or fewer dates."
+        )
+        self.cap, self.would_be = cap, would_be
+
+
+def refuse_too_many_time_steps(req: TimeStepsRequest) -> int:
+    """The span's number of steps, or `TimeStepsLimitExceeded` past `TIME_STEPS_MAX`. Every
+    adapter asks this before it reads anything."""
+    count = req.step_count()
+    if count > TIME_STEPS_MAX:
+        raise TimeStepsLimitExceeded(TIME_STEPS_MAX, count)
+    return count
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def time_step_origin(req: TimeStepsRequest) -> tuple[int, int]:
+    """The span's start and the step's length, in whole microseconds since the epoch, as both
+    adapters' queries number an event's step: `(at - start) // step`, the last step taking the
+    span's end. A time without a zone is read as UTC, as the stores hold every time."""
+    window = req.filter.window
+    assert window is not None  # `TimeStepsRequest`'s own validator
+    start = window.valid_from if window.valid_from.tzinfo else window.valid_from.replace(tzinfo=UTC)
+    return (start - _EPOCH) // timedelta(microseconds=1), req.step_seconds * 1_000_000
+
+
+def time_steps_answer(
+    req: TimeStepsRequest, count: int, rows: Iterable[Sequence[object]]
+) -> TimeStepsResult:
+    """Every one of the span's `count` steps, in order, from `(step, id, n)` rows the adapter's
+    own filtered query gave; a step with no row is answered with no counts."""
+    window = req.filter.window
+    assert window is not None and window.valid_to is not None
+    step = timedelta(seconds=req.step_seconds)
+    steps = [
+        TimeStep(
+            start=window.valid_from + k * step,
+            end=min(window.valid_from + (k + 1) * step, window.valid_to),
+            counts={},
+        )
+        for k in range(count)
+    ]
+    for k, node_id, n in rows:
+        steps[int(k)].counts[str(node_id)] = int(n)  # type: ignore[call-overload]
+    return TimeStepsResult(step_seconds=req.step_seconds, steps=steps)
+
+
 class AnalyticsPort(Protocol):
     async def histogram(self, req: HistogramRequest, principal: Principal) -> Histogram: ...
     async def geo_bins(self, req: GeoBinRequest, principal: Principal) -> list[GeoBin]: ...
@@ -172,6 +235,17 @@ class AnalyticsPort(Protocol):
         Access control is in the query: a hidden event is neither listed nor counted."""
         ...
 
+    async def list_event_items(
+        self, req: EventItemsRequest, principal: Principal
+    ) -> EventItemsResult:
+        """The items at either end of the events the filter describes, each with how many of them
+        it is in (an event from an item to itself once), most first and then by id, a page with the
+        total of items (UX10 point 4; the Timeline's "Only events with"). Access control is in the
+        query (rule 3): the access step is in the same `WHERE` as the filter, before anything is
+        grouped, counted, ordered or limited, so an item the reader may not see, or an event they
+        may not see, is never listed and moves no count or total."""
+        ...
+
     async def any_withheld(self, req: WithheldRequest, principal: Principal) -> bool:
         """Whether any event the filter names (the case's scope included) is one `principal` may
         not see: the filter and the access predicate in one `WHERE`, the predicate negated, an event
@@ -202,6 +276,16 @@ class AnalyticsPort(Protocol):
         """The earliest event in `req.filter` per node (either end) and per link (ADR-087). Access
         control is in the query: an event the principal may not see cannot pull a first appearance
         forward, so the answer equals the one over a corpus without that event."""
+        ...
+
+    async def time_steps(self, req: TimeStepsRequest, principal: Principal) -> TimeStepsResult:
+        """The case map's Play in one read (ADR-087 Amendment 1): `req.filter.window` cut into
+        steps of `req.step_seconds` from its start (`TimeStepsRequest`), and in each step, each of
+        `req.filter.node_ids` that is the target of an event in it, with how many. Every step is
+        answered, in order, an empty one with no counts. Past `TIME_STEPS_MAX` steps it raises
+        `TimeStepsLimitExceeded` before reading anything (`refuse_too_many_time_steps`). Access
+        control is in the query (rule 3): an event the principal may not see, or with an end they
+        may not see, counts in no step, so the answer equals the one over a store without it."""
         ...
 
     async def event_frequency(self, req: FrequencyRequest, principal: Principal) -> FrequencyResult:
@@ -243,6 +327,30 @@ class AnalyticsPort(Protocol):
     # through, the same way `load_geometries` is.
 
     async def load_events(self, records: Sequence[EventRecord]) -> None: ...
+
+    async def move_events_unit(self, scopes: Sequence[str], from_unit: str, to_unit: str) -> int:
+        """0.7.6 item 5.2 (D-130 answer 8; ADR-145 Amendment 27): a dataset moved to another unit.
+        Every event of `scopes` (the dataset's own, its loads', and its cases') whose owning unit,
+        or either end's owning unit, is `from_unit` has each such unit rewritten to `to_unit`; its
+        originator is kept; events set aside by a refresh move too. Run again, it changes nothing.
+        How many events changed. The Conduit's own write: no principal."""
+        ...
+
+    async def move_geometries_unit(
+        self, geometry_refs: Sequence[str], from_unit: str, to_unit: str
+    ) -> int:
+        """0.7.6 item 5.2 (D-130 answer 8; ADR-145 Amendment 27): the geometries a moved dataset's
+        places hold, every version, have their owning unit rewritten from `from_unit` to `to_unit`;
+        the originator is kept; another unit's are not touched. Run again, it changes nothing. How
+        many geometry rows changed. The Conduit's own write: no principal."""
+    async def rename_unit(self, old: str, new: str) -> int:
+        """0.7.6 item 5.3 (D-130 answers 10 and 11; ADR-145 Amendment 28): a unit renamed, with the
+        deployment stopped. In every record of the store (events, those set aside by a refresh,
+        geometries, alert facts' handlings, node end handlings and their requests) each unit column
+        (owner and originator, and each end's) holding `old` is rewritten to `new`; another unit's
+        values are kept. Run again, it changes nothing. How many events (set aside or not) changed.
+        The offline migration's own write: no principal."""
+        ...
 
     async def retract_load(self, load_id: str) -> int:
         """Removes every event a load wrote (ADR-127 decision 6) and returns how many. Removes

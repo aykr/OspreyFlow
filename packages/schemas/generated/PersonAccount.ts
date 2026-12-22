@@ -6,7 +6,10 @@ export type Name = string;
 export type Enabled = boolean;
 export type Roles = string[];
 export type Clearance = string | null;
+export type ClearanceRetired = boolean;
+export type ClearanceLabel = string | null;
 export type OrgUnit = string | null;
+export type OrgUnits = string[];
 export type Email = string | null;
 export type ReceivableHandlingCodes = string[];
 export type MustSetPassword = boolean;
@@ -20,6 +23,7 @@ export type AccessFromDefault = ("clearance" | "org_unit")[];
 export type ClearanceSource = ("entra" | "administrator" | "default" | "none") | null;
 export type OrgUnitSource = ("entra" | "administrator" | "default" | "none") | null;
 export type HandlingCodesSource = ("entra" | "administrator" | "default" | "none") | null;
+export type LastSignedIn = string | null;
 
 export interface PersonAccount {
   id: Id;
@@ -28,7 +32,10 @@ export interface PersonAccount {
   enabled: Enabled;
   roles: Roles;
   clearance?: Clearance;
+  clearance_retired?: ClearanceRetired;
+  clearance_label?: ClearanceLabel;
   org_unit?: OrgUnit;
+  org_units?: OrgUnits;
   email?: Email;
   receivable_handling_codes?: ReceivableHandlingCodes;
   must_set_password?: MustSetPassword;
@@ -42,5 +49,6 @@ export interface PersonAccount {
   clearance_source?: ClearanceSource;
   org_unit_source?: OrgUnitSource;
   handling_codes_source?: HandlingCodesSource;
+  last_signed_in?: LastSignedIn;
   [k: string]: unknown;
 }

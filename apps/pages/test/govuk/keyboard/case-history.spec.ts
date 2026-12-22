@@ -17,6 +17,6 @@ test.beforeEach(async ({ context }) => {
 
 test.describe("a case's history with scripts", () => {
   test("HK1 (CS121): History and restore, Restore, Cancel and Restore the graph, each by Tab and Enter, ending on the live graph", async ({ page }) => {
-    await walkHistory(page, assets);
+    await walkHistory(page, assets, true);
   });
 });

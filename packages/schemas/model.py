@@ -101,6 +101,10 @@ class OfferedEngines(BaseModel):
     an engine the case's data may not reach is listed unavailable, with the reason."""
 
     engines: list[OfferedEngine]
+    #: The owner's ruling D-157 (ADR-135 Amendment 20): true when no engine here may answer Ask
+    #: because the deployment's own Ask model is not ready yet (its download not finished, or it
+    #: does not answer its check). Ask then says so in its own words, with nothing to pick.
+    no_model_ready: bool = False
 
 
 class TranscribeRequest(BaseModel):

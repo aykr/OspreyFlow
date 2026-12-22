@@ -67,6 +67,23 @@ def pack_ids(product: Path, capture: Capture) -> tuple[str, ...]:
     return tuple(line.strip() for line in output.splitlines() if line.strip())
 
 
+def pack_regions(product: Path, capture: Capture) -> dict[str, str]:
+    """The map region each pack declares, asked of the checkout (`scripts.demo_packs --map-regions`,
+    "<id> <region>" lines; hand-off 008). A checkout that cannot say (one from before the option)
+    gives none: the install then suggests no region, as it did before, and is not failed for it."""
+    code, output = capture(
+        [*python_for(product), "-m", "scripts.demo_packs", "--map-regions"], cwd=product
+    )
+    if code != 0:
+        return {}
+    regions: dict[str, str] = {}
+    for line in output.splitlines():
+        words = line.split()
+        if len(words) == 2:
+            regions[words[0]] = words[1]
+    return regions
+
+
 def list_packs(product: Path, run: Runner) -> int:
     return run([*python_for(product), "-m", "scripts.demo_packs"], cwd=product)
 
@@ -98,6 +115,7 @@ def add_pack(
     apply_command: str = "ospreyflow apply",
     complete: bool = False,
     examples_only: bool = False,
+    walkthrough: bool = False,
 ) -> None:
     """Seed `pack` into its own case. `complete` (prison-intelligence alone) adds its worked
     examples through the routes as the demo personas (`seed_internal --complete`).
@@ -115,10 +133,16 @@ def add_pack(
             f"{'--complete' if complete else '--examples-only'} is only built for the "
             "prison-intelligence pack."
         )
+    if walkthrough and not (complete or examples_only):
+        raise CommandRefused(
+            "--walkthrough leaves some of the worked examples for the walkthrough's reader: give "
+            "it with --complete or --examples-only."
+        )
+    walk = ["--walkthrough"] if walkthrough else []
     if examples_only:
         code = run(
             [*python_for(product), "-m", "scripts.seed_internal", PACK_KEYS[pack],
-             "--examples-only"],
+             "--examples-only", *walk],
             env={"OSPREYFLOW_DEMO_DATA": str(demo_data_root(product, env)),
                  **(deployment_env or {})},
             cwd=product,
@@ -145,7 +169,7 @@ def add_pack(
     domains = ["--case-domains", ",".join(case_domains)] if case_domains is not None else []
     code = run(
         [*python, "-m", "scripts.seed_internal", PACK_KEYS[pack], "--stop-api", *domains,
-         *(["--complete"] if complete else [])],
+         *(["--complete"] if complete else []), *walk],
         env={"OSPREYFLOW_DEMO_DATA": str(root), **(deployment_env or {})},
         cwd=product,
     )

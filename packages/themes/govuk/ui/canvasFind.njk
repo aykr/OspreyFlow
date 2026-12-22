@@ -1,0 +1,28 @@
+{#- canvasFind (pattern, UX foundations 1.7.0, 0.7.6 item S.8; owner decision D-112): find an item on a canvas, after the frozen v8
+    prototype's `graph.html` `.gfind` (~136-149, its script ~1285): "Find on the graph" opens a box at the canvas's top left, with Find and
+    Close; the result is said in a status line ("3 items in this case match. Showing …"; "Nothing on the graph matches …").
+    Parameters: id; action (the page's own address, which answers the GET with scripts off); name (the box's field, "find" if none); value
+    (what was asked, drawn back); keep (hidden fields the address needs: each { name, value }); said (the server's words for its answer,
+    drawn in the status line); words { open, label, placeholder, go, previous, next, close, empty, none, one, many }: `none` takes {q},
+    `one` {label}, `many` {n}, {i} and {label}.
+    With scripts off it is a plain GET search form, labelled, whole. `modules/canvas-find.ts` hides it behind the open button
+    (`aria-expanded`, `aria-controls`), asks the page for the matches (a `canvas-find` event on the root: `detail.query`, and
+    `detail.answer(labels)`), says them in the status line, and tells the page which to show (`canvas-find-show`: `detail.index`,
+    `detail.label`); Enter again or Next goes on, Shift+Enter or Previous goes back; Esc or Close closes it and returns the focus. A page
+    that does not answer leaves the form to go to the server. Must not stand inside another form. -#}
+{% macro canvasFind(p) -%}
+{%- set w = p.words or {} -%}
+<div class="app-canvas-find" id="{{ p.id }}" data-canvas-find data-word-empty="{{ w.empty }}" data-word-none="{{ w['none'] }}" data-word-one="{{ w.one }}" data-word-many="{{ w.many }}">
+<button type="button" class="app-canvas-find__open" aria-expanded="false" aria-controls="{{ p.id }}-form" hidden>{{ w.open }}</button>
+<form class="app-canvas-find__form" id="{{ p.id }}-form" role="search" aria-labelledby="{{ p.id }}-label" method="get" action="{{ p.action }}">
+{% for k in p.keep %}<input type="hidden" name="{{ k.name }}" value="{{ k.value }}">
+{% endfor %}<label class="govuk-visually-hidden" id="{{ p.id }}-label" for="{{ p.id }}-q">{{ w.label }}</label>
+<input class="app-canvas-find__box" id="{{ p.id }}-q" name="{{ p.name or 'find' }}" type="search" value="{{ p.value }}" autocomplete="off"{% if w.placeholder %} placeholder="{{ w.placeholder }}"{% endif %}>
+<button type="submit" class="app-canvas-find__go">{{ w.go }}</button>
+<button type="button" class="app-canvas-find__step" data-step="-1" hidden>{{ w.previous }}</button>
+<button type="button" class="app-canvas-find__step" data-step="1" hidden>{{ w.next }}</button>
+<button type="button" class="app-canvas-find__close" hidden>{{ w.close }}</button>
+<p class="app-canvas-find__said" role="status">{{ p.said }}</p>
+</form>
+</div>
+{%- endmacro %}

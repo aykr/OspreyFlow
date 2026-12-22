@@ -6,8 +6,8 @@
  *  - a page of the case outside /cases (Reports, Rules and alerts, Connection strength) whose "Where you are" names the page and not the
  *    case, or that has no Ask AI (R109: an open case flows through)                                                   -> TB1 to TB3
  *  - that page drawing the case's own navigation (P3's, not P2's)                                                    -> TB4
- *  - the frame's Search with no plain "Search" link to the search page for a narrow window, or the link a script's    -> TB5, TB6
- *  - the search page, at any width, with no box (the link's destination shows it)                                    -> TB7
+ *  - the frame's Search not in the row under the navigation, or a plain "Search" link standing in for its box (v9)  -> TB5, TB6
+ *  - the search page with no box holding the words                                                                   -> TB7
  *  - the sentence that answers are suggested by AI drawn to the eye on a case page where Ask AI is not open          -> TB8
  *    (each answer's own label: `batch8/ai-mark.test.ts` B8F3 and `batch8/graph-ask.test.ts`)
  *  - one of those pages naming, or answering differently for, a case the reader holds no level on, where the page    -> TB9a, TB9b
@@ -71,36 +71,42 @@ describe("the case flows through the pages outside /cases (R109; R223 P2)", () =
     for (const page of [reports, queue]) expect(doc(page.html).querySelector("main.app-main--view")).toBeNull();
   });
 
-  it("TB4b: with no case chosen they carry no Ask AI and name the page, as before (access control: nothing is said of a case not asked for)", async () => {
+  it("TB4b: with no case chosen they carry no case's Ask AI and name the page, as before (access control: nothing is said of a case not asked for)", async () => {
     const page = await openPage("/alert-queue", { recording: FLOW });
-    expect(asks(page.html)).toHaveLength(0);
+    // Since adviser hand-off 053 (D-218) the row carries "Ask AI" outside a case too, for a holder of ask_model: the help guides' Ask,
+    // which names no case (`frame-ask-everywhere.test.ts`). No case's own Ask is drawn.
+    expect(asks(page.html)).toEqual(["AI Ask AI"]);
+    expect(doc(page.html).querySelector(".app-context-bar a[href^='/cases/ask']")).toBeNull();
+    expect(doc(page.html).querySelector(".app-context-bar a[href='/help/ask']")).not.toBeNull();
     expect(where(page.html)).not.toContain(NAME);
   });
 });
 
-describe("the frame's Search (R223 P2)", () => {
-  it("TB5: inside a case, beside the box, a plain Search link to the case's search page (no script)", async () => {
+describe("the frame's Search (R223 P2; since UX foundations 3.0.0 in the row under the navigation, v9)", () => {
+  // R223 P2's plain Search link, for a navigation row too narrow for the box, went with the row: v9 draws the box in the row under the
+  // navigation at every width (adviser 045 item 2), so no link stands in for it anywhere.
+  it("TB5: inside a case, the row's box searches the case, and no plain Search link stands in for it", async () => {
     const page = await openPage(`/reports?case=${CASE}`, { recording: FLOW });
-    const link = doc(page.html).querySelector("a.app-nav-search-link");
-    expect(words(link)).toBe("Search");
-    expect(link?.getAttribute("href")).toBe(`/cases/search?case=${CASE}`);
-    // The box and its label stay, with their landmark.
-    expect(doc(page.html).querySelector("form.app-nav-search[role=search] label")?.textContent).toContain("Search");
+    expect(doc(page.html).querySelector("a.app-nav-search-link")).toBeNull();
+    const form = doc(page.html).querySelector(".app-context-bar form.app-search-ask__search[role=search]");
+    expect(form?.getAttribute("action")).toBe("/cases/search");
+    expect(form?.querySelector("input[name=case]")?.getAttribute("value")).toBe(CASE);
+    expect(form?.querySelector("label")?.textContent).toContain("Search");
   });
 
-  it("TB6: outside a case, the link goes to the cases' list; on the list itself the box is shown and there is no link to itself", async () => {
+  it("TB6: outside a case, the row's box searches your cases, on the list and elsewhere alike", async () => {
     const elsewhere = await openPage("/alert-queue", { recording: FLOW });
-    expect(doc(elsewhere.html).querySelector("a.app-nav-search-link")?.getAttribute("href")).toBe("/cases");
-    expect(doc(elsewhere.html).querySelector("form.app-nav-search")?.classList.contains("app-nav-search--here")).toBe(false);
     const list = await openPage("/cases", { recording: "case-page" });
-    expect(doc(list.html).querySelector("a.app-nav-search-link")).toBeNull();
-    expect(doc(list.html).querySelector("form.app-nav-search")?.classList.contains("app-nav-search--here")).toBe(true);
+    for (const page of [elsewhere, list]) {
+      expect(doc(page.html).querySelector("a.app-nav-search-link")).toBeNull();
+      expect(doc(page.html).querySelector(".app-context-bar form.app-search-ask__search")?.getAttribute("action")).toBe("/cases");
+    }
   });
 
-  it("TB7: on the search page itself the box is the page's own, shown at every width, and there is no link to itself", async () => {
+  it("TB7: on the search page itself the row's box is the page's own search, and there is no link to itself", async () => {
     const page = await openPage(`/cases/search?case=${CASE}&q=harbour`, { recording: FLOW });
     expect(doc(page.html).querySelector("a.app-nav-search-link")).toBeNull();
-    expect(doc(page.html).querySelector("form.app-nav-search")?.classList.contains("app-nav-search--here")).toBe(true);
+    expect(doc(page.html).querySelector<HTMLInputElement>(".app-context-bar form.app-search-ask__search input#case-bar-q")?.value).toBe("harbour");
   });
 
   it("TB8: where Ask AI is not open, the sentence that answers are suggested by AI is for a screen reader alone", async () => {

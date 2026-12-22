@@ -22,14 +22,20 @@ afterEach(closeAll);
 /** Each row's header words, in order. */
 function rowHeaders(html: string): string[] {
   const doc = new JSDOM(html).window.document;
-  return Array.from(doc.querySelectorAll("main tbody th")).map((th) => (th.textContent ?? "").replace(/\s+/g, " ").trim());
+  // The header's words without About this case, which sits beside the name (0.7.6 item 7.1, D-195) and is its own link.
+  return Array.from(doc.querySelectorAll("main tbody th")).map((th) => {
+    const copy = th.cloneNode(true) as Element;
+    copy.querySelectorAll(".app-case-about").forEach((a) => a.remove());
+    return (copy.textContent ?? "").replace(/\s+/g, " ").trim();
+  });
 }
 
 describe("which case to open (REQ-064, slice C3)", () => {
   it("C3a: the list says what to do with it, and no case is marked before one is opened", async () => {
     const list = await openPage("/cases", { recording: "case-page" });
     expect(list.status).toBe(200);
-    expect(list.text).toContain("Open a case to work on it: its name opens its graph.");
+    // The list's intro is v9's one line (hand-off 051, D-208), which replaced the earlier "Open a case to work on it" sentence: what the list is, and who can work its cases.
+    expect(list.text).toContain("Every analyst in the unit can work them.");
     expect(rowHeaders(list.html)).toEqual(["Quay lights", "Ferry routes"]);
     await checkPage(list);
   });

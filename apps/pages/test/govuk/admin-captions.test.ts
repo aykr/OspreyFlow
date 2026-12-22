@@ -50,6 +50,7 @@ describe("an Admin table under a heading of the same words says its caption to a
 
   it("AC2: Admin > Datasets's table does not say 'Datasets' again under the frame's heading", () => {
     const source = readFileSync(join(ADMIN, "datasets.njk"), "utf8");
-    expect(/table\(\{\s*caption:\s*words\.caption,[^)]*captionHidden:\s*true/.test(source)).toBe(true);
+    // 071: the table's keys in any order (it is `framed: true` first, inside listTableFrame: D-239).
+    expect(/table\(\{[^)]*\bcaption:\s*words\.caption,[^)]*captionHidden:\s*true/.test(source)).toBe(true);
   });
 });

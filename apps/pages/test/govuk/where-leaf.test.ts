@@ -11,6 +11,11 @@
  *     is removed from the list and a page that is never wired is not silently missing                                       -> WL3
  *   - the guards red on the markup that breaks them (a link for the leaf, a separator left hanging)                            -> WL4
  *
+ * Adviser hand-off 051 item 3 (the frozen v9 prototype): inside a case of Analyse networks the crumb stops at the case, the page's own name being
+ * its h1; `server/places.ts` keeps a page's `whereHere` (and its title) off the trail there, and keeps it everywhere else (an Admin section, Load
+ * data, a side tree's leaf: "Rules and alerts › ‹case› › Open alerts"). The bar draws whatever leaf it is given, last, with its words in
+ * `title` (WL1, on a side tree's sample); the served case pages that stop at the case are `frame-v9.test.ts` V7.
+ *
  * Still to name theirs (izi, once this merges; p30 Sites and any other case page that stops at the case's name): they add `whereHere` to their route and
  * add themselves to WL3's list. To name a page, in its route: `res.render("<view>", { ..., whereHere: WORDS.pageName })`: plain words, British English, the page's own heading. Nothing
  * else: the frame draws it, on a case's page, once the rights are read (`server/places.ts`).
@@ -23,17 +28,22 @@ import { JSDOM } from "jsdom";
 import nunjucks from "nunjucks";
 import { describe, expect, it } from "vitest";
 
+import { packTemplateFolders } from "../../server/pack.js";
+
 const PAGES = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 interface Where { place: { name: string; href: string | null } | null; inCase: boolean; caseName: string | null; here?: string }
 
 /** The context bar's own template, drawn alone with a trail (the sample: p30 Sites, as izi 025 found it). */
 export function drawBar(where: Where, title = "Sites"): string {
-  const env = new nunjucks.Environment(new nunjucks.FileSystemLoader(join(PAGES, "views")), { autoescape: true });
+  // The pack's folders too: the bar ends with the library's `searchAskBar` Hide (UX foundations 1.6.0), drawn by the pack.
+  const env = new nunjucks.Environment(new nunjucks.FileSystemLoader([join(PAGES, "views"), ...packTemplateFolders("govuk")]), { autoescape: true });
   return env.render("context-bar.njk", { framePlaces: { where }, title });
 }
 const lineOf = (html: string): string => (new JSDOM(html).window.document.querySelector(".app-context-bar__where")?.textContent ?? "").replace(/\s+/g, " ").trim();
 const SAMPLE: Where = { place: { name: "Analyse networks", href: "/cases" }, inCase: true, caseName: "Fenwick Moor throw-overs", here: "Sites" };
+/** A side tree's page (Rules and alerts' queue, its case chosen): the trail the bar draws with a leaf after the case. */
+const TREE_SAMPLE: Where = { place: { name: "Rules and alerts", href: "/alert-queue" }, inCase: true, caseName: "Fenwick Moor throw-overs", here: "Open alerts" };
 
 /** Problems with a drawn trail: the leaf a link, or a separator with nothing after it. */
 export function leafProblems(html: string, leaf: string | undefined): string[] {
@@ -46,10 +56,12 @@ export function leafProblems(html: string, leaf: string | undefined): string[] {
 }
 
 describe("the case frame's breadcrumb leaf (uxf 022)", () => {
-  it("WL1: on a case's page with a page name, the trail is place, case, then the page, the leaf plain text", () => {
-    const html = drawBar(SAMPLE);
-    expect(lineOf(html)).toBe("Where you are: Analyse networks › Fenwick Moor throw-overs › Sites");
-    expect(leafProblems(html, "Sites")).toEqual([]);
+  it("WL1: given a leaf (a side tree's), the trail is place, case, then the leaf, the leaf plain text and the last crumb, its words in title", () => {
+    const html = drawBar(TREE_SAMPLE, "Open alerts");
+    expect(lineOf(html)).toBe("Where you are: Rules and alerts › Fenwick Moor throw-overs › Open alerts");
+    expect(leafProblems(html, "Open alerts")).toEqual([]);
+    const last = new JSDOM(html).window.document.querySelector(".app-context-bar__where .app-context-bar__last");
+    expect([last?.textContent, last?.getAttribute("title")]).toEqual(["Open alerts", "Open alerts"]);
     const seps = new JSDOM(html).window.document.querySelectorAll(".app-context-bar__sep");
     expect(seps).toHaveLength(2);
     expect([...seps].every((s) => s.getAttribute("aria-hidden") === "true")).toBe(true);
@@ -59,6 +71,9 @@ describe("the case frame's breadcrumb leaf (uxf 022)", () => {
     const html = drawBar({ ...SAMPLE, here: undefined });
     expect(lineOf(html)).toBe("Where you are: Analyse networks › Fenwick Moor throw-overs");
     expect(leafProblems(html, undefined)).toEqual([]);
+    // The case is then the last crumb, the one the row cuts with an ellipsis: its whole name in title (adviser 051 item 2).
+    const last = new JSDOM(html).window.document.querySelector(".app-context-bar__where .app-context-bar__last");
+    expect([last?.textContent, last?.getAttribute("title")]).toEqual(["Fenwick Moor throw-overs", "Fenwick Moor throw-overs"]);
   });
 
   it("WL3: the pages that hand their name over as `whereHere` are these, and no page draws a crumb of its own (a page wired later is added here, by its owner)", () => {

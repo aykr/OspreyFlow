@@ -100,14 +100,15 @@ describe("the bundle refuses a drawing library", () => {
  * the allowance list does not name.
  */
 describe("the budget page's bundle alone may carry Sigma", () => {
-  it("names the two drawing modules, and for each only what it imports", () => {
-    expect(assets.DRAWING_MODULES).toEqual({ graph: ["sigma", "@sigma/node-image", "@sigma/export-image"], map: ["maplibre-gl"] });
+  it("names the drawing modules, and for each only what it imports", () => {
+    expect(assets.DRAWING_MODULES).toEqual({ graph: ["sigma", "@sigma/node-image", "@sigma/export-image"], map: ["maplibre-gl"], "system-map": ["d3", "d3-sankey"] });
     const source = readFileSync(GRAPH_MODULE, "utf8");
     const imported = [...source.matchAll(/^import\s[^;]*?from\s+"([^"]+)";/gms)].map((match) => match[1]);
     // A library is what is named here; the module's own helpers beside it (`./pickingTextureGuard.js`) are bundled with it.
     expect(imported.filter((path) => !path?.startsWith(".")).sort()).toEqual(["@sigma/node-image", "graphology", "sigma", "sigma/rendering"]);
     const mapImports = [...readFileSync(MAP_MODULE, "utf8").matchAll(/^import\s[^;]*?from\s+"([^"]+)";/gms)].map((match) => match[1]);
-    expect([...new Set(mapImports)].sort()).toEqual(["maplibre-gl", "pmtiles"]);
+    // As the graph module's: the libraries are held here, and a helper of the pages' own (`../reducedMotion.js`, 0.7.6 item 6.1) is bundled with it.
+    expect([...new Set(mapImports)].filter((path) => !path?.startsWith(".")).sort()).toEqual(["maplibre-gl", "pmtiles"]);
     // Slice AE3: the chart's capture, beside the live renderer, is the one importer of `@sigma/export-image` (when a chart is captured).
     const capture = readFileSync(join(dirname(GRAPH_MODULE), "liveChartCapture.ts"), "utf8");
     expect(capture).toContain('await import("@sigma/export-image")');
@@ -247,4 +248,95 @@ describe("the map module's bundle alone may carry MapLibre", () => {
     }
     expect(readFileSync(join(outDir, manifest["modules/map/case-map.page.ts"] as string), "utf8")).toContain("maplibregl-canvas");
   }, 60_000);
+});
+
+/**
+ * WM-1b (the owner's D-197): `d3` and `d3-sankey` are vendored into Admin > System map's own bundle (`modules/system-map/`, built by
+ * `buildDrawingModule`) and nowhere else, and served from the deployment: no web address is read. Which test fails (rule 12):
+ *  - the allowance list letting d3 into any other module's bundle                    -> BR-D1, BR-D2
+ *  - the explorer's bundle reading a CDN address                                     -> BR-D3
+ *  - the explorer's own bundle losing d3 (left as an import to fetch)                -> BR-D3
+ */
+describe("the System map explorer's bundle alone may carry d3", () => {
+  const FOLDER = join(PAGES, "modules", "system-map");
+  const ENTRY = "system-map.page.ts";
+
+  it("BR-D1: the allowance names d3 and d3-sankey for the system-map module and for no other module", () => {
+    expect(assets.DRAWING_MODULES["system-map"]).toEqual(["d3", "d3-sankey"]);
+    for (const [name, allowed] of Object.entries(assets.DRAWING_MODULES)) {
+      if (name === "system-map") continue;
+      expect(allowed.filter((p) => /^d3(-|$)/.test(p)), name).toEqual([]);
+    }
+    expect(assets.ALLOWED_DRAWING).toEqual([]);
+  });
+
+  it("BR-D2: d3 is refused in a page module, in the graph module and in the map module", async () => {
+    const body = 'import { select } from "d3";\ndocument.title = String(select);\n';
+    await expect(assets.buildAssets({ outDir: join(root, "out-d3-page"), modulesDir: plant("d3page", body) })).rejects.toThrow(WORDS);
+    for (const name of ["graph", "map"]) {
+      const modulesDir = join(root, `d3-in-${name}`);
+      mkdirSync(join(modulesDir, name), { recursive: true });
+      writeFileSync(join(modulesDir, name, "index.ts"), body);
+      const attempt = assets.buildDrawingModule({ name, outDir: join(root, `out-d3-${name}`), modulesDir });
+      await expect(attempt).rejects.toThrow(WORDS);
+      await expect(attempt).rejects.toThrow(/d3 is imported by/);
+    }
+  }, 60_000);
+
+  it("BR-D2: a d3 package the system-map module does not name is refused there, and a page's import of a d3 package's own dependency is too", async () => {
+    const modulesDir = join(root, "d3-unnamed");
+    mkdirSync(join(modulesDir, "system-map"), { recursive: true });
+    writeFileSync(join(modulesDir, "system-map", "index.ts"), 'import { scaleLinear } from "d3-scale";\ndocument.title = String(scaleLinear);\n');
+    const attempt = assets.buildDrawingModule({ name: "system-map", outDir: join(root, "out-d3-unnamed"), modulesDir });
+    await expect(attempt).rejects.toThrow(WORDS);
+    await expect(attempt).rejects.toThrow(/d3-scale is imported by/);
+    await expect(assets.buildAssets({ outDir: join(root, "out-d3-array"), modulesDir: plant("d3array", 'import { sum } from "d3-array";\ndocument.title = String(sum);\n') })).rejects.toThrow(/d3-array is imported by/);
+  }, 60_000);
+
+  it("BR-D3: builds the real explorer with d3 and d3-sankey inside it, and no web address to fetch", async () => {
+    const { manifest, outDir } = await assets.buildDrawingModule({ name: "system-map", outDir: join(root, "out-system-map"), entries: [ENTRY] } as never);
+    const file = manifest[`modules/system-map/${ENTRY}`];
+    expect(file).toMatch(/^system-map\.page-[A-Z0-9]+\.js$/);
+    const bundle = readFileSync(join(outDir, file!), "utf8");
+    // d3-sankey's own link generator's name, and d3-selection's: both libraries are in the bundle, not left as imports.
+    expect(bundle).toContain("sankey");
+    expect(bundle).not.toMatch(/from\s*["']d3/);
+    expect(bundle).not.toMatch(/import\(["']https?:/);
+    expect(bundle).not.toMatch(/(cdn\.jsdelivr|unpkg\.com|cdnjs|esm\.sh|skypack)/i);
+    expect(readdirSync(FOLDER).filter((n) => n.endsWith(".page.ts"))).toEqual([ENTRY]);
+  }, 60_000);
+
+  it("BR-D4: the production build carries the explorer's page entry, with d3 in that file and in no other", async () => {
+    const { manifest, outDir } = await assets.buildAssets({ outDir: join(root, "out-production-d3") });
+    const mine = manifest[`modules/system-map/${ENTRY}`] as string;
+    expect(mine).toBeDefined();
+    expect(Object.keys(manifest).filter((k) => k.startsWith("modules/system-map/"))).toEqual([`modules/system-map/${ENTRY}`]);
+    // d3-sankey's own text: its error for a loop.
+    const MARK = "circular link";
+    expect(readFileSync(join(outDir, mine), "utf8")).toContain(MARK);
+    for (const name of readdirSync(outDir, { recursive: true, encoding: "utf8" }).filter((n) => n.endsWith(".js") && n !== mine)) {
+      expect(readFileSync(join(outDir, name), "utf8"), name).not.toContain(MARK);
+    }
+  }, 60_000);
+});
+
+/**
+ * The pages image installs only its own workspace (`npm ci --workspace apps/pages` in `apps/pages/Dockerfile`), so a drawing
+ * library declared only in the root `package.json` is missing when the image builds its drawing modules (INT's WM1b_red.md:
+ * "Could not resolve d3"). Which test fails (rule 12): a library `DRAWING_MODULES` names moved out of the pages workspace's
+ * manifest -> BR-D5.
+ */
+describe("every drawing library is the pages workspace's own", () => {
+  it("BR-D5: each library DRAWING_MODULES names is declared, pinned, in apps/pages/package.json, which the image installs", () => {
+    const manifest = JSON.parse(readFileSync(join(PAGES, "package.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const declared = { ...manifest.dependencies, ...manifest.devDependencies };
+    for (const [name, libraries] of Object.entries(assets.DRAWING_MODULES)) {
+      for (const library of libraries) {
+        expect(declared[library], `${library} (drawing module ${name})`).toMatch(/^\d+\.\d+\.\d+$/);
+      }
+    }
+  });
 });

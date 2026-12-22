@@ -64,9 +64,11 @@
       "rights": [
         "administer_system",
         "manage_dashboards",
+        "manage_ontology",
         "manage_people",
         "operate_schedules",
-        "read_audit"
+        "read_audit",
+        "watch_ask"
       ]
     }
   ]

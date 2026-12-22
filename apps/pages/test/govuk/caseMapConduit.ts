@@ -346,6 +346,37 @@ export async function caseMapConduit(options: CaseMapConduitOptions): Promise<Ca
         }
         return canned ? send(res, canned.status, canned.body) : send(res, 501, { detail: "not modelled" });
       }
+      // Play's one read (0.7.6 item 6.2r, `time_steps_route`): the bearer, `investigate` (403), the body as `TimeStepsRequest` reads it (422:
+      // ids and a window with both ends), the ceiling (409 `limit_exceeded` in words, from the request alone, never cut), then each step from
+      // the window's start with the places whose event days fall in it; an empty step answered, a place with none absent.
+      if (path === "/v1/analytics/time-steps") {
+        if (method !== "POST") return send(res, 405, { detail: "Method Not Allowed" });
+        if (typeof who === "string") return unauthorised();
+        if (!who.rights.includes("investigate")) return send(res, 403, { detail: { error: "right_required", right: "investigate" } });
+        if (canned) return send(res, canned.status, canned.body);
+        const asked = JSON.parse(body || "{}") as { step_seconds?: unknown; filter?: { node_ids?: string[]; window?: { valid_from?: string; valid_to?: string } } };
+        const window = asked.filter?.window;
+        const step = typeof asked.step_seconds === "number" && asked.step_seconds > 0 ? asked.step_seconds * 1000 : 0;
+        if (!asked.filter?.node_ids?.length || !window?.valid_from || !window.valid_to || step === 0) return send(res, 422, { detail: "time steps need ids, a whole window and a step" });
+        const from = Date.parse(window.valid_from);
+        const to = Date.parse(window.valid_to);
+        const count = Math.max(1, Math.ceil((to - from) / step));
+        if (count > 366) {
+          return send(res, 409, { error: "limit_exceeded", cap_kind: "steps", cap: 366, would_be: count, options: ["choose_a_longer_step", "choose_a_shorter_span"], detail: `The dates chosen would be ${count} steps; at most 366 are read at once. Choose a longer step, or fewer dates.` });
+        }
+        const stamp = (at: number): string => new Date(at).toISOString().replace(".000Z", "Z");
+        const steps = Array.from({ length: count }, (_, k) => ({ start: stamp(from + k * step), end: stamp(Math.min(from + (k + 1) * step, to)), counts: {} as Record<string, number> }));
+        for (const id of asked.filter.node_ids) {
+          for (const d of options.placeEvents?.[id] ?? []) {
+            const at = Date.parse(`${d}T00:00:00Z`);
+            if (at < from || at > to) continue;
+            const k = Math.min(count - 1, Math.floor((at - from) / step));
+            const s = steps[k] as { counts: Record<string, number> };
+            s.counts[id] = (s.counts[id] ?? 0) + 1;
+          }
+        }
+        return send(res, 200, { step_seconds: step / 1000, steps });
+      }
       // The trail's reads (0.7.5 batch 7, piece 5), each in the real route's order. `POST /v1/analytics/sightings` (`sightings_route`):
       // the bearer, `investigate` (403), the body as `SightingRequest` reads it (422), the case's Viewer gate (404), then the subject's
       // sightings in the window, both ends included, earliest first. `POST /v1/analytics/seen-together` (the "near" lane's route): the

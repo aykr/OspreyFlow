@@ -62,6 +62,8 @@ export const GRAPH_TIMELINE_WORDS = {
   byPeriod: (days: number): string => `Counted in ${days}-day periods: the case covers too long a time to draw by the day.`,
   shownWhole: "Shown: the whole case.",
   shown: (from: string, to: string): string => `Shown: ${rangeWords(from, to)}.`,
+  /** 090: the Shown line's lead, its dates then drawn bold (v9's `.oftl-shown`). */
+  shownLead: "Shown:",
   // The dock's Clear (the prototype's word), named in full for a screen reader by the status it stands in.
   showWhole: "Clear",
   dragSpan: "Drag across the strip to show only that span on the graph, or type it.",
@@ -149,8 +151,10 @@ export type Field = "from" | "to" | "day" | "hour-from" | "hour-to" | "compare";
 
 export interface TimelineAsk {
   view: TimelineView;
-  /** Whether the address names any part of the timeline: the fold is drawn open. */
+  /** Whether the address names any part of the timeline: the person's own fold kept for the tab does not fold it (`data-dock-asked`). */
   asked: boolean;
+  /** 073: whether the address names the timeline's view (`timeline=`, which its own links and forms carry): the fold is drawn open. */
+  viewAsked?: boolean;
   window: DateWindow | null;
   cells: Cells | null;
   compare: string | null;
@@ -186,7 +190,7 @@ export function timelineAskOf(query: Record<string, unknown>): TimelineAsk | "re
   if (compare !== undefined && compare !== "" && !plainId(compare)) return "refused";
   const typed = { from: from ?? "", to: to ?? "", days: dayKeys, hourFrom: hourFrom ?? "", hourTo: hourTo ?? "", compare: compare ?? "" };
   const asked = TIMELINE_KEYS.some((k) => query[k] !== undefined);
-  const ask: TimelineAsk = { view: timeline === "week" ? "week" : "time", asked, window: null, cells: null, compare: null, typed };
+  const ask: TimelineAsk = { view: timeline === "week" ? "week" : "time", asked, viewAsked: timeline !== undefined, window: null, cells: null, compare: null, typed };
   const problem = (text: string, field: Field): TimelineAsk => (ask.problem ? ask : { ...ask, problem: { text, field } });
   let result = ask;
   // An empty pair is the dates form sent with nothing typed: no window.
@@ -221,6 +225,7 @@ export interface Chosen {
   window: DateWindow | null;
   cells: Cells | null;
   compare: string | null;
+  /** UX09a: the sections under the graph shown (`&below=shown`; hidden is the page as it opens). */
   below: boolean;
 }
 
@@ -239,7 +244,8 @@ export function timelineHref(caseId: string, c: Chosen): string {
     }
   }
   if (c.compare) q.append("compare", c.compare);
-  if (c.below) q.append("below", "hidden");
+  // UX09a: the sections under the graph are hidden as the page opens; a link keeps them shown where they were (`&below=shown`).
+  if (c.below) q.append("below", "shown");
   return `/cases/graph?${q.toString()}#graph-timeline`;
 }
 
@@ -339,6 +345,19 @@ export function miniOf(own: Period[]): { x: number; y: number; width: number; he
       height,
     };
   });
+}
+
+/** UX09c (v9's `.oftl-mini`): the folded line's sparkline, one line through the counts in a 200 by 20 box. */
+export const SPARK = { width: 200, height: 20, view: "0 0 200 20" } as const;
+
+/** The sparkline's points, as v9 draws them: the i-th of n counts at x = i / (n - 1) * 198 + 1, y = 19 - count / most * 17 (one alone at
+ * the middle), each to one decimal. */
+export function sparkOf(own: readonly { count: number }[]): string {
+  const n = own.length;
+  const most = Math.max(1, ...own.map((p) => p.count));
+  return own
+    .map((p, i) => `${(n === 1 ? 100 : (i / (n - 1)) * 198 + 1).toFixed(1)},${(19 - (p.count / most) * 17).toFixed(1)}`)
+    .join(" ");
 }
 
 export const GRID = { left: 34, top: 20, cell: 16, view: "0 0 420 136", steps: 5 } as const;

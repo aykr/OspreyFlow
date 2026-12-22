@@ -96,7 +96,9 @@ const NAMES = ["Inspector", "Analyse"];
 const PANEL_IDS = ["inspector", "connections"];
 const INSPECTOR = {
   inspector: "Select an item or a link on the graph to see it here.",
-  connections: "How are these connected? Query Metrics Nothing is on this case's graph yet, so there is nothing to analyse.",
+  // 028 (v9's Analyse panel): every allowed tab's body is drawn, the asked one shown and the others hidden, with the pages of their own.
+  connections:
+    "How are these connected? Query Metrics Nothing is on this case's graph yet, so there is nothing to analyse. Or on a page of its own: Find connections by name , Find paths, more than one route . Find a pattern of items and links in this case, such as a person held at a place who used a device. Build a query Most connected Nothing is on this case's graph yet, so there is nothing to analyse. Counts only what is in this case. A missing record changes the answer.",
 };
 
 /** What the frame on this page must be: the four slots in order, each named and, unless filled, empty in words (GW137, GW139). */
@@ -257,6 +259,8 @@ describe("the panel frame on the live graph (scenario GW)", () => {
       `GET /v1/investigations/${CASE}/working-set/members`,
       // R201: no items on the graph, so the reader's own top five, once, from Where to start's route.
       `GET /v1/investigations/${CASE}/explore/most-connected?limit=5&offset=0`,
+      // Hand-off 060: the reader's level on the case (the case list, once), for Add items from a list; the frame reuses it.
+      "GET /v1/investigations",
       ...FRAME_READS,
       // FC2: this fixture answers the members read (no items), so what the graph draws is read, and the strip asks no clearance.
     ]);

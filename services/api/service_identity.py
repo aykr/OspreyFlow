@@ -147,6 +147,10 @@ class ServiceIdentityVerifier:
             raise ServiceIdentityRefused("the sign-in could not be verified", status=401) from error
         if self._mapping.is_entra:
             return self._entra_client(claims)
+        if self._mapping.is_access_token:
+            # ADR-159: the access-token type signs people in and nothing else; no orchestrator's
+            # token is admitted to the run API under it.
+            raise ServiceIdentityRefused(NOT_A_SERVICE_IDENTITY, status=403)
         if "tid" in claims:
             # Keycloak never emits `tid`: an Entra token is no service identity here.
             raise ServiceIdentityRefused(NOT_A_SERVICE_IDENTITY, status=403)

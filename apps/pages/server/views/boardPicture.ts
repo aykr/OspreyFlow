@@ -32,6 +32,8 @@ const GRID_ROW = 120;
 const PICTURE_LIMIT = 500;
 const ITEM_WIDTH = 160;
 const ITEM_HEIGHT = 52;
+/** The least room between two drawn items (0.7.6 item 7.8): boxes never touch. */
+const ITEM_GAP = 16;
 /** The most characters, by code point, written on an item's box. */
 const LABEL_LIMIT = 20;
 
@@ -107,11 +109,32 @@ export function boardPicture(nodes: readonly PictureNode[], links: readonly Pict
   const placed = [...stored.values()];
   const piled = placed.some((p, i) => placed.some((q, k) => k > i && Math.abs(p.x - q.x) < ITEM_WIDTH * 0.25 && Math.abs(p.y - q.y) < ITEM_HEIGHT * 0.25));
   if (piled) stored.clear();
+  // 0.7.6 items 7.8, 8.26 and 8.35: a stored place that would stand an item on or against one already drawn (in the nodes' order) draws it
+  // at the nearest free place to its right, then the rows below, so no box hides another's name; an item clear of the others keeps its own
+  // place, and nothing is written (the person's layout stands; Tidy rearranges it).
+  const kept: Place[] = [];
+  let lowest = 0;
+  const clear = (place: Place): boolean => kept.every((q) => Math.abs(place.x - q.x) >= ITEM_WIDTH + ITEM_GAP || Math.abs(place.y - q.y) >= ITEM_HEIGHT + ITEM_GAP);
+  // Every node is visited; only one with a stored place is moved (no item is left out by this step).
+  for (const node of nodes) {
+    const from = stored.get(node.id);
+    if (from !== undefined) {
+      let place: Place = from;
+      for (let tries = 0; !clear(place) && tries < PICTURE_LIMIT; tries += 1) {
+        const right: number = place.x + ITEM_WIDTH + ITEM_GAP;
+        place = right <= SURFACE_WIDTH - ITEM_WIDTH / 2 ? { x: right, y: place.y } : { x: ITEM_WIDTH / 2 + ITEM_GAP, y: place.y + ITEM_HEIGHT + ITEM_GAP };
+      }
+      stored.set(node.id, place);
+      kept.push(place);
+      lowest = Math.max(lowest, place.y);
+    }
+  }
   const firstRow = stored.size === 0 ? GRID_ROW / 2 : [...stored.values()].reduce((lowest, place) => Math.max(lowest, place.y), 0) + GRID_ROW;
   const columns = Math.floor(SURFACE_WIDTH / GRID_COLUMN);
   const places = new Map<string, Place>();
   let onGrid = 0;
-  let height = SURFACE_HEIGHT;
+  // An item moved below the board's stored height grows the picture to hold it.
+  let height = Math.max(SURFACE_HEIGHT, rounded(lowest + ITEM_HEIGHT / 2));
   const items = nodes.map((node): PictureItem => {
     let place = stored.get(node.id);
     if (place === undefined) {

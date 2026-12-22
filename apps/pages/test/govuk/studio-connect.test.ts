@@ -57,6 +57,11 @@ const placeOf = (html: string): string => /<div class="studio-place">([\s\S]*)<\
 const summaryOf = (html: string): string => textOf(/<div class="govuk-error-summary__body">([\s\S]*?)<\/div><\/div>/.exec(html)?.[1] ?? "");
 const bannerOf = (html: string): string => textOf(/<div class="govuk-notification-banner__content">([\s\S]*?)<\/div>/.exec(html.slice(html.indexOf("<main")))?.[1] ?? "");
 const radiosOf = (html: string, name: string): string[] => [...html.matchAll(new RegExp(`name="${name}" type="radio" value="([^"]*)"`, "g"))].map((m) => m[1] as string);
+/** UX21 M8: a marking is the shared drop-down: its options, by value and words, with which is chosen. */
+const optionsIn = (html: string, name: string): { value: string; selected: boolean; text: string }[] => {
+  const select = new RegExp(`<select\\b[^>]*name="${name}"[^>]*>([\\s\\S]*?)</select>`).exec(html)?.[1] ?? "";
+  return [...select.matchAll(/<option value="([^"]*)"([^>]*)>([^<]*)<\/option>/g)].map((m) => ({ value: m[1] as string, selected: /\sselected\b/.test(m[2] as string), text: (m[3] as string).trim() }));
+};
 const writes = (w: World) => w.conduit.calls.filter((c) => c.path.includes("/ingest/recipes") && (c.method === "POST" || c.method === "PATCH"));
 const FORM = {
   op: "save",
@@ -197,12 +202,39 @@ describe("Connect on the GOV.UK tree (Scenario CN)", () => {
     expect(bannerOf((await w.get(`${PAGE}&pipeline=rcp-calls`)).text)).toBe("Saved: Carrier A calls, version 2.");
   });
 
+  it("CN3 (UX21 M8): a retired marking is offered by no form; a code the route refuses (retired, above the clearance) is said in the drop-down's words", async () => {
+    const w = await make({ retiredMarkings: ["OFFICIAL-SENSITIVE"], clearance: "OFFICIAL-SENSITIVE" });
+    expect(optionsIn(placeOf((await w.get(PAGE)).text), "classification").map((o) => o.value)).toEqual(["", "OFFICIAL"]);
+    for (const [classification, words] of [["OFFICIAL-SENSITIVE", "That marking is retired. Choose another marking."], ["SECRET", "You may not use that marking: choose one at or below your own clearance."]] as const) {
+      const res = await post(w, { ...FORM, classification });
+      expect(res.status, classification).toBeGreaterThanOrEqual(409);
+      expect(textOf(res.text), classification).toContain(words);
+      expect(res.text, classification).not.toContain("is retired: no new source");
+    }
+  });
+
+  it("CN-D213 (hand-off 049): the marking columns say that what they hold is recorded as the source's statement, and never marks an item", async () => {
+    const w = await make();
+    const hint = /<div id="connect-columns-hint" class="govuk-hint">([\s\S]*?)<\/div>/.exec(placeOf((await w.get(PAGE)).text))?.[1] ?? "";
+    expect(textOf(hint)).toContain("What a row says in these columns is recorded with its items as the marking the source stated. It does not mark them.");
+  });
+
   it("CN3: no marking chosen is React's Left blank words before saving, and the post sends no classification", async () => {
     const w = await make();
     const form = placeOf((await w.get(PAGE)).text);
-    expect(textOf(form)).toContain("Left blank: recorded as OFFICIAL");
-    expect(form).toMatch(/name="classification" type="radio" value="" checked/);
-    expect(radiosOf(form, "classification")).toEqual(["", "OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"]);
+    // 0.7.6 (hand-off 041, from 8.6): step 2's wording where a source's marking is chosen, "Left blank, rows are marked PUBLIC",
+    // the scheme's lowest named (this scheme has no PUBLIC).
+    expect(textOf(form)).toContain("Left blank, rows are marked OFFICIAL");
+    expect(textOf(form)).not.toContain("recorded as");
+    // UX21 M8: the shared drop-down, v8's label and hint (loaddata.html); its empty first choice is Connect's "Leave blank", chosen.
+    expect(optionsIn(form, "classification")).toEqual([
+      { value: "", selected: true, text: "Leave blank" },
+      { value: "OFFICIAL", selected: false, text: "Official" },
+      { value: "OFFICIAL-SENSITIVE", selected: false, text: "Official sensitive" },
+      { value: "SECRET", selected: false, text: "Secret" },
+    ]);
+    expect(form).toMatch(/<label[^>]*for="connect-classification"[^>]*>\s*Highest marking it may hold\s*<\/label>/);
+    expect(textOf(form)).toContain("Not above your own clearance.");
     await post(w, { ...FORM, classification: "" });
     expect((JSON.parse(writes(w)[0]?.body ?? "{}") as { handling: Record<string, unknown> }).handling).not.toHaveProperty("classification");
   });
@@ -240,20 +272,28 @@ describe("Connect on the GOV.UK tree (Scenario CN)", () => {
     expect(textOf(res.text)).not.toContain("Draft created");
   });
 
-  it("CN7: the rights tip is a real disabled button with its reason; a forged save is sent, refused by the Conduit and said", async () => {
+  it("CN7 (D-229, hand-off 053): Save, and the key's Add and Clear, are drawn with Edit pipelines and left out without it; a forged save is sent, refused by the Conduit and said", async () => {
+    const all = placeOf((await (await make({})).get(PAGE)).text);
+    expect(all).toMatch(/<button type="submit" class="govuk-button" name="op" value="save">Connect and profile it<\/button>/);
+    expect(all).toContain('value="add-key"');
+    expect(all).toContain('id="connect-file-upload"');
     const noEdit = await make({ rights: ALL_RIGHTS.filter((r) => r !== "edit_pipelines") });
     const form = placeOf((await noEdit.get(PAGE)).text);
-    expect(form).toMatch(/<button type="submit" class="govuk-button" name="op" value="save" disabled aria-describedby="why-connect-save">Create draft<\/button>/);
-    expect(form).toContain('<p id="why-connect-save" class="govuk-hint" data-why-not>You need');
-    expect(form).not.toContain("aria-disabled");
+    expect(form).not.toContain('value="save"');
+    expect(form).not.toContain('value="add-key"');
+    expect(form).not.toContain('value="clear-key"');
+    expect(form).not.toContain("data-why-not");
+    expect(form).not.toContain("You need");
     const forged = await post(noEdit, FORM);
     expect(forged.status).toBe(403);
     expect(textOf(placeOf(forged.text))).toBe("Saving the draft is not available to you: it needs rights you do not hold, or the dataset is not one of yours.");
     expect(writes(noEdit)).toHaveLength(1);
     const noFiles = await make({ rights: ALL_RIGHTS.filter((r) => r !== "add_ingest_files") });
     const filesForm = placeOf((await noFiles.get(PAGE)).text);
+    // The files' read is said (a read, not an action); the upload, an action, is left out.
     expect(filesForm).toContain("The files on the server could not be listed for you.");
-    expect(filesForm).toMatch(/<p class="govuk-hint govuk-!-margin-left-6" data-why-not>You need/);
+    expect(filesForm).not.toContain('id="connect-file-upload"');
+    expect(filesForm).not.toContain("You need");
     expect(filesForm).not.toContain("calls_2026.csv");
   });
 
@@ -333,9 +373,9 @@ describe("Connect on the GOV.UK tree (Scenario CN)", () => {
     const again = await upload(w, [{ name: "_csrf", value: w.signed.csrf }, { name: "file", filename: "calls_2026.csv", data: Buffer.from("a") }]);
     expect([again.status, summaryOf(again.text)]).toEqual([409, UPLOAD_REFUSALS.exists]);
     expect(connectWorldOf(w.me).files.map((f) => f.source_location)).toEqual(FILES.map((f) => f.source_location));
-    // Without the right to add files the upload is refused by the route and said; the control is a disabled button with its reason.
+    // Without the right to add files the upload is refused by the route and said; D-229 (hand-off 053): its control is left out.
     const noRight = await make({ rights: ALL_RIGHTS.filter((r) => r !== "add_ingest_files") });
-    expect(placeOf((await noRight.get(PAGE)).text)).toMatch(/<button type="submit" class="govuk-button govuk-button--secondary" form="connect-upload-form" disabled aria-describedby="why-connect-upload">Upload the file<\/button>/);
+    expect(placeOf((await noRight.get(PAGE)).text)).not.toContain('form="connect-upload-form"');
     const forged = await upload(noRight, [{ name: "_csrf", value: noRight.signed.csrf }, { name: "file", filename: "f.csv", data: Buffer.from("a") }]);
     expect(forged.status).toBe(403);
     expect(textOf(placeOf(forged.text))).toBe("Uploading the file is not available to you: it needs rights you do not hold, or the dataset is not one of yours.");

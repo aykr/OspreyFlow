@@ -11,7 +11,7 @@
     with the next step (REQ-040); a refusal for want of the right named (REQ-044). No id is drawn but in a link or a hidden field. The words
     are `server/views/trendsWords.ts`'s. No script, no handler, no inline style. -#}
 {% extends "layout.njk" %}
-{% from "ui/sideNav.njk" import sideNav %}
+{% from "reports-parts.njk" import reportsFrame %}
 {% from "ui/button.njk" import button %}
 {% from "ui/checkboxes.njk" import checkboxes %}
 {% from "ui/emptyState.njk" import emptyState %}
@@ -24,11 +24,13 @@
 {% from "reports-parts.njk" import trendFigures %}
 {% block content %}
 {#- Batch 9: Rules and alerts' tree (the pack's side navigation, `server/views/reportsNav.ts`) with the page beside it, on the views where batch 4 drew the Reports places. -#}
-{% call sideNav(view.places if (view.kind == "list" or view.kind == "trend" or view.kind == "limit") else none) %}
+{#- Hand-off 088 item 3: the Reports frame (v9 `reports.html`) over the views that draw the tabs; each is then headed by its h2. -#}
+{% set reportsHead = { caseName: framePlaces.where.caseName if (framePlaces and framePlaces.where) else none, csrf: csrfToken } %}
+{% call reportsFrame(view.places if (view.kind == "list" or view.kind == "trend" or view.kind == "limit") else none, reportsHead) %}
 {% if view.kind == "list" %}
-<h1>{{ words.title }}</h1>
+<h2>{{ words.title }}</h2>
 {% if view.done %}<p role="status">{{ view.done }}</p>
-{% endif %}<h2>{{ words.saved }}</h2>
+{% endif %}<h3>{{ words.saved }}</h3>
 {% if view.trends.length > 0 %}<ul class="trends__saved">
 {% for t in view.trends %}<li><a href="{{ t.href }}">{{ t.title }}</a>{% if t.outside %} <span class="trends__tag">{{ words.outsideTag }}</span>{% endif %}</li>
 {% endfor %}</ul>
@@ -84,7 +86,7 @@
 {% endif %}<p><a href="{{ view.toList }}">{{ words.toList }}</a></p>
 {% elif view.kind == "trend" %}
 {% set shown = view.trend %}
-<h1>{{ shown.title }}</h1>
+<h2>{{ shown.title }}</h2>
 {% if view.outside %}<p>{{ words.outside }}</p>
 {% endif %}<p>{{ shown.sentence }}</p>
 <p>{{ shown.period }}</p>
@@ -92,7 +94,7 @@
 <p class="pack__marking">{{ shown.marking }}</p>
 {{ trendFigures(shown, "trend-chart") }}
 {#- FC7 (R98): Cite in a dossier, in place of Add to pack: a working dossier of the case and For or against, as radios; one POST. -#}
-{% if view.dossiers %}<h2 id="cite">{{ words.citeHeading }}</h2>
+{% if view.dossiers %}<h3 id="cite">{{ words.citeHeading }}</h3>
 {% if view.dossiers.length > 0 %}<form method="post" action="{{ view.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="action" value="cite">
@@ -117,7 +119,7 @@
 </form>
 <p><a href="{{ view.toList }}">{{ words.cancel }}</a></p>
 {% elif view.kind == "limit" %}
-<h1>{{ view.title }}</h1>
+<h2>{{ view.title }}</h2>
 {% if view.outside %}<p>{{ words.outside }}</p>
 {% endif %}<p role="alert">{{ view.limit }}</p>
 <p>{{ words.limitHow }}</p>

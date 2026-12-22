@@ -8,6 +8,9 @@
  *   POST  /admin?section=units  action=add      POST /v1/admin/units with exactly {"name"}, then a 303 and a banner said once; offered to a
  *                                               holder of Manage the organisation alone (ADR-145 Amendment 25, R126)
  *   POST  /admin?section=units  action=remove   DELETE /v1/admin/units/{name}, then a 303 to the list and a banner said once
+ *   POST  /admin?section=units  action=name     PUT /v1/admin/units/{name}/display-name with exactly {"display_name"} (D-191), then a
+ *                                               303 to the unit's page and a banner said once; offered to a holder of Manage the
+ *                                               organisation alone, as Add and Remove
  *
  * The routes are behind `manage_people` (`test_org_units_route_store.py`); a refusal for want of it is the page of a path nothing serves.
  * Removing a unit is also behind Manage the organisation (C3; the owner's ruling R101): a unit's page offers Remove to its holders
@@ -24,6 +27,7 @@ import { ADMIN_UNITS_WORDS as W, THEMES_HREF, UNITS_SECTION_HREF, unitHref, unit
 import { refusalWords } from "../views/studioWords.js";
 import { ask, refused } from "./section.js";
 import type { Access, AdminSection, SectionOutcome } from "./section.js";
+import { mayDo } from "./mayDo.js";
 
 declare module "express-session" {
   interface SessionData {
@@ -69,7 +73,7 @@ const codeOf = (reply: Reply): string | undefined => {
 };
 
 /** The list, or one unit's page, drawn from one read; `over` draws it again after a refusal, the words typed kept. */
-async function draw(req: Request, conduit: Conduit, unit: string | undefined, over?: { status: number; problem: string; typed?: string }): Promise<SectionOutcome> {
+async function draw(req: Request, conduit: Conduit, unit: string | undefined, over?: { status: number; problem: string; typed?: string; field?: "name" }): Promise<SectionOutcome> {
   const reply = await ask(conduit, ROUTE);
   if (reply === undefined) return message(502, W.unreadable);
   if (reply.status === 401) return ended();
@@ -87,9 +91,10 @@ async function draw(req: Request, conduit: Conduit, unit: string | undefined, ov
     const mine = await ask(conduit, v1("me", "rights"));
     if (mine?.status === 401) return ended();
     const rights = mine?.status === 200 ? rightsOf(mine.json) : undefined;
-    const mayRemove = rights?.includes(MANAGE_ORGANISATION) ?? false;
-    const outcome = page(over?.status ?? 200, { kind: "unit", unit: row, counted, empty, mayRemove, problem: over?.problem }, true, {
-      title: over ? `${W.errorPrefix} ${row.name}` : row.name,
+    const mayRemove = mayDo(rights, MANAGE_ORGANISATION);
+    // D-191: the display name is changed by whoever may remove a unit (Manage the organisation), the words typed kept after a refusal.
+    const outcome = page(over?.status ?? 200, { kind: "unit", unit: row, counted, empty, mayRemove, mayName: mayRemove, said, problem: over?.problem, problemAt: over?.field ?? null, typedName: over?.typed ?? (row.named ? row.shown : "") }, true, {
+      title: over ? `${W.errorPrefix} ${row.shown}` : row.shown,
       // One level down: back to Organisation and units, the caption "Units" (the 6 December prototype's unit page).
       parent: { label: W.title, href: UNITS_SECTION_HREF, caption: W.unitCaption },
     });
@@ -101,7 +106,7 @@ async function draw(req: Request, conduit: Conduit, unit: string | undefined, ov
   const mine = await ask(conduit, v1("me", "rights"));
   if (mine?.status === 401) return ended();
   const rights = mine?.status === 200 ? rightsOf(mine.json) : undefined;
-  const mayAdd = rights?.includes(MANAGE_ORGANISATION) ?? false;
+  const mayAdd = mayDo(rights, MANAGE_ORGANISATION);
   const outcome = page(over?.status ?? 200, { kind: "list", ...view, organisation: frame?.organisation ?? null, said, problem: over?.problem, typed: over?.typed ?? "", mayAdd }, true, {
     title: over ? `${W.errorPrefix} ${W.title}` : W.title,
   });
@@ -120,7 +125,7 @@ async function unitsPost(req: Request, access: Access): Promise<SectionOutcome> 
   if (Object.keys(req.query).some((k) => k !== "section")) return { kind: "not-found" };
   const body = req.body as Record<string, unknown> | undefined;
   const action = body?.["action"];
-  if (action !== "add" && action !== "remove") return { kind: "not-found" };
+  if (action !== "add" && action !== "remove" && action !== "name") return { kind: "not-found" };
   if ("failed" in access) return message(access.failed, W.notDone);
   if (action === "add") {
     const typed = body?.["name"];
@@ -142,6 +147,24 @@ async function unitsPost(req: Request, access: Access): Promise<SectionOutcome> 
   }
   const unit = body?.["unit"];
   if (typeof unit !== "string" || unit === "") return { kind: "not-found" };
+  if (action === "name") {
+    // D-191: exactly the display name, trimmed by the store; blank clears it.
+    const typed = body?.["display_name"];
+    if (typeof typed !== "string") return { kind: "not-found" };
+    if ([...typed.trim()].length > 80) return draw(req, access.conduit, unit, { status: 422, problem: W.displayTooLong, typed, field: "name" });
+    const named = await write(access.conduit, { method: "PUT", path: v1("admin", "units", unit, "display-name"), json: { display_name: typed } });
+    if (named === undefined || named.status >= 500) return message(502, W.notDone);
+    if (named.status === 401) return ended();
+    if (named.status === 200) {
+      const shown = (named.json as { display_name?: unknown } | null)?.display_name;
+      req.session.unitsSaid = W.named(unit, typeof shown === "string" && shown !== "" ? shown : unit);
+      return { kind: "see-other", location: unitHref(unit) };
+    }
+    if (named.status === 409 && codeOf(named) === "unit_taken") return draw(req, access.conduit, unit, { status: 409, problem: W.displayTaken, typed, field: "name" });
+    if (named.status === 422) return draw(req, access.conduit, unit, { status: 422, problem: W.displayTooLong, typed, field: "name" });
+    if (named.status === 403 && rightOf(named) === MANAGE_ORGANISATION) return draw(req, access.conduit, unit, { status: 403, problem: W.onlyOrganisationNames });
+    return { kind: "not-found" };
+  }
   const reply = await write(access.conduit, { method: "DELETE", path: v1("admin", "units", unit) });
   if (reply === undefined || reply.status >= 500) return message(502, W.notDone);
   if (reply.status === 401) return ended();

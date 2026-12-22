@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { textOf } from "../support/studioWorld.js";
 import { rightRefusalProblems } from "../batch5/support/refusal.js";
-import { ASKER, EXTRACTOR, LARGER, TRANSCRIBER, refusedBy, viewBody } from "./adminModelsConduit.js";
+import { ASKER, EXTRACTOR, LARGER, TRANSCRIBER, onThisService, refusedBy, viewBody } from "./adminModelsConduit.js";
 import type { ModelsConduit } from "./adminModelsConduit.js";
 import { SECTION, calls, formsOf, getAs, mainOf, modelsWorld, notFoundProblems, postAs, writes } from "./adminModelsWorld.js";
 
@@ -95,6 +95,42 @@ describe("Admin › Models as a catalogue (the govuk tree)", () => {
     expect(notFoundProblems(await getAs(w, MODEL("nowhere-synthetic")), await getAs(w, "/nothing-is-served-here"))).toEqual([]);
   });
 
+  it("MO55: On this service gives each model's description under its name, the words the catalogue says analysts see (0.7.6 item 3.7, the v8 prototype)", async () => {
+    const w = await world();
+    const main = mainOf((await getAs(w, SECTION)).text);
+    for (const name of [EXTRACTOR, ASKER, LARGER, TRANSCRIBER, "local-embedder-synthetic"]) {
+      const row = main.split("<tr").find((r) => r.includes(`href="${ENC(MODEL(name))}"`));
+      expect(row, name).toBeDefined();
+      expect(textOf(row ?? ""), name).toContain(`Synthetic words saying what ${name} is for.`);
+      // As v8 draws it: secondary words under the name, not the name's own bold (the layout tracker, 19 December).
+      expect(row, name).toContain(`<span class="app-hint">Synthetic words saying what ${name} is for.</span>`);
+    }
+  });
+
+  it("MO56: a model's own page opens with What analysts see, its description; the picker for the default for Ask gives each model's too", async () => {
+    const w = await world();
+    for (const name of [LARGER, TRANSCRIBER]) {
+      const said = textOf(mainOf((await getAs(w, MODEL(name))).text));
+      expect(said, name).toContain(`What analysts see Synthetic words saying what ${name} is for.`);
+      // The first of the facts, before who published it.
+      expect(said.indexOf("What analysts see"), name).toBeLessThan(said.indexOf("Publisher and origin"));
+    }
+    const pick = textOf(mainOf((await getAs(w, PICK)).text));
+    for (const name of [EXTRACTOR, ASKER, LARGER]) expect(pick, name).toContain(`Synthetic words saying what ${name} is for.`);
+    // A description is words alone: one with markup is drawn as text.
+    const marked = onThisService(ASKER).map((m) => (m["name"] === LARGER ? { ...m, description: "<b>Bold</b> words." } : m));
+    const w2 = await world({ view: viewBody({ on_this_service: marked }) });
+    const html = mainOf((await getAs(w2, MODEL(LARGER))).text);
+    expect(html).not.toContain("<b>Bold</b>");
+    expect(textOf(html)).toContain("<b>Bold</b> words.");
+    // And in On this service's table, and the picker.
+    for (const path of [SECTION, PICK]) {
+      const drawn = mainOf((await getAs(w2, path)).text);
+      expect(drawn, path).not.toContain("<b>Bold</b>");
+      expect(textOf(drawn), path).toContain("<b>Bold</b> words.");
+    }
+  });
+
   it("MO47: a helper model's page says it does one job and is not offered for questions, with no way to make it the default; an origin not yet read is said so", async () => {
     const w = await world();
     const said = await text(w, MODEL(TRANSCRIBER));
@@ -124,6 +160,31 @@ describe("Admin › Models as a catalogue (the govuk tree)", () => {
     expect(posted.status).toBe(303);
     expect(writes(w.conduit)).toEqual([]);
     expect(await text(w, SECTION)).toContain(`${ASKER} is already the default for Ask.`);
+  });
+
+  // D-157 (the owner, 18 December 2026; ADR-135 Amendment 20): a model is offered for Ask only once its whole download has finished and
+  // it answers. The Conduit judges it (`may_answer_ask`, `ask_state`: `test_model_ready.py`); the page lists for Ask only the ready ones,
+  // and shows the administrator each other one's state, with no way to make it the default.
+  it("MO48b (D-157): one model still downloading and one not answering: only the ready ones are offered for Ask; each other one's state is said", async () => {
+    const models = onThisService(ASKER).map((m) =>
+      m["name"] === LARGER ? { ...m, may_answer_ask: false, ask_state: "downloading" } : m["name"] === EXTRACTOR ? { ...m, may_answer_ask: false, ask_state: "not_answering" } : m,
+    );
+    const w = await world({ view: viewBody({ on_this_service: models }) });
+    const page = await getAs(w, PICK);
+    expect(page.status).toBe(200);
+    const radios = formsOf(page.text).flatMap((f) => f.inputs).filter((i) => i.includes('name="model"'));
+    expect(radios.map((i) => /value="([^"]*)"/.exec(i)?.[1])).toEqual([ASKER]);
+    const said = await text(w, SECTION);
+    expect(said).toContain("Still downloading · not offered for Ask yet");
+    expect(said).toContain("Downloaded, not answering yet · not offered for Ask");
+    const own = await getAs(w, MODEL(LARGER));
+    expect(textOf(mainOf(own.text))).toContain("This model is not offered for Ask until its whole download has finished and it answers.");
+    expect(mainOf(own.text)).not.toContain(`href="${ENC(CONFIRM(LARGER))}"`);
+    // Its confirm step, asked by hand, is the page of a path nothing serves, and nothing is sent.
+    w.conduit.calls.splice(0);
+    expect((await getAs(w, CONFIRM(LARGER))).status).toBe(404);
+    expect((await postAs(w, CONFIRM(LARGER), { confirm: "yes" })).status).toBe(404);
+    expect(writes(w.conduit)).toEqual([]);
   });
 
   it("MO49: the confirm step says what changes; Make it the default sends PUT /v1/admin/models/ask once, with the model alone, and the section says it is done", async () => {

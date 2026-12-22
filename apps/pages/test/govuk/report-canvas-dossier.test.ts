@@ -52,11 +52,11 @@ describe("Reports › the canvas: a dossier cited, a block changed (group 6)", (
 
   it("CD2: the dossiers offered are the ones this reader may read; the one above their clearance is not there", async () => {
     const analyst = await open(await signedIn("alex", reportsSeed()), `${WING}&edit=1`);
-    const offered = Array.from(mainOf(analyst.html).querySelectorAll('input[name="dossier"]')).map((i) => i.getAttribute("value"));
+    const offered = Array.from(mainOf(analyst.html).querySelectorAll('input[name="dossier"][type="radio"]')).map((i) => i.getAttribute("value"));
     expect(offered).toEqual(["d-handset", "d-callum"]);
     expect(analyst.text).not.toContain("A source says the throw-overs are paid for from outside");
     const cleared = await open(await signedIn("priya", reportsSeed()), `${WING}&edit=1`);
-    expect(Array.from(mainOf(cleared.html).querySelectorAll('input[name="dossier"]')).map((i) => i.getAttribute("value"))).toEqual(["d-handset", "d-callum", "d-source"]);
+    expect(Array.from(mainOf(cleared.html).querySelectorAll('input[name="dossier"][type="radio"]')).map((i) => i.getAttribute("value"))).toEqual(["d-handset", "d-callum", "d-source"]);
   });
 
   it("CD3: Add the dossier sends the route's own block call, and the dossier is drawn on the report", async () => {

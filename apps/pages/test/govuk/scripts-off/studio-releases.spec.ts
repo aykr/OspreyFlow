@@ -7,7 +7,7 @@ import { EXPORT_FILES } from "../../support/fakeConduit.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { withStudio } from "../studioServer.js";
-import { DRAFTS, importCalls, openReleases, press, releaseFolder, savedAs, tabTo } from "../studioReleasesWalk.js";
+import { DRAFTS, importCalls, openReleases, press, releaseFolder, savedAs, tabTo, openImport } from "../studioReleasesWalk.js";
 
 const DATASET = "harbour-extract";
 let assets: Assets;
@@ -23,10 +23,10 @@ test.describe("Releases on the GOV.UK tree with scripts switched off", () => {
   test("SO1: a release is exported by keyboard with scripts off, and a file downloaded", async ({ page }) => {
     await withStudio(assets, async (base, conduit) => {
       await openReleases(page, base);
-      await page.getByLabel("Release version").focus();
+      await page.getByLabel("Release", { exact: true }).focus();
       await page.keyboard.press("ControlOrMeta+a");
-      await page.keyboard.type("2");
-      await press(page.getByRole("button", { name: "Export", exact: true }));
+      await page.keyboard.type("wing-release 2");
+      await press(page.getByRole("button", { name: "Export it", exact: true }));
       await expect(page.getByText(/The release has 3 files\./)).toBeVisible();
       expect(conduit.calls.find((c) => c.path === `/v1/datasets/${DATASET}/release`)?.query.get("version")).toBe("2");
       const download = page.waitForEvent("download");
@@ -38,6 +38,7 @@ test.describe("Releases on the GOV.UK tree with scripts switched off", () => {
   test("SO2: a release folder is read, checked and imported with scripts off, by the forms' own buttons", async ({ page }) => {
     await withStudio(assets, async (base, conduit) => {
       await openReleases(page, base);
+      await openImport(page); // 090: Import is folded after Export.
       const input = page.getByLabel("The release's folder");
       await input.setInputFiles(releaseFolder());
       const held = await input.evaluate((el) => Array.from((el as HTMLInputElement).files ?? []).map((f) => f.webkitRelativePath).sort());
@@ -60,6 +61,7 @@ test.describe("Releases on the GOV.UK tree with scripts switched off", () => {
       assets,
       async (base, conduit) => {
         await openReleases(page, base);
+        await openImport(page); // 090: Import is folded after Export.
         await page.getByLabel("The release's folder").setInputFiles(releaseFolder());
         await press(page.getByRole("button", { name: "Read the folder" }));
         await expect(page.getByText("Read 2 files from the folder.")).toBeVisible();

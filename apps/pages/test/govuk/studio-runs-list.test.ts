@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { listOf } from "../../server/views/runsWords.js";
 import type { RunRow } from "../../server/views/runsWords.js";
-import { ALL_RIGHTS, DATASET, person, textOf, world } from "../support/studioWorld.js";
+import { ALL_RIGHTS, DATASET, DATASET_NAME, person, textOf, world } from "../support/studioWorld.js";
 import type { World } from "../support/studioWorld.js";
 
 const run = (over: Partial<RunRow> & Pick<RunRow, "run_id" | "started_at" | "outcome">): RunRow => ({
@@ -35,13 +35,13 @@ const PIPELINES = [
 ];
 const RUNS: Record<string, RunRow[]> = {
   r2: [
-    run({ run_id: "u3", trigger: "manual", started_at: "2026-11-18T07:00:00Z", finished_at: "2026-11-18T07:02:00Z", outcome: "succeeded", rows_read: 120, nodes_created: 40, nodes_referenced: 12, edges_created: 55, rows_rejected: 1, rows_held: 2, load_id: "load-9" }),
-    run({ run_id: "u2", started_at: "2026-11-18T06:00:00Z", outcome: "failed", failure: "the file was not there" }),
-    run({ run_id: "u1", started_at: "2026-11-17T06:00:00Z", outcome: "succeeded", rows_read: 80, nodes_created: 10, nodes_referenced: 3, edges_created: 9, rows_rejected: 0, load_id: "load-8" }),
+    run({ run_id: "u3", run_number: 3, trigger: "manual", started_at: "2026-11-18T07:00:00Z", finished_at: "2026-11-18T07:02:00Z", outcome: "succeeded", rows_read: 120, nodes_created: 40, nodes_referenced: 12, edges_created: 55, rows_rejected: 1, rows_held: 2, load_id: "load-9", items_added: 95, items_changed: 12, items_removed: 0 }),
+    run({ run_id: "u2", run_number: 2, started_at: "2026-11-18T06:00:00Z", outcome: "failed", failure: "the file was not there" }),
+    run({ run_id: "u1", run_number: 1, started_at: "2026-11-17T06:00:00Z", outcome: "succeeded", rows_read: 80, nodes_created: 10, nodes_referenced: 3, edges_created: 9, rows_rejected: 0, load_id: "load-8", items_added: 19, items_changed: 3, items_removed: 0 }),
   ],
   r3: [
-    run({ run_id: "m1", trigger: "watch", file: "moves_15.csv", started_at: "2026-11-15T23:30:00Z", outcome: "succeeded", withheld: true, load_id: "load-7" }),
-    run({ run_id: "m0", started_at: "2026-11-14T06:00:00Z", outcome: "skipped" }),
+    run({ run_id: "m1", run_number: 2, items_added: 7, items_changed: 1, items_removed: 4, trigger: "watch", file: "moves_15.csv", started_at: "2026-11-15T23:30:00Z", outcome: "succeeded", withheld: true, load_id: "load-7" }),
+    run({ run_id: "m0", run_number: 1, started_at: "2026-11-14T06:00:00Z", outcome: "skipped" }),
   ],
   "r-other": [run({ run_id: "o1", started_at: "2026-11-19T06:00:00Z", outcome: "succeeded", load_id: "load-other" })],
 };
@@ -63,7 +63,9 @@ const rowsOf = (html: string): string[][] =>
   [...(/<tbody[\s\S]*?<\/tbody>/.exec(listOfHtml(html))?.[0] ?? "").matchAll(/<tr class="govuk-table__row">([\s\S]*?)<\/tr>/g)].map((m) =>
     [...(m[1] as string).replace(/<span class="govuk-visually-hidden">\. [^<]*<\/span>/g, "").matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => textOf(c[1] as string).replace(/\s+/g, " ").trim()),
   );
-const oneOf = (html: string): string => textOf(/<h2 class="govuk-heading-l">Run [\s\S]*?<\/section>/.exec(html)?.[0] ?? "").replace(/\s+/g, " ");
+// 088 (D-314): the run's own part of the page, from its summary to Technical details (the h1 is the frame's).
+const oneOf = (html: string): string =>
+  textOf(/<dl class="govuk-summary-list studio-run-summary">[\s\S]*?<details class="govuk-details studio-run-technical"[\s\S]*?<\/details>/.exec(html)?.[0] ?? (/<dl class="govuk-summary-list studio-run-summary">[\s\S]*?<section class="studio-run-undo"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "")).replace(/&#39;/g, "'").replace(/\s+/g, " ");
 const runsCalls = (w: World) => w.conduit.calls.filter((c) => /\/ingest\/recipes\/[^/]+\/runs$/.test(c.path));
 
 describe("Runs as a list (0.7.5 group 1; Scenario RL)", () => {
@@ -72,25 +74,32 @@ describe("Runs as a list (0.7.5 group 1; Scenario RL)", () => {
     const res = await w.get(PAGE);
     expect(res.status).toBe(200);
     expect([...listOfHtml(res.text).matchAll(/<th scope="col" class="govuk-table__header">([^<]*)<\/th>/g)].map((m) => m[1])).toEqual([
-      "Run", "Pipeline", "When", "Items added", "Links added", "Rows held", "Started by", "Result",
+      "Run", "Pipeline", "When", "Added", "Changed", "Removed", "Started by", "Result",
     ]);
+    // 0.7.6 item 8.12 (v8's Runs; p53 obs 1, 3 and 5): a run is its pipeline's numbered run, and its counts are v8's three. A count
+    // not recorded (a run from before them) is said so, never 0; a withheld one is withheld, never a number.
     expect(rowsOf(res.text)).toEqual([
-      ["Wed 18 Nov, 07:00 UTC", "Subscribers", "Wed 18 Nov, 07:00 UTC", "40", "55", "2 held of Subscribers, Wed 18 Nov, 07:00 UTC: Review held rows", "manual", "Succeeded, rows held"],
-      ["Wed 18 Nov, 06:00 UTC", "Subscribers", "Wed 18 Nov, 06:00 UTC", "Not counted", "Not counted", "None", "schedule", "Failed"],
-      ["Tue 17 Nov, 06:00 UTC", "Subscribers", "Tue 17 Nov, 06:00 UTC", "10", "9", "None", "schedule", "Succeeded"],
-      ["Sun 15 Nov, 23:30 UTC", "Cell moves", "Sun 15 Nov, 23:30 UTC", "Withheld", "Withheld", "None", "watch, moves_15.csv", "Succeeded"],
-      ["Sat 14 Nov, 06:00 UTC", "Cell moves", "Sat 14 Nov, 06:00 UTC", "Not counted", "Not counted", "None", "schedule", "Skipped"],
+      ["Run 3 , Subscribers", "Subscribers", "Wed 18 Nov, 07:00 UTC", "95", "12", "0", "manual", "Succeeded, rows held"],
+      ["Run 2 , Subscribers", "Subscribers", "Wed 18 Nov, 06:00 UTC", "Not recorded", "Not recorded", "Not recorded", "schedule", "Failed"],
+      ["Run 1 , Subscribers", "Subscribers", "Tue 17 Nov, 06:00 UTC", "19", "3", "0", "schedule", "Succeeded"],
+      ["Run 2 , Cell moves", "Cell moves", "Sun 15 Nov, 23:30 UTC", "Withheld", "Withheld", "Withheld", "watch, moves_15.csv", "Succeeded"],
+      ["Run 1 , Cell moves", "Cell moves", "Sat 14 Nov, 06:00 UTC", "Not recorded", "Not recorded", "Not recorded", "schedule", "Skipped"],
     ]);
-    // sol2 007: a run is named by its pipeline and its time, never by its id (the id is on the run's own page).
+    // v8's intro line.
+    expect(textOf(res.text)).toContain(`Every load into ${DATASET_NAME}, newest first.`);
+    // A run's link names its pipeline to a screen reader, as the number is the pipeline's own.
+    expect(listOfHtml(res.text)).toContain('Run 3<span class="govuk-visually-hidden">, Subscribers</span>');
+    // sol2 007: never the run's id (the id is on the run's own page), nor the withheld run's counts.
     expect(textOf(listOfHtml(res.text))).not.toMatch(/\bu[123]\b|\bm[01]\b/);
+    expect(rowsOf(res.text)[3]?.slice(3, 6)).not.toContain("7");
     // A draft's runs and another dataset's pipeline are not in it.
     const text = textOf(listOfHtml(res.text));
     for (const gone of ["Calls into events", "Another dataset's", "load-other"]) expect(text).not.toContain(gone);
     // The result is a word, not a colour alone.
     expect(listOfHtml(res.text)).toContain('<strong class="govuk-tag govuk-tag--red">Failed</strong>');
     expect(listOfHtml(res.text)).toContain('<strong class="govuk-tag govuk-tag--yellow">Succeeded, rows held</strong>');
-    // The held rows' way in is the run's own link to them.
-    expect(listOfHtml(res.text)).toContain(`<a class="govuk-link" href="/studio/runs/held?dataset=${DATASET}">2 held`);
+    // v8 draws no held rows column: a run's held rows are reached from the run itself (RL3); its result says rows are held.
+    expect(listOfHtml(res.text)).not.toContain("/studio/runs/held");
     // The order does not depend on how the Conduit listed them: ties break on the run's id.
     const same = listOf([{ pipeline: { id: "p", name: "P" }, runs: [run({ run_id: "a", started_at: "2026-11-18T06:00:00Z", outcome: "succeeded" }), run({ run_id: "b", started_at: "2026-11-18T06:00:00Z", outcome: "succeeded" })] }]);
     expect(same.map((r) => r.runId)).toEqual(["b", "a"]);
@@ -116,16 +125,16 @@ describe("Runs as a list (0.7.5 group 1; Scenario RL)", () => {
     expect(rowsOf(res.text)).toEqual([]);
     const said = oneOf(res.text);
     for (const part of [
-      "Run u3", "Pipeline Subscribers", "Started Wed 18 Nov, 07:00 UTC", "Finished Wed 18 Nov, 07:02 UTC", "Started by manual", "Rows read 120", "Items added 40",
+      "Added 95 items, changed 12 and removed 0.", "Added 95", "Changed 12", "Removed 0", "Pipeline Subscribers", "Reference u3", "Started Wed 18 Nov, 07:00 UTC", "Finished Wed 18 Nov, 07:02 UTC", "Started by manual", "Rows read 120", "Items added 40",
       "Links added 55", "Items already there 12", "Rows rejected 1", "Rows held 2", "Undo this run",
-      "Undoing a run takes the 40 items and 55 links it added out of the dataset.", "The run stays in the list.",
+      "This takes the run's 40 items and 55 links out of the dataset.", "The run stays in this list as Undone",
     ]) expect(said, part).toContain(part);
     expect(res.text).toContain(`<a class="govuk-link" href="/studio/runs/held?dataset=${DATASET}">Review its held rows</a>`);
-    expect(res.text).toContain(`<a class="govuk-link" href="/studio/runs?dataset=${DATASET}">All runs</a>`);
+    expect(res.text).toContain(`<a href="/studio/runs?dataset=${DATASET}" class="govuk-back-link">All runs</a>`);
     // A failed run made no load.
     const failed = oneOf((await w.get(one("r2", "u2"))).text);
     expect(failed).toContain("This run made no load, so there is nothing in the dataset to undo.");
-    expect(failed).not.toContain("Undoing a run takes");
+    expect(failed).not.toContain("This takes the run's");
     // A watched run's counts withheld are said so, never a number.
     expect(oneOf((await w.get(one("r3", "m1"))).text)).toContain("Items added Withheld");
   });
@@ -134,7 +143,6 @@ describe("Runs as a list (0.7.5 group 1; Scenario RL)", () => {
     const holder = await make({ rights: [...ALL_RIGHTS, "revert_loads"] });
     const run = `/studio/runs/held?dataset=${DATASET}&amp;load=load-9&amp;pipeline=r2&amp;run=u3`;
     expect((await holder.get(one("r2", "u3"))).text).toContain(`<a class="govuk-link" href="${run}">Review its held rows</a>`);
-    expect(listOfHtml((await holder.get(PAGE)).text)).toContain(`<a class="govuk-link" href="${run}">2 held`);
     const without = await make({ rights: ALL_RIGHTS.filter((r) => r !== "revert_loads") });
     expect((await without.get(one("r2", "u3"))).text).toContain(`<a class="govuk-link" href="/studio/runs/held?dataset=${DATASET}">Review its held rows</a>`);
   });
@@ -151,7 +159,9 @@ describe("Runs as a list (0.7.5 group 1; Scenario RL)", () => {
     expect(refused).not.toContain("--revert-load");
     // No load id anywhere for a person without the right, in the list or on the run's page (as RN13 holds of the by-day grid).
     for (const page of [refused, (await without.get(PAGE)).text]) for (const id of ["load-9", "load-8", "load-7"]) expect(page, id).not.toContain(id);
-    expect(refused).toMatch(/data-why-not>[^<]*Revert/);
+    // D-229 (hand-off 053): the undo is left out, and with it the sentence naming the right; the run itself stays readable.
+    expect(refused).not.toContain("data-why-not");
+    expect(refused).not.toContain("You need Revert loads");
     // The list never carries the command, whoever reads it.
     expect((await holder.get(PAGE)).text).not.toContain("--revert-load");
   });
@@ -162,7 +172,7 @@ describe("Runs as a list (0.7.5 group 1; Scenario RL)", () => {
     for (const path of [PAGE, `${PAGE}&view=run&choose=1`]) {
       const html = (await w.get(path)).text;
       expect(html, `${path}: the hint, in the GOV.UK hint style`).toContain(`<div class="govuk-hint">${HINT}</div>`);
-      const links = [...listOfHtml(html).matchAll(/<th scope="row" class="govuk-table__header"><a class="govuk-link"([^>]*)>([\s\S]*?)<\/a>/g)];
+      const links = [...listOfHtml(html).matchAll(/<th scope="row" class="govuk-table__header"><a class="govuk-link(?: studio-run-number)?"([^>]*)>([\s\S]*?)<\/a>/g)];
       expect(links.length, path).toBe(5);
       for (const m of links) {
         expect(m[1], `${path}: the tooltip`).toContain(`title="${HINT}"`);
@@ -171,15 +181,13 @@ describe("Runs as a list (0.7.5 group 1; Scenario RL)", () => {
     }
   });
 
-  it("RL9 (sol2 012): a run's page has an in-page link to how to undo it near the top; a person without the right is told in one line who can undo a run", async () => {
+  it("RL9 (sol2 012; 088): how to undo a run is near the top, Undo this run straight after the summary; a person without the right is told in one line who can undo a run", async () => {
     const holder = await make({ rights: [...ALL_RIGHTS, "revert_loads"] });
     const html = (await holder.get(one("r2", "u3"))).text;
-    expect(html).toContain('<a class="govuk-link" href="#undo">How to undo this run</a>');
-    expect(html.indexOf('href="#undo"')).toBeLessThan(html.indexOf("<dl class=\"govuk-summary-list\">"));
-    expect(html).toMatch(/<section class="studio-run-undo" id="undo"/);
+    expect(html).toMatch(/<\/dl>\s*<section class="studio-run-undo" id="undo"/);
     const without = await make({ rights: ALL_RIGHTS.filter((r) => r !== "revert_loads") });
     const refused = (await without.get(one("r2", "u3"))).text;
-    expect(refused).toContain('href="#undo"');
+    expect(refused).toMatch(/<\/dl>\s*<section class="studio-run-undo" id="undo"/);
     expect(oneOf(refused)).toContain("Only a person with the Revert loads right can undo a run.");
     // No button is promised: the page says how to undo it, never "Undo button".
     expect(textOf(refused) + textOf(html)).not.toMatch(/undo button|click undo/i);
@@ -224,6 +232,65 @@ describe("Runs as a list (0.7.5 group 1; Scenario RL)", () => {
     // No deployed pipeline: no list and no table, the sentence only.
     const none = await make({ pipelines: [PIPELINES[0] as (typeof PIPELINES)[number]] });
     expect(listOfHtml((await none.get(PAGE)).text)).toBe("");
+  });
+});
+
+describe("One run as v9 draws it (088, D-314; v9 screen 25, \"One run, and undoing it\")", () => {
+  const h1sOf = (html: string): string[] => [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => textOf(m[1] ?? "").trim());
+  const foldOf = (html: string): string => /<details class="govuk-details studio-run-technical"[\s\S]*?<\/details>/.exec(html)?.[0] ?? "";
+  const summaryOf = (html: string): [string, string][] =>
+    [...(/<dl class="govuk-summary-list studio-run-summary">([\s\S]*?)<\/dl>/.exec(html)?.[1] ?? "").matchAll(/<dt[^>]*>([\s\S]*?)<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/g)].map(
+      (m) => [textOf(m[1] ?? "").trim(), textOf(m[2] ?? "").replace(/\s+/g, " ").trim()],
+    );
+
+  it("RL10: the page's one h1 is the run itself, its number and pipeline; All runs is the back link above it", async () => {
+    const html = (await (await make()).get(one("r2", "u3"))).text;
+    expect(h1sOf(html)).toEqual(["Run 3: Subscribers"]);
+    const back = html.indexOf(`<a href="/studio/runs?dataset=${DATASET}" class="govuk-back-link">All runs</a>`);
+    expect(back).toBeGreaterThan(-1);
+    expect(back).toBeLessThan(html.indexOf("<h1"));
+  });
+
+  it("RL11: When, What and Pipeline in words, then Undo this run with v9's warning and Why, then the held rows, then Technical details folded", async () => {
+    const html = (await (await make({ rights: [...ALL_RIGHTS, "revert_loads"] })).get(one("r2", "u3"))).text;
+    expect(summaryOf(html)).toEqual([
+      ["When", "Wed 18 Nov, 07:02 UTC, started by hand"],
+      ["What", "Added 95 items, changed 12 and removed 0."],
+      ["Pipeline", "Subscribers"],
+    ]);
+    const at = (needle: string): number => {
+      const i = html.indexOf(needle);
+      expect(i, needle).toBeGreaterThan(-1);
+      return i;
+    };
+    const order = [at('<dl class="govuk-summary-list studio-run-summary">'), at('<section class="studio-run-undo" id="undo"'), at('<section class="studio-run-held"'), at('<details class="govuk-details studio-run-technical"')];
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // v9's warning, in a red-ruled inset, its first sentence the strong one; then Why, then the red button.
+    const undo = (/<section class="studio-run-undo"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "").replace(/&#39;/g, "'");
+    expect(undo).toMatch(/<div class="govuk-inset-text studio-run-warning"><strong>This takes the run's 40 items and 55 links out of the dataset\.<\/strong> Cases that use them will show them as removed\. The run stays in this list as Undone, and the analysts' submitted data shows it as reverted\. It can't itself be undone: load again instead\.<\/div>/);
+    expect(undo.indexOf("studio-run-warning")).toBeLessThan(undo.indexOf('for="undo-reason"'));
+    expect(undo.indexOf('for="undo-reason"')).toBeLessThan(undo.indexOf("govuk-button--warning"));
+    // The fold: Technical details, closed, holding the reference, Ran as and the raw result.
+    const fold = foldOf(html);
+    expect(fold).not.toMatch(/<details[^>]*\bopen\b/);
+    expect(textOf(fold)).toContain("Technical details");
+    for (const part of ["Reference", "u3", "Ran as", "analyst-1", "Result", "Succeeded: 120 rows read"]) expect(textOf(fold), part).toContain(part);
+  });
+
+  it("RL13 (INT's red note on 088): the One run leaf's page title is its words, not the h1's maker; the h1 is the run", async () => {
+    const html = (await (await make()).get(`${PAGE}&view=run&pipeline=r2&run=u3`)).text;
+    expect(/<title>([\s\S]*?)<\/title>/.exec(html)?.[1]?.trim()).toMatch(/^Load data · One run, and undoing it\b/);
+    expect(h1sOf(html)).toEqual(["Run 3: Subscribers"]);
+  });
+
+  it("RL12: no account id outside Technical details, for a run that stands or one undone (who ran it, who undid it)", async () => {
+    const undone = { ...RUNS, r2: [{ ...(RUNS["r2"] as RunRow[])[0]!, undone_by: "acct-undoer-77", undone_at: "2026-11-19T09:00:00Z", undo_reason: "Loaded twice" }, ...(RUNS["r2"] as RunRow[]).slice(1)] };
+    for (const w of [await make({ rights: [...ALL_RIGHTS, "revert_loads"] }), await make({ rights: [...ALL_RIGHTS, "revert_loads"], runs: undone })]) {
+      const html = (await w.get(one("r2", "u3"))).text;
+      const open = textOf(html.replace(foldOf(html), ""));
+      for (const id of ["analyst-1", "acct-undoer-77"]) expect(open, id).not.toMatch(new RegExp(`\\b${id}\\b`));
+      expect(textOf(foldOf(html))).toContain("analyst-1");
+    }
   });
 });
 

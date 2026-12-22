@@ -1,5 +1,5 @@
 {#- Pattern 6, the timeline dock (izi 003 and 008; the frozen prototype's "Live graph" and "Case map"): the one-line summary (Timeline, the
-    count and range, a sparkline, what is shown), and open: a row of the views (tabs), Play, Speed as a joined segmented choice, Select what
+    count and range, a sparkline, what is shown), and open: a row of the views (tabs), Play, Speed as v9's drop-down (`dockSpeed`), Select what
     is shown, More; the chart and the zoom strip; the hint; and the status line under the fold. The graph's dock and the map's are this
     pattern; each gives its own summary (`head`), its row and views (the macro's `caller()`), and `status`. A pack draws the skeleton once, with
     the parts a page assembles from it (`dockChart`, `dockZoom`, `dockMore`, `dockPanel`) beside it. `modules/timelineDock.ts` adds the tabs, the
@@ -9,17 +9,23 @@
       {% call timelineDock({ id: "graph-timeline", kind: "graph", label: "Timeline", open: false, head: headHtml, status: statusHtml }) %}…{% endcall %}
 
     Parameters: `id` (the section's; its fold is `<id>-fold`), `kind` (`data-dock`), `label` (its accessible name, or `labelledby` the id of
-    the heading inside `head`), `open`, `head` (the summary's inside, as markup), `status` (the line under the fold, as markup), `classes`. -#}
+    the heading inside `head`), `open` (whether it arrives open: each page's own first state, as v9 draws it page by page; D-296: the
+    graph's folded, the map's open; a fold the person keeps wins, `modules/timelineDock.ts`), `asked` (optional, 0.7.6 item 5.25: the address asked for something the dock shows, so the person's
+    own earlier fold, kept for the tab by the module, does not fold it), `head` (the summary's inside, as markup), `status` (the line under
+    the fold), `shown` (optional, 073: what is shown, with Clear when something is chosen, as markup: its own line beside the fold, seen
+    folded and open, v9's `.oftl-shown`), `classes`. -#}
 {% from "ui/button.njk" import button %}
+{% from "ui/select.njk" import select %}
 {% macro timelineDock(p) %}
 <section data-dense class="timeline-dock{% if p.classes %} {{ p.classes }}{% endif %}" id="{{ p.id }}"{% if p.labelledby %} aria-labelledby="{{ p.labelledby }}"{% else %} aria-label="{{ p.label }}"{% endif %} data-dock="{{ p.kind }}">
-<details class="timeline-dock__fold" id="{{ p.id }}-fold"{% if p.open %} open{% endif %}>
+<details class="timeline-dock__fold" id="{{ p.id }}-fold"{% if p.open %} open{% endif %}{% if p.asked %} data-dock-asked{% endif %}>
 <summary class="timeline-dock__head">{{ p.head | safe }}</summary>
-<div class="timeline-dock__body">
+<div class="timeline-dock__body" id="{{ p.id }}-body">
 {% if caller %}{{ caller() }}{% endif %}
 </div>
 </details>
-{{ p.status | safe }}
+{% if p.shown %}<p class="timeline-dock__shown-line" data-dock-shown>{{ p.shown | safe }}</p>
+{% endif %}{{ p.status | safe }}
 </section>
 {% endmacro %}
 
@@ -28,7 +34,7 @@
 <title id="{{ id }}-title">{{ title }}</title>
 <desc id="{{ id }}-desc">{{ desc }}</desc>
 {% for s in c.scale %}<line class="timeline-dock__gridline" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ s.y }}" y2="{{ s.y }}"></line><text class="timeline-dock__count" x="{{ c.left - 6 }}" y="{{ s.y + 4 }}">{{ s.text }}</text>
-{% endfor %}{% if c.span %}<rect class="graph-timeline__span timeline-dock__span" x="{{ c.span.x }}" y="10" width="{{ c.span.width }}" height="130"></rect>
+{% endfor %}{% if c.span %}<rect class="graph-timeline__span timeline-dock__span" x="{{ c.span.x }}" y="{{ c.top }}" width="{{ c.span.width }}" height="{{ c.base - c.top }}"></rect>
 {% endif %}{% for b in c.bars %}<rect class="graph-timeline__bar{% if b.compare %} graph-timeline__bar--compare{% endif %}{% if not b.on %} timeline-dock__bar--off{% endif %}"{% if not b.compare %} data-day="{{ b.day }}"{% endif %}{% if c.chosen and b.on and not b.compare %} data-on{% endif %} x="{{ b.x }}" y="{{ b.y }}" width="{{ b.width }}" height="{{ b.height }}"><title>{{ b.title }}</title></rect>
 {% endfor %}<line class="timeline-dock__baseline" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ c.base }}" y2="{{ c.base }}"></line>
 {% for a in c.axis %}<line class="timeline-dock__tick" x1="{{ a.x }}" x2="{{ a.x }}" y1="{{ c.base }}" y2="{{ c.base + 4 }}"></line><text class="timeline-dock__date timeline-dock__date--{{ a.anchor }}" x="{{ a.x }}" y="{{ c.base + 18 }}">{{ a.text }}</text>
@@ -62,3 +68,13 @@
 <p class="timeline-dock__done"><a href="{{ doneHref }}" data-dock-close="{{ id }}">{{ done }}<span class="visually-hidden">: {{ label }}</span></a></p>
 </div>
 {% endmacro %}
+
+{#- Speed as v9's drop-down (D-294) (adviser hand-off 101 step 1; v9's `.oftl-spd`): "Speed" beside a select of 0.5×, 1×, 2×, 4× and 8×,
+    1× chosen. The graph's dock and the map's call this one macro. D-294 departs from REQ-006 (radios for fewer than seven choices) here:
+    the owner asks for v9's drop-down, a compact choice of the dock's toolbar, so REQ-006's short-list rule lets it be one
+    (`data-timeline-compact`, as the Timeline page's own Speed). `p`: `id` (the wrapper's; the select is `<id>-choice` unless `selectId`),
+    `name`, `label`. One tab stop, the arrow keys choose, and with no script it is not drawn (its player is hidden). -#}
+{% macro dockSpeed(p) %}
+{%- set items = [] %}{% for speed in [0.5, 1, 2, 4, 8] %}{% set items = (items.push({ value: speed, text: speed ~ "×", selected: speed == 1 }), items) %}{% endfor -%}
+<div class="timeline-dock__speed" id="{{ p.id }}" data-timeline-compact>{{ select({ name: p.name, id: p.selectId or (p.id ~ "-choice"), label: p.label, items: items }) }}</div>
+{%- endmacro %}

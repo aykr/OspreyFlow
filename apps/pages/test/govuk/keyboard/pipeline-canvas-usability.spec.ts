@@ -1,6 +1,6 @@
 // sol2 017 (the owner's usability round on trial 97's editor: font sizes, text spilling over, diagrams cropped, boxes overlapping).
 // Packed assets, the editor's own service, at 1440 and 1024. Which test fails if it is broken (rule 12):
-//   no two boxes overlap, a gap of 24 between columns and 12 between rows ......... CU1
+//   no two boxes overlap, a gap of 24 between columns and 8 between rows (v9.2's, hand-off 097; 12 before) CU1
 //   no box outside the drawing; the drawing's right edge not cut on open ........... CU2
 //   no text runs past its box (title, note, column rows) ............................ CU3
 //   the font sizes: title 14 bold, notes and columns 12, nothing under 12, no underline CU4
@@ -46,7 +46,7 @@ const people = () => seedPreview(editor({ pipelines: [supplierOrders({ pipeline:
 
 for (const width of [1440, 1024]) {
   test.describe(`at ${width}`, () => {
-    test(`CU1 (sol2 017): no two boxes overlap; 24 px between columns, 12 between rows`, async ({ page }) => {
+    test(`CU1 (sol2 017; v9.2, hand-off 097): no two boxes overlap; 24 px between columns, 8 between rows`, async ({ page }) => {
       const s = await startEditorService(assets, people());
       try {
         await open(page, s.base, width);
@@ -64,7 +64,7 @@ for (const width of [1440, 1024]) {
           for (const b of rects.slice(i + 1)) {
             const gapX = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
             const gapY = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
-            expect(gapX >= 24 || gapY >= 12, `${a.key} and ${b.key}: gap ${gapX} across, ${gapY} down`).toBe(true);
+            expect(gapX >= 24 || gapY >= 8, `${a.key} and ${b.key}: gap ${gapX} across, ${gapY} down`).toBe(true);
           }
         }
       } finally {

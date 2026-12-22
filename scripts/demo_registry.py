@@ -83,6 +83,11 @@ class DemoManifest:
     delivery: str = DELIVERY_SEED
     #: The credit a share-alike or attribution licence requires, or `None` where none is owed.
     attribution: str | None = None
+    #: Hand-off 008 (the owner, 18 December 2026): the map region the pack's places lie in, one of
+    #: the regions the basemap build can fetch (`scripts.map_sources.GEOFABRIK_REGIONS`), so the
+    #: install's "Build the basemap now?" can suggest it. `None` for a pack with no places.
+    #: `scripts.demo_packs` refuses a region the build cannot fetch.
+    map_region: str | None = None
 
     @property
     def is_shipped(self) -> bool:
@@ -111,6 +116,7 @@ class DemoManifest:
             delivery=str(raw.get("delivery", "")),
             data_licence=_optional_text(raw.get("data_licence")),
             attribution=_optional_text(raw.get("attribution")),
+            map_region=_optional_text(raw.get("map_region") or None),
         )
 
 
@@ -122,6 +128,8 @@ REGISTRY: tuple[DemoManifest, ...] = (
         distribution=DISTRIBUTION_SHIPPED,
         delivery=DELIVERY_SEED,
         seed_module="scripts.seed_hmp_fixture",
+        # The yards' points are near (51.5, -0.6), inside the Berkshire extract.
+        map_region="berkshire",
         paths=(
             "packages/demo_fixtures/hmp.py",
             "packages/demo_fixtures/hmp_graph.py",
@@ -140,6 +148,9 @@ REGISTRY: tuple[DemoManifest, ...] = (
         distribution=DISTRIBUTION_SHIPPED,
         delivery=DELIVERY_SEED,
         seed_module="scripts.seed_ledger_fixture",
+        # Its branches, homes and firms are in London and the West Midlands; two registered
+        # offices are offshore (Road Town, Limassol) and lie outside every region.
+        map_region="great-britain",
         paths=(
             "packages/demo_fixtures/ledger.py",
             "packages/demo_fixtures/ledger_onboarding_applications.csv",
@@ -177,6 +188,8 @@ REGISTRY: tuple[DemoManifest, ...] = (
         distribution=DISTRIBUTION_SHIPPED,
         delivery=DELIVERY_SEED,
         seed_module="scripts.seed_pid",
+        # Fenwick Moor and its number-plate cameras: inside `pid_plan.BASEMAP_EXTENT`, Berkshire.
+        map_region="berkshire",
         paths=(
             "packages/demo_fixtures/pid_chapter12.py",
             "packages/demo_fixtures/pid_files.py",

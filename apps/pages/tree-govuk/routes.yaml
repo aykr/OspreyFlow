@@ -9,6 +9,7 @@
 # adds its path at the end, on a line of its own, and edits no other line. Nothing here counts the pages.
 routes:
   - /help
+  - /help/roles
   - /admin
   - /reports
   - /cases
@@ -37,9 +38,11 @@ routes:
   - /studio
   - /studio/releases
   - /studio/publish-export
+  - /studio/new-dataset
   - /studio/dataset-map
   - /studio/model
   - /studio/model/proposals
+  - /studio/model/probable-matches
   - /studio/load-rules
   - /studio/publish
   - /studio/runs
@@ -68,4 +71,6 @@ routes:
   - /cases/documents
   - /help/walkthrough
   - /help/walkthrough/picture
+  - /help/ask
+  - /help/ask-safeguards
   - /studio/review-submitted

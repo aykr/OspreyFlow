@@ -1,0 +1,22 @@
+{
+  "//": "Rules and alerts's help topics (ADR-160 decision 5; D-112): read by the shell's help index as data, never imported. Each topic: slug, title, audience (who it is for), keywords (words search matches, with the title), summary (one sentence) and link (the page or guide section it opens, a path). Kept by the area's owner.",
+  "area": "rules-and-alerts",
+  "topics": [
+    {
+      "slug": "set-up-an-alert-rule",
+      "title": "Set up an alert rule",
+      "audience": "Rule authors",
+      "keywords": "rule rules alert alerts watch hotlist screening raise set up",
+      "summary": "Choose what raises an alert, test it on past data, then switch it on.",
+      "link": "/help"
+    },
+    {
+      "slug": "work-the-alert-queue",
+      "title": "Work the alert queue",
+      "audience": "Analysts",
+      "keywords": "alert alerts queue claim close open rules",
+      "summary": "Claim an alert, look at what raised it, then close it with a reason.",
+      "link": "/help"
+    }
+  ]
+}

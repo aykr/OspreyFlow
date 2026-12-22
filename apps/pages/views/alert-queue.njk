@@ -15,6 +15,7 @@
 {% from "ui/filtersPanel.njk" import filtersPanel %}
 {% from "ui/radios.njk" import radios %}
 {% from "ui/table.njk" import table %}
+{% from "ui/pagination.njk" import pagination %}
 {% from "ui/listTable.njk" import listTableFrame %}
 {% from "ui/textField.njk" import textField %}
 {% macro filterRadios(s) -%}
@@ -42,6 +43,8 @@
 {% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for row in q.rows %}{% set alertCell %}<a href="{{ row.href }}">{{ row.alert }}</a>{% endset %}{% set graphCell %}<a href="{{ row.graphHref }}">{{ words.showOnGraph }}<span class="visually-hidden"> for {{ row.alert }}</span></a>{% endset %}{% set whenCell %}<time datetime="{{ row.whenIso }}">{{ row.when }}</time>{% endset %}{% set rows = (rows.push([{ html: alertCell }, { text: row.kind }, { text: row.severity }, { text: row.state }, { html: whenCell }, { text: q.caseName }, { html: graphCell }]), rows) %}{% endfor %}
 {% call listTableFrame() %}{{ table({ caption: q.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
+{#- D-202: where in the queue this page is, and the way to the others; every link keeps the case and the filters. -#}
+{% if q.pager %}{{ pagination(q.pager) }}{% endif %}
 {% elif q.kind == "cases" %}
 <p>{{ words.casesLede }}</p>
 <ul>

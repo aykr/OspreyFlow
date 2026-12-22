@@ -1,5 +1,5 @@
 {#- table: class (one more class of the page's own); captionSize "s", "m" (default) or "l"; head [{ text, numeric, hidden }], rows [[{ text or html, numeric, nowrap }]]; caption; captionHidden (the caption said to a screen reader alone, where a heading over the table
-    already says it: cowork 019, p24); firstCellIsHeader; rowHeaderAt. A cell's html is
+    already says it: cowork 019, p24); firstCellIsHeader; rowHeaderAt; rowAttributes [{ name: value }, ...] (one set of attributes on each row, a script's or a test's hook); framed (the table sits inside a `listTableFrame`, which is already the focusable, named scroll region: draw no second one; D-239). A cell's html is
     the page's own markup, already escaped where it holds data. A head's `hidden` says its words to a screen reader alone (FE5: the
     search's Choose column). `rowHeaderAt` names the cell, counted from 0, that heads each row when it is not the first (FE5: a Choose box
     before the result's name); GOV.UK Frontend's table heads only the first, so the pack draws that table itself, in the same classes. -#}
@@ -7,19 +7,19 @@
 {#- **uxf 030:** the region is focusable (a table that scrolls must be reachable by keyboard) and named: the page's `label`, else the table's caption, else "Table" (a `group`, not a `region`: a landmark named like the heading or section around it fails axe's unique-landmark rule, as report blocks and the trail table did). -#}
 {#- **uxf 027 (p02, p08 at 320):** the table is drawn inside its own scroll region (`.app-table-region`): the page does not scroll sideways, the table does, and keeps its natural width. A list's own frame (`listTable`) is `.app-list-table`. -#}
 {% macro table(p) -%}
-<div class="app-table-region" role="group" tabindex="0" aria-label="{{ p.label or p.caption or "Table" }}">
+{% if not p.framed %}<div class="app-table-region" role="group" tabindex="0" aria-label="{{ p.label or p.caption or "Table" }}">{% endif %}
 {% set head = [] %}{% for h in p.head %}{% set head = (head.push({ text: none if h.hidden else h.text, html: ('<span class="govuk-visually-hidden">' + (h.text | escape) + '</span>') if h.hidden else none, format: "numeric" if h.numeric else none }), head) %}{% endfor %}
 {% set rows = [] %}{% for r in p.rows %}{% set cells = [] %}{% for c in r %}{% set cells = (cells.push({ text: c.text, html: c.html, format: "numeric" if c.numeric else none, classes: "app-nowrap" if c.nowrap else none }), cells) %}{% endfor %}{% set rows = (rows.push(cells), rows) %}{% endfor %}
-{% if p.rowHeaderAt %}
+{% if p.rowHeaderAt or p.rowAttributes %}
 <table class="govuk-table">
 {% if p.caption %}<caption class="{{ 'govuk-visually-hidden' if p.captionHidden else 'govuk-table__caption govuk-table__caption--m' }}">{{ p.caption }}</caption>
 {% endif %}<thead class="govuk-table__head"><tr class="govuk-table__row">{% for h in head %}<th scope="col" class="govuk-table__header{% if h.format %} govuk-table__header--numeric{% endif %}">{% if h.html %}{{ h.html | safe }}{% else %}{{ h.text }}{% endif %}</th>{% endfor %}</tr></thead>
 <tbody class="govuk-table__body">
-{% for r in rows %}<tr class="govuk-table__row">{% for c in r %}{% set content %}{% if c.html %}{{ c.html | safe }}{% else %}{{ c.text }}{% endif %}{% endset %}{% if loop.index0 == p.rowHeaderAt %}<th scope="row" class="govuk-table__header">{{ content | safe }}</th>{% else %}<td class="govuk-table__cell{% if c.format %} govuk-table__cell--numeric{% endif %}{% if c.classes %} {{ c.classes }}{% endif %}">{{ content | safe }}</td>{% endif %}{% endfor %}</tr>
+{% for r in rows %}{% set ri = loop.index0 %}<tr class="govuk-table__row"{% for k, v in ((p.rowAttributes[ri] if p.rowAttributes else none) or {}) %} {{ k }}="{{ v }}"{% endfor %}>{% for c in r %}{% set content %}{% if c.html %}{{ c.html | safe }}{% else %}{{ c.text }}{% endif %}{% endset %}{% if loop.index0 == p.rowHeaderAt %}<th scope="row" class="govuk-table__header">{{ content | safe }}</th>{% else %}<td class="govuk-table__cell{% if c.format %} govuk-table__cell--numeric{% endif %}{% if c.classes %} {{ c.classes }}{% endif %}">{{ content | safe }}</td>{% endif %}{% endfor %}</tr>
 {% endfor %}</tbody>
 </table>
 {% else %}
 {{ govukTable({ caption: p.caption, captionClasses: ("govuk-visually-hidden" if p.captionHidden else "govuk-table__caption--" + (p.captionSize or "m")) if p.caption else none, classes: p.class, firstCellIsHeader: p.firstCellIsHeader, head: head, rows: rows }) }}
 {% endif %}
-</div>
+{% if not p.framed %}</div>{% endif %}
 {%- endmacro %}

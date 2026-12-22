@@ -66,13 +66,17 @@ const ASK_ROUTE = `/v1/investigations/${CASE}/questions`;
 const WILL_ROUTE = `/v1/investigations/${CASE}/questions/will-read`;
 const READS = [`GET ${ASK_ROUTE}`, "GET /v1/me/rights", "GET /v1/investigations"];
 const QUESTION = "Who rented the unit in March?";
+/** 0.7.6 P1: where an answer just asked is drawn: its conversation's own page (the world's answer names its own, `q-asked`). */
+const ASKED_PAGE = `${THE_PAGE}&conversation=q-asked`;
 
 // The page's words, written out here: not made by the page's own module.
 const W = {
   heading: "Ask a question",
   about: "About: the whole case, searched with your question's words",
   label: "Your question",
-  wait: "The model may take up to 15 minutes to answer. Keep this page open, and press Ask once.",
+  // 0.7.6 P1: the composer's own words (v9's `composer()`; `askComposer.njk`).
+  wait: "A local model can take a few minutes: you can leave and the answer will be here.",
+  recorded: "Questions and answers are recorded and may be reviewed.",
   check: "Check what will be read",
   ask: "Ask",
   problem: "There is a problem",
@@ -196,20 +200,20 @@ function formProblems(html: string, offered: boolean): string[] {
   if (forms.length !== 1) return [`the main landmark holds ${forms.length} forms, not one`];
   const [, attrs, body] = forms[0] as RegExpMatchArray;
   if (attr(attrs as string, "method") !== "post") found.push("the form does not post");
-  // No address of its own: it posts to the page's own (the case's id is said once, in the link back: AC12).
-  if (attr(attrs as string, "action") !== undefined) found.push(`the form posts to ${attr(attrs as string, "action") ?? ""}, not the page's own address`);
+  // 0.7.6 P1: the composer (`askComposer`) posts to the page's own address, named in its action (the start page's, or a conversation's).
+  if (!/^\/cases\/ask\?case=[^&"]+(?:&amp;conversation=[^&"]+)?$/.test(attr(attrs as string, "action") ?? "")) found.push(`the form posts to ${attr(attrs as string, "action") ?? "nowhere"}, not the page's own address`);
   if (!new RegExp(`<input type="hidden" name="_csrf" value="[^"]+">`).test(body as string)) found.push("the form has no anti-forgery token");
   // The pack's components (0.7.5 slice A1) pad a label's and a button's words with white space, and write a button's attributes in
   // their own order.
-  if (!/<label\b[^>]*\sfor="question"[^>]*>\s*Your question\s*<\/label>/.test(body as string)) found.push("the question's field has no label");
-  if (!/<textarea\b[^>]*\sid="question"[^>]*\sname="question"/.test(body as string)) found.push("the form has no question field");
-  for (const [value, words] of [["check", W.check], ["ask", W.ask]] as const) {
-    if (!new RegExp(`<button\\b(?=[^>]*\\stype="submit")(?=[^>]*\\sname="action")(?=[^>]*\\svalue="${value}")[^>]*>\\s*${words}\\s*</button>`).test(body as string)) found.push(`the form has no ${words} button`);
-  }
+  if (!/<label\b[^>]*\sfor="ask-question"[^>]*>\s*Your question\s*<\/label>/.test(body as string)) found.push("the question's field has no label");
+  if (!/<textarea\b[^>]*\sid="ask-question"[^>]*\sname="question"/.test(body as string)) found.push("the form has no question field");
+  // Its two chips, selects with scripts off (item 3.1): the model and what it reads, the whole case unless another is chosen.
+  if (!/<select class="govuk-select" id="ask-model" name="engine">/.test(body as string)) found.push("the form has no Model chip");
+  if (!/<select class="govuk-select" id="ask-reads" name="read_from">/.test(body as string)) found.push("the form has no Reading chip");
+  if (!new RegExp(`<button\\b(?=[^>]*\\stype="submit")(?=[^>]*\\sname="action")(?=[^>]*\\svalue="ask")[^>]*>\\s*${W.ask}\\s*</button>`).test(body as string)) found.push(`the form has no ${W.ask} button`);
   const text = unescape(textOf(body as string));
-  if (!text.includes(W.wait)) found.push("the form does not say the model may take 15 minutes, nor to press Ask once");
-  // What the question is asked about is the help beside the form, not the form's own words (0.7.5 slice A1, REQ-034).
-  if (!mainText(html).includes(W.about)) found.push("the page does not say the question reads the whole case");
+  if (!text.includes(W.wait)) found.push("the form does not say a local model can take a few minutes");
+  if (!text.includes(W.recorded)) found.push("the form does not say questions and answers are recorded");
   if (/<script\b(?![^>]*type="application\/json")/.test(page) || /\son[a-z]+\s*=/i.test(page) || /\sstyle\s*=/i.test(page)) found.push("the page needs a script or an inline style");
   return found;
 }
@@ -223,7 +227,13 @@ function formProblems(html: string, offered: boolean): string[] {
 const ACTIONS = (question: string): string[] => [`Show all on graph for “${question}”`];
 // 0.7.5 slice A3 (REQ-004): each answer's marker that acts is a link, before its answer's actions.
 const MARKER = (answer: string, code: string): string => `/cases/ask?case=${CASE}&answer=${answer}&marker=${code}#marker`;
-const EDITOR_STOPS = ["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", "Accept as inferred Person · MERCER, Dana · 82%", "Reject Person · MERCER, Dana · 82%", MARKER("q-graph-in", "g1"), ...ACTIONS("Who is Vance linked to?"), MARKER("q-case", "s1"), ...ACTIONS("Where is the Kestrel mentioned?"), "textarea:question", W.check, W.ask, `/cases?case=${CASE}`, "/", ...FOOTER_HREFS];
+// 0.7.6 P1: the start page holds the composer (its two chips, the question, Ask), then the reader's conversations; an answer's own stops
+// (its review, its markers, Show all on graph) are on its conversation's page (`ask-review.test.ts`, `ask-actions.test.ts`).
+const CONVERSATION = (id: string): string => `/cases/ask?case=${CASE}&conversation=${id}`;
+const EDITOR_STOPS = ["#main", "/", ...GLASS_PLACE_HREFS, "/account", "Sign out", "", "", "textarea:question", W.ask, `/help/ask-safeguards?case=${CASE}`, ...["q-old", "q-documents", "q-graph-in", "q-secret", "q-case"].map(CONVERSATION), `/cases?case=${CASE}`, "/", ...FOOTER_HREFS];
+// Kept for the conversation pages' own stops, which `ask-actions.test.ts` and `ask-review.test.ts` hold.
+void ACTIONS;
+void MARKER;
 const stopProblems = (html: string): string[] => {
   const made = focusable(html).map((s) => s.href ?? s.text);
   return JSON.stringify(made) === JSON.stringify(EDITOR_STOPS) ? [] : [`the page's stops are ${JSON.stringify(made)}, not ${JSON.stringify(EDITOR_STOPS)}`];
@@ -284,7 +294,7 @@ function notAskedProblems(res: { status: number; text: string }): string[] {
 
 /** The new answer's proposal: under its own heading with its state, and its name nowhere else (AC26, rule 5). */
 function proposalProblems(html: string, named: string): string[] {
-  const entries = mainOf(html).split(/<li>(?=\s*<h2)/).slice(1);
+  const entries = mainOf(html).split(/<li class="app-ask-panel__turn">/).slice(1);
   const entry = entries.find((e) => unescape(textOf(e)).includes(QUESTION));
   if (entry === undefined) return ["the new answer is not in the conversation"];
   const [before, after] = entry.split(/<h3>Proposed by the model<\/h3>/);
@@ -350,16 +360,17 @@ describe("asking a question on a case's GOV.UK Ask & Chat page, scripts off (sce
     w.conduit.calls.splice(0);
     const res = await postAs(w, { question: QUESTION, action: "ask" });
     expect(res.status).toBe(303);
-    expect(res.headers["location"]).toBe(THE_PAGE);
+    // 0.7.6 P1: to the new answer's conversation, named by the answer the route returned.
+    expect(res.headers["location"]).toBe(ASKED_PAGE);
     // The post asks the ask's route and nothing else: no read is made to answer a 303.
     expect(calls(w.conduit)).toEqual([`POST ${ASK_ROUTE}`]);
     const made = posts(w.conduit);
     expect(bodyProblems(made[0], ASK_ROUTE, QUESTION)).toEqual([]);
     expect(w.conduit.calls[0]?.headers["content-type"]).toBe("application/json");
-    const after = await getAs(w, THE_PAGE);
+    const after = await getAs(w, ASKED_PAGE);
     expect(after.status).toBe(200);
     expect(mainText(after.text)).toContain(QUESTION);
-    expect(mainText(after.text)).toContain("The lease ledger names Harbour Holdings as the tenant of unit seven from March [S-1].");
+    expect(mainText(after.text)).toMatch(/The lease ledger names Harbour Holdings as the tenant of unit seven from March\.?\s*\[S-1\]/);
     // The plant: read_from left out, as the route would read the working set; and anything more than the two fields.
     const { read_from: _left, ...without } = made[0]?.json as Record<string, unknown>;
     expect(bodyProblems({ ...(made[0] as Call), json: without }, ASK_ROUTE, QUESTION)).not.toEqual([]);
@@ -374,7 +385,8 @@ describe("asking a question on a case's GOV.UK Ask & Chat page, scripts off (sce
     expect(made.map((c) => c.path)).toEqual([WILL_ROUTE]);
     expect(bodyProblems(made[0], WILL_ROUTE, QUESTION)).toEqual([]);
     // The page is drawn again from its reads, after the will-read.
-    expect(calls(w.conduit)).toEqual([`POST ${WILL_ROUTE}`, ...READS, ...FRAME_READS]);
+    // D-157: the case's engines read once, the form being offered.
+    expect(calls(w.conduit)).toEqual([`POST ${WILL_ROUTE}`, ...READS, `GET /v1/investigations/${CASE}/models/engines`, ...FRAME_READS]);
     const text = mainText(res.text);
     for (const said of [W.willRead, W.answeredBy, W.unusable]) expect(text, said).toContain(said);
     // Above the form: what it would read comes before the question's field.
@@ -393,7 +405,7 @@ describe("asking a question on a case's GOV.UK Ask & Chat page, scripts off (sce
         const res = await postAs(w, { question, action });
         expect(res.status, `${action} ${question.length}`).toBe(422);
         expect(summaryProblems(res, words, question), `${action} ${question.length}`).toEqual([]);
-        expect(/<a href="#question">/.test(mainOf(res.text)), "the summary links to the field").toBe(true);
+        expect(/<a href="#ask-question">/.test(mainOf(res.text)), "the summary links to the field").toBe(true);
         expect(nothingSentProblems(posts(w.conduit))).toEqual([]);
       }
     }
@@ -434,7 +446,7 @@ describe("asking a question on a case's GOV.UK Ask & Chat page, scripts off (sce
     }
     // The plant: the form drawn from `ask_model` alone, which a Viewer holds.
     const senior = await getAs(await signedIn(), THE_PAGE);
-    const form = /<h2 id="ask">Ask a question<\/h2>[\s\S]*?<\/form>/.exec(senior.text)?.[0] as string;
+    const form = /<form method="post" action="[^"]*" id="ask"[\s\S]*?<\/form>/.exec(senior.text)?.[0] as string;
     expect(form).toBeDefined();
     expect(formProblems(planted(page.text, "</main>", `${form}</main>`), false)).not.toEqual([]);
   });
@@ -460,7 +472,7 @@ describe("asking a question on a case's GOV.UK Ask & Chat page, scripts off (sce
     }
     // The plant: the form drawn from the level alone, which the engineer holds.
     const senior = await getAs(await signedIn(), THE_PAGE);
-    const form = /<h2 id="ask">Ask a question<\/h2>[\s\S]*?<\/form>/.exec(senior.text)?.[0] as string;
+    const form = /<form method="post" action="[^"]*" id="ask"[\s\S]*?<\/form>/.exec(senior.text)?.[0] as string;
     expect(form).toBeDefined();
     expect(formProblems(planted(page.text, "</main>", `${form}</main>`), false)).not.toEqual([]);
   });
@@ -513,11 +525,11 @@ describe("asking a question on a case's GOV.UK Ask & Chat page, scripts off (sce
   it("AC26: the new answer's proposals are drawn as GA1a draws them, 'proposed by the model, not yet reviewed', never as a fact", async () => {
     const w = await signedIn();
     await postAs(w, { question: QUESTION, action: "ask" });
-    const after = await getAs(w, THE_PAGE);
+    const after = await getAs(w, ASKED_PAGE);
     const named = "Organisation · Harbour Holdings · 67%";
     expect(proposalProblems(after.text, named)).toEqual([]);
     // The plant: the proposal drawn among the answer's words.
-    expect(proposalProblems(planted(after.text, "from March [S-1].", `from March [S-1].</p><p>${named}`), named)).not.toEqual([]);
+    expect(proposalProblems(planted(after.text, "seven from March", `seven from March</p><p>${named}`), named)).not.toEqual([]);
     expect(proposalProblems(planted(after.text, `<li><p>${named}</p><p>${W.pending}</p><form`, `<li><p>${named}</p><form`), named)).not.toEqual([]);
   });
 
@@ -596,9 +608,10 @@ describe("asking a question on a case's GOV.UK Ask & Chat page, scripts off (sce
     expect(stopProblems(checked.text)).toEqual([]);
     // The plants: a button out of the tab order, a script, a form that posts elsewhere.
     // The plant in the pack's button's own shape (0.7.5 slice A1: its value is followed by its class).
-    expect(stopProblems(planted(page.text, 'value="check"', 'value="check" tabindex="-1"'))).not.toEqual([]);
+    expect(stopProblems(planted(page.text, 'value="ask"', 'value="ask" tabindex="-1"'))).not.toEqual([]);
     expect(formProblems(planted(page.text, "</main>", '<script src="/x.js"></script></main>'), true)).not.toEqual([]);
-    expect(formProblems(planted(page.text, '<form method="post" novalidate>\n', '<form method="post" action="/elsewhere" novalidate>\n'), true)).not.toEqual([]);
+    expect(formProblems(planted(page.text, `<form method="post" action="/cases/ask?case=${CASE}"`, '<form method="post" action="/elsewhere"'), true)).not.toEqual([]);
+    expect(formProblems(planted(page.text, 'name="read_from"', 'name="reading"'), true)).not.toEqual([]);
   });
 
   it("AC31: the fixture refuses a post as the routes do, in their order: the right, the case's gate and level, the body", async () => {
@@ -687,7 +700,7 @@ describe("asking a question on a case's GOV.UK Ask & Chat page, scripts off (sce
     expect(res.status).toBe(303);
     // The route resolves and sends who asked (`author_name`): left out, as GA1a leaves it.
     expect(JSON.stringify(WORLD.asking.answer)).toContain("Sam Seniorname");
-    const after = await getAs(w, THE_PAGE);
+    const after = await getAs(w, ASKED_PAGE);
     expect(askerProblems(after.text)).toEqual([]);
     // The plant: the answer's `author_name` printed.
     expect(askerProblems(planted(after.text, "</main>", "<p>Asked by Sam Seniorname</p></main>"))).not.toEqual([]);

@@ -20,7 +20,8 @@ export const SUBMITTED_WORDS = {
     `${{ added: "Added", verified: "Verified", rejected: "Rejected", merged: "Merged" }[state]} (${n})`,
   mine: (n: number): string => `Added by you (${n})`,
   caption: "Submitted items",
-  columns: ["What", "Added by", "Where it stands", "Action"],
+  // 0.7.6 item 7.3: v8's Submitted data columns (the last, the row's action, is unheaded on screen and named for a screen reader).
+  columns: ["What", "Added by", "State", "Action"],
   kinds: { node: "Item", link: "Link", match: "Same as", same_as: "Same as", picture: "Picture", type_proposal: "New type" } as Record<string, string>,
   kindAndType: (kind: string, type: string): string => (type && type !== kind ? `${kind} · ${type}` : kind),
   states: { added: "Added", verified: "Verified", merged: "Merged", rejected: "Rejected" } as const,

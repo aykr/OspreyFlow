@@ -5,7 +5,13 @@
     "label": "Timeline",
     "open": true,
     "head": "<span class=\"timeline-dock__title\">Timeline</span> <span class=\"timeline-dock__meta\">3 dated events</span>",
-    "status": "<p class=\"timeline-dock__status\">3 items</p>"
+    "status": "<p class=\"timeline-dock__status\">3 items</p>",
+    "shown": "Shown: all dates"
   },
-  "shows": ["Timeline", "3 dated events", "3 items"]
+  "shows": [
+    "Timeline",
+    "3 dated events",
+    "3 items",
+    "Shown: all dates"
+  ]
 }

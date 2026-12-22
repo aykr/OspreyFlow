@@ -14,6 +14,7 @@
       "method": "GET",
       "path": "/v1/investigations/case-customers/reports",
       "query": {
+        "page_size": "100",
         "weeks": "12"
       },
       "status": 409
@@ -32,6 +33,7 @@
       "method": "GET",
       "path": "/v1/investigations/case-customers/reports",
       "query": {
+        "page_size": "100",
         "weeks": "4"
       },
       "status": 409

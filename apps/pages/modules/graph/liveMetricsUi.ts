@@ -9,7 +9,7 @@ import { choiceControl } from "./choice.js";
 import type { GraphHandle } from "./index.js";
 import { METRICS_WORDS, legendLines, metricsCalls } from "./liveMetrics.js";
 import type { Answer, LegendLike } from "./liveMetrics.js";
-import { motionMs } from "../reducedMotion.js";
+import { motion } from "../reducedMotion.js";
 
 export interface MetricsDeps {
   caseId: string;
@@ -26,9 +26,14 @@ export interface MetricsDeps {
 /** Centres the camera on the item where it is drawn now (the camera's own frame, as the workspace canvas's `focusOnNode` does: Sigma's
  * `getNodeDisplayData`, never the layout's position), leaving the zoom as it is; resolves when the camera has stopped. */
 export async function centreOn(handle: GraphHandle | undefined, id: string): Promise<void> {
-  const shown = handle?.graph.hasNode(id) ? handle.renderer.getNodeDisplayData(id) : undefined;
-  if (!handle || !shown) return;
-  await handle.renderer.getCamera().animate({ x: shown.x, y: shown.y }, { duration: motionMs(200) });
+  if (!handle || !handle.graph.hasNode(id)) return;
+  // Hand-off 118 (D-349; MT10): the camera moves in Sigma's framed coordinates. The node display cache read here held the graph's own
+  // coordinates while 052's camera-animation wrapper had just changed a setting (c4f062c44), so the camera was sent to (107, 53) where
+  // the framed graph is 0 to 1, and the item ended far off the canvas. The item's place is converted from its graph coordinates through
+  // the renderer each time, whatever state the cache is in.
+  const { x, y } = handle.graph.getNodeAttributes(id) as { x: number; y: number };
+  const at = handle.renderer.viewportToFramedGraph(handle.renderer.graphToViewport({ x, y }));
+  await handle.renderer.getCamera().animate({ x: at.x, y: at.y }, motion("graphCamera"));
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] => {

@@ -11,8 +11,8 @@
  *  - **C2 bands**: no `govuk-notification-banner` (it drew "Where you are" as a blue band); no element drawn in link blue (#1d70b8) wider
  *    than 200px, as a ground or as a rule of 4px or more on any side (a side stripe too).
  *  - **C3 primary**: at most one primary (green) GOV.UK button in each working area (the context bar, or the nearest `section`, `details`,
- *    `aside` or `[data-working-area]`, else `main`); the Search is the service navigation's (FE1, R96) and secondary (on the case's
- *    search page, whose own form is the search, the frame draws none).
+ *    `aside` or `[data-working-area]`, else `main`); the Search is the row under the navigation's (v9, adviser 045 item 2) and secondary (on
+ *    the case's search page, whose own form is the search, the frame draws none).
  *  - **C4 text**: reading text (a paragraph, list item or label in `main`, outside a dense area) is 19px at 641px and wider; every text
  *    size drawn is 16px or a GOV.UK heading size (19, 24, 27, 36, 48). The AI mark is a mark, not text (the sketch draws it at 11px).
  *  - **C5 links**: every link is link blue, or the visited colour, except what the sketch draws otherwise (the Generic header's home link,
@@ -24,7 +24,7 @@
  *    light grey, the page's own place current (when the caller names it), bold and black with a 4px black underline, and first in "Where
  *    you are"; each box in the context bar labelled where it is seen; each layer at the sketch's height (strip 29, Generic header 40,
  *    navigation 49, phase banner 41, context bar 51, footer 51px, within 2px); the phase banner's own tag and no link; the context bar
- *    says "Where you are:" and holds no search box (FE1); each search box of the frame labelled where it is seen; the footer light grey
+ *    says "Where you are:", and the service navigation holds no search box (v9); each search box of the frame labelled where it is seen; the footer light grey
  *    with no blue rule.
  *  - **P pinned (FE1; R96: "marking strip and that row pinned")**: the marking strip and the service navigation stay at the window's top
  *    as the page scrolls, the navigation directly under the strip.
@@ -170,16 +170,22 @@ export async function frameProblems(html: string, sheet: string, options: FrameO
         counts.set(area, [...(counts.get(area) ?? []), button]);
       }
       for (const [area, buttons] of counts) {
-        if (area.matches(".app-context-bar")) say("C3", `the context bar has a primary button: ${buttons.map((b) => `"${text(b)}"`).join(", ")}`);
+        // Adviser 046 (v9's joined control): the row's one green button is its Search, attached to the box; any other is found.
+        const others = buttons.filter((b) => b.closest(".app-search-ask__search") === null);
+        if (area.matches(".app-context-bar")) {
+          if (others.length > 0) say("C3", `the context bar has a primary button: ${others.map((b) => `"${text(b)}"`).join(", ")}`);
+        }
         else if (buttons.length > 1) say("C3", `${where(area)} has ${buttons.length} primary buttons: ${buttons.map((b) => `"${text(b)}"`).join(", ")}`);
       }
-      // FE1 (R96: "Search in the service navigation row"): the Search is the service navigation's, before Your account. Inside a case it
-      // is the case's search form's button; outside one, the search of your cases.
-      const search = document.querySelector(".govuk-service-navigation form[role='search'] button");
+      // The frozen v9 prototype (adviser 045 item 2; UX foundations 3.0.0): the Search is the row under the navigation's, after "Where you
+      // are" and before Ask AI. Inside a case it is the case's search form's button; outside one, the search of your cases.
+      // Home (v9's search-first Home, adviser 045 item 3) is the one page whose frame search is drawn in the page, large, under its heading
+      // (`views/frame-search.njk`'s Home branch): its row holds none, and that search is held to the same green Search.
+      const search = document.querySelector(".app-context-bar form[role='search'] button") ?? document.querySelector("main form[role='search'][data-frame-search] .app-page-search__search");
       // The case's search page is the one page whose own form is the search: the frame draws no second box there (no two fields share a label).
-      if (search === null && document.querySelector("main form[action='/cases/search']") === null) say("C3", "the service navigation has no Search");
+      if (search === null && document.querySelector("main form[action='/cases/search']") === null) say("C3", "the row under the navigation has no Search");
       else if (search === null) void 0;
-      else if (!search.matches(".govuk-button--secondary")) say("C3", "the service navigation's Search is not secondary");
+      else if (search.matches(".govuk-button--secondary")) say("C3", "the row's Search is not v9's green Search attached to its box");
 
       // ------------------------------------------------------------------------------------------------ C4: text sizes
       const MARK = ".app-ai-mark, .ofx-ai";
@@ -192,7 +198,8 @@ export async function frameProblems(html: string, sheet: string, options: FrameO
         if (own(el) === "" || !seen(el) || el.matches(MARK)) continue;
         // ADR-155 decision 3: a canvas's own controls may be 14px (labels 12px); the GOV.UK sizes bind around a canvas, not inside it.
         // The timeline dock under a canvas is part of its tool surface (izi 003, 008: its controls are 14px).
-        if (el.closest("[data-canvas], .canvas-zoom, .timeline-dock") !== null) continue;
+        // The timeline's lane chart (D-209, D-210; d57d678db, drawn to v9's numbers) is a drawing too: its labels are the chart's.
+        if (el.closest("[data-canvas], .canvas-zoom, .timeline-dock, .timeline-canvas") !== null) continue;
         const size = Math.round(parseFloat(getComputedStyle(el).fontSize) * 100) / 100;
         if (!a.SIZES.includes(size) && !odd.has(size)) odd.set(size, where(el));
         if (window.innerWidth >= 641 && el.matches("p, li, label, dd") && el.closest("main") !== null && el.closest(DENSE) === null && el.closest(HEADING) === null && size !== 19) {
@@ -262,9 +269,11 @@ export async function frameProblems(html: string, sheet: string, options: FrameO
           const crumb = text(document.querySelector(".app-context-bar__where"));
           if (a.place !== null && !crumb.startsWith(`Where you are: ${a.place}`)) say("L", `"Where you are" says "${crumb}", not the place "${a.place}"`);
           // On a case's page the case's name is the crumb after the place (review S2), whatever the page's own view holds, and the last
-          // but for the page's own name where the page has one (the final prototype: "Analyse networks › ‹case› › Timeline"; B7's S4).
+          // but for a side tree's leaf where the page is one (Rules and alerts'). Adviser 051 item 3 (the frozen v9 prototype): inside a
+          // case of Analyse networks the crumb stops at the case, the page's own name being its h1 (B7's S4 had drawn it after the case).
           const crumbs = crumb.replace(/^Where you are:\s*/, "").split("›").map((c) => c.replace(/^\s*,\s*/, "").trim());
-          if (a.caseName !== undefined && (crumbs[1] !== a.caseName || crumbs.length > 3)) say("L", `"Where you are" says "${crumb}", not the case "${a.caseName}" after the place, then at most the page's own name`);
+          const most = a.place === "Analyse networks" ? 2 : 3;
+          if (a.caseName !== undefined && (crumbs[1] !== a.caseName || crumbs.length > most)) say("L", `"Where you are" says "${crumb}", not the case "${a.caseName}" after the place${most === 2 ? " and nothing after it" : ", then at most the page's own leaf"}`);
         }
         if (current !== null) {
           const link = current.querySelector("a") ?? current;
@@ -280,18 +289,21 @@ export async function frameProblems(html: string, sheet: string, options: FrameO
       const bar = document.querySelector(".app-context-bar");
       if (bar !== null) {
         if (!text(bar).startsWith("Where you are:")) say("L", `the context bar starts "${text(bar).slice(0, 30)}", not "Where you are:"`);
-        const ask = Array.from(bar.querySelectorAll("a")).some((l) => /Ask AI/.test(text(l)));
-        if (a.inCase && !ask) say("L", "a case page's context bar has no Ask AI");
-        if (!a.inCase && ask) say("L", "Ask AI is in the context bar outside a case");
+        const asks = Array.from(bar.querySelectorAll("a")).filter((l) => /Ask AI/.test(text(l)));
+        if (a.inCase && asks.length === 0) say("L", "a case page's context bar has no Ask AI");
+        // Hand-off 053 (D-218, D-221): outside a case the row's Ask AI is the help's, to its start page; never a case's Ask.
+        if (!a.inCase && asks.some((l) => (l.getAttribute("href") ?? "").split("?")[0] !== "/help/ask")) say("L", "an Ask AI outside a case that is not the help's");
       }
       const footer = document.querySelector("footer");
       if (footer !== null) {
         const f = getComputedStyle(footer);
         if (f.backgroundColor !== a.GREY) say("L", `the footer's ground is ${f.backgroundColor}, not light grey`);
       }
-      // FE1 (R96): no search in the context bar; it holds "Where you are" and, in a case, Ask AI.
-      if (bar !== null && bar.querySelector("form[role='search'], input:not([type='hidden'])") !== null) say("L", "the context bar has a search box: Search is the service navigation's (R96)");
-      // Each search box of the frame has a label a sighted person sees (review S1, WCAG 2.2 3.3.2): a visually hidden label is not one.
+      // v9 (adviser 045 item 2): no search in the service navigation row; it holds the service's name, its tag, the places and the account.
+      if (nav !== null && nav.querySelector("form[role='search'], input:not([type='hidden'])") !== null) say("L", "the service navigation has a search box: Search is the row under the navigation's (v9)");
+      // Each search box of the frame has a label, and since adviser 046 (v9's joined control, the owner's "closer to the prototype") the
+      // row's box shows a placeholder saying what it searches, its label for a screen reader alone (review S1's label one can see is
+      // replaced there by the placeholder, which v9 draws).
       for (const [holder, said] of [
         [bar, "the context bar"],
         [nav, "the service navigation"],
@@ -299,7 +311,8 @@ export async function frameProblems(html: string, sheet: string, options: FrameO
         if (holder === null) continue;
         for (const box of Array.from(holder.querySelectorAll("input:not([type='hidden'])"))) {
           const label = box.id === "" ? null : holder.querySelector(`label[for='${box.id}']`);
-          if (label === null || !seen(label) || label.matches(".govuk-visually-hidden")) say("L", `${said}'s box ${box.id || "(no id)"} has no label one can see`);
+          if (label === null || text(label) === "") say("L", `${said}'s box ${box.id || "(no id)"} has no label`);
+          if ((box.getAttribute("placeholder") ?? "").trim() === "") say("L", `${said}'s box ${box.id || "(no id)"} shows no placeholder saying what it searches`);
         }
       }
       // Each layer at the sketch's height (FRAME_SKETCH_v3's drawn frames, measured at 1280 and 1440: review S7), within 2px.
@@ -314,6 +327,15 @@ export async function frameProblems(html: string, sheet: string, options: FrameO
         const el = document.querySelector(selector);
         if (el === null) continue;
         const h = Math.round(el.getBoundingClientRect().height);
+        // v9 (adviser 045 item 2): the row under the navigation holds the Search too, and where its parts do not fit one line (a case page
+        // at 1024, a long case name) it wraps to a second, as v9's does: then two lines (the crumbs, then the Search and Ask), at most 51px
+        // more. One line it is the sketch's 51px.
+        if (selector === ".app-context-bar") {
+          const start = el.querySelector(".app-context-bar__start")?.getBoundingClientRect();
+          const end = el.querySelector(".app-context-bar__end")?.getBoundingClientRect();
+          const wrapped = start !== undefined && end !== undefined && end.top >= start.bottom - 1;
+          if (wrapped && h <= want + 51) continue;
+        }
         if (Math.abs(h - want) > 2) say("L", `${name} is ${h}px tall, not the sketch's ${want}px`);
       }
 

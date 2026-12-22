@@ -61,7 +61,6 @@ stopped, and the manifest records which of the two it was.
 from __future__ import annotations
 
 import argparse
-import base64
 import hashlib
 import json
 import os
@@ -277,21 +276,109 @@ def _digest(path: Path) -> tuple[int, str]:
     return size, sha.hexdigest()
 
 
-def arcadedb_request(password: str, path: str, body: str | None = None) -> str:
-    """A shell command, run inside the ArcadeDB container, that asks the server's HTTP API on its
-    loopback and prints the answer; it exits non-zero on an HTTP error.
+#: The shell's half of `arcadedb_request` (S-01, 0.7.6 hand-off 003; the request held open,
+#: hand-off 090). The root password is read from stdin into a variable; the Basic header is built
+#: from it by the shell's own `printf` (a builtin, so no argv holds it: `base64` and `tr` read it
+#: on their stdin); the request is sent by busybox `nc`, whose command line holds only the address,
+#: as HTTP/1.0 so the server closes the connection once it has answered. A status other than 2xx
+#: exits non-zero, the status line on stderr; otherwise the body is printed, as `wget -q -O -`
+#: printed it.
+#:
+#: **The request side stays open until the answer is back.** `{ printf ...; } | nc` ended `nc`'s
+#: stdin at once, and busybox `nc` then closes the sending side of the socket; ArcadeDB 26.11.1
+#: reads that as the client having gone and ends the command ("terminated by client disconnected",
+#: a 409): a backup, a DDL command, a drop or an open (CI run 5, 21 December 2026). So `nc` reads
+#: the request from a named pipe in a private directory (mode 700), whose writer holds it open
+#: (`exec sleep`). The request, password included, goes through that pipe only (never a file, never
+#: an argv). Busybox `nc` does not end when the server closes the socket while its stdin is open,
+#: so the shell reads what has come back (`osprey_done`: the headers, then as many body bytes as
+#: Content-Length says; with none, the size unchanged for three looks, or at once if `nc` has
+#: ended) and stops `nc` and the writer itself. **Bounded:** `nc` runs under `timeout`, 600 s
+#: unless `OSPREY_ARCADEDB_ASK_SECONDS` says otherwise, and a server that does not answer in full
+#: ends with an error on stderr, not a wait for ever. `OSPREY_ARCADEDB_ASK_PORT` (default 2480) is
+#: for the test that asks a listener that never answers.
+_ARCADEDB_ASK = r"""osprey_p=${OSPREY_ARCADEDB_ASK-}
+[ -n "$osprey_p" ] || IFS= read -r osprey_p
+osprey_done() {
+  osprey_n=$(wc -c < "$1")
+  osprey_l=$(sed -n '/^\r*$/=' "$1" | head -1)
+  [ -n "$osprey_l" ] || return 1
+  osprey_h=$(head -n "$osprey_l" "$1" | wc -c)
+  osprey_k=$(sed -n 's/^[Cc]ontent-[Ll]ength: *\([0-9][0-9]*\).*/\1/p' "$1" | head -1)
+  if [ -n "$osprey_k" ]; then [ $((osprey_n - osprey_h)) -ge "$osprey_k" ]; return; fi
+  [ -z "${2-}" ] || return 0
+  if [ "$osprey_n" = "${osprey_s-}" ]; then osprey_q=$((osprey_q + 1))
+  else osprey_q=0; osprey_s=$osprey_n; fi
+  [ "$osprey_q" -ge 3 ]
+}
+osprey_ask() {
+  osprey_a=$(printf 'root:%s' "$osprey_p" | base64 | tr -d '\n')
+  if [ -n "$2" ]; then osprey_m=POST; else osprey_m=GET; fi
+  osprey_t=${OSPREY_ARCADEDB_ASK_SECONDS:-600}
+  osprey_d=$(mktemp -d) || return 1
+  mkfifo "$osprey_d/in" || { rm -rf "$osprey_d"; return 1; }
+  {
+    printf '%s %s HTTP/1.0\r\n' "$osprey_m" "$1"
+    printf 'Host: 127.0.0.1\r\nAuthorization: Basic %s\r\n' "$osprey_a"
+    printf 'Content-Type: application/json\r\nContent-Length: %s\r\n' "${#2}"
+    printf 'Connection: close\r\n\r\n%s' "$2"
+    exec sleep "$osprey_t"
+  } > "$osprey_d/in" &
+  osprey_w=$!
+  : > "$osprey_d/out"
+  osprey_x=${OSPREY_ARCADEDB_ASK_PORT:-2480}
+  timeout "$osprey_t" nc 127.0.0.1 "$osprey_x" \
+    < "$osprey_d/in" > "$osprey_d/out" &
+  osprey_c=$!
+  osprey_q=0; osprey_s=; osprey_ok=
+  while kill -0 "$osprey_c" 2>/dev/null; do
+    if osprey_done "$osprey_d/out"; then osprey_ok=1; break; fi
+    sleep 0.1
+  done
+  if [ -z "$osprey_ok" ] && osprey_done "$osprey_d/out" last; then osprey_ok=1; fi
+  kill "$osprey_c" "$osprey_w" 2>/dev/null
+  wait "$osprey_c" "$osprey_w" 2>/dev/null
+  osprey_r=$(tr -d '\r' < "$osprey_d/out" 2>/dev/null)
+  rm -rf "$osprey_d"
+  if [ -z "$osprey_ok" ]; then
+    printf 'ArcadeDB did not answer in full within %s s\n' "$osprey_t" >&2
+    return 1
+  fi
+  case "$osprey_r" in
+    "HTTP/1."?" 2"*) ;;
+    *) printf '%s\n' "${osprey_r%%
+*}" >&2; return 1 ;;
+  esac
+  printf '%s' "$osprey_r" | sed '1,/^$/d'
+}
+"""
 
-    Busybox `wget`, because that is what the pinned image has: ArcadeDB 26.10.1 (ADR-101) ships no
-    `curl`, and every `curl` here failed with `sh: curl: not found` until the B2e backup found it
-    (`tests/harness/test_arcadedb_shell.py`). The password travels as a Basic header, quoted for the
-    shell like the body, so neither a quote nor a dollar in it can break the command; it reaches the
-    container's own shell and no further (05_DEPLOYMENT.md §2.5/§7).
+
+def arcadedb_request(path: str, body: str | None = None) -> str:
+    """A shell command, run inside the ArcadeDB container, that asks the server's HTTP API on its
+    loopback and prints the answer; it exits non-zero on an HTTP error. **The root password is
+    given on the command's stdin** (`arcadedb_password_input`), never in the command.
+
+    Busybox tools, because that is what the pinned image has: no `curl` since 26.10.1 (ADR-101;
+    the B2e backup found every `curl` failing, `tests/harness/test_arcadedb_shell.py`). Until S-01
+    the password travelled as a `wget --header` argument, so the docker CLI's argv on the host and
+    `wget`'s in the container held it while the request ran (PT's v0.7.5 review). The path and the
+    body are quoted for the shell, so neither a quote nor a dollar in them can break the command.
     """
-    token = base64.b64encode(f"root:{password}".encode()).decode()
-    words = ["wget", "-q", "-O", "-", "--header", f"Authorization: Basic {token}"]
-    if body is not None:
-        words += ["--header", "Content-Type: application/json", "--post-data", body]
-    return shlex.join([*words, f"http://127.0.0.1:2480{path}"])
+    return _ARCADEDB_ASK + shlex.join(["osprey_ask", path, body or ""])
+
+
+def arcadedb_password_input(password: str) -> str:
+    """What `arcadedb_request`'s command reads on its stdin: the password, one line."""
+    return f"{password}\n"
+
+
+#: For a caller whose runner gives a command no stdin (`harness.store_volumes`'s `Run`): the
+#: password in this variable of the runner's own environment, passed into the container by name
+#: (`docker exec -e OSPREY_ARCADEDB_ASK`, no value on the command line), where `arcadedb_request`'s
+#: command reads it before it would read stdin. It is then in the environment of the container's
+#: shell, readable by that process's own user and root only, never in an argv.
+ARCADEDB_ASK_VARIABLE = "OSPREY_ARCADEDB_ASK"
 
 
 def _conduit_is_running(compose_file: Path) -> bool:
@@ -316,10 +403,11 @@ def backup_graph_store(compose_file: Path, destination: Path, *, database: str) 
             "arcadedb",
             "sh",
             "-c",
-            # The password is not printed and not written into the manifest.
-            arcadedb_request(password, f"/api/v1/command/{database}", command),
+            arcadedb_request(f"/api/v1/command/{database}", command),
         ],
         item="graph",
+        # The password on stdin (S-01): not printed, not in the manifest, in no argv.
+        input=arcadedb_password_input(password),
     )
     try:
         backup_file = json.loads(raw)["result"][0]["backupFile"]
@@ -420,10 +508,10 @@ def _without_secrets(database: str) -> list[str]:
 
 def backup_postgres_all(compose_file: Path, folder: Path) -> list[tuple[str, Path]]:
     """Every database on the deployment's Postgres, and the roles they grant to (ADR-114
-    Amendment 3). One dump was not the deployment: the dashboards keep their own `superset`
-    database beside `ospreyflow`, and the reporting mart grants to a role the Conduit's database
-    does not create. The deployment's own database keeps the name `dump.sql`; each other is
-    `<name>.sql`; the roles are `roles.sql`, replayed first."""
+    Amendment 3). One dump was not the deployment: another database may sit beside `ospreyflow`
+    (Superset's `superset`, until it left the product in 0.7.6, ADR-156), and the reporting mart
+    grants to a role the Conduit's database does not create. The deployment's own database keeps
+    the name `dump.sql`; each other is `<name>.sql`; the roles are `roles.sql`, replayed first."""
     env_path = compose_file.parent / "deployment.env"
     user = _env_value(env_path, "POSTGRES_USER")
     main_database = _env_value(env_path, "POSTGRES_DB")
@@ -474,7 +562,7 @@ def backup_postgres_all(compose_file: Path, folder: Path) -> list[tuple[str, Pat
 
 def backup_identity(compose_file: Path, destination: Path) -> Path:
     """The realm's people and dashboard identities, with their ids (`harness/identity.py`), and
-    report-sync's dashboards setting and Superset's key. Keycloak keeps no data of its own past a
+    report-sync's dashboards setting. Keycloak keeps no data of its own past a
     restart on this profile, so this is the only copy of who holds a grant. It carries client
     secrets: written readable by its owner only."""
     env_path = compose_file.parent / "deployment.env"
@@ -491,12 +579,6 @@ def backup_identity(compose_file: Path, destination: Path) -> Path:
     dashboards = _env_value_or(env_path, "REPORT_SYNC_DASHBOARDS", "")
     if dashboards:
         held["report_sync_dashboards"] = dashboards
-    # Superset encrypts fields of its own database (`superset.sql`) with this key, so it belongs to
-    # the data, not to the deployment: restored under a fresh install's new key, Superset could not
-    # read its own records ("Invalid decryption key", found at B2e).
-    superset_key = _env_value_or(env_path, "SUPERSET_SECRET_KEY", "")
-    if superset_key:
-        held["superset_secret_key"] = superset_key
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.touch(mode=0o600, exist_ok=True)
     destination.chmod(0o600)

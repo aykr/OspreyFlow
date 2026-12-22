@@ -26,6 +26,7 @@ from schemas.analytics import ALL_MODELS as ANALYTICS_MODELS  # noqa: E402
 from schemas.appearance import ALL_MODELS as APPEARANCE_MODELS  # noqa: E402
 from schemas.batch_expansion import ALL_MODELS as BATCH_EXPANSION_MODELS  # noqa: E402
 from schemas.boards import ALL_MODELS as BOARD_MODELS  # noqa: E402
+from schemas.canvas_layouts import ALL_MODELS as CANVAS_LAYOUT_MODELS  # noqa: E402
 from schemas.case_views import ALL_MODELS as CASE_VIEW_MODELS  # noqa: E402
 from schemas.compute import ALL_MODELS as COMPUTE_PORT_MODELS  # noqa: E402
 from schemas.dataset_load import ALL_MODELS as DATASET_LOAD_MODELS  # noqa: E402
@@ -35,14 +36,19 @@ from schemas.domain import ALL_MODELS as DOMAIN_MODELS  # noqa: E402
 from schemas.explore import ALL_MODELS as EXPLORE_MODELS  # noqa: E402
 from schemas.ingest import ALL_MODELS as INGEST_MODELS  # noqa: E402
 from schemas.list_connector import ALL_MODELS as LIST_CONNECTOR_MODELS  # noqa: E402
+from schemas.load_rules import ALL_MODELS as LOAD_RULES_MODELS  # noqa: E402
 from schemas.map_admin import ALL_MODELS as MAP_ADMIN_MODELS  # noqa: E402
 from schemas.mapconfig import ALL_MODELS as MAPCONFIG_MODELS  # noqa: E402
+from schemas.match_decisions import ALL_MODELS as MATCH_DECISION_MODELS  # noqa: E402
+from schemas.matching_rules import ALL_MODELS as MATCHING_RULES_MODELS  # noqa: E402
 from schemas.model import ALL_MODELS as MODEL_PORT_MODELS  # noqa: E402
 from schemas.model_admin import ALL_MODELS as MODEL_ADMIN_MODELS  # noqa: E402
 from schemas.monitoring import ALL_MODELS as MONITORING_MODELS  # noqa: E402
 from schemas.operations import ALL_MODELS as OPERATIONS_MODELS  # noqa: E402
 from schemas.packs import ALL_MODELS as PACK_MODELS  # noqa: E402
 from schemas.person_ownership import ALL_MODELS as OWNERSHIP_MODELS  # noqa: E402
+from schemas.person_page import ALL_MODELS as PERSON_PAGE_MODELS  # noqa: E402
+from schemas.probable_groups import ALL_MODELS as PROBABLE_GROUP_MODELS  # noqa: E402
 from schemas.profile import ALL_MODELS as PROFILE_MODELS  # noqa: E402
 from schemas.promotions import ALL_MODELS as PROMOTION_MODELS  # noqa: E402
 from schemas.provenance import ALL_MODELS as PROVENANCE_MODELS  # noqa: E402
@@ -75,6 +81,7 @@ ALL_MODELS: tuple[type[BaseModel], ...] = (
     *STAGING_MODELS,
     *SOURCE_MODELS,
     *LIST_CONNECTOR_MODELS,
+    *LOAD_RULES_MODELS,
     *RULE_EDITOR_MODELS,
     *PROFILE_MODELS,
     *MAPCONFIG_MODELS,
@@ -95,9 +102,11 @@ ALL_MODELS: tuple[type[BaseModel], ...] = (
     *DATASET_MODEL_MODELS,
     *CASE_VIEW_MODELS,
     *BOARD_MODELS,
+    *CANVAS_LAYOUT_MODELS,
     *PROMOTION_MODELS,
     *MODEL_ADMIN_MODELS,
     *MAP_ADMIN_MODELS,
+    *MATCHING_RULES_MODELS,
     *APPEARANCE_MODELS,
     *OWNERSHIP_MODELS,
     *OPERATIONS_MODELS,
@@ -106,6 +115,9 @@ ALL_MODELS: tuple[type[BaseModel], ...] = (
     *DATASET_LOAD_MODELS,
     *PROVENANCE_MODELS,
     *QUESTION_MODELS,
+    *PERSON_PAGE_MODELS,
+    *PROBABLE_GROUP_MODELS,
+    *MATCH_DECISION_MODELS,
     *SEARCH_MODELS,
     *BATCH_EXPANSION_MODELS,
 )

@@ -84,6 +84,43 @@ export interface OidcSettings {
   clientSecret: Secret;
   /** The deployment's own origin; the redirect address is this and `/session/callback`, matched exactly by the provider. */
   publicOrigin: string;
+  /**
+   * Present only for access-token sign-in (`OSPREY_PAGES_SIGN_IN=access_token`, 0.7.6): an OAuth provider that issues no
+   * ID token, whose access token is verified and read for the person. Absent, sign-in is OpenID Connect exactly as before.
+   */
+  accessToken?: AccessTokenSignIn;
+}
+
+/** The signature algorithms an access token may be signed with: public-key ones only. `none` and every shared-secret one are refused. */
+export const ACCESS_TOKEN_ALGORITHMS = ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"] as const;
+
+/** Access-token sign-in's settings (0.7.6). Every value has been checked at start. */
+export interface AccessTokenSignIn {
+  /** The scope asked for: space-separated scope tokens. */
+  scope: string;
+  /** Given together, or neither: then nothing is discovered. */
+  authorizationEndpoint?: string;
+  tokenEndpoint?: string;
+  /** The provider's key set; else the discovered one. */
+  jwksUri?: string;
+  /** Sign-out sends the person here only when it is set; otherwise sign-out ends the pages session alone. */
+  endSessionEndpoint?: string;
+  /** The claim that must name this deployment's client id. */
+  clientClaim: string;
+  /** The claim that names the person: the session's subject. */
+  userIdClaim: string;
+  /** The claim the display name is read from; the user id when absent or empty. */
+  displayNameClaim?: string;
+  /** The claim the roles are read from: a JSON array of strings or a space-separated string. */
+  rolesClaim: string;
+  /** The role a person must hold to sign in at all. */
+  requiredRole: string;
+  /** When set, `<rolePrefix><requiredRole>` counts as the role too. */
+  rolePrefix?: string;
+  /** When set, the token's `aud` must name it; otherwise `aud` is not looked at. */
+  audience?: string;
+  /** The algorithms a token may be signed with (default RS256). */
+  algorithms: string[];
 }
 
 /**
@@ -103,6 +140,8 @@ export type Phase = (typeof PHASES)[number];
  * for every reader and every request, so the frame they draw reads nothing.
  */
 export interface FrameSettings {
+  /** D-217 (`OSPREY_PAGES_MARKINGS_MODE=off`): a single-marking deployment, its strip the marking's label alone on every page. */
+  singleMarking?: boolean;
   /** `appearance.service_name`: the service's name, in the header and the page title. */
   serviceName?: string;
   /** `appearance.organisation`: the organisation's name, in the header's logo place and the footer's "Run by". */
@@ -309,13 +348,24 @@ function isLoopback(hostname: string): boolean {
  * Sign-in's settings. None of the three set: sign-in is not set up, and answers 503 as before. Any set: the issuer
  * and the secret are both needed (the client id has its default), and so is the origin that names the callback.
  * Each message names the setting and the rule and never a value (an issuer may carry a credential).
+ *
+ * `OSPREY_PAGES_SIGN_IN` (0.7.6, ADR-159) chooses how: `oidc`, also when it is not set, exactly as before; or
+ * `access_token`, for an OAuth provider that issues no ID token, with its own settings (`accessTokenSettings`). A setting only
+ * access-token sign-in reads is refused under `oidc`, and refused when sign-in is not set up at all, so nobody believes it is checked.
  */
 function oidcSettings(env: NodeJS.ProcessEnv): OidcSettings | undefined {
   const given = (name: string): string | undefined => {
     const value = env[name];
     return value === undefined || value === "" ? undefined : value;
   };
-  if (OIDC_NAMES.every((name) => given(name) === undefined)) return undefined;
+  if (OIDC_NAMES.every((name) => given(name) === undefined)) {
+    // Sign-in not set up: an access-token setting on its own would be checked by nothing, so it is refused rather than ignored.
+    const stray = [...(given("OSPREY_PAGES_SIGN_IN") === "access_token" ? ["OSPREY_PAGES_SIGN_IN"] : []), ...ACCESS_TOKEN_ONLY.filter((name) => given(name) !== undefined)];
+    if (stray.length > 0) {
+      throw new Error(`${stray.join(", ")} ${stray.length === 1 ? "is" : "are"} set but sign-in is not: ${OIDC_NAMES.join(", ")} set it up`);
+    }
+    return undefined;
+  }
 
   const rawIssuer = given("OSPREY_PAGES_OIDC_ISSUER");
   const rawSecret = given("OSPREY_PAGES_CLIENT_SECRET");
@@ -332,27 +382,168 @@ function oidcSettings(env: NodeJS.ProcessEnv): OidcSettings | undefined {
   if ((rawSecret as string).length < MIN_SECRET_LENGTH) {
     throw new Error(`OSPREY_PAGES_CLIENT_SECRET must be at least ${MIN_SECRET_LENGTH} characters`);
   }
-  let issuer: URL;
-  try {
-    issuer = new URL(rawIssuer as string);
-  } catch {
-    throw new Error("OSPREY_PAGES_OIDC_ISSUER must be an address such as https://host/realms/name");
-  }
-  if (issuer.protocol !== "https:" && !(issuer.protocol === "http:" && isLoopback(issuer.hostname))) {
-    throw new Error("OSPREY_PAGES_OIDC_ISSUER must be an https address (http only for localhost or another loopback address)");
-  }
-  if (issuer.username !== "" || issuer.password !== "") throw new Error("OSPREY_PAGES_OIDC_ISSUER must not carry a user name or password");
-  if (issuer.search !== "" || issuer.hash !== "" || (rawIssuer as string).includes("?") || (rawIssuer as string).includes("#")) {
-    throw new Error("OSPREY_PAGES_OIDC_ISSUER must not carry a query or a fragment");
-  }
+  providerAddress("OSPREY_PAGES_OIDC_ISSUER", rawIssuer as string, "https://host/realms/name");
   const clientId = given("OSPREY_PAGES_CLIENT_ID") ?? DEFAULT_CLIENT_ID;
   if (/\s/.test(clientId)) throw new Error("OSPREY_PAGES_CLIENT_ID must not hold a space");
+  const kind = signInKind(given("OSPREY_PAGES_SIGN_IN"));
+  const accessToken = kind === "access_token" ? accessTokenSettings(given) : refuseAccessTokenOnly(given);
   const origin = publicOrigin(
     env,
     "OSPREY_PAGES_PUBLIC_ORIGIN is required when sign-in is set up: the provider sends the person back to " +
       "the deployment's own address, and the redirect address is built from it",
   );
-  return { issuer: rawIssuer as string, clientId, clientSecret: new Secret(rawSecret as string), publicOrigin: origin.origin };
+  return {
+    issuer: rawIssuer as string,
+    clientId,
+    clientSecret: new Secret(rawSecret as string),
+    publicOrigin: origin.origin,
+    ...(accessToken === undefined ? {} : { accessToken }),
+  };
+}
+
+/**
+ * A provider's address, by the issuer's rules: `https`, or `http` for a loopback test address only; no user name or password;
+ * no query or fragment. The message names the setting and the rule, never the value (an address may carry a credential).
+ */
+function providerAddress(name: string, raw: string, example: string): void {
+  let address: URL;
+  try {
+    address = new URL(raw);
+  } catch {
+    throw new Error(`${name} must be an address such as ${example}`);
+  }
+  if (address.protocol !== "https:" && !(address.protocol === "http:" && isLoopback(address.hostname))) {
+    throw new Error(`${name} must be an https address (http only for localhost or another loopback address)`);
+  }
+  if (address.username !== "" || address.password !== "") throw new Error(`${name} must not carry a user name or password`);
+  if (address.search !== "" || address.hash !== "" || raw.includes("?") || raw.includes("#")) {
+    throw new Error(`${name} must not carry a query or a fragment`);
+  }
+}
+
+/** The settings only access-token sign-in reads (0.7.6). */
+const ACCESS_TOKEN_ONLY = [
+  "OSPREY_PAGES_OIDC_SCOPE",
+  "OSPREY_PAGES_OIDC_AUTHORIZATION_ENDPOINT",
+  "OSPREY_PAGES_OIDC_TOKEN_ENDPOINT",
+  "OSPREY_PAGES_OIDC_JWKS_URI",
+  "OSPREY_PAGES_OIDC_END_SESSION_ENDPOINT",
+  "OSPREY_PAGES_OIDC_CLIENT_CLAIM",
+  "OSPREY_PAGES_OIDC_USER_ID_CLAIM",
+  "OSPREY_PAGES_OIDC_DISPLAY_NAME_CLAIM",
+  "OSPREY_PAGES_OIDC_ROLES_CLAIM",
+  "OSPREY_PAGES_OIDC_REQUIRED_ROLE",
+  "OSPREY_PAGES_OIDC_ROLE_PREFIX",
+  "OSPREY_PAGES_OIDC_AUDIENCE",
+  "OSPREY_PAGES_OIDC_ALGORITHMS",
+] as const;
+
+/** `OSPREY_PAGES_SIGN_IN`: `oidc` (also when it is not set) or `access_token`; anything else is refused in words. */
+function signInKind(raw: string | undefined): "oidc" | "access_token" {
+  if (raw === undefined || raw === "oidc") return "oidc";
+  if (raw === "access_token") return "access_token";
+  throw new Error("OSPREY_PAGES_SIGN_IN must be oidc or access_token");
+}
+
+/** Under OpenID Connect sign-in, a setting only access-token sign-in reads is refused, so that nobody believes it is checked. */
+function refuseAccessTokenOnly(given: (name: string) => string | undefined): undefined {
+  const set = ACCESS_TOKEN_ONLY.filter((name) => given(name) !== undefined);
+  if (set.length > 0) {
+    throw new Error(
+      `${set.join(", ")} ${set.length === 1 ? "is" : "are"} read only for OSPREY_PAGES_SIGN_IN=access_token: ` +
+        "with OpenID Connect sign-in nothing checks it, so it is refused rather than ignored",
+    );
+  }
+  return undefined;
+}
+
+/** A claim's name, a role or a prefix: one word with no space in it. */
+function oneWord(name: string, value: string): string {
+  if (/\s/.test(value)) throw new Error(`${name} must be one word, with no space in it`);
+  return value;
+}
+
+/** Access-token sign-in's settings, each refused in words when it is missing or malformed. Never a value in a message. */
+function accessTokenSettings(given: (name: string) => string | undefined): AccessTokenSignIn {
+  const required = (name: string): string => {
+    const value = given(name);
+    if (value === undefined) throw new Error(`${name} is required when OSPREY_PAGES_SIGN_IN is access_token`);
+    return value;
+  };
+  const scope = required("OSPREY_PAGES_OIDC_SCOPE");
+  // RFC 6749 section 3.3: scope tokens of printable characters other than the space, the double quote and the backslash, one space apart.
+  if (!/^[\x21\x23-\x5B\x5D-\x7E]+( [\x21\x23-\x5B\x5D-\x7E]+)*$/.test(scope)) {
+    throw new Error("OSPREY_PAGES_OIDC_SCOPE must be scope words separated by single spaces (no quotes, backslashes or other spacing)");
+  }
+  const authorizationEndpoint = given("OSPREY_PAGES_OIDC_AUTHORIZATION_ENDPOINT");
+  const tokenEndpoint = given("OSPREY_PAGES_OIDC_TOKEN_ENDPOINT");
+  if ((authorizationEndpoint === undefined) !== (tokenEndpoint === undefined)) {
+    const missing = authorizationEndpoint === undefined ? "OSPREY_PAGES_OIDC_AUTHORIZATION_ENDPOINT" : "OSPREY_PAGES_OIDC_TOKEN_ENDPOINT";
+    throw new Error(
+      `${missing} is required with the other: OSPREY_PAGES_OIDC_AUTHORIZATION_ENDPOINT and OSPREY_PAGES_OIDC_TOKEN_ENDPOINT are given together or not at all`,
+    );
+  }
+  const jwksUri = given("OSPREY_PAGES_OIDC_JWKS_URI");
+  const endSessionEndpoint = given("OSPREY_PAGES_OIDC_END_SESSION_ENDPOINT");
+  for (const [name, value] of [
+    ["OSPREY_PAGES_OIDC_AUTHORIZATION_ENDPOINT", authorizationEndpoint],
+    ["OSPREY_PAGES_OIDC_TOKEN_ENDPOINT", tokenEndpoint],
+    ["OSPREY_PAGES_OIDC_JWKS_URI", jwksUri],
+    ["OSPREY_PAGES_OIDC_END_SESSION_ENDPOINT", endSessionEndpoint],
+  ] as const) {
+    if (value !== undefined) providerAddress(name, value, "https://host/path");
+  }
+  if (authorizationEndpoint !== undefined && jwksUri === undefined) {
+    throw new Error(
+      "OSPREY_PAGES_OIDC_JWKS_URI is required when the endpoints are given: nothing is discovered then, and access-token sign-in " +
+        "cannot start without the provider's key set to verify its tokens against",
+    );
+  }
+  const clientClaim = oneWord("OSPREY_PAGES_OIDC_CLIENT_CLAIM", required("OSPREY_PAGES_OIDC_CLIENT_CLAIM"));
+  const userIdClaim = oneWord("OSPREY_PAGES_OIDC_USER_ID_CLAIM", required("OSPREY_PAGES_OIDC_USER_ID_CLAIM"));
+  const rawDisplayName = given("OSPREY_PAGES_OIDC_DISPLAY_NAME_CLAIM");
+  const displayNameClaim = rawDisplayName === undefined ? undefined : oneWord("OSPREY_PAGES_OIDC_DISPLAY_NAME_CLAIM", rawDisplayName);
+  const rolesClaim = oneWord("OSPREY_PAGES_OIDC_ROLES_CLAIM", required("OSPREY_PAGES_OIDC_ROLES_CLAIM"));
+  const requiredRole = oneWord("OSPREY_PAGES_OIDC_REQUIRED_ROLE", required("OSPREY_PAGES_OIDC_REQUIRED_ROLE"));
+  const rawPrefix = given("OSPREY_PAGES_OIDC_ROLE_PREFIX");
+  const rolePrefix = rawPrefix === undefined ? undefined : oneWord("OSPREY_PAGES_OIDC_ROLE_PREFIX", rawPrefix);
+  const audience = given("OSPREY_PAGES_OIDC_AUDIENCE");
+  if (audience !== undefined && /\s/.test(audience)) throw new Error("OSPREY_PAGES_OIDC_AUDIENCE must not hold a space");
+  const algorithms = algorithmsSetting(given("OSPREY_PAGES_OIDC_ALGORITHMS"));
+  return {
+    scope,
+    ...(authorizationEndpoint === undefined ? {} : { authorizationEndpoint }),
+    ...(tokenEndpoint === undefined ? {} : { tokenEndpoint }),
+    ...(jwksUri === undefined ? {} : { jwksUri }),
+    ...(endSessionEndpoint === undefined ? {} : { endSessionEndpoint }),
+    clientClaim,
+    userIdClaim,
+    ...(displayNameClaim === undefined ? {} : { displayNameClaim }),
+    rolesClaim,
+    requiredRole,
+    ...(rolePrefix === undefined ? {} : { rolePrefix }),
+    ...(audience === undefined ? {} : { audience }),
+    algorithms,
+  };
+}
+
+/** `OSPREY_PAGES_OIDC_ALGORITHMS`: a comma list of public-key algorithms, RS256 when not set. `none` and HS* are refused by name. */
+function algorithmsSetting(raw: string | undefined): string[] {
+  if (raw === undefined) return ["RS256"];
+  const listed = raw.split(",").map((part) => part.trim());
+  if (listed.some((part) => part === "")) throw new Error("OSPREY_PAGES_OIDC_ALGORITHMS must be a comma-separated list of algorithm names, none of them empty");
+  for (const algorithm of listed) {
+    if (algorithm.toLowerCase() === "none") {
+      throw new Error("OSPREY_PAGES_OIDC_ALGORITHMS must not name none: an unsigned token is never accepted");
+    }
+    if (/^HS/i.test(algorithm)) {
+      throw new Error(`OSPREY_PAGES_OIDC_ALGORITHMS must not name ${algorithm}: a shared-secret algorithm is never accepted for a provider's token`);
+    }
+    if (!(ACCESS_TOKEN_ALGORITHMS as readonly string[]).includes(algorithm)) {
+      throw new Error(`OSPREY_PAGES_OIDC_ALGORITHMS names ${algorithm}, which is not one of ${ACCESS_TOKEN_ALGORITHMS.join(", ")}`);
+    }
+  }
+  return [...new Set(listed)];
 }
 
 /**
@@ -412,6 +603,10 @@ function frameSettings(env: NodeJS.ProcessEnv): FrameSettings {
   if (marking !== undefined && (marking.trim() === "" || marking.length > 64 || /[\r\n]/.test(marking))) {
     throw new Error("OSPREY_PAGES_MARKING must be one line of at most 64 characters, a classification of the handling scheme");
   }
+  const markingsMode = env["OSPREY_PAGES_MARKINGS_MODE"];
+  if (markingsMode !== undefined && markingsMode.trim() !== "" && markingsMode.trim() !== "off") {
+    throw new Error("OSPREY_PAGES_MARKINGS_MODE must be off, or left out (data markings arrive in a later release)");
+  }
   const identity = env["OSPREY_PAGES_GOVUK_IDENTITY"];
   if (identity !== undefined && !["", "1", "true", "0", "false"].includes(identity.trim().toLowerCase())) {
     throw new Error("OSPREY_PAGES_GOVUK_IDENTITY must be 1 or true for on, or 0, false or left out for off");
@@ -448,6 +643,7 @@ function frameSettings(env: NodeJS.ProcessEnv): FrameSettings {
     phase,
     ...(banner === undefined ? {} : { bannerText: banner }),
     ...(marking === undefined ? {} : { marking }),
+    ...(markingsMode !== undefined && markingsMode.trim() === "off" ? { singleMarking: true } : {}),
     ...(on ? { govukIdentity: { publicHost: hostOf(env["OSPREY_PAGES_PUBLIC_ORIGIN"]) } } : {}),
   };
 }

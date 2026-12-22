@@ -45,8 +45,8 @@ import {
 } from "./views/sourcePageWords.js";
 import type { LineageRow, ProfileView, SourceDetail } from "./views/sourcePageWords.js";
 import { SOURCES_WORDS, basisOf, fileOf, markingOf, readSources } from "./views/studioSourcesWords.js";
-import { refusalWords, whyNot } from "./views/studioWords.js";
-import { editPost, showEdit } from "./sourceGovernance.js";
+import { refusalWords, whyNot, type Why } from "./views/studioWords.js";
+import { GOVERNANCE_NEEDS, editPost, showEdit } from "./sourceGovernance.js";
 import type { EditWhat } from "./sourceGovernance.js";
 import { GOVERNANCE_WORDS } from "./views/sourceGovernanceWords.js";
 import { registerPost, showStep } from "./sourceRegister.js";
@@ -111,14 +111,20 @@ interface SourceView {
   pipelinesHref: string;
   /** The pause's reason as typed, kept when the form is drawn again. */
   reason: string;
-  whyRead: string | null;
-  whySchedule: string | null;
+  whyRead: Why;
+  whySchedule: Why;
   /** The governance's and the default marking's edits (slice IS5b3). */
   editGovernance: string;
   editDefault: string;
-  /** The source's own pages, reached from its record now that the side menu no longer lists them (0.7.5): its settings and its profile. */
-  settingsHref: string;
+  /** Its profile's own page: v9's "See its profile", under the list. */
   profileHref: string;
+  /**
+   * Hand-off 088 (v9's "A source and its settings", `loaddata.html` R.source): the list under the source's name: Kind, Highest marking
+   * and Refreshed (each with Change, to the governance's edit, for a holder of its rights alone: D-225), and Pipelines that read it.
+   */
+  settings: { key: string; value: string; action?: { href: string; text: string; hidden: string } }[];
+  /** The fold that keeps the rest of the page ("More about this source") is drawn open when the page answers something done in it. */
+  moreOpen: boolean;
 }
 
 const listHref = (datasetId: string): string => `${PATH}?dataset=${encodeURIComponent(datasetId)}`;
@@ -185,7 +191,8 @@ async function showList(req: Request, res: Response, frame: Frame): Promise<void
 function renderSource(req: Request, res: Response, frame: Frame, view: SourceView, status = 200): void {
   res
     .status(status)
-    .render("studio/source", context(req, frame, { title: SOURCE_PAGE_WORDS.title, pv: view, pw: SOURCE_PAGE_WORDS, sw: SOURCES_WORDS, gw: GOVERNANCE_WORDS, leafWords: SOURCE_LEAF_WORDS }));
+    // Hand-off 088 (v9): the page's h1 is the source's own name; a refusal or a source not read keeps the place's own heading.
+    .render("studio/source", context(req, frame, { title: SOURCE_PAGE_WORDS.title, ...(view.kind === "source" && view.source !== null ? { heading: view.source.name } : {}), pv: view, pw: SOURCE_PAGE_WORDS, sw: SOURCES_WORDS, gw: GOVERNANCE_WORDS, leafWords: SOURCE_LEAF_WORDS }));
 }
 
 function bareSource(frame: Frame, kind: SourceView["kind"], problem: string | null): SourceView {
@@ -207,8 +214,9 @@ function bareSource(frame: Frame, kind: SourceView["kind"], problem: string | nu
     whySchedule: null,
     editGovernance: "",
     editDefault: "",
-    settingsHref: "",
     profileHref: "",
+    settings: [],
+    moreOpen: false,
   };
 }
 
@@ -285,6 +293,12 @@ async function showSource(
   const held = req.session.sourceChanged;
   if (held !== undefined) delete req.session.sourceChanged;
   const banner = held !== undefined && held.datasetId === frame.datasetId && held.sourceId === s.id ? held.words : null;
+  const lineageRows = lineage === undefined ? null : lineageOf(lineage);
+  const edit = `${sourceHref(frame.datasetId, s.id)}&edit=governance`;
+  // D-225: the Change links only for a holder of the governance edit's rights; the route judges all the same (rule 3).
+  const mayChange = whyNot(frame.rights, GOVERNANCE_NEEDS) === null;
+  const change = (hidden: string) => (mayChange ? { action: { href: edit, text: SOURCE_LEAF_WORDS.change, hidden } } : {});
+  const k = SOURCE_LEAF_WORDS.keys;
   renderSource(
     req,
     res,
@@ -300,7 +314,7 @@ async function showSource(
       defaultLine: defaultLineOf(s),
       profile,
       profileLine: profile === null ? null : SOURCE_PAGE_WORDS.profileLine(profile),
-      lineage: lineage === undefined ? null : lineageOf(lineage),
+      lineage: lineageRows,
       // The Pipelines place: its page in this tree where there is one, else the workspace's Studio (slice F1's tabs).
       pipelinesHref: frame.tabs.find((tab) => tab.id === "pipelines")?.href ?? "",
       reason: over.reason ?? "",
@@ -308,8 +322,19 @@ async function showSource(
       whySchedule: whyNot(frame.rights, SCHEDULE_NEEDS),
       editGovernance: `${sourceHref(frame.datasetId, s.id)}&edit=governance`,
       editDefault: `${sourceHref(frame.datasetId, s.id)}&edit=default-marking`,
-      settingsHref: leafHref(frame.datasetId, "settings", s.id),
       profileHref: leafHref(frame.datasetId, "profile", s.id),
+      // v9's four rows, in its words (`SOURCE_LEAF_WORDS`, the settings leaf's own); "Last read" left out: no read says it (088's ruling).
+      settings: [
+        { key: k.kind, value: kindOf(s) },
+        { key: k.marking, value: fullMarkingOf(s), ...change(SOURCE_LEAF_WORDS.changeWhat.marking) },
+        { key: k.refreshed, value: refreshInWords(s.refresh), ...change(SOURCE_LEAF_WORDS.changeWhat.refreshed) },
+        {
+          key: k.pipelines,
+          value: lineage === undefined ? SOURCE_LEAF_WORDS.unreadableLineage : lineage.length === 0 ? SOURCE_LEAF_WORDS.noPipeline : lineage.map((l) => l.label).join(", "),
+        },
+      ],
+      // Re-profiled, a problem said, or a refresh or edit just carried out: the person was working in the fold, so it is drawn open.
+      moreOpen: req.query["reprofile"] !== undefined || over.problem != null || banner !== null,
     },
     over.status ?? 200,
   );

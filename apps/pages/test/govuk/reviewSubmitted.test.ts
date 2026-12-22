@@ -65,7 +65,7 @@ const row = (over: Partial<QueueRow> & Pick<QueueRow, "item_id">): QueueRow => (
 const ROWS = (): QueueRow[] => [
   row({ item_id: "i-sim8812" }),
   row({ item_id: "i-quay", case_id: QUAY, case_name: "Quay watch", label: "Visit log 21 March", type: "Document", verified_comment: "Matches visit bookings.", verified_at: at("10:05") }),
-  row({ item_id: "i-sim1930", label: "SIM card 1930", added_by: "acct-alex", added_by_name: "Alex Morgan", verified_by: "acct-priya", verified_by_name: "Priya Shah", verified_comment: "Official search record.", verified_at: at("10:10") }),
+  row({ item_id: "i-sim1930", evidence: ["Cell door.png", "Custody log.png"], label: "SIM card 1930", added_by: "acct-alex", added_by_name: "Alex Morgan", verified_by: "acct-priya", verified_by_name: "Priya Shah", verified_comment: "Official search record.", verified_at: at("10:10") }),
   row({ item_id: "i-mine", label: "SIM card 4407", added_by: ME, added_by_name: "Tom Reid", verified_at: at("10:15") }),
   row({ item_id: "i-vmine", label: "Seized handset", type: "Device", verified_by: ME, verified_by_name: "Tom Reid", verified_at: at("10:20") }),
   row({ item_id: "i-link", kind: "link", label: "07700 900418 Used in SIM card 8812", type: "Used in", waits_for: "SIM card 4407", verified_at: at("10:25") }),
@@ -143,6 +143,25 @@ describe("Review submitted data (FC11 step 4; R94; scenario RV)", () => {
     expect(text).not.toMatch(/acct-|token-|i-sim|i-quay|i-link|i-type|case-|harbour-extract|second-ds/);
     // Rule 7 beyond the text: no label, title or aria text carries an identifier either.
     expect(placeOf(page.text).replace(/<input[^>]*type="hidden"[^>]*>/g, "").replace(/(href|value)="[^"]*"/g, "")).not.toMatch(/acct-|token-|i-sim|i-quay|case-quay|second-ds/);
+  });
+
+  it("RV-E1 (hand-off 058 part 2; D-241; v9 review.html): the Evidence column, after Verified by: each item's files the route names, one to a line, or None", async () => {
+    const w = await make();
+    const page = await w.get(PAGE);
+    expect(page.status).toBe(200);
+    // v9: `<th>Evidence</th>` between Verified by and the action; a row's files `i.ev.join("<br>") || "None"`.
+    const heads = [...placeOf(page.text).matchAll(/<th scope="col" class="govuk-table__header">([\s\S]*?)<\/th>/g)].map((m) => textOf(m[1] as string));
+    expect(heads.slice(0, 7)).toEqual(["Choose", "What", "From case", "Added by", "Verified by", "Evidence", "Action"]);
+    const rowFor = (label: string): string => placeOf(page.text).split("<tr").find((r) => r.includes(`>${label}<`)) ?? "";
+    expect(rowFor("SIM card 1930")).toMatch(/<td class="govuk-table__cell">Cell door\.png<br>Custody log\.png<\/td>/);
+    expect(rowFor("SIM card 8812")).toMatch(/<td class="govuk-table__cell">None<\/td>/);
+  });
+
+  it("RV-E2 (hand-off 058 part 2): an evidence field that is not a list of names is an answer the page cannot read, said so, never drawn", async () => {
+    const w = await make({}, { rows: [row({ item_id: "i-bad", evidence: [5 as unknown as string] })] });
+    const page = await w.get(PAGE);
+    expect(page.status).toBe(502);
+    expect(placeOf(page.text)).not.toContain("<table");
   });
 
   it("RV2: grouped by case, one form for each; a new type first within its case; any other dataset's rows only through the switch", async () => {
@@ -301,6 +320,37 @@ describe("Review submitted data (FC11 step 4; R94; scenario RV)", () => {
     const mixed = await make({}, { rows: [...ROWS(), row({ item_id: "i-pic", kind: "picture", label: "Handset photo", type: "Picture" }), row({ item_id: "i-held", kind: "link", label: "Held", type: "Held" })] });
     const counted = await step(mixed, "dry-run", ["i-sim8812", "i-pic", "i-held"]);
     expect(textIn(counted.text)).toMatch(/Items 1 Links and same-as 1 Pictures 1/);
+  });
+
+  it("RV17 (0.7.6 item 5.5 (b), D-168): the dry run says what the dataset's load rules refuse or hold, only when one fails; the merge says how many", async () => {
+    const UNFIT = "Marked OFFICIAL-SENSITIVE, above Harbour prison extract (synthetic)'s highest allowed marking, OFFICIAL.";
+    const failing = (): QueueRow[] => ROWS().map((r) => (r.item_id === "i-sim1930" ? { ...r, unfit: UNFIT } : r));
+    const w = await make({}, { rows: failing() });
+    const dry = await step(w, "dry-run", ["i-sim8812", "i-sim1930"]);
+    expect(dry.status).toBe(200);
+    const text = textIn(dry.text);
+    expect(text).toContain("Refused by the dataset's load rules");
+    expect(text).toContain("These go back to the analysts as rejected, with the reason shown.");
+    expect(text).toContain(UNFIT);
+    expect(text).not.toContain("Held by the dataset's load rules");
+    expect(text).toMatch(/Items 1/);
+    expect(placeOf(dry.text)).toMatch(/<button[^>]*value="merge"[^>]*>\s*Merge 1 into the dataset\s*<\/button>/);
+    await step(w, "merge", ["i-sim8812", "i-sim1930"]);
+    const after = bannerOf((await w.get(PAGE)).text);
+    expect(after).toContain(`1 merged into ${DATASET_NAME}`);
+    expect(after).toContain("1 refused by the dataset's load rules: the analysts see why.");
+    expect(states(w)).toEqual(expect.arrayContaining(["i-sim8812:merged", "i-sim1930:added"]));
+    // Held: said as held, and left verified.
+    const h = await make({}, { rows: failing(), unfitRows: "hold" });
+    const heldDry = textIn((await step(h, "dry-run", ["i-sim8812", "i-sim1930"])).text);
+    expect(heldDry).toContain("Held by the dataset's load rules");
+    expect(heldDry).not.toContain("Refused by the dataset's load rules");
+    await step(h, "merge", ["i-sim8812", "i-sim1930"]);
+    expect(bannerOf((await h.get(PAGE)).text)).toContain("1 held by the dataset's load rules: still verified, not merged.");
+    expect(states(h)).toEqual(expect.arrayContaining(["i-sim8812:merged", "i-sim1930:verified"]));
+    // No item failing: none of it is drawn, the page is as it was.
+    const plain = textIn((await step(await make(), "dry-run", ["i-sim8812"])).text);
+    expect(plain).not.toContain("load rules");
   });
 
   it("RV8: the merge: the same items and tokens with confirm true, a 303, and the outcome said once, naming the load; a merge that wrote none says so", async () => {

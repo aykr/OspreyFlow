@@ -174,10 +174,11 @@ describe("Verify on the GOV.UK tree, as tables (Scenario VF)", () => {
     expect(summaryOf(failed.text)).toBe("The test could not be carried out just now. Nothing was changed. Try again in a few minutes.");
   });
 
-  it("VF7: the Test is the person's: without the right, disabled with the reason and refused when posted; another unit's pipeline and none alike", async () => {
+  it("VF7 (D-229, hand-off 053): the Test is the person's: without the right, its form is left out and a post is refused; another unit's pipeline and none alike", async () => {
     const noRight = await make({ rights: ALL_RIGHTS });
     const p = placeOf((await noRight.get(page("r1"))).text);
-    expect(p).toMatch(/value="test" disabled aria-describedby="why-test">Test it<\/button>\s*<p id="why-test" class="govuk-hint" data-why-not>You need Verify pipelines\./);
+    expect(p).not.toContain('value="test"');
+    expect(p).not.toContain("data-why-not");
     const forged = await test(noRight, "r1");
     expect(runs(noRight)).toHaveLength(1);
     expect(forged.status).toBe(403);

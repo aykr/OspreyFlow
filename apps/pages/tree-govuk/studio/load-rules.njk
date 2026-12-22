@@ -12,6 +12,38 @@
 {% from "studio/pipeline-choice.njk" import pipelineChoice %}
 {% from "ui/summaryList.njk" import summaryList %}
 {% from "ui/button.njk" import button %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/textField.njk" import textField %}
+{#- p58 (hand-off 054, ADR-161): the dataset's own four load rules as v9's `p:rules` draws them: its intro, then a settings list, each row with
+    its Change, which opens one form for the four. -#}
+{% macro datasetSettings(lv, lw) %}{% if lv.datasetBanner %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="dataset-rules-banner-title">
+<div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="dataset-rules-banner-title">{{ lw.bannerTitle }}</h2></div>
+<div class="govuk-notification-banner__content"><p class="govuk-notification-banner__heading">{{ lv.datasetBanner }}</p></div></div>
+{% endif %}{% if lv.settings %}<p class="govuk-body">{{ lw.datasetIntro }}</p>
+{{ summaryList({ id: "dataset-load-rules", rows: lv.settings }) }}
+{% elif lv.settingsProblem %}<p class="govuk-body">{{ lv.settingsProblem }}</p>
+{% endif %}{% endmacro %}
+{% macro settingsForm(lv, lw, f, csrfToken) %}{% set d = lw.datasetRules %}<p class="govuk-body"><a class="govuk-link" href="/studio/load-rules?dataset={{ f.datasetId | urlencode }}">{{ d.back }}</a></p>
+<h2 class="govuk-heading-m">{{ d.formHeading }}</h2>
+{% if lv.problem %}<div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ lv.problem }}</p></div></div>
+{% endif %}<form method="post" action="/studio/load-rules" novalidate>
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="dataset" value="{{ f.datasetId }}">
+<input type="hidden" name="scope" value="dataset">
+{{ radios({ name: "unfit_rows", id: "unfit-rows", legend: d.unfitLegend, items: [
+  { value: "refuse", text: d.unfit.refuse, checked: lv.form.unfit == "refuse" },
+  { value: "hold", text: d.unfit.hold, checked: lv.form.unfit == "hold" }] }) }}
+{{ radios({ name: "match_strictness", id: "match-strictness", legend: d.strictLegend, items: [
+  { value: "strict", text: d.levels.strict, checked: lv.form.strict == "strict" },
+  { value: "balanced", text: d.levels.balanced, checked: lv.form.strict == "balanced" },
+  { value: "broad", text: d.levels.broad, checked: lv.form.strict == "broad" }] }) }}
+{{ radios({ name: "vanished_rows", id: "vanished-rows", legend: d.vanishedLegend, items: [
+  { value: "keep_and_mark", text: d.vanished.keep_and_mark, checked: lv.form.vanished == "keep_and_mark" },
+  { value: "withdraw", text: d.vanished.withdraw, checked: lv.form.vanished == "withdraw" }] }) }}
+{{ textField({ name: "change_limit", id: "change-limit", label: d.limitLabel, labelSize: "s", hint: d.limitHint, value: lv.form.limit, numeric: true, width: "short" }) }}
+{{ textField({ name: "reason", id: "reason", label: d.reasonLabel, labelSize: "s", value: lv.form.reason, width: "full" }) }}
+{{ gated(d.save, lv.whySave, "save-dataset-load-rules") }}
+</form>{% endmacro %}
 {% block place %}
 {% if lv.kind == "none" %}{% if lv.problem %}<p class="govuk-body">{{ lv.problem }}</p>{% endif %}
 {% elif lv.kind == "refused" %}
@@ -19,7 +51,11 @@
 {% elif lv.kind == "unreadable" %}
 <div class="govuk-error-summary" role="alert"><h2 class="govuk-error-summary__title">{{ words.problemTitle }}</h2><div class="govuk-error-summary__body"><p class="govuk-body">{{ lv.problem }}</p></div></div>
 {% elif lv.kind == "pipelines" %}
-<p class="govuk-body">{{ lw.noPipelines }}</p>
+{{ datasetSettings(lv, lw) }}
+{% if lv.settings or lv.settingsProblem %}<h2 class="govuk-heading-m">{{ lw.pipelineHeading }}</h2>
+{% endif %}<p class="govuk-body">{{ lw.noPipelines }}</p>
+{% elif lv.kind == "settings" %}
+{{ settingsForm(lv, lw, f, csrfToken) }}
 {% elif lv.kind == "list" %}
 {% if lv.banner %}<div class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="load-rules-banner-title">
 <div class="govuk-notification-banner__header"><h2 class="govuk-notification-banner__title" id="load-rules-banner-title">{{ lw.bannerTitle }}</h2></div>
@@ -27,8 +63,9 @@
 </div>
 <p class="govuk-body"><a class="govuk-link" href="/studio/verify?dataset={{ f.datasetId | urlencode }}&amp;pipeline={{ lv.pipelineId | urlencode }}">{{ lw.testLink }}</a></p>
 {% endif %}
-<p class="govuk-body">{{ lw.listIntro }}</p>
-<p class="govuk-body">{{ lw.rowsThatDontFit }}</p>
+{{ datasetSettings(lv, lw) }}
+{% if lv.settings or lv.settingsProblem %}<h2 class="govuk-heading-m">{{ lw.pipelineHeading }}</h2>
+{% endif %}<p class="govuk-body">{{ lw.listIntro }}</p>
 <form method="get" action="/studio/load-rules" novalidate class="studio-pipeline-choice">
 <input type="hidden" name="dataset" value="{{ f.datasetId }}">
 {{ pipelineChoice(lv.choices, lw.pipelineLabel) }}

@@ -37,7 +37,7 @@ import { testClock } from "../support/clock.js";
 import { checkPage } from "../kit/pageRules.js";
 import { FRAME_PATHS } from "../support/frameRead.js";
 import { goldenConduit, goldenOf, goldenReaders } from "../support/goldenConduit.js";
-import type { GoldenConduit } from "../support/goldenConduit.js";
+import type { Beside, GoldenConduit } from "../support/goldenConduit.js";
 import { request, signIn } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
@@ -82,8 +82,27 @@ afterEach(async () => {
   expect(misses, "asked of the golden Conduit and answered by no golden").toEqual([]);
 });
 
-async function visit(reader = "rules-official"): Promise<Visit> {
-  const conduit = await goldenConduit(ROUTE, Object.fromEntries(goldenReaders([ROUTE]).map((r) => [r, bearer()])));
+/** RR1-F4: the person's rights and level, as the shell's reads answer them (no golden records them); unanswered by default, as before. */
+interface Offered {
+  rights: string[];
+  level: "viewer" | "editor" | "author";
+  caseId: string;
+}
+const besideFor = (offered: Offered | undefined): Beside | undefined =>
+  offered === undefined
+    ? undefined
+    : (method, path) =>
+        method !== "GET"
+          ? undefined
+          : path === "/v1/me/rights"
+            ? { status: 200, body: { rights: offered.rights } }
+            : path === "/v1/investigations"
+              ? { status: 200, body: [{ id: offered.caseId, name: "Rules", level: offered.level }] }
+              : undefined;
+
+async function visit(reader = "rules-official", offered?: Offered): Promise<Visit> {
+  const beside = besideFor(offered);
+  const conduit = await goldenConduit(ROUTE, Object.fromEntries(goldenReaders([ROUTE]).map((r) => [r, bearer()])), beside ? { shell: beside } : {});
   goldens.push(conduit);
   const app = appFor(conduit, conduit.tokens[reader] as string);
   const signed = await signIn(app);
@@ -98,6 +117,8 @@ async function visit(reader = "rules-official"): Promise<Visit> {
   };
 }
 
+/** RR1-F4: what the page reads, once its own reads are made, to offer its actions: the person's rights, then their level (the case list). */
+const OFFER_PATHS = ["/v1/me/rights", "/v1/investigations"];
 const strip = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");
 const unescaped = (text: string): string => text.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const mainOf = (html: string): string => (/<main\b[^>]*>([\s\S]*?)<\/main>/.exec(strip(html))?.[1] as string | undefined) ?? "";
@@ -199,10 +220,46 @@ describe("what raises alerts (the govuk tree)", () => {
     expect(rowsOf(res.text).map((r) => r[1])).toEqual(["Not known", "Not known", "Person", "Any identifier", "Several items"]);
     expect(words(res.text)).toContain(RULES_WORDS.shown(5, 5));
     // Batch 9: the inventory reads its sources and what each row is about; the lists are the screening view's.
-    expect(v.conduit.calls.map((c) => c.url)).toEqual([SOURCES, ...ABOUT, ...FRAME_PATHS]);
+    expect(v.conduit.calls.map((c) => c.url)).toEqual([SOURCES, ...ABOUT, ...OFFER_PATHS, ...FRAME_PATHS]);
     // Rule 15: the same page with its rows sorted by name is not the order sent.
     const sorted = [...firstCells(res.text)].sort();
     expect(sorted).not.toEqual(firstCells(res.text));
+  });
+
+  it("RR1-F4 rules: Write a new rule is drawn to the case's Author holding author_rules, and absent (not disabled) otherwise", async () => {
+    const at = `/rules?case=${CASE}`;
+    const author = await visit("rules-official", { rights: ["read_alert_queue", "author_rules"], level: "author", caseId: CASE });
+    expect(mainOf((await author.get(at)).text)).toContain("Write a new rule");
+    const cases: Offered[] = [
+      { rights: ["read_alert_queue", "author_rules"], level: "viewer", caseId: CASE },
+      { rights: ["read_alert_queue", "triage_alerts"], level: "author", caseId: CASE },
+    ];
+    for (const offered of cases) {
+      const res = await (await visit("rules-official", offered)).get(at);
+      expect(res.status).toBe(200);
+      expect(mainOf(res.text), JSON.stringify(offered)).not.toMatch(/class="govuk-button"[^>]*>Write a new rule/);
+      expect(mainOf(res.text), JSON.stringify(offered)).not.toContain("Write a new rule");
+    }
+    // Rights unread (no answer): nothing that needs a right is offered.
+    expect(mainOf((await (await visit()).get(at)).text)).not.toContain("Write a new rule");
+  });
+
+  it("F060-1 rules: the tree's One kind of item is drawn to the case's Author holding author_rules, and absent (not disabled) otherwise", async () => {
+    const at = `/rules?case=${CASE}`;
+    const author = await visit("rules-official", { rights: ["read_alert_queue", "author_rules"], level: "author", caseId: CASE });
+    const drawn = (await author.get(at)).text;
+    expect(drawn).toContain("One kind of item");
+    expect(drawn).toContain("&amp;new=1");
+    const cases: Offered[] = [
+      { rights: ["read_alert_queue", "author_rules"], level: "viewer", caseId: CASE },
+      { rights: ["read_alert_queue", "author_rules"], level: "editor", caseId: CASE },
+      { rights: ["read_alert_queue", "triage_alerts"], level: "author", caseId: CASE },
+    ];
+    for (const offered of cases) {
+      const html = strip((await (await visit("rules-official", offered)).get(at)).text);
+      expect(html, JSON.stringify(offered)).not.toContain("One kind of item");
+      expect(html, JSON.stringify(offered)).not.toContain("new=1");
+    }
   });
 
   it("RU2: no maker's, owner's or team's id is drawn (the final prototype's table names none of them)", async () => {
@@ -227,7 +284,7 @@ describe("what raises alerts (the govuk tree)", () => {
     expect(firstCells(res.text)).toEqual(["Money moved on within the hour"]);
     expect(words(res.text)).toContain(RULES_WORDS.shown(1, 5));
     // Batch 9: the inventory reads its sources and what each row is about; the lists are the screening view's.
-    expect(v.conduit.calls.map((c) => c.url)).toEqual([SOURCES, ...ABOUT, ...FRAME_PATHS]);
+    expect(v.conduit.calls.map((c) => c.url)).toEqual([SOURCES, ...ABOUT, ...OFFER_PATHS, ...FRAME_PATHS]);
     // About's shown words are matched; an id never is.
     expect(firstCells((await v.get(page("&about=identifier"))).text)).toEqual(["Hotlist 07700 900789"]);
     expect(firstCells((await v.get(page("&about=robin-rules"))).text)).toEqual([]);

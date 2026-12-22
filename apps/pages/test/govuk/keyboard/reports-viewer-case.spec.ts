@@ -66,7 +66,8 @@ test.describe("a Reports viewer's case opens on its reports, by keyboard (R121)"
     await withViewer(assets, async (base) => {
       await page.goto(`${base}/session/sign-in`);
       await page.goto(`${base}/`);
-      await page.locator("main th[scope='row']").getByRole("link", { name: "Quay lights" }).focus();
+      // 071: Home's recent cases are v9's one Recent line of links (adviser 045 item 3), no longer a table.
+      await page.locator("main [data-part='recent']").getByRole("link", { name: "Quay lights" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(/\/reports\?case=c-quay$/);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

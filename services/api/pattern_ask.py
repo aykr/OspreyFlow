@@ -66,8 +66,12 @@ from schemas.domain import (
 )
 from schemas.model import ExtractionRequest
 
+from . import ask_trace
+from .ask_trace import SearchTrace
+from .model_routing import LOCAL, LOCAL_LABEL, RoutedModel
 from .patterns import preview_pattern
-from .questions import shared_handling
+from .personal_limits import PersonalLimits
+from .questions import shared_handling, unusable_engines
 from .working_set.service import WorkingSetService
 
 #: A search question is a sentence, not a document: the extraction model reads it with the
@@ -150,6 +154,8 @@ class PatternProposal(BaseModel):
     #: ADR-135 decision 4: which engine (`local` or a provider's name) and model proposed it.
     engine: str | None = None
     model: str | None = None
+    #: AS-17 (0.7.6 item 2.5): how it was made, written by the Conduit from the checked pattern.
+    trace: SearchTrace | None = None
 
 
 class CouldNotExpressBody(BaseModel):
@@ -380,6 +386,8 @@ class Proposal:
     model: str
     #: ADR-135: the engine that proposed it; `None` from a model port called without the routing.
     engine: str | None = None
+    #: AS-17: how long the model call took, by the Conduit's clock.
+    seconds: float | None = None
 
 
 def describe_pattern(pattern: PatternQuery) -> str:
@@ -501,6 +509,11 @@ class PatternProposer:
         self._model = model
         self._default_model = default_model
 
+    @property
+    def model(self) -> ModelPort:
+        """The port it asks: the routing, in a deployment (AS-17 reads its catalogue)."""
+        return self._model
+
     async def propose(
         self,
         question: str,
@@ -516,6 +529,7 @@ class PatternProposer:
         golden set calls it, the routing keeps the question on the local engine (`model_routing.py`:
         no handling is not sendable, and no datasets is `none`)."""
         vocabulary = vocabulary_of(ontology)
+        started = ask_trace._clock()
         result = await self._model.extract(
             ExtractionRequest(
                 document_id=document_id,
@@ -532,9 +546,14 @@ class PatternProposer:
                 datasets=None if datasets is None else list(datasets),
             )
         )
+        seconds = ask_trace._clock() - started
         pattern, explanation = parse_proposal(result.data, vocabulary, ontology, placeholders)
         return Proposal(
-            pattern=pattern, explanation=explanation, model=result.model, engine=result.engine
+            pattern=pattern,
+            explanation=explanation,
+            model=result.model,
+            engine=result.engine,
+            seconds=seconds,
         )
 
 
@@ -555,9 +574,13 @@ def resolve_references(pattern: PatternQuery, selection: Sequence[str]) -> Patte
 
 
 class CaseDatasets(Protocol):
-    """Where a case's datasets are read (`datasets.DatasetStore` is one)."""
+    """Where a case's datasets are read (`datasets.DatasetStore` is one): their ids for the
+    routing, and, for AS-17's reasons (`questions.unusable_engines`), the datasets as this reader
+    may be told them and their egress."""
 
     async def ids_of_case(self, investigation_id: str) -> list[str]: ...
+    async def of_case(self, investigation_id: str, reader: Principal) -> list[Any]: ...
+    async def egress_of(self, dataset_ids: Sequence[str]) -> dict[str, Any]: ...
 
 
 class PatternAskService:
@@ -569,7 +592,10 @@ class PatternAskService:
         *,
         default_model: str,
         datasets: CaseDatasets | None = None,
+        limits: PersonalLimits,
     ) -> None:
+        #: AS-14: an Ask to search question counts against the asker's limits.
+        self._limits = limits
         self._working_set = working_set
         self._graph = graph
         self._proposer = PatternProposer(model, default_model=default_model)
@@ -600,6 +626,8 @@ class PatternAskService:
         principal: Principal,
         ontology: OntologySchema,
     ) -> PatternProposal:
+        # AS-14: past the asker's limit, refused before anything is read or sent.
+        standing = await self._limits.check(principal.id)
         visible, _ = await self._working_set.visible_membership(investigation_id, principal)
         selection = self._selection_the_analyst_may_use(visible, request.selected_node_ids)
         # ADR-135 Amendment 1: the case's handling as the analyst sees it, and every dataset of the
@@ -609,13 +637,14 @@ class PatternAskService:
             if self._datasets is not None
             else None
         )
+        handling = shared_handling([n.handling for n in visible]) if visible else None
         proposal = await self._proposer.propose(
             request.question,
             ontology,
             placeholders=len(selection),
             document_id=f"ask-to-search:{investigation_id}",
             engine=request.engine,
-            handling=shared_handling([n.handling for n in visible]) if visible else None,
+            handling=handling,
             datasets=case_datasets,
         )
         pattern = resolve_references(proposal.pattern, selection)
@@ -625,6 +654,23 @@ class PatternAskService:
             preview = await preview_pattern(pattern, graph=self._graph, principal=principal)
         except ValueError as error:
             raise CouldNotExpress("not_runnable") from error
+        # AS-17: the engines that could not answer and why, said as Ask the case says them, from
+        # the same code over the case's datasets as this reader may be told them (rule 3).
+        routing = self._proposer.model if isinstance(self._proposer.model, RoutedModel) else None
+        unusable = (
+            await unusable_engines(
+                self._datasets, investigation_id, principal, routing.routes, handling
+            )
+            if routing is not None and self._datasets is not None
+            else []
+        )
+        label = (
+            LOCAL_LABEL
+            if proposal.engine in (None, LOCAL)
+            else routing.routes.engines[proposal.engine].label
+            if routing is not None and proposal.engine in routing.routes.engines
+            else proposal.engine
+        )
         return PatternProposal(
             pattern=pattern,
             explanation=proposal.explanation,
@@ -632,6 +678,25 @@ class PatternAskService:
             is_floor=preview.is_floor,
             engine=proposal.engine,
             model=proposal.model,
+            # AS-17: from the pattern the server checked and the Conduit's own figures, never from
+            # the model's reply.
+            trace=ask_trace.build_search(
+                selected=len(selection),
+                types=[n.entity_type for n in pattern.nodes if n.entity_type],
+                links=[e.edge_type for e in pattern.edges],
+                conditions=[
+                    f"{n.entity_type}.{prop}" for n in pattern.nodes for prop in n.where
+                ],
+                asked_for=request.engine,
+                engine=proposal.engine,
+                engine_label=label,
+                model=proposal.model,
+                unusable=[u for u in unusable if u.name != proposal.engine],
+                seconds=proposal.seconds,
+                estimated_count=preview.estimated_count,
+                is_floor=preview.is_floor,
+                extra_checks=[standing.trace_check()],
+            ),
         )
 
 

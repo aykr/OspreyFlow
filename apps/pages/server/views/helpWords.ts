@@ -28,6 +28,8 @@ import {
   GUIDE_FOR_PLACE,
 } from "@ospreyflow/glass-shared";
 
+import { SERVICE } from "../serviceName.js";
+
 /** The name of a right, for the one other page that says it (`adminPeopleWords.ts`: the Admin People page): imported once here, with the package bundled in. */
 export { rightName };
 
@@ -36,6 +38,15 @@ export const HELP_WORDS = {
   title: "Help",
   lede: `${HELP_TITLE}: what each role, level and right lets a person do.`,
   contents: "On this page",
+  // 068 (the owner's D-272): the reference under Help's landing is a page of its own, behind one link on the landing.
+  rolesPage: {
+    path: "/help/roles",
+    title: "Roles, teams and rights",
+    link: "Roles, teams and rights",
+    linkSays: "what each role, level and right lets a person do, and the keys that work on the case's graph.",
+    lede: "What each role, level and right lets a person do, and the keys that work on the case's graph.",
+    backToHelp: "Back to Help",
+  },
   back: "Back to Home",
   places: { id: "help-places", heading: "The places" },
   roles: {
@@ -51,7 +62,7 @@ export const HELP_WORDS = {
   // Cowork 019 (p08): the final prototype's `help` screen opens the page: guides and who to ask, three explainers, the full guides, and
   // Getting help; the reference (places, roles, levels, teams, rights, keys) follows under its own contents.
   landing: {
-    lede: "Guides for each part of the service, and who to ask. New here?",
+    lede: `Guides for each part of ${SERVICE}, and who to ask. New here?`,
     welcomeAgain: "Open the welcome page again",
     explainers: [
       { title: "How cases and data work", text: "For analysts and reports viewers: your unit's datasets, cases, and adding to the data.", href: "/how-this-works#analyst" },
@@ -60,12 +71,21 @@ export const HELP_WORDS = {
     ],
     guidesHeading: "Full guides",
     guides: [
-      { text: "User guide (PDF)", href: "/v1/guides/user" },
-      { text: "Developer guide (PDF)", href: "/v1/guides/developer" },
-      { text: "Administration guide (PDF)", href: "/v1/guides/administration" },
+      // v9's words (065 item 1, p08), each marked as the PDF it is; `place` is the place whose rights open the guide (`services/api/guides.py`).
+      { text: "Analyst guide (PDF)", href: "/v1/guides/user", place: "glass" },
+      { text: "Data engineer guide (PDF)", href: "/v1/guides/developer", place: "ingest" },
+      { text: "Administration guide (PDF)", href: "/v1/guides/administration", place: "admin" },
     ],
     gettingHelpHeading: "Getting help",
-    gettingHelp: "If something isn't working, or you need a role you don't have, ask your administrator.",
+    gettingHelp: "If something isn't working, or you need a role you don't have, ask an administrator.",
+    // v9's About this service (065 item 1, p08): the footer's pages, from Help too, and v9's sentence on the standard it is built to.
+    aboutHeading: "About this service",
+    about: [
+      { text: `About ${SERVICE}`, href: "/about" },
+      { text: "Accessibility statement", href: "/accessibility-statement" },
+      { text: "Cookies", href: "/accessibility-statement#cookies" },
+    ],
+    aboutStandard: `${SERVICE} is designed to meet the GDS Service Standard. An independent accessibility audit, a penetration test and a data protection impact assessment are planned.`,
   },
   rights: {
     id: "help-rights",

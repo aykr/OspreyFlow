@@ -9,7 +9,7 @@ import { RANK_CHOICES } from "@ospreyflow/glass-shared";
 
 import { buildScratchAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
-import { READY, nodeOf, openLive, snapshotOf, withLive } from "./liveGraphServer.js";
+import { READY, nodeOf, openLive, snapshotOf, withLive, pressTool } from "./liveGraphServer.js";
 import type { LiveServer } from "./liveGraphServer.js";
 import { METRICS_WORLD, metricsExpansion, metricsSnapshot } from "./metricsConduit.js";
 import type { MetricsOptions } from "./metricsConduit.js";
@@ -66,7 +66,7 @@ async function ranked(page: Page, metric: string, compare: string): Promise<void
 /** Opens the section (which ranks at once by the first measure), then ranks by these measures, pressing Rank only if they differ. */
 async function rankBy(page: Page, metric: string, compare = ""): Promise<void> {
   if ((await fold(page).getAttribute("aria-expanded")) !== "true") {
-    await fold(page).click();
+    await pressTool(page, "ranking-fold");
     await expect.poll(async () => (await status(page).textContent()) !== "" || (await table(page).count()) === 1).toBe(true);
     if ((await chosenIn(page, "#live-metrics-by")) === metric && compare === "") return;
   }
@@ -96,7 +96,7 @@ test("MT1: the Ranking button opens the section and ranks at once by the first m
   await expect(fold(page)).toHaveAttribute("aria-expanded", "false");
   await expect(page.locator("#live-metrics-body")).toBeHidden();
   expect(server.metricsCalls).toHaveLength(0);
-  await fold(page).click();
+  await pressTool(page, "ranking-fold");
   await expect(fold(page)).toHaveAttribute("aria-expanded", "true");
   await expect(table(page).locator("caption")).toHaveText("Ranked 1 to 20 of 20 in view");
   expect(computeCalls(server)).toEqual(["degree"]);
@@ -104,9 +104,9 @@ test("MT1: the Ranking button opens the section and ranks at once by the first m
   await expect(page.locator("#live-metrics-compare option").first()).toHaveText("Nothing");
   await expect(items(page).first()).toHaveText("Hale, Rowan");
   await expect(page.locator("#live-metrics-says")).toContainText("links");
-  await fold(page).click();
+  await pressTool(page, "ranking-fold");
   await expect(page.locator("#live-metrics-body")).toBeHidden();
-  await fold(page).click();
+  await pressTool(page, "ranking-fold");
   await expect(rows(page)).toHaveCount(20);
   expect(computeCalls(server)).toEqual(["degree"]);
 }));
@@ -172,7 +172,7 @@ test("MT6: Compare with asks for the second measure itself and shows it beside t
 }));
 
 test("MT7: at 20,000 items in view a network measure sends nothing and says why; Mentions still ranks", run({ snapshots: [snapshotOf(1, 20_000, "h")], metrics: { membership: "huge" }, slow: true }, async (page, server) => {
-  await fold(page).click();
+  await pressTool(page, "ranking-fold");
   await expect(status(page)).toHaveText("This graph is too large to rank here: 20,000 items or more. Narrow it, or save a view of part of it.");
   await expect(table(page)).toHaveCount(0);
   expect(server.metricsCalls).toHaveLength(0);
@@ -181,7 +181,7 @@ test("MT7: at 20,000 items in view a network measure sends nothing and says why;
 }));
 
 test("MT8: a reader with investigate alone is offered strength, rarity and Mentions, and told of the right the others need", run({ reader: "investigator" }, async (page, server) => {
-  await fold(page).click();
+  await pressTool(page, "ranking-fold");
   // Three measures: radios (REQ-006), each labelled (REQ-021).
   await expect(page.locator("#live-metrics-by .govuk-radios__label")).toHaveText(["Connection strength", "Shared-attribute rarity", "Mentions"]);
   await expect(page.locator("#live-metrics-right")).toContainText("You need the right to run analyses");
@@ -194,7 +194,7 @@ test("MT8b: a network measure refused all the same (the rights read said run_ana
     assets,
     async (server) => {
       await opened(page, server);
-      await fold(page).click();
+      await pressTool(page, "ranking-fold");
       await expect(status(page)).toContainText("You need the right to run analyses");
       await expect(table(page)).toHaveCount(0);
       expect(server.metricsCalls.map((c) => c.path.endsWith("/compute/degree"))).toEqual([true]);

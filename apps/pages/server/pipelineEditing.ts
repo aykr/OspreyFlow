@@ -31,6 +31,16 @@ import { PIPELINES_WORDS } from "./views/pipelinesWords.js";
 
 export const EDIT_WORDS = {
   backToMap: "Back to the dataset map",
+  /** 0.7.6 item 8.21p: v8's name field in the editor's bar, and what a rename said; each refusal the page's own sentence. */
+  rename: {
+    button: "Rename",
+    done: (label: string): string => `Renamed: this pipeline is now called ${label}. Your unsaved changes are kept.`,
+    oneLine: "Give the pipeline a name of one line, up to 200 characters.",
+    notDraft: "Only a draft is renamed. Reopen this pipeline for editing, then rename it.",
+    right: "You need Edit pipelines to rename a pipeline. Ask an administrator to give it to you.",
+    gone: "That pipeline is no longer one you can rename, so its name was not changed.",
+    failed: "The name could not be changed just now. Nothing was changed. Try again in a few minutes.",
+  },
   // The Guided/Expert switch (0.7.5 group 1; spec/09 §1.5).
   modeLabel: "Editor mode",
   modeGuided: "Guided",
@@ -46,7 +56,7 @@ export const EDIT_WORDS = {
   /** dfl 021: the editor's one sentence above the tabs (the prototype's step box). */
   explain: "Draw how a source's rows become the domain model's items and links, then test the pipeline before it loads anything.",
   /** dfl 021: Expert's forms below the canvas, folded. */
-  formsFold: "Change the pipeline by form instead",
+  formsFold: "Change the pipeline by form",
   open: "Open",
   gateHeading: "What the save gate refuses",
   gateNone: "The save gate refuses nothing in this pipeline.",
@@ -56,6 +66,11 @@ export const EDIT_WORDS = {
   // The prototype's "How to build a pipeline" (s:mappings:4; dfl 001), its four steps in the words of this editor's forms, which work
   // with scripts off as well as on (`pipeline-editor-how-to.test.ts`).
   howTo: "How to build a pipeline",
+  collapse: "Collapse",
+  expand: "Expand",
+  // v9.2 (hand-off 097 point 3; D-288): the bar's button.
+  foldAll: "Fold every box",
+  unfoldAll: "Unfold every box",
   howToSteps: [
     "Add a source: choose it under Sources in What to add.",
     "Add transformations for cleaning or calculating: they are under Transformations.",
@@ -85,6 +100,7 @@ export const EDIT_WORDS = {
     "Arrows: choose the box it feeds.",
     "Enter: join (R: a join's right input).",
     "K on an item: link it to another item.",
+    "C: fold the chosen box to its title, or open it again.",
     "Escape: let go.",
     "By pointer, drag from one dot to another.",
   ],
@@ -726,7 +742,7 @@ export async function savePipeline(
   at: { datasetId: string; pipelineId: string },
   graph: PipelineGraph,
   base: string,
-  template?: { now: unknown; base: string; unmapped?: unknown[] },
+  template?: { now: unknown; base: string; unmapped?: unknown[]; via?: string },
 ): Promise<Saved> {
   const recipe = v1("datasets", at.datasetId, "ingest", "recipes", at.pipelineId);
   const now = await ask(conduit, { path: recipe });
@@ -748,7 +764,7 @@ export async function savePipeline(
   const storedUnmapped = Array.isArray(now.json["unmapped_fields"]) ? now.json["unmapped_fields"] : [];
   const unmapped = template?.unmapped ?? storedUnmapped;
   if (template === undefined || (canonical(template.now) === canonical(storedTemplate) && canonical(unmapped) === canonical(storedUnmapped))) return { kind: "saved" };
-  const second = await ask(conduit, { method: "PUT", path: `${recipe}/row-template`, json: { row_template: template.now, unmapped_fields: unmapped } });
+  const second = await ask(conduit, { method: "PUT", path: `${recipe}/row-template`, json: { row_template: template.now, unmapped_fields: unmapped, ...(template.via ? { applied_via: template.via } : {}) } });
   return second.status === 200 ? { kind: "saved" } : { kind: "stepsOnly", problems: refusedWords(second) };
 }
 

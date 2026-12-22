@@ -179,8 +179,9 @@ describe("the frame's places, from the pages its tree serves (F1)", () => {
     const page = await noEdit.get(`/studio/publish-export?dataset=${DATASET}`);
     expect(page.status).toBe(200);
     expect(tabsOf(page.text).map((t) => t.label)).toEqual(STEPS);
-    // The refusal words are main's (SF7): Import needs Edit pipelines.
-    expect(textOf(page.text)).toContain("You need Edit pipelines. Ask an administrator to give it to you.");
+    // D-229 (hand-off 053; SF7): Import, which needs Edit pipelines, is left out, with no reason drawn; the page is still drawn.
+    expect(page.text).not.toContain('id="release-folder"');
+    expect(textOf(page.text)).not.toContain("You need Edit pipelines");
     const asked = [...new Set(noEdit.conduit.calls.map((c) => c.path))].filter((p) => !p.includes("/runs") && !p.includes("release"));
     expect(asked.sort()).toEqual(FRAME_READS);
 

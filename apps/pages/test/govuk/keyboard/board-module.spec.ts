@@ -108,7 +108,7 @@ test.describe("the board module with scripts", () => {
         await page.keyboard.press("n");
         const fx = Math.round((x / 960) * 1000) / 1000;
         const fy = Math.round(((y + 64) / 480) * 1000) / 1000;
-        // 0.7.5 group 4 (B5): the choice and then the form open beside the board, in the Your board panel; the page does not move.
+        // 0.7.5 group 4 (B5): the choice and then the form open beside the board, in the Your sketch panel; the page does not move.
         const panel = page.locator("#board-add-panel");
         await expect(panel).toBeVisible();
         await expect(page).toHaveURL(new RegExp(`&board=[^&]+$`));
@@ -169,7 +169,7 @@ test.describe("the board module with scripts", () => {
         await page.keyboard.press("Tab");
         await expect(page.getByRole("button", { name: "Arrange", exact: true })).toBeFocused();
         await page.keyboard.press("Enter");
-        await expect(page.getByRole("alert")).toContainText("The board is arranged: Circle.");
+        await expect(page.getByRole("alert")).toContainText("The sketch is arranged: Circle.");
         expect(world.layout_calls).toHaveLength(1);
         expect(Object.keys((JSON.parse(world.layout_calls[0] as string) as { positions: Record<string, unknown> }).positions).sort()).toEqual(["k-tall", "k-vessel"]);
         registerCovered("BOARD_ACTIONS", "arrange-the-board-by-keyboard");
@@ -187,8 +187,10 @@ test.describe("the board module with scripts", () => {
         await page.getByRole("link", { name: "Picture Tall man" }).focus();
         await page.keyboard.press("Enter");
         await expect(page.getByRole("heading", { level: 1 })).toHaveText("A picture of Tall man");
-        await page.getByRole("radio", { name: "OFFICIAL" }).first().focus();
-        await page.keyboard.press("Space");
+        // 071: the marking is the drop-down (UX21 M8): its empty first choice, then the arrow key to the lowest, OFFICIAL.
+        await page.getByRole("combobox", { name: "Handling marking" }).first().focus();
+        await page.keyboard.press("ArrowDown");
+        await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toHaveValue("OFFICIAL");
         await page.getByRole("textbox", { name: "Source note" }).focus();
         await page.keyboard.type("Taken at the quay");
         // The file chooser is the browser's own: the walk hands it the file, as a reader choosing one would.
@@ -216,7 +218,7 @@ test.describe("the board module with scripts", () => {
         await page.keyboard.press("Space");
         await page.getByRole("button", { name: "Arrange", exact: true }).focus();
         await page.keyboard.press("Enter");
-        await expect(page.getByRole("alert")).toContainText("The board is arranged: Circle.");
+        await expect(page.getByRole("alert")).toContainText("The sketch is arranged: Circle.");
         expect(await xOf(page, "Evening Tide")).not.toBe(before);
         // The review's M1: Ctrl+Z in a text field is the field's own undo, never the board's, while a step is kept.
         const search = page.locator("#case-bar-q");
@@ -226,7 +228,7 @@ test.describe("the board module with scripts", () => {
         await expect(search).toHaveValue("");
         await page.waitForTimeout(500);
         expect(world.layout_calls).toHaveLength(1);
-        await expect(page.getByRole("alert")).toContainText("The board is arranged: Circle.");
+        await expect(page.getByRole("alert")).toContainText("The sketch is arranged: Circle.");
         await expect(page.locator("#board-undo")).toBeVisible();
         // The review's S2: Ctrl+Z pressed again, or held, while Undo is on its way sends it once. The first is held at the browser until
         // the second press is made, so the second always meets it in flight.
@@ -255,7 +257,7 @@ test.describe("the board module with scripts", () => {
         await page.waitForTimeout(300);
         expect(undos).toHaveLength(1);
         release();
-        await expect(page.getByRole("alert")).toContainText("Undone: the board is back as it was before Circle.");
+        await expect(page.getByRole("alert")).toContainText("Undone: the sketch is back as it was before Circle.");
         await page.unroute(/\/cases\/boards\?/);
         expect(world.layout_calls).toHaveLength(2);
         expect(await xOf(page, "Evening Tide")).toBe(before);
@@ -273,17 +275,19 @@ test.describe("the board module with scripts", () => {
         await page.keyboard.type("Watchman");
         await page.getByRole("textbox", { name: "Family name" }).focus();
         await page.keyboard.type("Watch");
-        await page.getByRole("radio", { name: "OFFICIAL" }).first().focus();
-        await page.keyboard.press("Space");
+        // 071: the marking is the drop-down (UX21 M8): its empty first choice, then the arrow key to the lowest, OFFICIAL.
+        await page.getByRole("combobox", { name: "Handling marking" }).first().focus();
+        await page.keyboard.press("ArrowDown");
+        await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toHaveValue("OFFICIAL");
         for (const part of ["Source", "Intelligence", "Handling"]) {
           await page.getByRole("group", { name: part, exact: true }).getByRole("radio").first().focus();
           await page.keyboard.press("Space");
         }
         await page.getByRole("textbox", { name: "Source note" }).focus();
         await page.keyboard.type("Gate log");
-        await page.getByRole("button", { name: "Add to board" }).focus();
+        await page.getByRole("button", { name: "Add to sketch" }).focus();
         await page.keyboard.press("Enter");
-        await expect(page.getByRole("alert")).toContainText("Watchman added to the board");
+        await expect(page.getByRole("alert")).toContainText("Watchman added to the sketch");
         await item(page, "Watchman").focus();
         await page.keyboard.press("Control+z");
         await expect(page.getByRole("alert")).toContainText("Undone: Watchman is withdrawn.");
@@ -339,7 +343,7 @@ test.describe("the board module with scripts", () => {
         await openBoards(page, base, QUAY_PATH);
         await page.getByRole("button", { name: "Arrange", exact: true }).focus();
         await page.keyboard.press("Enter");
-        await expect(page.getByRole("alert")).toContainText("The board is arranged: Tidy.");
+        await expect(page.getByRole("alert")).toContainText("The sketch is arranged: Tidy.");
         await item(page, "Evening Tide").focus();
         await page.keyboard.press("ArrowRight");
         await expect.poll(() => world.layout_calls.length, { timeout: 5_000 }).toBe(2);

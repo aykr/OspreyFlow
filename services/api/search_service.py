@@ -25,12 +25,13 @@ from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
 import opensearchpy
-from services.api.case_views import _collapsed
+from services.api.probable_groups import group_records, strictness_of
 from services.search_index.document import searchable_fields
 
 from ontology.handling import HandlingScheme, without_legal_basis
 from ports.graph import GraphPort
 from schemas.domain import Node, OntologySchema, Principal
+from schemas.probable_groups import Strictness
 from schemas.search import (
     DatasetFilter,
     DateSpan,
@@ -325,11 +326,16 @@ async def search_page(
     schema: OntologySchema | None = None,
 ) -> SearchPageResponse:
     """`case_datasets` maps each of the case's datasets to its name, `tau` is the case's resolution
-    threshold (`None`: nothing is merged), and `pending` the nodes the index has not yet caught up
-    with (`pending_complete` false: the set is not known to be whole, and the graph answers). A
-    `ValueError` is the caller's mistake (a dataset outside the case, a page too deep) and becomes
-    a 422."""
+    threshold (`None`: nothing is merged; else the strictness its records are grouped at,
+    `probable_groups.strictness_of`, unless the request names another), and `pending` the nodes
+    the index has not yet caught up with (`pending_complete` false: the set is not known to be
+    whole, and the graph answers). A `ValueError` is the caller's mistake (a dataset outside the
+    case, a page too deep) and becomes a 422."""
     _check(request, principal)
+    # 0.7.6 item S.2: the reader's strictness, or the case's.
+    grouping: Strictness = (
+        strictness_of(tau) if request.strictness == "case" else request.strictness
+    )
     why: FallbackWhy = "no_index"
     if searcher is not None and access_filter is not None and not pending_complete:
         why = "catching_up"
@@ -344,7 +350,7 @@ async def search_page(
                 phonetic_codes,
                 types,
                 case_datasets,
-                tau,
+                grouping,
                 pending,
                 schema,
                 added,
@@ -352,7 +358,7 @@ async def search_page(
         except IndexUnavailable:
             why = "unreachable"
     return await _from_graph(
-        request, principal, graph, case_datasets, tau, phonetic_codes, schema, why, added
+        request, principal, graph, case_datasets, grouping, phonetic_codes, schema, why, added
     )
 
 
@@ -361,22 +367,24 @@ async def _merged(
     results: list[SearchResult],
     nodes: Mapping[str, Node],
     principal: Principal,
-    tau: float | None,
+    grouping: Strictness,
 ) -> list[SearchResult]:
-    """Page A §2, as ruled: the visible hits on this page that the case reads as one entity at
-    `tau` become one result, in the place of its best member. The clustering is case views' own
-    (`case_views._collapsed`): links only among the nodes shown, through the adapter's filter, so a
-    member the reader may not see joins nothing and adds nothing."""
-    if tau is None or len(results) < 2:
+    """Page A §2, as ruled, and 0.7.6 item S.2: the visible hits on this page that are probably the
+    same person at the strictness become one result, in the place of its best member, saying how
+    sure the weakest match is. The grouping is `probable_groups`' read: links only among the hits
+    shown, through the adapter's filter, so a member the reader may not see joins nothing and adds
+    nothing."""
+    if grouping == "none" or len(results) < 2:
         return results
-    shown = await _collapsed(graph, [nodes[r.node_ids[0]] for r in results], principal, tau)
-    cluster = {n.id: n.resolution.cluster_id or n.id for n in shown}
+    shown = [nodes[r.node_ids[0]] for r in results]
+    found = await group_records(graph, shown, principal, grouping)
+    group_of = {m.node_id: g for g in found.groups for m in g.members}
     first: dict[str, SearchResult] = {}
     for result in results:
-        key = cluster[result.node_ids[0]]
-        lead = first.get(key)
+        group = group_of[result.node_ids[0]]
+        lead = first.get(group.lead)
         if lead is None:
-            first[key] = result.model_copy(deep=True)
+            first[group.lead] = result.model_copy(deep=True, update={"how_sure": group.how_sure})
             continue
         lead.node_ids.append(result.node_ids[0])
         lead.datasets = sorted(set(lead.datasets) | set(result.datasets))
@@ -392,7 +400,7 @@ async def _from_index(
     phonetic_codes: q.PhoneticCodes,
     types: Sequence[str],
     case_datasets: Mapping[str, str],
-    tau: float | None,
+    grouping: Strictness,
     pending: Sequence[str],
     schema: OntologySchema | None,
     added: Sequence[str] = (),
@@ -435,7 +443,7 @@ async def _from_index(
         if hit.node_id in visible
     ]
     shown = len(results)
-    results = await _merged(graph, results, visible, principal, tau)
+    results = await _merged(graph, results, visible, principal, grouping)
     groups = [
         SearchGroup(key=k, label=group_label(k), count=c)
         for k, c in sorted(found.counts.items(), key=lambda kv: (-kv[1], kv[0]))
@@ -445,6 +453,7 @@ async def _from_index(
             SearchGroup(key=q.MENTIONS, label="Mentioned in documents", count=found.mentions)
         )
     return SearchPageResponse(
+        strictness=grouping,
         query=request.query,
         source="index",
         limited=False,
@@ -475,7 +484,7 @@ async def _from_graph(
     principal: Principal,
     graph: GraphPort,
     case_datasets: Mapping[str, str],
-    tau: float | None,
+    grouping: Strictness,
     phonetic_codes: q.PhoneticCodes,
     schema: OntologySchema | None,
     why: FallbackWhy,
@@ -542,9 +551,10 @@ async def _from_graph(
             ],
             {n.id: n for n in page},
             principal,
-            tau,
+            grouping,
         ),
         nodes=page,
+        strictness=grouping,
     )
 
 

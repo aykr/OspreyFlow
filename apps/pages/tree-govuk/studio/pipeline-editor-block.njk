@@ -1,18 +1,23 @@
 {#- The Pipeline editor as the prototype's editor leaf draws it (dfl 013; `s:mappings:4`): one bordered block, its toolbar row
     first (Back to the dataset map, the pipeline's name, its status), then palette | canvas | How to build a pipeline, then Finish with
     its readiness line and Save beside it. The forms under the block (`pipeline-editor.njk`) are the same editor by keyboard and with no
-    script. The name is text: the Conduit has no rename for a pipeline. The prototype's pipeline-wide Edit as SQL has no route; Edit as
-    SQL stays on a step's own settings (IS4h). -#}
+    script. The name is v8's field with Rename for a holder of Edit pipelines (8.21p; 8.21's route), text for anyone else. v9's Edit as SQL (UX06) is a button here for a holder of the right, posting the existing `sql:<box>` action (on the open box, else the last step); it also stays on a step's own settings (IS4h). v9's "Use the suggested mapping" is a button here, before Edit as SQL, for a holder of Edit pipelines (D-205; ADR-140 Amendment 23b): pressed, it draws the suggestion beside the pipeline (`pipeline-suggestion.njk`, under this bar) and changes nothing until Accept. -#}
 {% set ed = pv.editor %}
 {% from "studio/pipeline-editor-macros.njk" import carried with context %}
 <section class="pipeline-editor-block" aria-label="{{ ew.blockLabel }}">
 <div class="pipeline-editor-block__bar">
 <a class="govuk-link" href="{{ ed.backToMapHref }}">{{ ew.backToMap }}</a>
-<p class="pipeline-editor-block__name"><span class="pipeline-editor-block__label">{{ ew.pipelineLabel }}</span> <strong>{{ pv.pipeline.name }}</strong></p>
+{% if ed.renameOffered %}<form method="post" action="/studio/pipelines" class="pipeline-editor-block__name{% if ed.renameRefusal %} govuk-form-group--error{% endif %}" novalidate>{{ carried(ed) }}<label class="pipeline-editor-block__label" for="pipeline-name">{{ ew.pipelineLabel }}</label> {% if ed.renameRefusal %}<p class="govuk-error-message" id="pipeline-name-error"><span class="govuk-visually-hidden">Error:</span> {{ ed.renameRefusal }}</p>{% endif %}<input class="govuk-input govuk-input--width-20{% if ed.renameRefusal %} govuk-input--error{% endif %}" id="pipeline-name" name="label" type="text" maxlength="200" spellcheck="false"{% if ed.renameRefusal %} aria-describedby="pipeline-name-error"{% endif %} value="{{ ed.name or pv.pipeline.name }}"> <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="rename">{{ ew.rename.button }}</button></form>
+{% else %}<p class="pipeline-editor-block__name"><span class="pipeline-editor-block__label">{{ ew.pipelineLabel }}</span> <strong>{{ ed.name or pv.pipeline.name }}</strong></p>{% endif %}
 <strong class="govuk-tag govuk-tag--grey pipeline-editor-block__status">{{ pv.pipeline.status }}</strong>
 <span class="pipeline-editor-block__spacer"></span>
-<a class="govuk-link" href="{{ pv.definitionHref }}">{{ dfw.link }}</a>
+{% if ed.suggestOffered %}<form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="suggest">{{ sgw.button }}</button></form>
+{% endif %}{#- v9.2 (hand-off 097 point 3): Fold every box, and the one form every box's fold button in the drawing posts (`form="pipeline-fold"`), carrying the working copy. -#}
+<form id="pipeline-fold" method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}{% if ed.foldAll %}<button type="submit" form="pipeline-fold" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="foldall"{% if ed.foldFocus == "all" %} autofocus{% endif %}>{{ ed.foldAll }}</button>{% endif %}</form>
+{% if ed.sqlAction %}<form method="post" action="/studio/pipelines" novalidate>{{ carried(ed) }}<button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" name="action" value="{{ ed.sqlAction }}">{{ ew.editAsSql }}</button></form>
+{% endif %}<a class="govuk-link" href="{{ pv.definitionHref }}">{{ dfw.link }}</a>
 </div>
+{% if ed.suggestion %}{% include "studio/pipeline-suggestion.njk" %}{% endif %}
 <div class="pipeline-workspace{% if ed.open or ed.targets.open or ed.targets.newLink %} pipeline-workspace--open{% endif %}">
 {% include "studio/pipeline-canvas.njk" %}<div class="pipeline-workspace__side">{% include "studio/pipeline-side.njk" %}</div>
 </div>

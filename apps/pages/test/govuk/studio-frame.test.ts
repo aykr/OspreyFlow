@@ -307,16 +307,17 @@ describe("the frame on the GOV.UK tree (Scenario S, frame)", () => {
     expect(runs.map((g) => g.heading)).toEqual(["1 Domain model", "2 Data sources", "3 Data mappings", "4 Lists", "5 Runs and schedules", "6 Data submissions", "7 Provenance reports"]);
     // Only the open step is open: its leaves, and its heading said, not linked; the others are headings alone, each a link to its step.
     expect(runs.map((g) => g.items.length > 0)).toEqual([false, false, false, false, true, false, false]);
-    // sol2 001: the prototype's menu, in its words and order; Held rows is no leaf and Promote to live is not drawn (no route yet).
-    expect(runs[4]?.items.map((i) => i.text)).toEqual(["Runs", "One run, and undoing it", "Run now and schedules", "Releases", "Publish and export"]);
+    // sol2 001: the prototype's menu, in its words and order; Held rows is no leaf. Hand-off 058 part 1: Promote to live is drawn now, the
+    // import on the live install (Publish and export's `&view=promote`).
+    expect(runs[4]?.items.map((i) => i.text)).toEqual(["Runs", "One run, and undoing it", "Run now and schedules", "Releases", "Promote to live", "Publish and export"]);
     expect(runs.map((g) => g.href)).toEqual([`/studio/model?dataset=${DATASET}`, `/studio/sources?dataset=${DATASET}`, `/studio/dataset-map?dataset=${DATASET}`, `/studio/screening-lists?dataset=${DATASET}`, null, `/studio/review-submitted?dataset=${DATASET}`, `/studio/provenance?dataset=${DATASET}`]);
     const all = runs.flatMap((g) => g.items);
     expect(all.filter((i) => i.current).map((i) => i.text)).toEqual(["Runs"]);
     // Each on the same dataset; Reference lists the Model page's lists view (SF18).
-    for (const item of all.filter((i) => !i.current)) expect(item.href, item.text).toMatch(new RegExp(`\\?dataset=${DATASET}(&view=(lists|markings|run))?$`));
+    for (const item of all.filter((i) => !i.current)) expect(item.href, item.text).toMatch(new RegExp(`\\?dataset=${DATASET}(&view=(lists|markings|run|promote))?$`));
     // The brief's list for each step, in its order.
     const of = async (path: string): Promise<string[]> => leavesOf((await w.get(`${path}?dataset=${DATASET}`)).text).flatMap((g) => g.items.map((i) => i.text));
-    expect(await of("/studio/model")).toEqual(["The model", "Proposals and versions"]);
+    expect(await of("/studio/model")).toEqual(["The model", "Proposals and versions", "Probable-match rules"]);
     expect(await of("/studio/sources")).toEqual(["Sources", "Connect a source", "Cloud storage and other services", "A source and its settings", "Profile of a source", "Markings and handling codes"]);
     expect(await of("/studio/dataset-map")).toEqual(["Dataset map", "Pipeline editor", "Test before loading", "Load rules"]);
     expect(await of("/studio/screening-lists")).toEqual(["Reference lists", "Screening lists"]);

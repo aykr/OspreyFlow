@@ -151,6 +151,12 @@ export function assertNoTokenLeak(res: Pick<Response, "headers" | "text">, where
   for (const cookie of setCookies(res)) {
     const [pair] = cookie.split(";");
     const [name, value = ""] = (pair as string).split("=");
+    // 095: Sign out leaves one more mark, `osprey_signed_out`, whose value is "1" and nothing else (cleared: empty), so the start can say
+    // "You've been signed out" once; it holds nothing of anyone's, which is what this check is for.
+    if (name === "osprey_signed_out") {
+      if (value !== "1" && value !== "") throw new Error(`${where}: the signed-out mark carries more than 1: ${value}`);
+      continue;
+    }
     if (name !== COOKIE_NAME) throw new Error(`${where}: a cookie other than the session identifier: ${name}`);
     if (value !== "") {
       try {

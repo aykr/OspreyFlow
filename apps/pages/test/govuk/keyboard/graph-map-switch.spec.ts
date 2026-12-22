@@ -78,7 +78,9 @@ test.describe("the Graph | Map switch and Play on the map by keyboard (R68, R62)
     await page.keyboard.press("Enter");
     await page.waitForURL(`**${MAP_PATH}`);
     // FE1 (the owner's ruling (b)): the case's name is the view's h1. PV-MAP item 5: the map has no heading of its own; its title says it.
-    await expect(page).toHaveTitle(/the graph now/);
+    // 077 item 13 (MP129, v9's map head; f67d6a636): the title is "Case map · <name>" on the Map tab, which is the graph's map (R68 (b)).
+    // That it is the graph's map is what the items below prove (hand-off 114, D-343).
+    await expect(page).toHaveTitle(/^Case map · /);
     await expect(currentView(page, "Map")).toHaveAttribute("aria-current", "page");
     expect(await itemsOnTheMap(page)).toEqual(NAMES);
     registerCovered(REGISTRY, "graph-to-map-by-keyboard");

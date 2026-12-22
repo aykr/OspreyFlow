@@ -5,8 +5,9 @@ with the entity spans highlighted in place."
 candidates awaiting accept/reject) is a different, still-unbuilt screen — B6 is post-hoc
 inspection of an already-resolved message, not candidate triage, so a `pending` or `rejected`
 candidate's span never appears here. A pending candidate has no graph node at all
-(`services/api/review.py`'s own accept-time node-minting) and therefore no `Handling` to check
-visibility against — it is not merely out of scope, it is not a coherent case.
+(`services/api/review.py`'s own accept-time node-minting), so it has no node to point a span at.
+Every finding does carry its own marking, which the store's query compares with the reader's
+before any finding is read here (the owner's ruling of 5 December 2026, option a).
 
 **The same existence-leak question Stage 3 answered for `explain` rows, one surface over.** A
 span whose resolved node fails `narrow_to_visible` is dropped from the response entirely, never
@@ -32,7 +33,7 @@ from services.api.review import (
     ExtractionCandidateStore,
 )
 
-from ontology.handling import sources_within_case
+from ontology.handling import HandlingScheme, sources_within_case
 from ports.graph import GraphPort
 from schemas.domain import Node, NodeId, Principal, ProvenanceState
 
@@ -80,6 +81,7 @@ async def get_document_view(
     document_id: str,
     principal: Principal,
     *,
+    scheme: HandlingScheme | None,
     placed_node: PlacedNode | None = None,
 ) -> DocumentView:
     """The document's text and its findings' spans, each at the node the finding became, among those
@@ -87,9 +89,17 @@ async def get_document_view(
     since (FC10, C-0529) has the node its board item became, found by `placed_node` through the
     board's own registry: internal alone, so no board, item or placer is ever sent. A reader who may
     not read a placed node is given the view a never-placed finding gives; a placement whose item or
-    node is gone gives no span, and no error (the review of land-f2c4-c3 r2, item 4)."""
+    node is gone gives no span, and no error (the review of land-f2c4-c3 r2, item 4).
+
+    `scheme` is the handling scheme the request sees, for the store's own filter of each finding's
+    marking (owner, 5 December 2026, option a); `None` reads the text alone, no finding and so no
+    span (a question's reading of a Document, which uses the text alone)."""
     text = await candidates.get_document_text(document_id, principal)
-    records = await candidates.list_for_document(document_id, principal)
+    records = (
+        await candidates.list_for_document(document_id, principal, scheme=scheme)
+        if scheme is not None
+        else []
+    )
     found: list[tuple[ExtractionCandidateRecord, str]] = [
         (record, record.node_id)
         for record in records
@@ -145,6 +155,7 @@ async def readable_document_view(
     document_id: str,
     principal: Principal,
     *,
+    scheme: HandlingScheme,
     placed_node: PlacedNode | None = None,
 ) -> DocumentView:
     """`GET .../dossier/documents/{document_id}` (A12, the owner's ruling (a) of 5 December 2026):
@@ -155,7 +166,7 @@ async def readable_document_view(
     answer for a document that does not exist."""
     await readable_document(graph, document_id, principal)
     return await get_document_view(
-        candidates, graph, document_id, principal, placed_node=placed_node
+        candidates, graph, document_id, principal, scheme=scheme, placed_node=placed_node
     )
 
 
@@ -193,6 +204,7 @@ async def item_documents(
     node_id: str,
     principal: Principal,
     *,
+    scheme: HandlingScheme,
     placed_node: PlacedNode | None = None,
 ) -> ItemDocuments:
     """One item's documents, each judged in the graph adapter as the caller (rule 3), never by the
@@ -226,7 +238,7 @@ async def item_documents(
         title = document.properties.get("title")
         try:
             view = await get_document_view(
-                candidates, graph, document.id, principal, placed_node=placed_node
+                candidates, graph, document.id, principal, scheme=scheme, placed_node=placed_node
             )
             text, spans = view.text, view.spans
         except DocumentNotFoundError:

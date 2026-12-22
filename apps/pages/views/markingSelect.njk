@@ -1,0 +1,22 @@
+{#- markingSelect: the one marking drop-down of the GOV.UK tree (0.7.6 item UX18, M5; ADR-157 decision 7; M8 uses it on every other form
+    that sets a marking). p: choices, the reader's list from `GET /v1/markings` (`server/views/markingChoiceWords.ts`, `markingChoicesOf`),
+    [{ code, label }], lowest first, never empty (a form offered none draws its own words in its place); name, the field the route takes;
+    id (absent, "marking"), so an error summary's line links to it; value, the code kept from a post, chosen again when the form is drawn
+    after a problem; label (absent, "Marking", as v8 labels it); prompt (absent, "Choose a marking"), the empty first choice; hint; error.
+    Each choice shows its label and sends its code. The first choice is an empty "Choose a marking", chosen until the person picks one
+    (or a code is kept from a post), so no marking is ever chosen for them and a form posted without one is refused in its own words, as
+    the radios it replaces had none chosen (proposed, seat 5: v8 draws its selects with no empty choice, so the lowest shows chosen; that
+    would make under-marking one step easier, so it waits for the owner's word). The select sits in `data-marking-choice`, the kit's page check's one exception to REQ-006 for a marking (ADR-157
+    decision 7: analysts choose a marking from a drop-down, however few there are). D-219 question 3 (b): with the deployment's single
+    marking (`singleMarking`, the page service's `OSPREY_PAGES_MARKINGS_MODE=off`) no choice is drawn; the form sends the single
+    marking, the one choice offered (the first, lowest), as a hidden field. -#}
+{% from "ui/select.njk" import select %}
+{% macro markingSelect(p) -%}
+{% if singleMarking %}{% if p.choices.length %}<input type="hidden" name="{{ p.name }}" value="{{ p.choices[0].code }}">{% endif %}
+{%- else %}
+{% set items = [{ value: "", text: p.prompt or "Choose a marking", selected: not p.value }] %}{% for c in p.choices %}{% set items = (items.push({ value: c.code, text: c.label, selected: c.code == p.value }), items) %}{% endfor %}
+<div data-marking-choice>
+{{ select({ id: p.id or "marking", name: p.name, label: p.label or "Marking", hint: p.hint, items: items, error: p.error }) }}
+</div>
+{%- endif %}
+{%- endmacro %}

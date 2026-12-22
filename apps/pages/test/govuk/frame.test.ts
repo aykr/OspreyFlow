@@ -445,8 +445,9 @@ describe("the frame on every page", () => {
     const html = await page(appWith(NAMED), "/help");
     const all = stops(html);
     // FRAME_SKETCH_v3: the Generic header's one link, the organisation's name, to Home; the service navigation, the service's name first
-    // (to Home), then at its end the frame's Search (FE1, R96; Help is in no case: the box of Search your cases, and Search), Your account and Sign out.
-    expect(all.slice(0, 8)).toEqual(["a: Skip to main content", "a: A department", "a: Test service", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out"]);
+    // (to Home), then at its end Your account and Sign out; then the row under it, whose Search (v9, adviser 045 item 2; Help is in no case: the box
+    // of Search your cases, and Search) comes after the account's links.
+    expect(all.slice(0, 7)).toEqual(["a: Skip to main content", "a: A department", "a: Test service", "a: Your account", "button: Sign out", "input: ", "button: Search"]);
     expect(all.slice(-3)).toEqual(["a: Accessibility statement", "a: Cookies", "a: About this service"]);
     // The 404 page, which every refused read answers with, ends the same way.
     const app = appWith(NAMED);

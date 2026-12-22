@@ -17,6 +17,15 @@ container of the Conduit's own image, as root — the way `harness.restore` hand
 to the Conduit, so there is no further image to pin or trust. Ownership is changed only when the
 Conduit cannot write the folder, so an operator's own arrangement (a group of the Conduit's, say)
 stays. The folder is never made writable by every account.
+
+**Rootless Docker** (0.7.6 hand-off 019; found in PT 032's trial install, rootless Docker as a
+separate account): a container's 0 is the daemon's own account and every other id N is that
+account's subordinate range's `base + N - 1` on the host, so the Conduit's 10001 is not host uid
+10001. Each decision here is made with the Conduit's ids **as the host sees them**
+(`conduit_host_ids`), so a folder handed to host 10001 is given over again, from inside a container
+as root there, which Docker maps. **And the ingest root the upload folder is mounted beneath must
+let the Conduit pass**: a root at `700` stops it reaching the folder whoever owns that, so it is
+checked and refused in words, never changed here.
 """
 
 from __future__ import annotations
@@ -56,6 +65,62 @@ DOCKER_ENFORCES_OWNERSHIP = sys.platform.startswith("linux")
 
 #: The filesystem, as this module reads and writes it (a test stands in a Linux one).
 _stat: Callable[[Path], os.stat_result] = os.stat
+
+
+def _ask_docker_rootless() -> bool:
+    from harness.local_ca import docker_is_rootless
+
+    return docker_is_rootless()
+
+
+#: Whether the Docker in use is rootless (`docker info`); a test stands one in.
+_docker_rootless: Callable[[], bool] = _ask_docker_rootless
+
+
+def subordinate_bases_from(subuid: Path, subgid: Path, *, name: str, uid: int) -> tuple[int, int]:
+    """The first id of the account's subordinate uid and gid ranges (`/etc/subuid`, `/etc/subgid`,
+    each line `account:first:count`, the account by name or uid); 0 where none is listed."""
+
+    def first(path: Path) -> int:
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return 0
+        for line in lines:
+            parts = line.strip().split(":")
+            if len(parts) == 3 and parts[0] in (name, str(uid)) and parts[1].isdigit():
+                return int(parts[1])
+        return 0
+
+    return first(subuid), first(subgid)
+
+
+def _read_subordinate_bases() -> tuple[int, int]:
+    import pwd
+
+    uid = os.getuid()
+    name = pwd.getpwuid(uid).pw_name
+    return subordinate_bases_from(Path("/etc/subuid"), Path("/etc/subgid"), name=name, uid=uid)
+
+
+#: The installer's subordinate ranges' first ids; a test stands them in.
+_subordinate_bases: Callable[[], tuple[int, int]] = _read_subordinate_bases
+
+
+def conduit_host_ids() -> tuple[int, int]:
+    """The Conduit's uid and gid as the host sees them: its own on rootful Docker; under rootless
+    Docker, the subordinate ranges' `base + id - 1`, which is what the kernel checks."""
+    uid, gid = CONDUIT_USER
+    if not _docker_rootless():
+        return uid, gid
+    base_uid, base_gid = _subordinate_bases()
+    if not base_uid or not base_gid:
+        raise UploadFolderRefused(
+            "Docker here is rootless, but this account has no subordinate ids in /etc/subuid and "
+            "/etc/subgid, so the Conduit's own account cannot be known. Nothing was started. Give "
+            "the account a range (usermod --add-subuids and --add-subgids) and run this again."
+        )
+    return base_uid + uid - 1, base_gid + gid - 1
 
 
 def _make(folder: Path) -> None:
@@ -101,20 +166,25 @@ def _bind(volume: Any) -> tuple[str, str]:
     return (parts[0], parts[1]) if len(parts) >= 2 else ("", "")
 
 
-def conduit_can_write(found: os.stat_result) -> bool:
+def _bits(found: os.stat_result, ids: tuple[int, int], user: int, group: int, other: int) -> bool:
+    uid, gid = ids
+    wanted = user if found.st_uid == uid else group if found.st_gid == gid else other
+    return found.st_mode & wanted == wanted
+
+
+def conduit_can_write(found: os.stat_result, ids: tuple[int, int] = CONDUIT_USER) -> bool:
     """Whether the Conduit's user may make files in a folder, as Linux decides it: the owner's bits
-    if it owns the folder, else the group's if the folder is its group's, else everyone's."""
-    uid, gid = CONDUIT_USER
-    mode = found.st_mode
-    if not stat.S_ISDIR(mode):
+    if it owns the folder, else the group's if the folder is its group's, else everyone's. `ids`
+    are the Conduit's as the host sees them (`conduit_host_ids`)."""
+    if not stat.S_ISDIR(found.st_mode):
         return False
-    if found.st_uid == uid:
-        wanted = stat.S_IWUSR | stat.S_IXUSR
-    elif found.st_gid == gid:
-        wanted = stat.S_IWGRP | stat.S_IXGRP
-    else:
-        wanted = stat.S_IWOTH | stat.S_IXOTH
-    return mode & wanted == wanted
+    return _bits(found, ids, stat.S_IWUSR | stat.S_IXUSR, stat.S_IWGRP | stat.S_IXGRP,
+                 stat.S_IWOTH | stat.S_IXOTH)  # fmt: skip
+
+
+def conduit_can_pass(found: os.stat_result, ids: tuple[int, int]) -> bool:
+    """Whether the Conduit's user may pass through a folder to one mounted beneath it (search)."""
+    return _bits(found, ids, stat.S_IXUSR, stat.S_IXGRP, stat.S_IXOTH)
 
 
 def give_to_conduit_argv(compose_file: Path, target: str = UPLOAD_CONTAINER_PATH) -> list[str]:
@@ -139,9 +209,30 @@ def prepare(compose_file: Path, *, run: Run) -> str:
     return "; ".join(done) if done else "the Conduit mounts no upload folder"
 
 
+def _mounted_above(compose_file: Path, target: str) -> Path | None:
+    """The host folder mounted at the container folder above `target` (the read-only ingest or
+    tiles root), which the Conduit passes through to reach it."""
+    return upload_folder(compose_file, target.rsplit("/", 1)[0])
+
+
 def _prepare_one(compose_file: Path, folder: Path, target: str, *, run: Run) -> str:
     if not DOCKER_ENFORCES_OWNERSHIP:
         return f"{folder}: Docker here lets the Conduit write it whoever owns it"
+    ids = conduit_host_ids()
+    root = _mounted_above(compose_file, target)
+    if root is not None:
+        try:
+            above: os.stat_result | None = _stat(root)
+        except OSError:
+            above = None
+        if above is not None and not conduit_can_pass(above, ids):
+            raise UploadFolderRefused(
+                f"the Conduit (uid {ids[0]} on this host) cannot pass through {root} to reach "
+                f"{folder}, where {WRITABLE_DOORS[target]} go: {root} lets only its owner in. "
+                f"Nothing was started. Let others pass through it, without reading or writing it "
+                f"(chmod o+x {root}), or give it the Conduit's group (gid {ids[1]}) with g+rx, and "
+                "run this again."
+            )
     try:
         _make(folder)
     except OSError:
@@ -152,11 +243,11 @@ def _prepare_one(compose_file: Path, folder: Path, target: str, *, run: Run) -> 
         found: os.stat_result | None = _stat(folder)
     except OSError:  # not there yet, or behind a folder this account may not enter
         found = None
-    if found is not None and conduit_can_write(found):
+    if found is not None and conduit_can_write(found, ids):
         return f"{folder}: the Conduit can already write it"
     code, said = run(give_to_conduit_argv(compose_file, target))
     if code != 0:
-        uid, gid = CONDUIT_USER
+        uid, gid = ids
         raise UploadFolderRefused(
             f"the Conduit (uid {uid}) cannot write {folder}, where {WRITABLE_DOORS[target]} "
             f"go, and giving it to the Conduit failed: "

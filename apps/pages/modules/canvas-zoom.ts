@@ -25,7 +25,10 @@ export interface CanvasZoomOptions {
   sideColumn?: HTMLElement | null;
   /** True for a canvas with no side column of its own (the board, the report): full screen then offers no "Show side column". */
   noSideColumn?: boolean;
-  /** Said when the full screen changes, so the canvas can fit itself to its new size. */
+  /** Said just before the full screen changes, while the page is still laid out as it was: the canvas reads what it keeps (its zoom and
+   * middle: `canvas-camera.ts`, 0.7.6 UX01). */
+  onBeforeChange?: (full: boolean) => void;
+  /** Said when the full screen changes, so the canvas can keep its view at its new size. */
   onChange?: (full: boolean) => void;
 }
 
@@ -84,6 +87,7 @@ export function mountCanvasZoom(options: CanvasZoomOptions): CanvasZoom {
 
   function leave(): void {
     if (!isFull()) return;
+    options.onBeforeChange?.(false);
     setSide(false);
     root.removeAttribute("data-canvas-full");
     setCanvasFullTop(root, null);
@@ -121,6 +125,7 @@ export function mountCanvasZoom(options: CanvasZoomOptions): CanvasZoom {
 
   const enter = (): void => {
     if (isFull()) return;
+    options.onBeforeChange?.(true);
     // The marking's bottom edge, where the canvas's frame starts (read before the page is rearranged).
     const pin = doc.querySelector<HTMLElement>(".app-marking-pin");
     setCanvasFullTop(root, Math.ceil(pin ? pin.getBoundingClientRect().bottom : 0));

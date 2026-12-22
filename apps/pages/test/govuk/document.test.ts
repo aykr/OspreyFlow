@@ -907,12 +907,12 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
       expect(scriptsOffProblems(res.text), d.id).toEqual([]);
       expect(res.text).toMatch(/<script type="application\/json" id="page-data"[^>]*>\{"page":"document"\}<\/script>/);
     }
-    expect(stops((await getAs(w, pageOf(CASE, LEDGER.id))).text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "button: Sign out", found(LEDGER.id), mark(LEDGER.id), back, "/", ...FOOTER_HREFS]);
-    expect(stops((await getAs(w, pageOf(CASE, PHOTO.id))).text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "button: Sign out", found(PHOTO.id), back, "/", ...FOOTER_HREFS]);
-    expect(stops((await getAs(w, pageOf(CASE, FILM.id))).text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "button: Sign out", found(FILM.id), `video: ${DOCUMENT_WORDS.film}`, back, "/", ...FOOTER_HREFS]);
-    expect(stops((await getAs(w, pageOf(CASE, KEPT.id))).text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "button: Sign out", found(KEPT.id), mark(KEPT.id), fileOf(CASE, KEPT.id), back, "/", ...FOOTER_HREFS]);
+    expect(stops((await getAs(w, pageOf(CASE, LEDGER.id))).text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "button: Sign out", "/how-this-works#analyst", found(LEDGER.id), mark(LEDGER.id), back, "/", ...FOOTER_HREFS]);
+    expect(stops((await getAs(w, pageOf(CASE, PHOTO.id))).text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "button: Sign out", "/how-this-works#analyst", found(PHOTO.id), back, "/", ...FOOTER_HREFS]);
+    expect(stops((await getAs(w, pageOf(CASE, FILM.id))).text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "button: Sign out", "/how-this-works#analyst", found(FILM.id), `video: ${DOCUMENT_WORDS.film}`, back, "/", ...FOOTER_HREFS]);
+    expect(stops((await getAs(w, pageOf(CASE, KEPT.id))).text)).toEqual(["#main", "/", ...GLASS_PLACE_HREFS, "/account", "button: Sign out", "/how-this-works#analyst", found(KEPT.id), mark(KEPT.id), fileOf(CASE, KEPT.id), back, "/", ...FOOTER_HREFS]);
     const ledger = (await getAs(w, pageOf(CASE, LEDGER.id))).text;
-    expect(focusable(ledger).map((s) => s.text).slice(4 + GLASS_PLACE_HREFS.length)).toEqual(["Findings from this document", "Mark words as an entity", DOCUMENT_WORDS.toCase, DOCUMENT_WORDS.back, ...FOOTER_TEXTS]);
+    expect(focusable(ledger).map((s) => s.text).slice(4 + GLASS_PLACE_HREFS.length)).toEqual([DOCUMENT_WORDS.howItWorks, "Findings from this document", "Mark words as an entity", DOCUMENT_WORDS.toCase, DOCUMENT_WORDS.back, ...FOOTER_TEXTS]);
     expect(headings(mainOf(ledger)).map((h) => h.level)).toEqual([1, 2, 2]);
     // Cowork 019 (p34), the final prototype's `document` screen: what the read found, then the document; no heading repeats the table's caption.
     expect(headings(mainOf(ledger)).map((h) => h.text)).toEqual(["Quay ledger note", DOCUMENT_WORDS.findingsHeading, DOCUMENT_WORDS.documentHeading]);
@@ -947,8 +947,10 @@ describe("one document of a case in the reader, on the GOV.UK tree (scenario DR)
     const asked = calls(named.conduit);
     expect(asked.indexOf(`GET ${listOf(CASE)}`)).toBeGreaterThan(asked.indexOf(`GET ${readerOf(CASE, LEDGER.id)}`));
     expect(asked.filter((c) => c === `GET ${listOf(CASE)}`)).toHaveLength(1);
-    // Where you are: the case, then Documents (the final prototype's breadcrumb).
-    expect(textOf((await getAs(named, pageOf(CASE, LEDGER.id))).text).replace(/\s+/g, " ")).toMatch(/Where you are: .*› Documents/);
+    // Where you are stops at the case (adviser 051 item 3, the frozen v9 prototype: the page's own name is its h1; the final prototype
+    // had drawn "› Documents" after it).
+    const trail = textOf(/<p class="app-context-bar__where">([\s\S]*?)<\/p>/.exec((await getAs(named, pageOf(CASE, LEDGER.id))).text)?.[1] ?? "").replace(/\s+/g, " ").trim();
+    expect(trail).toMatch(/^Where you are: Analyse networks › [^›]+$/);
     // A list that is refused or broken leaves the details out, and the page stays whole.
     for (const list_answer of [{ status: 404, body: { detail: "Not Found" } }, { status: 500, body: {} }, { status: 200, body: [{ document_id: 1 }] }]) {
       const w = await world({ list_answer });

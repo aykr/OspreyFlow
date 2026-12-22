@@ -13,8 +13,40 @@
  * drawn where their pages are served, as on every page of the place.
  */
 
+import type { Conduit } from "../conduit.js";
+import { atLeast, levelOfPerson, mayDo, rightsOfPerson } from "../mayDo.js";
+import { canvasHref } from "./reportCanvasWords.js";
 import { REPORTS_LEAVES, leafHref } from "./rulesAndAlertsNav.js";
 import type { LeafId, PlaceTree } from "./rulesAndAlertsNav.js";
+
+/**
+ * The Reports frame (hand-off 088 item 3; v9 `reports.html`): over every Reports tab, the case's name as a caption, the page's one h1
+ * "Reports" with "Create a new report" on the right of its row, then the tabs, then the tab's own h2 (`reports-parts.njk`'s
+ * `reportsFrame`). v9's words.
+ */
+export const REPORTS_FRAME_WORDS = { title: "Reports", create: "Create a new report" } as const;
+
+/** Create a new report: the Reports tab's existing create form (a POST to the list with `action=create`), offered on every tab. */
+export interface CreateOffer {
+  text: string;
+  action: string;
+}
+
+/**
+ * Create a new report, for one who may make a report and for no one else (D-225: hidden, not disabled): the rights the create route asks
+ * (`services/api/app.py` `_CHANGE_DOSSIERS`: `record_assessment` and `investigate`) and an Editor's level on the case
+ * (`InvestigationEditorDep`), read through `mayDo.ts`, this request's own reads reused. Unread: no offer. Presentation only: the route
+ * refuses whoever it refuses all the same.
+ */
+export async function createOffer(conduit: Conduit, caseId: string): Promise<CreateOffer | undefined> {
+  const held = await rightsOfPerson(conduit);
+  if (held === "ended" || !mayDo(held, "record_assessment", "investigate")) return undefined;
+  const level = await levelOfPerson(conduit, caseId);
+  return level !== "ended" && atLeast(level, "editor") ? { text: REPORTS_FRAME_WORDS.create, action: canvasHref(caseId) } : undefined;
+}
+
+/** The Reports places as the frame draws them: the tab row, and Create where it is offered. */
+export type ReportsPlaces = PlaceTree & { frameTitle: string; create?: CreateOffer };
 
 /** The Reports places: each leaf's id, words, path and the right it needs (`null` for Figures). */
 export const REPORTS_PLACES = REPORTS_LEAVES;
@@ -24,7 +56,7 @@ export const REPORTS_PLACES = REPORTS_LEAVES;
  * do. A Reports page's refusal names the right and says to ask an administrator (`rightNeededWords.ts`); it links to no case, so it reads
  * the same whatever case was asked for (rule 3).
  */
-export const RIGHT_HELP = { text: "See what each right lets you do", href: "/help#help-rights" } as const;
+export const RIGHT_HELP = { text: "See what each right lets you do", href: "/help/roles#help-rights" } as const;
 
 /** The rights of `GET /v1/me/rights`'s body, or `undefined` when it is not the route's (`{"rights": [<text>, ...]}`). */
 export function rightsOf(body: unknown): ReadonlySet<string> | undefined {
@@ -42,11 +74,11 @@ export function rightsOf(body: unknown): ReadonlySet<string> | undefined {
  * under Analyse networks, not to Rules and alerts): Figures always, and each other page where it is served and the person's rights hold its
  * right (rights unread: Figures alone); the current page always, said and not linked.
  */
-export function placesFor(served: ReadonlySet<string>, rights: ReadonlySet<string> | undefined, caseId: string, current: LeafId): PlaceTree {
+export function placesFor(served: ReadonlySet<string>, rights: ReadonlySet<string> | undefined, caseId: string, current: LeafId, create?: CreateOffer): ReportsPlaces {
   const items = REPORTS_LEAVES.filter((l) => l.id === current || l.right === null || (served.has(l.path) && rights?.has(l.right) === true)).map((l) => ({
     text: l.text,
     href: l.id === current ? null : leafHref(l, caseId),
     current: l.id === current,
   }));
-  return { label: "Reports", layout: "tabs", title: "", caption: "", groups: [{ heading: "Reports", items }] };
+  return { label: "Reports", layout: "tabs", title: "", caption: "", groups: [{ heading: "Reports", items }], frameTitle: REPORTS_FRAME_WORDS.title, ...(create === undefined ? {} : { create }) };
 }

@@ -1,33 +1,37 @@
-{#- Home at the service's own `/` (0.7.5 foundation, slice H2; first built as slice HM1, scenario HO). What the service is for (FE6, R99), who is
-    signed in, then a tile for each place the person's rights open, with who it is for, its sentence, its live summary in place of a
-    picture and its guide (ruling R18, 2 December 2026), and a link to it (REQ-060; no icon, REQ-061); what
-    needs the person (slice NY1, the glossary's "Needs you"), drawn as a card after the places' (R79 ruling 6); and the recent cases. Written against the pack's named components: no
-    design system's class or file (the seam check). Links and nothing else: it works with scripts off. -#}
+{#- Home at the service's own `/` (since 0.7.6 as the frozen v9 prototype draws it, the owner's search-first Home of 18 December 2026; adviser
+    hand-off 045 item 3; 0.7.5 slice H2; first built as slice HM1, scenario HO). In v9's order:
+
+    - the heading and its lead, centred, then **the frame's search** drawn large in the page (`frame-search.njk`'s Home variant, `homeSearch`):
+      the same GET to the case list as the row's search on every other page, which on Home draws none (`context-bar.njk`). Its words say
+      what it finds today, the cases' names (v9's "anyone or anything" and "or the help" wait for the everything search's page and the help in
+      the case list's search: frame_question.md 2). since adviser hand-off 053 (D-218) v9's Ask AI beside it, the
+      help guides' Ask (`/help/ask`), for a holder of `ask_model` alone (`frameAsk`, `server/places.ts`);
+    - a tile for each place the person's rights open, four to a row in v9's order (Rules and alerts second), each with who it is for, its
+      sentence, its live summary (ruling R18) and one way on (REQ-060; no icon, REQ-061); a place the rights do not open has no tile;
+    - what needs the person (slice NY1), a tile after the places' only when something does (v9 draws the state where nothing does);
+    - v9's one Recent line: the person's newest cases, each a link.
+
+    Written against the pack's named components: no design system's class or file (the seam check). Links and one GET form: it works with
+    scripts off. -#}
 {% extends "layout.njk" %}
-{#- Cowork 019 (p02, the owner's ask of 13 December 2026): the window's width, left-aligned, and the cards a grid of thirds. -#}
-{% set frameWidth = "full" %}
+{#- Its column is its type's, the frame's (adviser 054: `server/frameColumn.ts`). -#}
+{% set pageKey = "home" %}
 {% from "ui/tiles.njk" import tiles %}
-{% from "ui/table.njk" import table %}
 {% from "ui/emptyState.njk" import emptyState %}
 {% block content %}
-<h1>{{ words.title }}</h1>
-<p>{{ words.purpose }} <b>{{ words.purposeBold }}</b>{{ words.purposeRest }}</p>
-<p>{{ view.identity }}</p>
-<p data-part="welcome">{{ words.welcomeLead }} <a href="{{ view.welcomeHref }}">{{ words.welcomeLink }}</a> {{ words.welcomeRest }}</p>
+<div class="app-home-lead">
+<h1>{{ words.heading }}</h1>
+<p><b>{{ words.leadSearch }}</b> {{ words.leadRest }}</p>
+{% if homeSearch %}{% include "frame-search.njk" %}{% endif %}
+</div>
 {% if not view.cards.length %}{% if view.rightsUnread %}<p>{{ words.rightsUnread }}</p>
 {% else %}{{ emptyState({ text: words.noPlace }) }}
 {% endif %}{% endif %}
 {#- The places' cards, then Needs you as a card of its own (R79 ruling 6), each its live summary in the one figure style (ruling 3). -#}
-{% if view.tiles.length %}{{ tiles({ items: view.tiles, columns: "thirds" }) }}
+{% if view.tiles.length %}{{ tiles({ items: view.tiles, columns: "quarters" }) }}
 {% endif %}
-<h2 id="recent-cases">{{ words.recent }}</h2>
-{% if view.recent === null %}<p>{{ words.casesUnread }}</p>
+{% if view.recent === null %}<p class="app-home-recent">{{ words.casesUnread }}</p>
 {% elif not view.recent.length %}{{ emptyState({ text: words.noCases, next: { text: words.startCase, href: view.newCaseHref } if view.newCaseHref else none }) }}
-{% else %}
-{%- set rows = [] -%}
-{%- for c in view.recent -%}{%- set rows = (rows.push([{ html: '<a href="' + (c.href | escape) + '">' + (c.name | escape) + '</a>' }, { text: c.level }, { text: c.entities, numeric: true }, { text: c.created }]), rows) -%}{%- endfor -%}
-{%- set head = [] -%}
-{%- for col in words.columns -%}{%- set head = (head.push({ text: col, numeric: loop.index == 3 }), head) -%}{%- endfor -%}
-{{ table({ head: head, rows: rows, firstCellIsHeader: true }) }}
+{% else %}<p class="app-home-recent" data-part="recent">{{ words.recent }} {% for c in view.recent %}<a href="{{ c.href }}">{{ c.name }}</a>{% if not loop.last %}<span aria-hidden="true"> · </span>{% endif %}{% endfor %}</p>
 {% endif %}
 {% endblock %}

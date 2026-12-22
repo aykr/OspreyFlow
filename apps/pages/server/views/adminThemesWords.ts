@@ -30,6 +30,9 @@ export const ADMIN_THEMES_WORDS = {
   phaseHint: "At alpha or beta the phase's tag shows next to the service's name.",
   banner: "Banner words",
   bannerHint: "One line, shown at the right of the organisation bar on every page and the sign-in page. You can enter up to 200 characters.",
+  // D-214 (hand-off 057): the strip's label.
+  markingLabel: "Marking",
+  markingLabelHint: "The marking shown on the strip at the top of every page. One line of up to 40 characters. Leave it empty for the one the install set.",
   // The wider list (slice AD4e).
   headerLinks: "Header links",
   footerLinks: "Footer links",
@@ -86,6 +89,8 @@ export interface ThemesValues {
   service_name: string;
   phase: string;
   banner_text: string;
+  /** D-214: the strip's label, `""` for the install's. */
+  marking_label: string;
   /** Always 8 pairs, blank ones `""`. */
   header_links: LinkPair[];
   footer_links: LinkPair[];
@@ -122,6 +127,7 @@ export function themesView(body: unknown, logoKind: "png" | "svg" | null): Theme
   if (!isText(b["service_name"]) || !isText(b["organisation"])) return undefined;
   if (!PHASES.some((p) => p.value === b["phase"])) return undefined;
   if (b["banner_text"] !== undefined && typeof b["banner_text"] !== "string") return undefined;
+  if (b["marking_label"] !== undefined && typeof b["marking_label"] !== "string") return undefined;
   const wider = readWider(b);
   if (wider === undefined) return undefined;
   return {
@@ -132,6 +138,7 @@ export function themesView(body: unknown, logoKind: "png" | "svg" | null): Theme
       service_name: (b["service_name"] as string | null) ?? "",
       phase: b["phase"] as string,
       banner_text: (b["banner_text"] as string | undefined) ?? "",
+      marking_label: (b["marking_label"] as string | undefined) ?? "",
       header_links: pairsOf(wider.headerLinks),
       footer_links: pairsOf(wider.footerLinks),
       footer_statement: wider.footerStatement ?? "",

@@ -212,7 +212,7 @@ export async function createCase(
 }
 
 /** A refusal in the Conduit's own words (L3.H1: a dataset's home case is kept, `home_case_kept`),
- * after `lead`: "This case cannot be removed: this is its dataset's home case, …". */
+ * after `lead`: "This case cannot be removed: this is the case for its dataset, …". */
 async function refusalWords(response: Response, lead: string): Promise<string> {
   try {
     const body = (await response.json()) as { detail?: { message?: string } };

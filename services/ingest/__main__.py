@@ -61,6 +61,11 @@ async def _run(args: argparse.Namespace) -> int:
     recipe = load_recipe(args.recipe)
     ontology = load_default_ontology()
     scheme = load_uk_le_scheme()
+    # UX17 M4 (ADR-157 decision 3): the managed markings list's order, where it can be read.
+    from services.api.config import PostgresConfig
+    from services.api.markings import follow_once
+
+    await follow_once(PostgresConfig.from_env().dsn, scheme)
 
     database = os.environ.get("ARCADEDB_DATABASE", "ospreyflow")
     client = ArcadeDBClient(ArcadeDBConfig.from_env(database))

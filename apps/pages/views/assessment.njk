@@ -17,6 +17,7 @@
 {% from "ui/radios.njk" import radios %}
 {% from "ui/select.njk" import select %}
 {% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% from "ui/textarea.njk" import textarea %}
 {% from "ui/textField.njk" import textField %}
 {#- A group of choices (radios or checkboxes) on the pack's component; with no choice to offer, its legend and why there is none, the
@@ -31,9 +32,9 @@
 {% if said %}<p id="{{ id }}-error">{{ said }}</p>{% endif %}
 {% endif %}
 {% endmacro %}
-{% macro tableOf(caption, columns, rows) %}
+{% macro tableOf(caption, columns, rows, keep) %}
 {% set head = [] %}{% for column in columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
-{{ table({ caption: caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame(none, { keep: keep }) %}{{ table({ framed: true, caption: caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% endmacro %}
 {% block content %}
 {% if said %}{{ notification({ kind: "success", title: words.bannerTitle, text: said }) }}
@@ -49,21 +50,21 @@
 <h2 id="judgements">{{ words.judgements }}</h2>
 {% if lists.judgements.length %}
 {% set rows = [] %}{% for j in lists.judgements %}{% set evidence %}<p>{{ j.evidence }}</p>{% if j.replaced %}<p>{{ words.replaced }}</p>{% endif %}{% endset %}{% set rows = (rows.push([{ text: j.statement }, { text: j.band }, { html: evidence }, { text: j.review }]), rows) %}{% endfor %}
-{{ tableOf(words.judgementsCaption, words.judgementColumns, rows) }}
+{{ tableOf(words.judgementsCaption, words.judgementColumns, rows, "assessment-judgements") }}
 {% else %}
 <p>{{ words.noJudgements }}</p>
 {% endif %}
 <h2 id="gaps">{{ words.gaps }}</h2>
 {% if lists.gaps.length %}
 {% set rows = [] %}{% for g in lists.gaps %}{% set rows = (rows.push([{ text: g.question }, { text: g.status }, { text: g.linked }]), rows) %}{% endfor %}
-{{ tableOf(words.gapsCaption, words.gapColumns, rows) }}
+{{ tableOf(words.gapsCaption, words.gapColumns, rows, "assessment-gaps") }}
 {% else %}
 <p>{{ words.noGaps }}</p>
 {% endif %}
 <h2 id="assumptions">{{ words.assumptions }}</h2>
 {% if lists.assumptions.length %}
 {% set rows = [] %}{% for a in lists.assumptions %}{% set linked %}{% if a.linked.length %}<ul>{% for item in a.linked %}<li>{{ item }}</li>{% endfor %}</ul>{% else %}{{ words.noLinkedJudgements }}{% endif %}{% endset %}{% set rows = (rows.push([{ text: a.statement }, { text: a.ifFalse }, { html: linked }]), rows) %}{% endfor %}
-{{ tableOf(words.assumptionsCaption, words.assumptionColumns, rows) }}
+{{ tableOf(words.assumptionsCaption, words.assumptionColumns, rows, "assessment-assumptions") }}
 {% else %}
 <p>{{ words.noAssumptions }}</p>
 {% endif %}

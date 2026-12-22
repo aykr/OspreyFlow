@@ -40,7 +40,6 @@ from .gremlin_literals import groovy_string_list_literal
 class AccessFilter:
     def __init__(self, scheme: HandlingScheme) -> None:
         self._scheme = scheme
-        self._rank = {classification: i for i, classification in enumerate(scheme.classification)}
         self._restricted_codes = {
             code for code in scheme.handling_codes if is_restricted(code, scheme)
         }
@@ -48,8 +47,23 @@ class AccessFilter:
             code for code in scheme.handling_codes if code not in self._restricted_codes
         ]
 
+    @property
+    def _rank(self) -> dict[str, int]:
+        """The order as the scheme now stands (UX17: the managed markings list's), never one kept
+        from when this filter was made."""
+        return {classification: i for i, classification in enumerate(self._scheme.classification)}
+
+    def reads_any_classification(self, principal: Principal) -> bool:
+        """With markings off (a one-marking scheme: `HandlingScheme.single`, D-219) every stored
+        classification reads as the one label
+        (038, D-237, D-258), so a cleared reader reads whatever a record was stored at (a source
+        loaded at PUBLIC); a reader with no
+        clearance, or none the scheme knows, still reads nothing. With markings on, False: the list
+        by rank, as before."""
+        return self._scheme.single is not None and bool(self.allowed_classifications(principal))
+
     def allowed_classifications(self, principal: Principal) -> list[str]:
-        principal_rank = self._rank.get(principal.clearance)
+        principal_rank = self._rank.get(self._scheme.fold(principal.clearance))
         if principal_rank is None:
             # An unrecognised clearance is treated as the most restrictive
             # possible principal: default-deny, not default-allow
@@ -119,7 +133,9 @@ class AccessFilter:
             include_superseded=include_superseded, datasets=principal.datasets, deleted=deleted
         )
         classification_step = (
-            f'has("handling_classification",'
+            'has("handling_classification")'
+            if self.reads_any_classification(principal)
+            else f'has("handling_classification",'
             f"within({groovy_string_list_literal(self.allowed_classifications(principal))}))"
         )
 

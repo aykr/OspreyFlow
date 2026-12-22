@@ -1,5 +1,5 @@
 {
- "about": "Synthetic (rule 9). One case's conversation for the Ask & Chat page (slice GA1a). `sent` and `refusals` are what the real list route answers each reader over this world: tests/glass_trees/test_govuk_ask_scenario.py runs the route in-process and fails if they differ. The fixture Conduit (askConduit.ts) serves them and nothing else. Slice GA1d: `saved_views` are the case's saved views, and `views_sent`, `views_refusals`, `sent_in_view` and `view_refusals` (with `asking.view_refusals`, `reviewing.view_refusals` and `reviewing.done_in_view`) are what the real routes answer with a view, held by the same test. Slice GA1e: `adding` and `saving` are what the real `POST .../working-set/add-by-ids` and `POST .../views` answer each add and save of an answer's items over this world, the cap's refusal (`adding.cap`, at a cap of 4) and items the Vault no longer holds (`adding.gone`) included, and each refusal in the routes' order; `<made>` stands where the store made a value (a view's id, when it was saved), and `<as sent>` where a refusal echoes what was posted whole.",
+ "about": "Synthetic (rule 9). One case's conversation for the Ask & Chat page (slice GA1a). `sent` and `refusals` are what the real list route answers each reader over this world: tests/glass_trees/test_govuk_ask_scenario.py runs the route in-process and fails if they differ. The fixture Conduit (askConduit.ts) serves them and nothing else. Slice GA1d: `saved_views` are the case's saved views, and `views_sent`, `views_refusals`, `sent_in_view` and `view_refusals` (with `asking.view_refusals`, `reviewing.view_refusals` and `reviewing.done_in_view`) are what the real routes answer with a view, held by the same test. Slice GA1e: `adding` and `saving` are what the real `POST .../working-set/add-by-ids` and `POST .../views` answer each add and save of an answer's items over this world, the cap's refusal (`adding.cap`, at a cap of 4) and items the Vault no longer holds (`adding.gone`) included, and each refusal in the routes' order; `<made>` stands where the store made a value (a view's id, when it was saved), and `<as sent>` where a refusal echoes what was posted whole. 0.7.6 item 2.2 (ADR-098 Amendment 11, the owner's ruling N1): a conversation is its asker's alone, so `sent` is each reader's own turns: the senior's five (the senior asked `q-documents` and `q-case` as well, so the Editor's page still holds every kind of answer), and the junior's one, `q-junior` (asked when the junior could, named by no display name, over the same graph facts as `q-graph-in`, so the Viewer's own answer has items to show).",
  "case_id": "c-harbour",
  "unit": "harbour-unit",
  "readers": {
@@ -54,7 +54,7 @@
    "unit": "harbour-unit",
    "clearance": "SECRET",
    "roles": [
-    "data_engineer"
+    "right:investigate"
    ],
    "level": "editor"
   }
@@ -310,7 +310,7 @@
   {
    "id": "q-documents",
    "investigation_id": "c-harbour",
-   "author": "acct-junior",
+   "author": "acct-senior",
    "question": "Which berths does the ledger name?",
    "answer": "The ledger names berth four [1].\nIt does not say who used it [2].",
    "document_ids": [
@@ -504,7 +504,7 @@
   {
    "id": "q-case",
    "investigation_id": "c-harbour",
-   "author": "acct-junior",
+   "author": "acct-senior",
    "question": "Where is the Kestrel mentioned?",
    "answer": "The Kestrel is in the ledger [S-1].",
    "document_ids": [],
@@ -550,6 +550,61 @@
      ]
     }
    ]
+  },
+  {
+   "id": "q-junior",
+   "investigation_id": "c-harbour",
+   "author": "acct-junior",
+   "question": "Is Vance linked to anyone?",
+   "answer": "Vance is linked to Marchbank [G-1].",
+   "document_ids": [],
+   "read_ids": [],
+   "candidate_ids": [],
+   "unplaced": 0,
+   "model": "old-model-test",
+   "created_at": "2026-11-20T09:00:00Z",
+   "engine": null,
+   "graph_node_ids": [
+    "n-vance",
+    "n-marchbank"
+   ],
+   "graph_link_ids": [
+    "l-assoc"
+   ],
+   "graph_citations": [
+    {
+     "number": 1,
+     "label": "[G-1]",
+     "node_ids": [
+      "n-vance",
+      "n-marchbank"
+     ],
+     "link_ids": [
+      "l-assoc"
+     ],
+     "about": "VANCE, Callum, associate of, MARCHBANK, Lewis"
+    }
+   ],
+   "event_handlings": [],
+   "event_scopes": [],
+   "view_id": null,
+   "read": {
+    "read_from": "graph",
+    "documents": 0,
+    "documents_without_text": 0,
+    "items": 2,
+    "links": 1,
+    "events": 3,
+    "selected": 0,
+    "first_selected": null,
+    "found": 0,
+    "passages": 0,
+    "limited_reason": null,
+    "counts_exact": true,
+    "more": false
+   },
+   "search_node_ids": [],
+   "search_citations": []
   },
   {
    "id": "q-view-quay",
@@ -717,7 +772,8 @@
     "citations": [
      {
       "document_id": "doc-ledger",
-      "title": "Quay ledger, March"
+      "title": "Quay ledger, March",
+      "classification": "OFFICIAL"
      }
     ],
     "candidates": [],
@@ -728,22 +784,41 @@
     "model": "old-model-test",
     "read": null,
     "search_citations": [],
-    "in_dataset": []
+    "in_dataset": [],
+    "flagged": [],
+    "sentences": [
+     {
+      "start": 0,
+      "end": 20,
+      "sourced": true
+     }
+    ],
+    "marked_wrong": false,
+    "help_citations": [],
+    "trace": null,
+    "conversation_id": "q-old",
+    "carried": 0,
+    "revision_of": null,
+    "version": 1,
+    "revision": null,
+    "read_names": null
    },
    {
     "id": "q-documents",
-    "author": null,
-    "author_name": null,
+    "author": "acct-senior",
+    "author_name": "Sam Seniorname",
     "question": "Which berths does the ledger name?",
     "answer": "The ledger names berth four [1].\nIt does not say who used it [2].",
     "citations": [
      {
       "document_id": "doc-ledger",
-      "title": "Quay ledger, March"
+      "title": "Quay ledger, March",
+      "classification": "OFFICIAL"
      },
      {
       "document_id": "doc-untitled",
-      "title": null
+      "title": null,
+      "classification": "OFFICIAL"
      }
     ],
     "candidates": [
@@ -872,7 +947,43 @@
      "more": false
     },
     "search_citations": [],
-    "in_dataset": []
+    "in_dataset": [],
+    "flagged": [],
+    "sentences": [
+     {
+      "start": 0,
+      "end": 32,
+      "sourced": true
+     },
+     {
+      "start": 33,
+      "end": 65,
+      "sourced": true
+     }
+    ],
+    "marked_wrong": false,
+    "help_citations": [],
+    "trace": null,
+    "conversation_id": "q-documents",
+    "carried": 0,
+    "revision_of": null,
+    "version": 1,
+    "revision": null,
+    "read_names": {
+     "names": [
+      {
+       "id": "doc-ledger",
+       "name": "Quay ledger, March",
+       "type": "Document"
+      },
+      {
+       "id": "doc-untitled",
+       "name": "unnamed Document",
+       "type": "Document"
+      }
+     ],
+     "more": 0
+    }
    },
    {
     "id": "q-graph-in",
@@ -895,7 +1006,8 @@
       "link_ids": [
        "l-assoc"
       ],
-      "about": "VANCE, Callum, associate of, MARCHBANK, Lewis"
+      "about": "VANCE, Callum, associate of, MARCHBANK, Lewis",
+      "classification": "OFFICIAL"
      }
     ],
     "engine": "anthropic",
@@ -916,7 +1028,38 @@
      "more": false
     },
     "search_citations": [],
-    "in_dataset": []
+    "in_dataset": [],
+    "flagged": [],
+    "sentences": [
+     {
+      "start": 0,
+      "end": 41,
+      "sourced": true
+     }
+    ],
+    "marked_wrong": false,
+    "help_citations": [],
+    "trace": null,
+    "conversation_id": "q-graph-in",
+    "carried": 0,
+    "revision_of": null,
+    "version": 1,
+    "revision": null,
+    "read_names": {
+     "names": [
+      {
+       "id": "n-marchbank",
+       "name": "MARCHBANK, Lewis",
+       "type": "Person"
+      },
+      {
+       "id": "n-vance",
+       "name": "VANCE, Callum",
+       "type": "Person"
+      }
+     ],
+     "more": 0
+    }
    },
    {
     "id": "q-secret",
@@ -927,7 +1070,8 @@
     "citations": [
      {
       "document_id": "doc-debrief",
-      "title": "Harbour master's debrief"
+      "title": "Harbour master's debrief",
+      "classification": "SECRET"
      }
     ],
     "candidates": [],
@@ -952,12 +1096,38 @@
      "more": false
     },
     "search_citations": [],
-    "in_dataset": []
+    "in_dataset": [],
+    "flagged": [],
+    "sentences": [
+     {
+      "start": 0,
+      "end": 38,
+      "sourced": true
+     }
+    ],
+    "marked_wrong": false,
+    "help_citations": [],
+    "trace": null,
+    "conversation_id": "q-secret",
+    "carried": 0,
+    "revision_of": null,
+    "version": 1,
+    "revision": null,
+    "read_names": {
+     "names": [
+      {
+       "id": "doc-debrief",
+       "name": "Harbour master's debrief",
+       "type": "Document"
+      }
+     ],
+     "more": 0
+    }
    },
    {
     "id": "q-case",
-    "author": null,
-    "author_name": null,
+    "author": "acct-senior",
+    "author_name": "Sam Seniorname",
     "question": "Where is the Kestrel mentioned?",
     "answer": "The Kestrel is in the ledger [S-1].",
     "citations": [],
@@ -991,189 +1161,50 @@
       "why": "Sounds like 'Kestrel'",
       "node_ids": [
        "n-vance"
-      ]
+      ],
+      "classification": "OFFICIAL"
      }
     ],
-    "in_dataset": []
+    "in_dataset": [],
+    "flagged": [],
+    "sentences": [
+     {
+      "start": 0,
+      "end": 35,
+      "sourced": true
+     }
+    ],
+    "marked_wrong": false,
+    "help_citations": [],
+    "trace": null,
+    "conversation_id": "q-case",
+    "carried": 0,
+    "revision_of": null,
+    "version": 1,
+    "revision": null,
+    "read_names": {
+     "names": [
+      {
+       "id": "n-vance",
+       "name": "VANCE, Callum",
+       "type": "Person"
+      }
+     ],
+     "more": 0
+    }
    }
   ],
   "junior": [
    {
-    "id": "q-old",
-    "author": null,
-    "author_name": "Sam Seniorname",
-    "question": "What did we hold before the summer?",
-    "answer": "Only the ledger [1].",
-    "citations": [
-     {
-      "document_id": "doc-ledger",
-      "title": "Quay ledger, March"
-     }
-    ],
-    "candidates": [],
-    "unplaced": 0,
-    "created_at": "2026-08-14T08:05:00Z",
-    "graph_citations": [],
-    "engine": null,
-    "model": "old-model-test",
-    "read": null,
-    "search_citations": [],
-    "in_dataset": []
-   },
-   {
-    "id": "q-documents",
+    "id": "q-junior",
     "author": "acct-junior",
     "author_name": null,
-    "question": "Which berths does the ledger name?",
-    "answer": "The ledger names berth four [1].\nIt does not say who used it [2].",
-    "citations": [
-     {
-      "document_id": "doc-ledger",
-      "title": "Quay ledger, March"
-     },
-     {
-      "document_id": "doc-untitled",
-      "title": null
-     }
-    ],
-    "candidates": [
-     {
-      "id": "cand-pending",
-      "document_id": "doc-ledger",
-      "entity_type": "Person",
-      "properties": {
-       "family_name": "MERCER",
-       "given_names": "Dana"
-      },
-      "confidence": 0.82,
-      "model": "granite4-test",
-      "locator": "char span 0-4",
-      "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "handling": {
-       "classification": "OFFICIAL",
-       "handling_code": "P",
-       "action_code": null,
-       "sanitisation_code": null,
-       "originator": "harbour-unit",
-       "owning_unit": "harbour-unit",
-       "review_date": null,
-       "legal_basis": null
-      },
-      "status": "pending",
-      "owning_unit": "harbour-unit",
-      "created_by": "acct-junior",
-      "created_at": "2026-09-02T10:00:00Z",
-      "reviewed_by": null,
-      "reviewed_at": null,
-      "node_id": null,
-      "dataset_id": null,
-      "view_id": null,
-      "placed_board_id": null,
-      "placed_item_id": null,
-      "review_reason": null
-     },
-     {
-      "id": "cand-accepted",
-      "document_id": "doc-ledger",
-      "entity_type": "Organisation",
-      "properties": {
-       "name": "Harbour Holdings"
-      },
-      "confidence": 0.74,
-      "model": "granite4-test",
-      "locator": "char span 0-4",
-      "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "handling": {
-       "classification": "OFFICIAL",
-       "handling_code": "P",
-       "action_code": null,
-       "sanitisation_code": null,
-       "originator": "harbour-unit",
-       "owning_unit": "harbour-unit",
-       "review_date": null,
-       "legal_basis": null
-      },
-      "status": "accepted",
-      "owning_unit": "harbour-unit",
-      "created_by": "acct-junior",
-      "created_at": "2026-09-02T10:00:00Z",
-      "reviewed_by": null,
-      "reviewed_at": "2026-09-03T11:00:00Z",
-      "node_id": "n-accepted",
-      "dataset_id": null,
-      "view_id": null,
-      "placed_board_id": null,
-      "placed_item_id": null,
-      "review_reason": null
-     },
-     {
-      "id": "cand-rejected",
-      "document_id": "doc-ledger",
-      "entity_type": "Location",
-      "properties": {
-       "name": "Berth four"
-      },
-      "confidence": 0.31,
-      "model": "granite4-test",
-      "locator": "char span 0-4",
-      "excerpt_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "handling": {
-       "classification": "OFFICIAL",
-       "handling_code": "P",
-       "action_code": null,
-       "sanitisation_code": null,
-       "originator": "harbour-unit",
-       "owning_unit": "harbour-unit",
-       "review_date": null,
-       "legal_basis": null
-      },
-      "status": "rejected",
-      "owning_unit": "harbour-unit",
-      "created_by": "acct-junior",
-      "created_at": "2026-09-02T10:00:00Z",
-      "reviewed_by": null,
-      "reviewed_at": "2026-09-03T11:00:00Z",
-      "node_id": null,
-      "dataset_id": null,
-      "view_id": null,
-      "placed_board_id": null,
-      "placed_item_id": null,
-      "review_reason": null
-     }
-    ],
-    "unplaced": 2,
-    "created_at": "2026-09-02T09:30:00Z",
-    "graph_citations": [],
-    "engine": "local",
-    "model": "granite4-test",
-    "read": {
-     "read_from": "selection",
-     "documents": 2,
-     "documents_without_text": 1,
-     "items": 0,
-     "links": 0,
-     "events": 0,
-     "selected": 2,
-     "first_selected": "Quay ledger, March",
-     "found": 0,
-     "passages": 0,
-     "limited_reason": null,
-     "counts_exact": true,
-     "more": false
-    },
-    "search_citations": [],
-    "in_dataset": []
-   },
-   {
-    "id": "q-graph-in",
-    "author": null,
-    "author_name": "Sam Seniorname",
-    "question": "Who is Vance linked to?",
-    "answer": "Vance is an associate of Marchbank [G-1].",
+    "question": "Is Vance linked to anyone?",
+    "answer": "Vance is linked to Marchbank [G-1].",
     "citations": [],
     "candidates": [],
     "unplaced": 0,
-    "created_at": "2026-09-20T14:00:00Z",
+    "created_at": "2026-11-20T09:00:00Z",
     "graph_citations": [
      {
       "number": 1,
@@ -1185,11 +1216,12 @@
       "link_ids": [
        "l-assoc"
       ],
-      "about": "VANCE, Callum, associate of, MARCHBANK, Lewis"
+      "about": "VANCE, Callum, associate of, MARCHBANK, Lewis",
+      "classification": "OFFICIAL"
      }
     ],
-    "engine": "anthropic",
-    "model": "claude-test",
+    "engine": null,
+    "model": "old-model-test",
     "read": {
      "read_from": "graph",
      "documents": 0,
@@ -1206,49 +1238,38 @@
      "more": false
     },
     "search_citations": [],
-    "in_dataset": []
-   },
-   {
-    "id": "q-case",
-    "author": "acct-junior",
-    "author_name": null,
-    "question": "Where is the Kestrel mentioned?",
-    "answer": "The Kestrel is in the ledger [S-1].",
-    "citations": [],
-    "candidates": [],
-    "unplaced": 0,
-    "created_at": "2026-11-04T18:20:00Z",
-    "graph_citations": [],
-    "engine": "local",
-    "model": "granite4-case-test",
-    "read": {
-     "read_from": "case",
-     "documents": 1,
-     "documents_without_text": 0,
-     "items": 1,
-     "links": 0,
-     "events": 0,
-     "selected": 0,
-     "first_selected": null,
-     "found": 3,
-     "passages": 1,
-     "limited_reason": null,
-     "counts_exact": true,
-     "more": false
-    },
-    "search_citations": [
+    "in_dataset": [],
+    "flagged": [],
+    "sentences": [
      {
-      "number": 1,
-      "label": "[S-1]",
-      "name": "VANCE, Callum",
-      "type": "Person",
-      "why": "Sounds like 'Kestrel'",
-      "node_ids": [
-       "n-vance"
-      ]
+      "start": 0,
+      "end": 35,
+      "sourced": true
      }
     ],
-    "in_dataset": []
+    "marked_wrong": false,
+    "help_citations": [],
+    "trace": null,
+    "conversation_id": "q-junior",
+    "carried": 0,
+    "revision_of": null,
+    "version": 1,
+    "revision": null,
+    "read_names": {
+     "names": [
+      {
+       "id": "n-marchbank",
+       "name": "MARCHBANK, Lewis",
+       "type": "Person"
+      },
+      {
+       "id": "n-vance",
+       "name": "VANCE, Callum",
+       "type": "Person"
+      }
+     ],
+     "more": 0
+    }
    }
   ]
  },
@@ -1390,10 +1411,10 @@
          "body",
          "read_from"
         ],
-        "msg": "Input should be 'selection', 'graph' or 'case'",
+        "msg": "Input should be 'selection', 'graph', 'case' or 'help'",
         "input": "board",
         "ctx": {
-         "expected": "'selection', 'graph' or 'case'"
+         "expected": "'selection', 'graph', 'case' or 'help'"
         }
        }
       ]
@@ -1487,10 +1508,10 @@
          "body",
          "read_from"
         ],
-        "msg": "Input should be 'selection', 'graph' or 'case'",
+        "msg": "Input should be 'selection', 'graph', 'case' or 'help'",
         "input": "board",
         "ctx": {
-         "expected": "'selection', 'graph' or 'case'"
+         "expected": "'selection', 'graph', 'case' or 'help'"
         }
        }
       ]
@@ -1507,7 +1528,8 @@
    "citations": [
     {
      "document_id": "doc-lease",
-     "title": "Lease ledger, March"
+     "title": "Lease ledger, March",
+     "classification": null
     }
    ],
    "candidates": [
@@ -1575,10 +1597,42 @@
      "why": "Named 'unit seven'",
      "node_ids": [
       "n-holdings"
-     ]
+     ],
+     "classification": null
     }
    ],
-   "in_dataset": []
+   "in_dataset": [],
+   "flagged": [],
+   "sentences": [
+    {
+     "start": 0,
+     "end": 85,
+     "sourced": true
+    }
+   ],
+   "marked_wrong": false,
+   "help_citations": [],
+   "trace": null,
+   "conversation_id": "q-asked",
+   "carried": 0,
+   "revision_of": null,
+   "version": 1,
+   "revision": null,
+   "read_names": {
+    "names": [
+     {
+      "id": "n-holdings",
+      "name": "Harbour Holdings",
+      "type": "Organisation"
+     },
+     {
+      "id": "doc-lease",
+      "name": "Lease ledger, March",
+      "type": "Document"
+     }
+    ],
+    "more": 0
+   }
   },
   "will_read": {
    "read": {
@@ -2249,7 +2303,8 @@
      "citations": [
       {
        "document_id": "doc-ledger",
-       "title": "Quay ledger, March"
+       "title": "Quay ledger, March",
+       "classification": "OFFICIAL"
       }
      ],
      "candidates": [
@@ -2310,7 +2365,33 @@
       "more": false
      },
      "search_citations": [],
-     "in_dataset": []
+     "in_dataset": [],
+     "flagged": [],
+     "sentences": [
+      {
+       "start": 0,
+       "end": 48,
+       "sourced": true
+      }
+     ],
+     "marked_wrong": false,
+     "help_citations": [],
+     "trace": null,
+     "conversation_id": "q-view-quay",
+     "carried": 0,
+     "revision_of": null,
+     "version": 1,
+     "revision": null,
+     "read_names": {
+      "names": [
+       {
+        "id": "doc-ledger",
+        "name": "Quay ledger, March",
+        "type": "Document"
+       }
+      ],
+      "more": 0
+     }
     },
     {
      "id": "q-view-tug",
@@ -2341,42 +2422,30 @@
       "more": false
      },
      "search_citations": [],
-     "in_dataset": []
+     "in_dataset": [],
+     "flagged": [],
+     "sentences": [
+      {
+       "start": 0,
+       "end": 40,
+       "sourced": false
+      }
+     ],
+     "marked_wrong": false,
+     "help_citations": [],
+     "trace": null,
+     "conversation_id": "q-view-tug",
+     "carried": 0,
+     "revision_of": null,
+     "version": 1,
+     "revision": null,
+     "read_names": {
+      "names": [],
+      "more": 0
+     }
     }
    ],
-   "v-crossings": [
-    {
-     "id": "q-view-crossing",
-     "author": null,
-     "author_name": null,
-     "question": "Which crossings were shared?",
-     "answer": "Two crossings are in this view.",
-     "citations": [],
-     "candidates": [],
-     "unplaced": 0,
-     "created_at": "2026-10-02T09:00:00Z",
-     "graph_citations": [],
-     "engine": "local",
-     "model": "granite4-view-test",
-     "read": {
-      "read_from": "case",
-      "documents": 1,
-      "documents_without_text": 0,
-      "items": 0,
-      "links": 0,
-      "events": 0,
-      "selected": 0,
-      "first_selected": null,
-      "found": 1,
-      "passages": 0,
-      "limited_reason": null,
-      "counts_exact": true,
-      "more": false
-     },
-     "search_citations": [],
-     "in_dataset": []
-    }
-   ]
+   "v-crossings": []
   },
   "junior": {
    "v-crossings": [
@@ -2409,7 +2478,27 @@
       "more": false
      },
      "search_citations": [],
-     "in_dataset": []
+     "in_dataset": [],
+     "flagged": [],
+     "sentences": [
+      {
+       "start": 0,
+       "end": 31,
+       "sourced": false
+      }
+     ],
+     "marked_wrong": false,
+     "help_citations": [],
+     "trace": null,
+     "conversation_id": "q-view-crossing",
+     "carried": 0,
+     "revision_of": null,
+     "version": 1,
+     "revision": null,
+     "read_names": {
+      "names": [],
+      "more": 0
+     }
     }
    ],
    "v-notes": [
@@ -2442,7 +2531,27 @@
       "more": false
      },
      "search_citations": [],
-     "in_dataset": []
+     "in_dataset": [],
+     "flagged": [],
+     "sentences": [
+      {
+       "start": 0,
+       "end": 28,
+       "sourced": false
+      }
+     ],
+     "marked_wrong": false,
+     "help_citations": [],
+     "trace": null,
+     "conversation_id": "q-view-notes",
+     "carried": 0,
+     "revision_of": null,
+     "version": 1,
+     "revision": null,
+     "read_names": {
+      "names": [],
+      "more": 0
+     }
     }
    ]
   }
@@ -3106,6 +3215,295 @@
        }
       }
      ]
+    }
+   }
+  }
+ },
+ "dossiers": {
+  "about": "0.7.6 item 3.10 (send to a dossier from Ask). What the real dossier routes (`GET` and `POST /v1/investigations/{id}/dossiers`, `POST .../dossiers/{d}/items`; `services/api/app.py`, `_CHANGE_DOSSIERS`) answer over this world. `listed` is each reader's list (the route lists only dossiers the reader may read: `d-hidden` cites an item only SECRET readers see, so no reader here is sent it); `closed` are those closed; `seen` are the items each reader may see, as the store reads them (`GraphPort.get_node` as the person). `refusals` are the routes' own answers, in their order: `record_assessment`, then `investigate` (403 `right_required`), the case's gate (one 404), the Editor's level (403), the item read as the person (404 `item_not_found`), the dossier (404 `dossier_not_found`, the same for one not there and one not theirs), a closed dossier (409). `started` is what the start route answers (`<as sent>` its hypothesis); `added` what an item's add answers. tests/glass_trees/test_govuk_ask_send_scenario.py holds each refusal to the real routes. `answers` (D-206, hand-off 044) is what `POST .../dossiers/{d}/answers` answers: `refusals` in its order (`record_assessment`, then `investigate`, the case's gate, the Editor's level, the dossier, the answer read as the person (404 `answer_not_found`, the same for another's, one resting on what they may no longer see, and none), a closed dossier), and `cited` a cited answer's 201; tests/glass_trees/test_govuk_ask_send_scenario.py holds them to the real route.",
+  "listed": {
+   "senior": [
+    {
+     "id": "d-wing",
+     "hypothesis": "Vance runs the handset supply on the quay",
+     "status": "working",
+     "question_id": null,
+     "for_count": 2,
+     "against_count": 0,
+     "versions": 3,
+     "started_by": "acct-senior",
+     "started_by_name": null,
+     "started_at": "2026-11-20T10:00:00Z",
+     "last_by": "acct-senior",
+     "last_by_name": null,
+     "last_at": "2026-11-21T10:00:00Z"
+    },
+    {
+     "id": "d-shift",
+     "hypothesis": "Marchbank paid the night shift",
+     "status": "supported",
+     "question_id": null,
+     "for_count": 1,
+     "against_count": 0,
+     "versions": 2,
+     "started_by": "acct-senior",
+     "started_by_name": null,
+     "started_at": "2026-11-20T10:00:00Z",
+     "last_by": "acct-senior",
+     "last_by_name": null,
+     "last_at": "2026-11-21T10:00:00Z"
+    }
+   ],
+   "junior": [
+    {
+     "id": "d-wing",
+     "hypothesis": "Vance runs the handset supply on the quay",
+     "status": "working",
+     "question_id": null,
+     "for_count": 2,
+     "against_count": 0,
+     "versions": 3,
+     "started_by": "acct-senior",
+     "started_by_name": null,
+     "started_at": "2026-11-20T10:00:00Z",
+     "last_by": "acct-senior",
+     "last_by_name": null,
+     "last_at": "2026-11-21T10:00:00Z"
+    }
+   ],
+   "engineer": [
+    {
+     "id": "d-wing",
+     "hypothesis": "Vance runs the handset supply on the quay",
+     "status": "working",
+     "question_id": null,
+     "for_count": 2,
+     "against_count": 0,
+     "versions": 3,
+     "started_by": "acct-senior",
+     "started_by_name": null,
+     "started_at": "2026-11-20T10:00:00Z",
+     "last_by": "acct-senior",
+     "last_by_name": null,
+     "last_at": "2026-11-21T10:00:00Z"
+    }
+   ]
+  },
+  "hidden": [
+   "d-hidden"
+  ],
+  "seen": {
+   "senior": [
+    "doc-ledger",
+    "doc-untitled",
+    "doc-debrief",
+    "n-vance",
+    "n-marchbank"
+   ]
+  },
+  "refusals": {
+   "no_right": {
+    "status": 403,
+    "body": {
+     "detail": {
+      "error": "right_required",
+      "right": "record_assessment"
+     }
+    }
+   },
+   "no_investigate": {
+    "status": 403,
+    "body": {
+     "detail": {
+      "error": "right_required",
+      "right": "investigate"
+     }
+    }
+   },
+   "list_no_right": {
+    "status": 403,
+    "body": {
+     "detail": {
+      "error": "right_required",
+      "right": "investigate"
+     }
+    }
+   },
+   "no_case": {
+    "status": 404,
+    "body": {
+     "error": "investigation_not_found"
+    }
+   },
+   "viewer": {
+    "status": 403,
+    "body": {
+     "detail": "editor needed"
+    }
+   },
+   "item": {
+    "status": 404,
+    "body": {
+     "error": "item_not_found",
+     "detail": "That item cannot be found."
+    }
+   },
+   "dossier": {
+    "status": 404,
+    "body": {
+     "error": "dossier_not_found",
+     "detail": "That dossier is not in this case."
+    }
+   },
+   "closed": {
+    "status": 409,
+    "body": {
+     "error": "dossier_closed",
+     "detail": "This dossier is closed, so it cannot be changed."
+    }
+   }
+  },
+  "started": {
+   "status": 201,
+   "body": {
+    "id": "d-new",
+    "version": 1,
+    "latest_version": 1,
+    "hypothesis": "<as sent>",
+    "status": "working",
+    "question_id": null,
+    "marking": "OFFICIAL",
+    "entries": [],
+    "gaps": [],
+    "conclusion": null,
+    "started_by": "acct-senior",
+    "started_by_name": null,
+    "started_at": "2026-11-20T10:00:00Z",
+    "made_by": "acct-senior",
+    "made_by_name": null,
+    "made_at": "2026-11-20T10:00:00Z",
+    "restored_from": null,
+    "folded": false,
+    "published": []
+   }
+  },
+  "added": {
+   "status": 201,
+   "body": {
+    "id": "d-wing",
+    "version": 1,
+    "latest_version": 1,
+    "hypothesis": "Vance runs the handset supply on the quay",
+    "status": "working",
+    "question_id": null,
+    "marking": "OFFICIAL",
+    "entries": [],
+    "gaps": [],
+    "conclusion": null,
+    "started_by": "acct-senior",
+    "started_by_name": null,
+    "started_at": "2026-11-20T10:00:00Z",
+    "made_by": "acct-senior",
+    "made_by_name": null,
+    "made_at": "2026-11-20T10:00:00Z",
+    "restored_from": null,
+    "folded": false,
+    "published": []
+   }
+  },
+  "answers": {
+   "refusals": {
+    "no_right": {
+     "status": 403,
+     "body": {
+      "detail": {
+       "error": "right_required",
+       "right": "record_assessment"
+      }
+     }
+    },
+    "no_investigate": {
+     "status": 403,
+     "body": {
+      "detail": {
+       "error": "right_required",
+       "right": "investigate"
+      }
+     }
+    },
+    "no_case": {
+     "status": 404,
+     "body": {
+      "error": "investigation_not_found"
+     }
+    },
+    "viewer": {
+     "status": 403,
+     "body": {
+      "detail": "editor needed"
+     }
+    },
+    "answer": {
+     "status": 404,
+     "body": {
+      "error": "answer_not_found",
+      "detail": "That answer cannot be found."
+     }
+    },
+    "dossier": {
+     "status": 404,
+     "body": {
+      "error": "dossier_not_found",
+      "detail": "That dossier is not in this case."
+     }
+    },
+    "closed": {
+     "status": 409,
+     "body": {
+      "error": "dossier_closed",
+      "detail": "This dossier is closed, so it cannot be changed."
+     }
+    }
+   },
+   "cited": {
+    "status": 201,
+    "body": {
+     "id": "d-wing",
+     "version": 2,
+     "latest_version": 2,
+     "hypothesis": "Vance runs the handset supply on the quay",
+     "status": "working",
+     "question_id": null,
+     "marking": "OFFICIAL",
+     "entries": [
+      {
+       "id": "e-answer",
+       "kind": "answer",
+       "side": "for",
+       "ref": "q-documents",
+       "comment": "From Ask AI, version 1, with how it was answered",
+       "title": "Which berths does the ledger name?",
+       "detail": "The ledger names berth four [1].\nIt does not say who used it [2].",
+       "marking": "OFFICIAL",
+       "version": 1,
+       "latest_version": null,
+       "sources": [
+        "Quay ledger, March",
+        "A document with no title"
+       ]
+      }
+     ],
+     "gaps": [],
+     "conclusion": null,
+     "started_by": "acct-senior",
+     "started_by_name": null,
+     "started_at": "2026-11-20T10:00:00Z",
+     "made_by": "acct-senior",
+     "made_by_name": null,
+     "made_at": "2026-11-20T10:00:00Z",
+     "restored_from": null,
+     "folded": false,
+     "published": []
     }
    }
   }

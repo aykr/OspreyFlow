@@ -59,8 +59,8 @@ Valkey down it still writes the row (a duplicate is better than a missing sign-i
 
 **The route.** Open to the page service's own client alone, **checked at the route** (SE8c round 8):
 the token's own client claim (`azp`, `appid` on Entra ID v1.0) must name the page service's client
-(`pages_client_for`, `from_page_service`), and every other token (the workspace's, Superset's, any
-third client's, one that names none) is refused with one status and one body (403,
+(`pages_client_for`, `from_page_service`), and every other token (the workspace's, any third
+client's, one that names none) is refused with one status and one body (403,
 `SESSION_EVENT_REFUSED`) whatever the reason, before the body is read, the rate window is counted or
 anything is written. The doors a request can come in by are not what refuses: the workspace's `/v1/`
 proxy and the front proxy carry the route to the Conduit from a browser holding a workspace token
@@ -181,20 +181,37 @@ def pages_client_for(mapping: ClaimMapping, environ: Mapping[str, str] | None = 
     `OSPREY_PAGES_CLIENT_ID` and else its default, `osprey-pages`
     (the realm's client, `harness/realm.py`)."""
     if mapping.is_entra:
-        return mapping.pages_client_id
+        # D-117 (ADR-148 Amendment 25): one Web registration, the Glass's, which the page service
+        # signs in as; an older mapping naming a separate one keeps it.
+        return mapping.pages_client_id or mapping.client_id
+    if mapping.access_token is not None:
+        # ADR-159: one client, the page service's, which the resolver has already required.
+        return mapping.access_token.client_id
     named = (os.environ if environ is None else environ).get(PAGES_CLIENT_ENV, "").strip()
     return named or DEFAULT_PAGES_CLIENT
 
 
-def from_page_service(claims: dict[str, Any], pages_client: str | None) -> bool:
+def page_client_claims(mapping: ClaimMapping) -> tuple[str, ...]:
+    """The claims naming a token's client: `azp` (and Entra ID v1.0's `appid`), or the
+    access-token type's own client claim (ADR-159)."""
+    if mapping.access_token is not None:
+        return (mapping.access_token.client_claim,)
+    return ("azp", "appid")
+
+
+def from_page_service(
+    claims: dict[str, Any],
+    pages_client: str | None,
+    client_claims: tuple[str, ...] = ("azp", "appid"),
+) -> bool:
     """Whether a token the resolver has accepted was issued to the page service's own client: the
     token's own client claim, `azp` (`appid` on Entra ID v1.0), as the resolver reads it for the
-    Glass's, Superset's and the page service's registrations. Every one present must be that client,
+    Glass's and the page service's registrations. Every one present must be that client,
     exactly and as a string: a token naming another client in either claim, or none, is not
     the page service's."""
     if not pages_client:
         return False
-    named = [claims[c] for c in ("azp", "appid") if c in claims]
+    named = [claims[c] for c in client_claims if c in claims]
     return bool(named) and all(isinstance(c, str) and c == pages_client for c in named)
 
 

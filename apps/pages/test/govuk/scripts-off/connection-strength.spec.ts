@@ -83,4 +83,31 @@ test.describe("connection strength with scripts switched off", () => {
       await conduit.stop();
     }
   });
+
+  // 0.7.6 item 8.9 (the owner's ruling D-151, 18 December 2026): with no script the page does not change by itself; a reload reads the
+  // case's strength afresh, as it is now, whoever changed it since.
+  test("CNO4: a change made elsewhere is shown on reload, and not before", async ({ page, context }) => {
+    const routes = ["strength-routes"];
+    const conduit = await goldenConduit(routes, Object.fromEntries(goldenReaders(routes).map((r, n) => [r, `tok-reload-off-${n}-${r}`])));
+    const service = await startQueueService(assets, conduit.url, conduit.tokens["strength-author"] as string);
+    try {
+      await page.goto(`${service.base}/session/sign-in`);
+      await page.goto(`${service.base}/connection-strength?case=case-strength`);
+      await expect(page.locator("table.strength__table tbody tr")).toHaveCount(3);
+      const elsewhere = await context.newPage();
+      await elsewhere.goto(`${service.base}/connection-strength?case=case-strength`);
+      await elsewhere.getByLabel("Paid in cash", { exact: true }).check();
+      await elsewhere.getByLabel("Why, in words", { exact: true }).fill("Cash payments mislead in this case");
+      await elsewhere.getByRole("button", { name: "Change" }).press("Enter");
+      await expect(elsewhere.getByText("This case's influencers are saved.")).toBeVisible();
+      await elsewhere.close();
+      await expect(page.locator("table.strength__table tbody tr")).toHaveCount(3);
+      await page.reload();
+      await expect(page.locator("table.strength__table tbody tr")).toHaveCount(2);
+      expect(conduit.misses).toEqual([]);
+    } finally {
+      await service.stop();
+      await conduit.stop();
+    }
+  });
 });

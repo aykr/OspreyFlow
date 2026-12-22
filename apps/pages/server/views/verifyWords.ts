@@ -141,9 +141,6 @@ export const VERIFY_WORDS = {
   canvasLabel: "The graph this sample would make",
   canvasHelp:
     "Tab to the graph to start at its first item. Arrow keys follow a link; Ctrl, Shift and an arrow key walks every item. Plus and minus zoom, and F fits the graph to the view.",
-  zoomIn: "Zoom in",
-  zoomOut: "Zoom out",
-  fit: "Fit to view",
 } as const;
 
 /**

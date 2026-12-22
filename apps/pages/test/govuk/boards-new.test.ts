@@ -96,8 +96,8 @@ const withViewField = (page: OpenedPage, view: string): OpenedPage => {
   return { ...page, html };
 };
 
-const MAKE = "Make the board";
-const VISIBLE = "Only you can see a new board until you share it with the case.";
+const MAKE = "Make the sketch";
+const VISIBLE = "Only you can see a new sketch until you share it with the case.";
 
 // The kit's accessibility check is slow on a busy machine: each case has a minute.
 describe("the new-board form (REQ-008, REQ-005, REQ-002, REQ-054, REQ-036; REQ-071's view went with FC1)", { timeout: 60_000 }, () => {
@@ -106,7 +106,7 @@ describe("the new-board form (REQ-008, REQ-005, REQ-002, REQ-054, REQ-036; REQ-0
     expect(page.status).toBe(200);
     const doc = domOf(page.html);
     // REQ-005: a labelled field with its hint.
-    expect(doc.querySelector("label[for=board-name]")?.textContent?.trim()).toBe("Board name");
+    expect(doc.querySelector("label[for=board-name]")?.textContent?.trim()).toBe("Sketch name");
     // FC1 (C-0154, Q1 (a)): no choice of what the board starts with, and no saved view by name.
     expect(doc.querySelectorAll("main [name=view]").length).toBe(0);
     expect(page.text).not.toMatch(/What the board starts with|saved view|Night berths|Shift change/);
@@ -142,8 +142,8 @@ describe("the new-board form (REQ-008, REQ-005, REQ-002, REQ-054, REQ-036; REQ-0
     expect(conduit.calls.filter((c) => c.url.includes("/views"))).toEqual([]);
     const doc = domOf(wrong.html);
     const summary = Array.from(doc.querySelectorAll(".govuk-error-summary a")).map((a) => ({ href: a.getAttribute("href"), text: a.textContent?.trim() }));
-    expect(summary).toEqual([{ href: "#board-name", text: "Enter a board name of 1 to 200 characters" }]);
-    expect(doc.getElementById("board-name-error")?.textContent).toContain("Enter a board name of 1 to 200 characters");
+    expect(summary).toEqual([{ href: "#board-name", text: "Enter a sketch name of 1 to 200 characters" }]);
+    expect(doc.getElementById("board-name-error")?.textContent).toContain("Enter a sketch name of 1 to 200 characters");
     expect(wrong.text).toContain(VISIBLE);
     await checkPage(wrong);
     const made = await submit(wrong, { button: MAKE }, { name: "Shift board" });

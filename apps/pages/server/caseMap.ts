@@ -72,6 +72,7 @@ import { MAP_STRIP_WORDS } from "./views/caseMapStripWords.js";
 import { dateWords, windowOf } from "./views/timelineWords.js";
 import { datesPart, dimmedLinks } from "./caseMapDates.js";
 import { stripPart } from "./caseMapStrip.js";
+import { stepsPart } from "./caseMapSteps.js";
 import { DOCK_WORDS } from "./views/timelineDockWords.js";
 import { EMPTY_WORDS, PLACES_WORDS, atOf, gazetteerState, readGazetteers, readPlaces, searchOf } from "./views/mapPlacesWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
@@ -207,6 +208,20 @@ async function placesPart(call: (what: Call) => Promise<Reply>, caseId: string, 
   return { ...part, gazetteers: list.gazetteers, datasetId: state.datasetId, mayChange: held.includes("run_pipelines") };
 }
 
+/** UX11a: the tables under the dock, hidden unless asked for: the two addresses of them (each keeps the rest of the page's address, and
+ * drops what only the sections say: a search, a place centred on) and the words of the button, naming each section with its count. */
+function belowOf(query: Request["query"], site: string | undefined, shown: boolean, names: readonly string[]): { shown: boolean; count: number; showWords: string; hideWords: string; show: string; hide: string } {
+  const kept = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    if (typeof value === "string" && !["below", "find", "at", "name", "answer", "play", "place", "site"].includes(name)) kept.append(name, value);
+  }
+  // As the tabs do: `play` and `place` name an item by its id or the pane they were made in, and `site` is given once the sites list has held it.
+  if (site !== undefined) kept.append("site", site);
+  const hide = "/cases/map?" + kept.toString() + "#case-map-below";
+  kept.append("below", "shown");
+  return { shown, count: names.length, showWords: CASE_MAP_FOLD_WORDS.showMore(names), hideWords: CASE_MAP_FOLD_WORDS.hideMore(names.length), show: "/cases/map?" + kept.toString() + "#case-map-below", hide };
+}
+
 function atHref(mapHref: string, lat: number, lng: number, name: string): string {
   return `${mapHref}&at=${lat},${lng}&name=${encodeURIComponent(name)}`;
 }
@@ -229,15 +244,20 @@ async function caseMapGet(req: Request, res: Response): Promise<void> {
   const boundaryField = req.query["boundary"];
   const insideField = req.query["inside"];
   if (!plain(caseId) || !optional(find) || !optional(atField) || !optional(nameField) || !optional(cellField) || !optional(boundaryField) || !optional(insideField)) return notFound(res);
-  // The map dock's Play (the owner's ruling of 12 December 2026): `answer=dates` asks this page's own read of the dates (step 9, below) for
-  // one step of the play, answered as data (which of the places it would show are lit), with every other read before it the page's own,
-  // as the person. Any other value is the one 404.
+  // The map dock's Play (the owner's ruling of 12 December 2026; 0.7.6 item 6.2): `answer=steps`, with `from`, `to` (the span Play plays)
+  // and `step` (1 or 7 days, the strip's), asks Play's one read of its steps (`caseMapSteps.ts`, step 9, below), answered as data (each
+  // step's lit places, by index), with every other read before it the page's own, as the person. Any other value is the one 404.
   const answerField = req.query["answer"];
-  if (answerField !== undefined && answerField !== "dates") return notFound(res);
+  if (answerField !== undefined && answerField !== "steps") return notFound(res);
+  const stepField = req.query["step"];
+  if (stepField !== undefined && stepField !== "1" && stepField !== "7") return notFound(res);
   // 0.7.5 group 3: the side column's pane (`caseMapTabs.ts`); a `tab` given twice is the page's one 404.
   const paneOpen = openTab(req.query);
   if (paneOpen === "twice") return notFound(res);
-  const answersDates = answerField === "dates";
+  // UX11a (v9): the tables under the dock hidden as the page opens; `&below=shown` shows them, anything else of `below` is the one 404.
+  const belowField = req.query["below"];
+  if (belowField !== undefined && belowField !== "shown") return notFound(res);
+  const answersSteps = answerField === "steps";
   const at = atField === undefined ? undefined : atOf(atField, nameField);
   // 0.7.5 group 4 (e, D): the dates, the graph timeline's own `from` and `to`, read as the graph reads them (both or neither, plain days,
   // not reversed). A refused pair is said and dims nothing; the trail's own clock is its own.
@@ -276,11 +296,13 @@ async function caseMapGet(req: Request, res: Response): Promise<void> {
   // The map's own address and the fields its forms keep: the graph's (R68).
   // The dates chosen go with every link and form of the page, so a place's detail or a hotspot keeps them.
   const datesKept = datesWindow ? `&from=${datesWindow.from}&to=${datesWindow.to}` : "";
-  const mapHref = `${graphMapHref(caseId)}${datesKept}`;
+  const belowKept = belowField === "shown" ? "&below=shown" : "";
+  const mapHref = `${graphMapHref(caseId)}${datesKept}${belowKept}`;
   const keep = [
     { name: "graph", value: "now" },
     ...(datesWindow ? [{ name: "from", value: datesWindow.from }, { name: "to", value: datesWindow.to }] : []),
     // The pane a person chose stays chosen through every form of the page (a form is in its own pane, or the dock's).
+    ...(belowField === "shown" ? [{ name: "below", value: "shown" }] : []),
     ...(typeof req.query["tab"] === "string" && (TAB_KEYS as readonly string[]).includes(req.query["tab"]) ? [{ name: "tab", value: req.query["tab"] }] : []),
   ];
   try {
@@ -401,28 +423,23 @@ async function caseMapGet(req: Request, res: Response): Promise<void> {
         return shown >= 0 ? [[id, shown] as const] : [];
       }),
     );
+    // Play's steps (0.7.6 item 6.2): the one read for the whole span Play plays, as data; indices into the places the page draws, no node
+    // id and no count leaves the server. The dates read is not asked: Play lights each step from this answer alone.
+    if (answersSteps) {
+      if (datesRefused !== undefined) return void res.status(400).json({ problem: datesRefused });
+      if (datesWindow === null || stepField === undefined) return void res.status(400).json({ problem: MAP_STRIP_WORDS.playNeedsDates });
+      const steps = await stepsPart(call, caseId, opened.nodes.map((n) => n.id), drawnBoundary.places.length, shownIndexOf, datesWindow, Number(stepField), () => {
+        throw new Ended();
+      });
+      return void res.status(steps.status).json(steps.body);
+    }
     const dates = await datesPart(call, caseId, opened.nodes.map((n) => n.id), drawnBoundary.places, shownIndexOf, datesWindow, () => {
       throw new Ended();
     });
     if (dates !== undefined) partData["dates"] = { from: dates.from, to: dates.to, lit: dates.lit, dimmedLinks: dimmedLinks(drawnBoundary.drawn, dates.lit) };
-    // Play's step: the same answer the page draws from, as data. Indices into the places the page draws; no node id leaves the server.
-    if (answersDates) {
-      if (datesRefused !== undefined) return void res.status(400).json({ problem: datesRefused });
-      if (dates === undefined) return void res.status(400).json({ problem: MAP_STRIP_WORDS.playNeedsDates });
-      res.json({
-        from: dates.from,
-        to: dates.to,
-        lit: dates.lit,
-        places: drawnBoundary.places.length,
-        dimmed: dates.problem !== undefined ? 0 : drawnBoundary.places.length - dates.lit.length,
-        withEvents: dates.withEvents,
-        ...(dates.problem !== undefined ? { problem: dates.problem } : {}),
-      });
-      return;
-    }
     // F04c (0.7.5 item 8): the date strip under the map, the case's events by day; its read never takes the map away.
     const strip = {
-      ...(await stripPart(call, caseId, datesWindow, () => {
+      ...(await stripPart(call, caseId, [...shownIndexOf.keys()], datesWindow, () => {
         throw new Ended();
       })),
       from: datesWindow?.from ?? "",
@@ -457,9 +474,20 @@ async function caseMapGet(req: Request, res: Response): Promise<void> {
       items,
       noPlaces,
       keep,
+      below: belowOf(req.query, siteKept, belowField === "shown" || find !== undefined || atField !== undefined, [
+        `${GRAPH_MAP_WORDS.itemsHeading} (${CASE_MAP_FOLD_WORDS.items(items.rows.length)})`,
+        `${CASE_MAP_WORDS.linksHeading} (${CASE_MAP_FOLD_WORDS.links(links.rows.length)})`,
+        PLACES_WORDS.heading,
+        `${PLACES_WORDS.gazetteersHeading} (${search["gazetteersProblem"] !== undefined ? CASE_MAP_FOLD_WORDS.notRead : CASE_MAP_FOLD_WORDS.gazetteers(Array.isArray(search["gazetteers"]) ? search["gazetteers"].length : 0)})`,
+      ]),
       places: drawnBoundary.places,
       legend: legendOf(drawnBoundary.places),
-      summary: drawnBoundary.places.length === 0 ? undefined : CASE_MAP_WORDS.summary(drawnBoundary.places.length, new Set(drawnBoundary.places.map((x) => x.type)).size),
+      // 7.5 (v9): the key says the places are sized by events only when they are: some place drawn has events the reader's own read
+      // counted there (the hotspots' histogram, held to the reader in the store). Otherwise every place is drawn one size, and it says nothing.
+      legendSized: heat.counts !== undefined && drawnBoundary.places.some((p) => (heat.counts?.get(p) ?? 0) > 0),
+      // 073 (v9's line above the map, "21 places · 14 links · 289 events"): the places and links drawn, and the events at them the strip's
+      // read counted (the reader's own); no events said where that read was not made or failed.
+      summary: drawnBoundary.places.length === 0 ? undefined : CASE_MAP_WORDS.summary(drawnBoundary.places.length, drawnBoundary.drawn.length, strip.total, links.rows.length),
       caption: dates === undefined ? CASE_MAP_WORDS.caption(drawnBoundary.places.length) : dates.says,
       boundary: drawnBoundary.part,
       boundaryWords: BOUNDARY_WORDS,
@@ -487,13 +515,17 @@ async function caseMapGet(req: Request, res: Response): Promise<void> {
   }
 }
 
-/** A gazetteer form's fields, each one string; `undefined` for anything else (a field sent twice, a field no form of the page sends). */
+/** The fields every form of the page keeps (`keep`, below): the graph, the dates, the sections shown (UX11a), the tab and the site plan. */
+const KEPT_FIELDS = ["graph", "from", "to", "below", "tab", "site"];
+
+/** A gazetteer form's fields, each one string; `undefined` for anything else (a field sent twice, a field no form of the page sends).
+ * 071: the page's kept fields are the form's own too, so Add and Remove from the page as drawn are not refused. */
 function changeFields(req: Request): Record<string, string> | undefined {
   const body: unknown = req.body;
   if (typeof body !== "object" || body === null) return undefined;
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
-    if (typeof value !== "string" || !["_csrf", "case", "graph", "action", "dataset", "gazetteer"].includes(key)) return undefined;
+    if (typeof value !== "string" || !["_csrf", "case", "action", "dataset", "gazetteer", ...KEPT_FIELDS].includes(key)) return undefined;
     if (key !== "_csrf") fields[key] = value;
   }
   return fields;
@@ -515,6 +547,8 @@ async function caseMapPost(req: Request, res: Response): Promise<void> {
   // R68: from the case's own map, `graph=now`, and back to it; a `view` (C-0154, Q3) is no field of this page's forms.
   if (fields?.["graph"] !== "now" || !plain(caseId) || !plain(datasetId) || !plain(gazetteerId) || (action !== "add" && action !== "remove")) return notFound(res);
   const back = graphMapHref(caseId);
+  // UX11a: a change of gazetteers comes back to the sections under the dock shown, where its words are said.
+  const backShown = back + "&below=shown";
   const failed = (status = 502): void => void res.status(status).render("case-map", context(PLACES_WORDS.changeFailed, { kind: "change-failed", toMap: back, toCase: caseGraphHref(caseId) }));
   const settings = req.app.locals["studio"] as Settings;
   const auth = req.session.auth;
@@ -539,16 +573,16 @@ async function caseMapPost(req: Request, res: Response): Promise<void> {
   }
   const sentence = (PLACES_WORDS.refused as Record<number, string>)[reply.status];
   if (sentence !== undefined) {
-    req.session.caseMapSaid = { mapHref: back, said: sentence, refused: true };
-    res.redirect(303, back);
+    req.session.caseMapSaid = { mapHref: backShown, said: sentence, refused: true };
+    res.redirect(303, backShown);
     return;
   }
   const list = reply.status === 200 ? readGazetteers(reply.json) : undefined;
   if (list === undefined) return failed();
   const name = list.gazetteers.find((g) => g.datasetId === gazetteerId)?.name;
   const said = action === "remove" ? list.said : name === undefined ? null : PLACES_WORDS.addedSaid(name);
-  if (said !== null) req.session.caseMapSaid = { mapHref: back, said, refused: false };
-  res.redirect(303, back);
+  if (said !== null) req.session.caseMapSaid = { mapHref: backShown, said, refused: false };
+  res.redirect(303, backShown);
 }
 
 async function caseMapRoute(req: Request, res: Response): Promise<void> {

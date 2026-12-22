@@ -59,9 +59,10 @@ test.describe("Add a site by keyboard", () => {
         await expect(page.locator('[aria-current="step"]')).toContainText("Name");
         await tabTo(page, 'input[name="label"]');
         await page.keyboard.type("Keyboard yard");
-        await tabTo(page, 'input[name="marking"]');
-        await page.keyboard.press("Space");
-        await expect(page.locator('input[name="marking"]').first()).toBeChecked();
+        // UX21 M8: the shared marking drop-down, nothing chosen for the person; a key chooses the first marking.
+        await tabTo(page, 'select[name="marking"]');
+        await page.keyboard.press("ArrowDown");
+        await expect(page.locator('select[name="marking"]')).not.toHaveValue("");
         await tabTo(page, 'button[data-site="named"]');
         await enter(page);
         registerCovered(REGISTRY, "name-a-site-by-keyboard");
@@ -141,8 +142,8 @@ test.describe("Add a site from a PDF by keyboard (SITE-STEP2)", () => {
         await openSites(page, base, ADD_PATH);
         await tabTo(page, 'input[name="label"]');
         await page.keyboard.type("Keyboard depot");
-        await tabTo(page, 'input[name="marking"]');
-        await page.keyboard.press("Space");
+        await tabTo(page, 'select[name="marking"]');
+        await page.keyboard.press("ArrowDown");
         await tabTo(page, 'button[data-site="named"]');
         await enter(page);
         // Step 2: the plan, sent with no page.

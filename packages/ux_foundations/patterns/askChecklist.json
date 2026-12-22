@@ -1,0 +1,39 @@
+{
+  "params": {
+    "id": "turn-1-v1-checklist",
+    "safeguards": [
+      { "code": "AS-01", "name": "Reader's eyes only", "state": "met", "note": "10 items read, all within your access", "about": "/sample/ask-safeguards-guide#AS-01" },
+      { "code": "AS-04", "name": "No identifiers", "state": "met", "note": "Names and words only were sent", "about": "/sample/ask-safeguards-guide#AS-04" },
+      { "code": "AS-05", "name": "Whole or refused", "state": "met", "note": "Read whole, nothing cut", "about": "/sample/ask-safeguards-guide#AS-05" },
+      { "code": "AS-06", "name": "Local unless allowed", "state": "met", "note": "Stayed on this service (Granite 4 Tiny)", "about": "/sample/ask-safeguards-guide#AS-06" },
+      { "code": "AS-09", "name": "Right and level", "state": "met", "note": "You hold the right, and Editor on this case", "about": "/sample/ask-safeguards-guide#AS-09" },
+      { "code": "AS-11", "name": "Engine limits", "state": "met", "note": "Within the model's budget", "about": "/sample/ask-safeguards-guide#AS-11" },
+      { "code": "AS-12", "name": "Material is data", "state": "flagged", "note": "Text written as instructions was found in [3]. It was treated as content", "about": "/sample/ask-safeguards-guide#AS-12" },
+      { "code": "AS-14", "name": "Personal limits", "state": "met", "note": "Within your limit: 6 of 40 this hour", "about": "/sample/ask-safeguards-guide#AS-14" },
+      { "code": "AS-02", "name": "No hands", "state": "met", "note": "Nothing was run or changed", "about": "/sample/ask-safeguards-guide#AS-02" },
+      { "code": "AS-03", "name": "Vocabulary only", "state": "na", "note": "Used by Ask to search, not here", "about": "/sample/ask-safeguards-guide#AS-03" },
+      { "code": "AS-07", "name": "Sources must exist", "state": "met", "note": "5 sources cited, all real. 0 dropped", "about": "/sample/ask-safeguards-guide#AS-07" },
+      { "code": "AS-10", "name": "Plain text only", "state": "met", "note": "Drawn as plain text", "about": "/sample/ask-safeguards-guide#AS-10" },
+      { "code": "AS-13", "name": "Unsourced sentences marked", "state": "flagged", "note": "1 sentence with no source, marked in the answer", "about": "/sample/ask-safeguards-guide#AS-13" },
+      { "code": "AS-08", "name": "Every call recorded", "state": "met", "note": "One audit row written", "about": "/sample/ask-safeguards-guide#AS-08" },
+      { "code": "AS-15", "name": "Ask watch", "state": "na", "note": "Works across questions, not on one answer", "about": "/sample/ask-safeguards-guide#AS-15" },
+      { "code": "AS-16", "name": "The watch is itself controlled", "state": "na", "note": "About the watch, not about an answer", "about": "/sample/ask-safeguards-guide#AS-16" },
+      { "code": "AS-17", "name": "How this was answered", "state": "met", "note": "Kept with this answer", "about": "/sample/ask-safeguards-guide#AS-17" }
+    ],
+    "guide": "/sample/ask-safeguards-guide"
+  },
+  "shows": [
+    "Safeguards on this answer",
+    "✓ 12 met · ! 2 flagged · – 3 not for this answer",
+    "! Flagged",
+    "AS-12 Material is data",
+    "Text written as instructions was found in [3]. It was treated as content",
+    "✓ Met",
+    "AS-01 Reader's eyes only",
+    "– Not for this answer",
+    "AS-16 The watch is itself controlled",
+    "About",
+    "Flagged means the safeguard worked and found something for you to check. It does not mean the answer is wrong.",
+    "How to read this list"
+  ]
+}

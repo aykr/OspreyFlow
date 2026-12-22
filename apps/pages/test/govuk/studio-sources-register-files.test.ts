@@ -116,7 +116,8 @@ describe("the files loaded but not registered, registered in one step (batch 1, 
     }));
     // The registered source: a Registered tag, no button; each file no source reads: its own Register, narrowed to that file.
     expect(rows).toEqual([
-      { header: "Subscribers", last: "Registered", button: null, linked: true },
+      // Hand-off 057: a source's file under its name (v9); a file no source reads is named by its file alone, said once.
+      { header: "Subscribers subscribers.csv", last: "Registered", button: null, linked: true },
       { header: "calls_2026.csv", last: "Register calls_2026.csv", button: MANY + "&file=ingest%2Fcalls_2026.csv", linked: false },
       { header: "visits.csv", last: "Register visits.csv", button: MANY + "&file=ingest%2Fvisits.csv", linked: false },
     ]);
@@ -126,7 +127,8 @@ describe("the files loaded but not registered, registered in one step (batch 1, 
     // Every file registered: no Register button, no register-them-all link.
     const all = await make({ sources: [...SOURCES().slice(1), { ...SOURCES()[1], id: "src-c", location: "ingest/calls_2026.csv" }, { ...SOURCES()[1], id: "src-v", location: "ingest/visits.csv" }] });
     const done = placeOf((await all.get(LIST)).text);
-    expect(done).not.toContain("govuk-button--secondary");
+    // No Register button (a link drawn as a button). Not the class by text: the table frame names its Reset button's class in data-button-class (D-239).
+    expect(new JSDOM(done).window.document.querySelector("a.govuk-button")).toBeNull();
     expect(done).not.toContain("Register these files");
     expect(textOf(done)).toContain("Registered");
   });
@@ -173,7 +175,8 @@ describe("the files loaded but not registered, registered in one step (batch 1, 
     expect(form?.querySelector<HTMLInputElement>("input[name='location-1']")?.value).toBe("ingest/calls_2026.csv");
     // A file's name is the file's own until one is given; the markings offered stop at the reader's clearance.
     expect(form?.querySelector<HTMLInputElement>("input[name='name-2']")?.value).toBe("visits.csv");
-    expect(Array.from(form?.querySelectorAll<HTMLInputElement>("input[name='classification-1']") ?? []).map((i) => i.value)).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"]);
+    // UX21 M8: one shared drop-down per file, `GET /v1/markings`' choices by label after its empty first choice.
+    expect(Array.from(form?.querySelectorAll<HTMLOptionElement>("select[name='classification-1'] option") ?? []).map((o) => [o.value, o.textContent?.trim()])).toEqual([["", "Choose a marking"], ["OFFICIAL", "Official"], ["OFFICIAL-SENSITIVE", "Official sensitive"], ["SECRET", "Secret"]]);
     expect(textOf(form?.innerHTML ?? "")).toContain("Each is read again by hand until you change its refresh on its own page.");
     expect(posts(w)).toHaveLength(0);
   });
@@ -294,5 +297,21 @@ describe("the files loaded but not registered, registered in one step (batch 1, 
     const one = await w.post("/studio/sources", { dataset: DATASET, action: "register", connection: "files", location: "ingest/calls_2026.csv", name: "Calls", classification: "SECRET", handling_code: "HC-1", originator: "o", owning_unit: "u", units: "", legal_basis: "b", refresh_trigger: "manual", refresh_pattern: "", refresh_mode: "snapshot", refresh_dropped: "keep", refresh_watermark: "" });
     expect(one.status).toBe(422);
     expect(textOf(one.text)).toContain("the marking is above your clearance");
+  });
+});
+
+// Seat 5's tracker run 1 (hand-off 046): a file no source reads yet showed the literal "u2014" in its Marking and Refresh cells. Nunjucks
+// reads no "\u" escape in a template's string, so the dash is the page's own word. Which test fails if it is broken: SN-U1.
+describe("Sources' empty cells (hand-off 046)", () => {
+  it("SN-U1: an unregistered file's Marking and Refresh say a dash, never the escape's letters", async () => {
+    const w = await make();
+    const res = await w.get(LIST);
+    expect(res.status).toBe(200);
+    expect(res.text).not.toContain("u2014");
+    const row = /<tr class="govuk-table__row"><th scope="row" class="govuk-table__header">calls_2026\.csv<\/th>[\s\S]*?<\/tr>/.exec(res.text)?.[0] ?? "";
+    expect(row, "the unregistered file's row").not.toBe("");
+    const cells = [...row.matchAll(/<td class="govuk-table__cell">([\s\S]*?)<\/td>/g)].map((m) => textOf(m[1] as string).trim());
+    // File, Columns, Marking, Refresh, Register: Marking and Refresh are the dash.
+    expect([cells[1], cells[2]]).toEqual(["—", "—"]);
   });
 });

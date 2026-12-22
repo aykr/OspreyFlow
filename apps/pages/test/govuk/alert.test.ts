@@ -44,6 +44,8 @@ const read = (...parts: string[]): string => {
 // ------------------------------------------------------------------------------------------------ the world (the routes' goldens)
 
 const ROUTES = ["alert-address-route", "alert-explain-route", "alert-queue-route", "case-list-route", "me-route"];
+/** The analyst's rights as their golden says them: no author_rules, so no One kind of item in the tree (0.7.6 item 8.27). */
+const ANALYST_RIGHTS = (goldenOf("me-route", "me", "official-analyst", "", "/v1/me/rights").body as { rights: string[] }).rights;
 // Every reader the loaded goldens name gets a bearer of its own (`goldenReaders`).
 type Who = "official-analyst" | "secret-analyst" | "harbour-analyst" | "no-right" | "counts-only" | "nobody" | "claimer" | "assigner" | "lead" | "member" | "closer" | "approver";
 
@@ -361,7 +363,7 @@ describe("an alert's own page (the govuk tree)", () => {
     const typology = focusable(mainOf((await p.get(pageUrl(CLAIMED))).text)).filter((s) => s.tag === "a").map((s) => [s.text, s.href]);
     // Batch 9: Rules and alerts' tree first, for the alert's case, no leaf current (`b9-tree.test.ts`); then (R52) Show on the
     // graph, in What matched, offered where the alert matched any item to a reader who may investigate.
-    const tree = treeLinks("case-wing", null, PAGES_REPORTS).map((l) => [l.text, l.href]);
+    const tree = treeLinks("case-wing", null, PAGES_REPORTS, ANALYST_RIGHTS).map((l) => [l.text, l.href]);
     expect(typology).toEqual([
       // R109: the alert's case is chosen, so the tree begins with a plain Change case.
       ["Change case", "/alert-queue"],
@@ -470,15 +472,14 @@ describe("an alert's own page (the govuk tree)", () => {
     const real = (await p.get(pageUrl(CITING))).text;
     expect(focusable(real).filter((s) => s.tag === "a" || s.tag === "button").map((s) => `${s.tag}: ${s.text}`)).toEqual([
       // The frame (FRM1): this reader's two places (HM2), the account link (SI2) and the footer's links, around the page's own.
-      "a: Skip to main content", "a: Home", "a: Analyse networks", "a: Rules and alerts", "a: Search", "button: Search", "a: Your account", "button: Sign out",
-      // R223 (P2): the alert's case flows through: its place a link in Where you are, and Ask AI.
-      "a: Rules and alerts", "a: AI Ask AI about this case",
-      // izi four-pages (p15, p17): the case bar links About this case beside Ask AI on every case page.
-      "a: About this case",
+      "a: Skip to main content", "a: Home", "a: Analyse networks", "a: Rules and alerts", "a: Your account", "button: Sign out",
+      // R223 (P2): the alert's case flows through: its place a link in Where you are, and Ask AI. v9 (adviser 045 item 2): the row reads
+      // the crumb, About this case, the case's Search (its box is no link or button), then Ask AI (adviser 051: no guide link in the row).
+      "a: Rules and alerts", "a: About this case", "button: Search", "a: AI Ask AI about this case",
       // Batch 9: Rules and alerts' tree, beside the alert, for its case; then (R52) Show on the graph, in What matched, before the
       // work forms.
       "a: Change case",
-      ...treeStops("case-wing", null, PAGES_REPORTS),
+      ...treeStops("case-wing", null, PAGES_REPORTS, ANALYST_RIGHTS),
       "a: Show on the graph", "button: Claim", "button: Close the alert", "a: See the trend", "a: Back to the queue", "a: Back to Home", ...FOOTER_TAB_STOPS,
     ]);
     // Each check is red against the real page with one thing changed.

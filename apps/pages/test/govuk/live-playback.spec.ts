@@ -65,6 +65,8 @@ function run(
       async (server) => {
         await openLive(page, server.base, options.path ?? MARCH);
         await expect(page.locator(READY)).toHaveCount(1);
+        // 073: the timeline is one line as the page arrives; Play is inside it.
+        if (!(await page.locator("#graph-timeline-fold").evaluate((el) => (el as HTMLDetailsElement).open))) await page.locator("#graph-timeline-fold > summary").click();
         await body(page, server);
       },
       { snapshots: [options.snapshot ?? SNAPSHOT], world: { around: {}, firstSeen: options.seen ?? SEEN }, ...(options.histogram ? { histogram: options.histogram } : {}) },
@@ -122,8 +124,8 @@ test.describe("playback on the live graph", () => {
     await page.locator("#graph-timeline-more > summary").click();
     await page.getByRole("button", { name: "Play from the start" }).focus();
     await page.keyboard.press("Enter");
-    // Batch 2 (REQ-006): five speeds, radios.
-    await page.getByRole("radio", { name: "8 times" }).check();
+    // D-294 (hand-off 101): five speeds in v9's drop-down (REQ-006's radios set aside).
+    await page.getByLabel("Speed", { exact: true }).selectOption("8");
     await play(page);
     await page.clock.runFor(250);
     await play(page);
@@ -193,7 +195,7 @@ test.describe("playback on the live graph", () => {
   // F02: the sentence beside the strip reads the case's own count, as its summary does: a case with dated events never says it has none.
   test("GW170: a case with dated events and nothing on its graph says the graph is empty, not that the case has no dated events", run(
     async (page, server) => {
-      await expect(page.locator("#graph-timeline-fold > summary")).toHaveText("Timeline 3 dated events · 2 to 10 March 2026 Shown: the whole case.");
+      await expect(page.locator("#graph-timeline-fold > summary")).toHaveText("Timeline 3 dated events · 2 to 10 March 2026");
       await expect(canvasOf(page)).toHaveAttribute("data-playback", "none");
       await expect.poll(() => server.writes.filter((w) => w.path === "/v1/analytics/first-seen").length).toBe(1);
       await expect(page.locator("#live-graph-playback-none")).toHaveText("Nothing is on the graph yet, so there is nothing to play.");
@@ -205,7 +207,7 @@ test.describe("playback on the live graph", () => {
 
   test("GW171: a case with dated events whose drawn items are all undated says so of the graph, not of the case", run(
     async (page) => {
-      await expect(page.locator("#graph-timeline-fold > summary")).toHaveText("Timeline 3 dated events · 2 to 10 March 2026 Shown: the whole case.");
+      await expect(page.locator("#graph-timeline-fold > summary")).toHaveText("Timeline 3 dated events · 2 to 10 March 2026");
       await expect(canvasOf(page)).toHaveAttribute("data-playback", "none");
       await expect(page.locator("#live-graph-playback-none")).toHaveText("Nothing on the graph has a dated event, so there is nothing to play.");
     },

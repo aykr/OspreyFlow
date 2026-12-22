@@ -25,10 +25,16 @@ import { studioDatasetMap } from "./datasetMap.js";
 import { alertQueue } from "./alertQueue.js";
 import { alertPage } from "./alert.js";
 import { help } from "./help.js";
+import { helpRoles } from "./helpRoles.js";
 import { guideWalkthrough, guideWalkthroughPictures } from "./guideWalkthrough.js";
+import { askSafeguardsGuide } from "./askSafeguardsGuide.js";
+// Hand-off 053 (ADR-098 Amendment 18, PROPOSED): Ask AI outside a case, of the help guides alone. (No comment in the list below: one page to a line.)
+import { helpAsk } from "./helpAsk.js";
 import { loadRules } from "./loadRules.js";
+import { newDataset } from "./newDataset.js";
 import { studioModel } from "./model.js";
 import { modelProposals } from "./modelProposals.js";
+import { probableMatchRules } from "./probableMatchRules.js";
 import { publishPage } from "./publish.js";
 import { caseSearchPage } from "./search.js";
 import { studioFrame, studioPublishExport } from "./studio.js";
@@ -79,8 +85,11 @@ export const PAGES: readonly PageModule[] = [
   studioDatasetMap,
   studioModel,
   help,
+  helpRoles,
   guideWalkthrough,
   guideWalkthroughPictures,
+  askSafeguardsGuide,
+  helpAsk,
   admin,
   alertMonitoring,
   casesPage,
@@ -111,7 +120,9 @@ export const PAGES: readonly PageModule[] = [
   studioMapStepGovuk,
   studioPreviewGovuk,
   modelProposals,
+  probableMatchRules,
   loadRules,
+  newDataset,
   publishPage,
   studioRuns,
   studioPromotions,

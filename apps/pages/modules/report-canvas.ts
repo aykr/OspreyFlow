@@ -11,6 +11,7 @@
 // form's button would, so the anti-forgery field, the route's limits, the rights and the refusals are the form's: the page is drawn
 // again by the server, which says the outcome. After a keyboard move the same block is focused again (`sessionStorage`). Without this
 // script the page is the stacked list with its forms (`report-canvas.njk`).
+// Its palette (hand-off 071 item 3): an entry dragged onto the canvas follows that entry's own Add link, as pressing Add would.
 
 export {};
 
@@ -53,6 +54,13 @@ function setReportCanvasHeight(canvas: HTMLElement, height: string): void {
   canvas.style.setProperty("--report-canvas-height", height);
 }
 
+/** How many times larger the canvas is drawn than its own pixels: 1 at 100%, 3 at 300%. */
+function zoomOf(canvas: HTMLElement): number {
+  const own = canvas.offsetWidth;
+  const drawn = canvas.getBoundingClientRect().width;
+  return own > 0 && drawn > 0 ? drawn / own : 1;
+}
+
 function draw(block: HTMLElement, p: Place): void {
   setReportBlockBox(block, { left: `${(p.x / COLUMNS) * 100}%`, width: `${(p.w / COLUMNS) * 100}%`, top: `${p.y * ROW}px`, height: `${p.h * ROW}px` });
 }
@@ -81,9 +89,53 @@ function send(block: HTMLElement, p: Place): void {
   form.requestSubmit();
 }
 
+/**
+ * v9's palette (hand-off 071 item 3): each entry can be dragged onto the canvas, which then follows that entry's own Add link (the Add a
+ * block form opened with its kind chosen), as pressing Add would. Only an entry's own link is followed: whatever else is dropped is not.
+ */
+function palette(canvas: HTMLElement): void {
+  const entries = Array.from(document.querySelectorAll<HTMLElement>(".report-palette [data-add-href]"));
+  if (entries.length === 0) return;
+  const links = new Set(entries.map((e) => e.dataset["addHref"] ?? ""));
+  let dragged: string | null = null;
+  for (const entry of entries) {
+    entry.draggable = true;
+    entry.addEventListener("dragstart", (e: DragEvent) => {
+      dragged = entry.dataset["addHref"] ?? null;
+      e.dataTransfer?.setData("text/plain", dragged ?? "");
+    });
+    entry.addEventListener("dragend", () => {
+      dragged = null;
+      delete canvas.dataset["over"];
+    });
+  }
+  canvas.addEventListener("dragover", (e: DragEvent) => {
+    if (dragged === null) return;
+    e.preventDefault();
+    canvas.dataset["over"] = "yes";
+  });
+  canvas.addEventListener("dragleave", () => {
+    delete canvas.dataset["over"];
+  });
+  canvas.addEventListener("drop", (e: DragEvent) => {
+    const href = dragged ?? e.dataTransfer?.getData("text/plain") ?? "";
+    if (!links.has(href)) return;
+    e.preventDefault();
+    delete canvas.dataset["over"];
+    // Hand-off 090: a drop does what the entry's Add does: opens its question (the dialog's button), or puts a dossier on at once.
+    const entry = entries.find((x) => x.dataset["addHref"] === href);
+    const opener = entry?.querySelector<HTMLButtonElement>("button[aria-haspopup='dialog']");
+    if (opener) return opener.click();
+    const form = entry?.querySelector("form");
+    if (form) return form.requestSubmit();
+    window.location.assign(href);
+  });
+}
+
 function start(): void {
   const canvas = document.getElementById("report-canvas");
   if (!canvas) return;
+  if (canvas.dataset["editing"] === "yes") palette(canvas);
   const blocks = Array.from(canvas.querySelectorAll<HTMLElement>("section.report-block[data-block]"));
   if (blocks.length === 0) return;
   canvas.dataset["canvas"] = "on";
@@ -116,10 +168,13 @@ function start(): void {
         target.setPointerCapture(down.pointerId);
         const from = placeOf(block);
         const unit = canvas.clientWidth / COLUMNS;
+        // Under the report's zoom (CSS `zoom`, `report-zoom.ts`) the pointer moves in screen pixels and the canvas is drawn `scale` times
+        // its own size; dividing by it keeps a drag on the columns it shows. 1 when nothing is zoomed (or a box has no layout).
+        const scale = zoomOf(canvas);
         let now = from;
         const move = (e: PointerEvent): void => {
-          const dx = Math.round((e.clientX - down.clientX) / unit);
-          const dy = Math.round((e.clientY - down.clientY) / ROW);
+          const dx = Math.round((e.clientX - down.clientX) / scale / unit);
+          const dy = Math.round((e.clientY - down.clientY) / scale / ROW);
           now = kept(resizing ? { ...from, w: from.w + dx, h: from.h + dy } : { ...from, x: from.x + dx, y: from.y + dy });
           draw(block, now);
         };

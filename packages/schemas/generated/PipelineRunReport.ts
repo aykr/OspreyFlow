@@ -46,6 +46,8 @@ export type RowsWithdrawn = number;
 export type LinksKeptAnOccurrence = number;
 export type RowsLeftInPlace = number;
 export type RefreshNotes = string[];
+export type MarkedGoneRowKeys = string[] | null;
+export type RowsMarkedGone = number;
 export type SourceId1 = string;
 export type Column = string;
 export type Kind = "number" | "time" | "text";
@@ -195,6 +197,8 @@ export interface LoadReport {
   links_kept_an_occurrence?: LinksKeptAnOccurrence;
   rows_left_in_place?: RowsLeftInPlace;
   refresh_notes?: RefreshNotes;
+  marked_gone_row_keys?: MarkedGoneRowKeys;
+  rows_marked_gone?: RowsMarkedGone;
   watermark?: SourceWatermark | null;
   rows_below_watermark?: RowsBelowWatermark;
   rows_without_watermark?: RowsWithoutWatermark;

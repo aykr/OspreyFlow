@@ -46,7 +46,7 @@ disclosed as a guess, not a measurement.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -65,11 +65,12 @@ from schemas.domain import (
     Node,
     OntologySchema,
     Principal,
+    ResolutionConfig,
     TxId,
 )
 
 from .conflicts import detect_conflicts
-from .resolver import SkippedRecord, resolve_entity_type_with_skips
+from .resolver import ResolutionOutcome, SkippedRecord, resolve_entity_type_with_skips
 from .same_as_writer import record_conflicts, write_same_as_edges
 
 JOB_TYPE_RESOLVE_ENTITY_TYPE = "resolve_entity_type"
@@ -177,6 +178,7 @@ async def run_resolution_for_entity_type(
     valkey: Valkey | None = None,
     analyst_layers: Callable[[], Awaitable[Collection[str]]],
     alerts: AlertStore | None = None,
+    dataset_rules: DatasetRules | None = None,
 ) -> ResolutionRunResult:
     """The actual work, independent of the job-queue/worker plumbing —
     `run_resolve_entity_type_job` below is the thin adapter this presents
@@ -199,7 +201,12 @@ async def run_resolution_for_entity_type(
 
     `alerts`: the alerts' repoint journal (ADR-109 Amendment 11). Each split a conflict annotates
     (a `NOT_SAME_AS` superseded) is recorded before the worker commits `tx`, and the next read of
-    alerts settles it, so an alert citing the split follows it to the annotated revision."""
+    alerts settles it, so an alert citing the split follows it to the annotated revision.
+
+    `dataset_rules` (0.7.6 item P.B, ADR-021 Amendment 1): each dataset's own probable-match rules
+    for the type, where it has stored some. A pair of records both in such a dataset is scored by
+    that dataset's rules; every other pair, across datasets or in a dataset with none stored, by the
+    ontology's. `None`: the ontology's for every pair, as before."""
     entity_type: EntityTypeDef | None = ontology.entity_type(entity_type_name)
     if entity_type is None or entity_type.resolution is None:
         raise ValueError(
@@ -211,7 +218,7 @@ async def run_resolution_for_entity_type(
     nodes = await _fetch_population(graph, entity_type_name, principal)
     nodes_by_id = {n.id: n for n in nodes}
 
-    outcome = resolve_entity_type_with_skips(nodes, entity_type)
+    outcome = await _scored(nodes, entity_type, dataset_rules)
     candidates = outcome.candidates
 
     # A candidate that conflicts with an existing manual split must never
@@ -266,6 +273,59 @@ async def run_resolution_for_entity_type(
     )
 
 
+#: The engine's read of each dataset's own rules for a type (`MatchingRulesStore.stored_for_type`).
+DatasetRules = Callable[[str], Awaitable[Sequence[Any]]]
+
+
+async def _scored(
+    nodes: list[Node], entity_type: EntityTypeDef, dataset_rules: DatasetRules | None
+) -> ResolutionOutcome:
+    """The ontology's rules over every record, less the pairs a dataset's own rules score; then each
+    such dataset's rules over its own records. A pair is scored once (the first dataset by id where
+    two share more than one)."""
+    stored = list(await dataset_rules(entity_type.name)) if dataset_rules is not None else []
+    if not stored:
+        return resolve_entity_type_with_skips(nodes, entity_type)
+    own = {s.dataset_id for s in stored}
+
+    def shares_own(a: Node, b: Node) -> bool:
+        return bool(own & set(a.datasets) & set(b.datasets))
+
+    by_id = {n.id: n for n in nodes}
+    default = resolve_entity_type_with_skips(nodes, entity_type)
+    candidates = [c for c in default.candidates if not shares_own(by_id[c.node_a], by_id[c.node_b])]
+    skipped = {(s.node_id, s.property): s for s in default.skipped}
+    seen: set[frozenset[str]] = set()
+    for rules in sorted(stored, key=lambda s: s.dataset_id):
+        members = [n for n in nodes if rules.dataset_id in n.datasets]
+        typed = entity_type.model_copy(
+            update={
+                "resolution": ResolutionConfig(
+                    blocking=list(rules.blocking), comparisons=list(rules.comparisons)
+                )
+            }
+        )
+        trained = getattr(rules, "trained_model", None)
+        trained_tag = (
+            "" if trained is None else f"-trained-{rules.dataset_id}:{rules.trained_version}"
+        )
+        outcome = resolve_entity_type_with_skips(
+            members, typed,
+            rules=f"dataset {rules.dataset_id}'s rules, version {rules.version}",
+            rules_tag=f"-rules-{rules.dataset_id}:{rules.version}{trained_tag}",
+            trained=trained,
+            trained_version=None if trained is None else str(rules.trained_version),
+        )  # fmt: skip
+        for c in outcome.candidates:
+            pair = frozenset((c.node_a, c.node_b))
+            if pair not in seen:
+                seen.add(pair)
+                candidates.append(c)
+        for s in outcome.skipped:
+            skipped.setdefault((s.node_id, s.property), s)
+    return ResolutionOutcome(candidates, list(skipped.values()))
+
+
 async def try_run_resolution_with_overlap_guard(
     entity_type_name: str,
     *,
@@ -276,6 +336,7 @@ async def try_run_resolution_with_overlap_guard(
     valkey: Valkey,
     analyst_layers: Callable[[], Awaitable[Collection[str]]],
     alerts: AlertStore | None = None,
+    dataset_rules: DatasetRules | None = None,
 ) -> ResolutionRunResult:
     """The overlap guard, wrapping `run_resolution_for_entity_type` — both
     the job handler below and the manual "resolve now" route go through
@@ -297,6 +358,7 @@ async def try_run_resolution_with_overlap_guard(
             valkey=valkey,
             analyst_layers=analyst_layers,
             alerts=alerts,
+            dataset_rules=dataset_rules,
         )
     finally:
         try:
@@ -318,6 +380,7 @@ async def run_resolve_entity_type_job(
     valkey: Valkey,
     analyst_layers: Callable[[], Awaitable[Collection[str]]],
     alerts: AlertStore | None,
+    dataset_rules: DatasetRules | None = None,
 ) -> dict[str, Any]:
     """`JobWorker`'s fixed dispatch shape is `(payload, *, graph, tx)` —
     `ontology`/`scheme`/`valkey` are bound at registration time
@@ -338,5 +401,6 @@ async def run_resolve_entity_type_job(
         valkey=valkey,
         analyst_layers=analyst_layers,
         alerts=alerts,
+        dataset_rules=dataset_rules,
     )
     return result.to_dict()

@@ -4,6 +4,7 @@
 //
 //   LDF1  no two label boxes of the diagram meet, and none meets a type, at 1440 and at 1024, measured on the drawn text (`getBBox`),
 //         on the two seeded models (the deployment's default ontology, and with its NIEM pack for the prison dataset)
+//         (0.7.6 UX05: nor the group of types with no link; each row of a type's links to itself inside its box, on the drawn text)
 //   LDF2  zoom, fit and full screen by Enter, Esc leaving; the marking stays; the arrow keys and a drag pan the zoomed diagram
 //   LDF3  the draft's four controls share one line
 //   LDF4  Show only while the menu is hidden, Hide on the Menu heading's line, and no empty column when it is hidden
@@ -15,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { stepDown, stepUp } from "../canvasBehaviourWalk.js";
 import { buildPackedAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { withStudio } from "../studioServer.js";
@@ -68,7 +70,7 @@ interface Rect {
 }
 const meets = (a: Rect, b: Rect): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 
-async function drawnBoxes(page: Page): Promise<{ labels: Rect[]; types: Rect[]; view: Rect }> {
+async function drawnBoxes(page: Page): Promise<{ labels: Rect[]; types: Rect[]; view: Rect; rows: Rect[]; group: Rect[] }> {
   return page.evaluate(() => {
     const svg = document.querySelector<SVGSVGElement>("#model-diagram-svg") as SVGSVGElement;
     const rect = (el: SVGGraphicsElement, what: string): Rect => {
@@ -87,6 +89,9 @@ async function drawnBoxes(page: Page): Promise<{ labels: Rect[]; types: Rect[]; 
       labels: Array.from(svg.querySelectorAll<SVGGraphicsElement>(".model-diagram__label")).map((t) => rect(t, "label " + (t.textContent ?? "").trim())),
       types: Array.from(svg.querySelectorAll<SVGGraphicsElement>(".model-diagram__box")).map((t, i) => rect(t, "type " + i)),
       view: { x0: v.x, y0: v.y, x1: v.x + v.width, y1: v.y + v.height, what: "view" },
+      // 0.7.6 UX05: a type's links to itself, as rows of text in its box; the group of types with no link.
+      rows: Array.from(svg.querySelectorAll<SVGGraphicsElement>(".model-diagram__self text")).map((t) => rect(t, "row " + (t.textContent ?? "").trim())),
+      group: Array.from(svg.querySelectorAll<SVGGraphicsElement>(".model-diagram__group-frame")).map((t) => rect(t, "the group")),
     };
   });
 }
@@ -105,14 +110,20 @@ for (const which of ["pid", "gazetteer"] as const) {
           await expect(page.locator("#model-diagram-svg")).toBeVisible();
           for (const organised of [true, false]) {
             if (!organised) await page.goto(base + PATH);
-            const { labels, types, view } = await drawnBoxes(page);
+            const { labels, types, view, rows, group } = await drawnBoxes(page);
             expect(labels.length).toBeGreaterThan(5);
             const clashes: string[] = [];
             labels.forEach((a, i) => {
               for (const b of labels.slice(i + 1)) if (meets(a, b)) clashes.push(a.what + " / " + b.what);
               for (const t of types) if (meets(a, t)) clashes.push(a.what + " / " + t.what);
+              for (const g of group) if (meets(a, g)) clashes.push(a.what + " / " + g.what);
               if (a.x0 < view.x0 || a.y0 < view.y0 || a.x1 > view.x1 || a.y1 > view.y1) clashes.push(a.what + " is cut off");
             });
+            // UX05: each row of a type's links to itself is drawn inside a type's box, measured on the drawn text (the font's own widths),
+            // and the types with no link are one group (the prison model's Alert and SimCard; the gazetteer's Alert and Event).
+            expect(rows.length).toBeGreaterThan(0);
+            for (const r of rows) if (!types.some((t) => r.x0 >= t.x0 && r.x1 <= t.x1 && r.y0 >= t.y0 && r.y1 <= t.y1)) clashes.push(r.what + " is outside its box");
+            expect(group).toHaveLength(1);
             expect(clashes, which + " " + (organised ? "organised" : "by kind")).toEqual([]);
           }
         },
@@ -140,11 +151,14 @@ test("LDF2 (rule 13): the diagram's zoom, fit and full screen by keyboard, Esc l
       expect(opened).toBeLessThanOrEqual(100);
       await page.getByRole("button", { name: "Zoom in", exact: true }).focus();
       await page.keyboard.press("Enter");
-      await expect(percent).toHaveText(Math.round(opened * 1.25) + "%");
+      // 0.7.6 UX01: − and + move through the steps every canvas shares (`canvas-camera.ts`), where they once multiplied by 1.25.
+      await expect(percent).toHaveText(stepUp(opened) + "%");
       await page.getByRole("button", { name: "Zoom out", exact: true }).focus();
       await page.keyboard.press("Enter");
       await page.keyboard.press("Enter");
-      await expect(percent).toHaveText(Math.round(opened / 1.25) + "%");
+      // D-193: a Load data canvas does not zoom out below the percentage at which its whole drawing fits (the floor, 50% at the least), and
+      // this one opened fitted: two steps down from one up stop at where it opened (062: it once went on down).
+      await expect(percent).toHaveText(Math.max(opened, stepDown(stepDown(stepUp(opened)))) + "%");
       await page.getByRole("button", { name: "Fit to view", exact: true }).focus();
       await page.keyboard.press("Enter");
       const fitted = await percent.textContent();

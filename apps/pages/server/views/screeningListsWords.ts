@@ -95,6 +95,12 @@ export const SCREENING_WORDS = {
   bannerTitle: "Success",
   intro: "Each list is imported once for the deployment. This dataset's rules and lookups read only the lists it subscribes to.",
   noLists: "No screening list is imported for this deployment yet.",
+  // Hand-off 055 item 2: v9's empty state (loaddata.html, "Screening lists"), word for word.
+  listsUnsetTitle: "No screening list is set up for this dataset.",
+  listsUnsetSays:
+    "A screening list checks loaded items against a list from outside, such as a licensed watch list. Its rows are never exported or " +
+    "shown outside the matches they make.",
+  addList: "Add a screening list",
   caption: "Screening lists",
   /** The scroll region's name (hand-off 024): what it does, not the table's caption again. */
   region: "Screening lists, scrolls sideways",

@@ -53,6 +53,22 @@
       }
     },
     {
+      "request": "GET /v1/markings",
+      "status": 200,
+      "body": {
+        "markings": [
+          {
+            "code": "OFFICIAL",
+            "label": "Official"
+          },
+          {
+            "code": "OFFICIAL-SENSITIVE",
+            "label": "Official sensitive"
+          }
+        ]
+      }
+    },
+    {
       "request": "POST /v1/investigations/c-quay/documents",
       "status": 403,
       "body": {

@@ -8,7 +8,7 @@ import { expect, test } from "@playwright/test";
 
 import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
-import { AUTHOR_CASE_TAB_ORDER, BEFORE_CONTENTS, CASE_TAB_ORDER, KEYBOARD_CASES, LIST_TAB_ORDER, SETTINGS_TAB_ORDER, caseTabOrder, openCases, tabFromTop, withCases } from "../casesServer.js";
+import { AUTHOR_CASE_TAB_ORDER, BEFORE_CONTENTS, CASE_TAB_ORDER, KEYBOARD_CASES, LIST_TAB_ORDER, MANY_CASES, SETTINGS_TAB_ORDER, caseTabOrder, historyFilterStops, openCases, pagerStops, tabFromTop, withCases } from "../casesServer.js";
 import { focusThenEnter } from "../focusThenEnter.js";
 
 let assets: Assets;
@@ -176,11 +176,12 @@ test.describe("the cases page with scripts switched off", () => {
       await expect(page.getByText("These come from the dataset's domain model, and change there, in Load data.")).toHaveCount(0);
       await expect(page.getByRole("main").getByText("Your level")).toHaveCount(0);
       await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["What this case is for", "Who can work this case", "Case record", "History"]);
-      // The settings history is drawn in a scroll region (`ui/table.njk`, uxf 030), and with no script nothing can tell whether it
-      // overflows, so it is a stop after the dossiers link (hand-off 093); the case was given its history above.
-      await expect(page.getByRole("table", { name: "What has happened to this case's settings" })).toBeVisible();
-      const at = SETTINGS_TAB_ORDER.indexOf("a: Open the dossiers") + 1;
-      expect(await caseTabOrder(page)).toEqual([...SETTINGS_TAB_ORDER.slice(0, at), "div: What has happened to this case's settings", ...SETTINGS_TAB_ORDER.slice(at)]);
+      // 071: the History is the case's own (hand-off 050 item 4, `case-history-part.njk`): its kind filters, each with its count, then its
+      // table in the list's frame, one stop (D-239); the case was given its history above, one change to the case itself.
+      await expect(page.locator("#history-table").getByRole("table")).toBeVisible();
+      await expect(page.locator("#history-table").getByRole("rowheader")).toHaveCount(1);
+      const at = SETTINGS_TAB_ORDER.indexOf("a: Case steps (0)");
+      expect(await caseTabOrder(page)).toEqual([...SETTINGS_TAB_ORDER.slice(0, at), ...historyFilterStops({ case: 1 }), "div: Table", ...SETTINGS_TAB_ORDER.slice(at + historyFilterStops().length)]);
       await focusThenEnter(page, page.getByRole("link", { name: "Back to the case" }));
       // The way back opens the case's graph, which every reader of the case may open (the sweep, B8S1).
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/graph\\?case=k-harbour$`));
@@ -195,11 +196,14 @@ test.describe("the cases page with scripts switched off", () => {
       assets,
       async (base) => {
         await openCases(page, base, "/cases?case=k-harbour&settings=1");
+        // 071: the change is a step of its own behind Change on Reads dataset (hand-off 052, D-223).
+        await focusThenEnter(page, page.getByRole("link", { name: "Change dataset" }));
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Change what this case reads");
         await page.getByRole("radio", { name: "Gate camera log" }).focus();
         await page.keyboard.press("Space");
         await focusThenEnter(page, page.getByRole("button", { name: "Change the dataset" }));
         await expect(page.getByRole("status")).toHaveText("This case now reads Gate camera log.");
-        await expect(page.getByRole("radio", { name: "Gate camera log" })).toBeChecked();
+        await expect(page.getByRole("main")).toContainText("Gate camera log");
       },
       "sharer",
     );
@@ -231,6 +235,33 @@ test.describe("the cases page with scripts switched off", () => {
         await expect(page.getByRole("status").filter({ hasText: "The case is now called Harbour night watch." })).toHaveCount(1);
       },
       "sharer",
+    );
+  });
+});
+
+test.describe("the list's pages with scripts switched off (D-202, hand-off 042)", () => {
+  test("CO-P1: the pagination is plain links: Enter on Next, a number and Previous each opens that page, with the words and the tab kept", async ({ page }) => {
+    await withCases(
+      assets,
+      async (base) => {
+        await openCases(page, base, "/cases?q=synthetic");
+        await expect(page.locator("[data-list-showing]")).toHaveText("Showing 1 to 100 of 250");
+        expect(await pagerStops(page)).toEqual(["a: Page 1 (current)", "a: Page 2", "a: Page 3", "a: Next page"]);
+        await focusThenEnter(page, page.getByRole("link", { name: "Next page" }));
+        await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=synthetic&page=2$`));
+        await expect(page.locator("[data-list-showing]")).toHaveText("Showing 101 to 200 of 250");
+        await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+        await focusThenEnter(page, page.getByRole("link", { name: "Page 3", exact: true }));
+        await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=synthetic&page=3$`));
+        await expect(page.getByRole("table", { name: "Your cases" }).getByRole("row")).toHaveCount(51);
+        await focusThenEnter(page, page.getByRole("link", { name: "Previous page" }));
+        await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=synthetic&page=2$`));
+        // A page past the last is not there.
+        await page.goto(`${base}/cases?q=synthetic&page=4`);
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+      },
+      "reader",
+      { cases: [...KEYBOARD_CASES, ...MANY_CASES] },
     );
   });
 });

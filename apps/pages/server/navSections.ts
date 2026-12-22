@@ -14,7 +14,11 @@
 import { readFileSync } from "node:fs";
 
 import { PLACE_NAME, placesFor } from "@ospreyflow/glass-shared";
-import type { PlaceId } from "@ospreyflow/glass-shared";
+import type { PlaceId, Right } from "@ospreyflow/glass-shared";
+
+import { mayDo } from "./offerRule.js";
+import { atLeast } from "./mayDo.js";
+import type { Level } from "./mayDo.js";
 
 interface SectionPage {
   path: string;
@@ -48,14 +52,22 @@ export function pageOpens(rights: ReadonlySet<string>, path: string): boolean | 
 }
 
 interface TreeLike {
-  groups: { heading: string; items: { href: string | null; current: boolean }[] }[];
+  groups: { heading: string; items: { href: string | null; current: boolean; right?: string; level?: "author" }[] }[];
 }
 
-/** A section's side tree with only the leaves whose pages the person can open (the frame answers review, should-fix 2): the current leaf
- * always; a leaf with no address, or one the table lists no page for, as it was; a group left with no leaf left out. */
-export function treeFor<T extends TreeLike>(tree: T, rights: ReadonlySet<string>): T {
-  const keep = (item: { href: string | null; current: boolean }): boolean =>
-    item.current || item.href === null || pageOpens(rights, new URL(item.href, "http://pages").pathname) !== false;
+/** A section's side tree with only the leaves whose pages the person can open (the frame answers review, should-fix 2) and, for a leaf
+ * that names a right of its own (One kind of item, `author_rules`: 0.7.6 item 8.27), whose right they hold: the current leaf always; a
+ * leaf with no address, or one the table lists no page for and naming no right, as it was; a group left with no leaf left out.
+ * Presentation only: each leaf's page is refused by the Conduit whatever is drawn here. */
+export function treeFor<T extends TreeLike>(tree: T, rights: ReadonlySet<string>, level?: Level): T {
+  // A leaf naming a level too (One kind of item: Author) is drawn by the shared offer rule, as its page's own button is (hand-off 060);
+  // the case's level unread (`undefined`) offers it to no one.
+  const keep = (item: { href: string | null; current: boolean; right?: string; level?: "author" }): boolean =>
+    item.current ||
+    item.href === null ||
+    (pageOpens(rights, new URL(item.href, "http://pages").pathname) !== false &&
+      (item.right === undefined || mayDo(rights, item.right as Right)) &&
+      (item.level === undefined || atLeast(level, item.level)));
   return { ...tree, groups: tree.groups.map((g) => ({ ...g, items: g.items.filter(keep) })).filter((g) => g.items.length > 0) };
 }
 

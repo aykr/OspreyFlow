@@ -12,6 +12,7 @@
 //  - the route's refusals said as anything but what they are: the right (403), the item or case (404), a fault  -> PV6
 //  - the address taking any other shape than one case and one item                                             -> PV7
 //  - the page not gathered by name: not in the page table, the tree's routes, the function ids or the case's places   -> PV9
+//  - the marking the source stated not said, or said as the item's own marking (D-213, hand-off 049)              -> PV10
 import { afterEach, describe, expect, it } from "vitest";
 import { JSDOM } from "jsdom";
 
@@ -177,5 +178,14 @@ describe("one item's provenance (FC4; C-2135)", () => {
       expect(page.status, path).toBe(404);
       expect(page.calls, path).toEqual([]);
     }
+  });
+
+  it("PV10 (D-213): the marking the source stated is said as such, after First seen; none is said where the route sends none", async () => {
+    const stated = mainOf((await openPage(PATH, { recording: withBody((b) => { b["marking_stated"] = "Classification: SECRET"; }) })).html);
+    const reached = partOf(stated, "reached");
+    expect(Array.from(reached?.querySelectorAll("dt") ?? []).map(words)).toEqual(["Source", "Loaded by", "Run", "First seen", "Marking stated by the source", "Matched"]);
+    expect(Array.from(reached?.querySelectorAll("dd") ?? []).map(words)).toContain("Classification: SECRET");
+    const none = mainOf((await openPage(PATH, { recording: withBody((b) => { b["marking_stated"] = null; }) })).html);
+    expect(words(none)).not.toContain("Marking stated by the source");
   });
 });

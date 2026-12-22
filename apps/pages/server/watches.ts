@@ -27,6 +27,7 @@ import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
+import { atLeast, levelOfPerson, mayDo, rightsOfPerson } from "./mayDo.js";
 import { identifier } from "./plainName.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import { answerRefusal } from "./rulesRefused.js";
@@ -110,6 +111,20 @@ async function drawPage(req: Request, res: Response, caseId: string, conduit: Co
   const done = typeof req.query["done"] === "string" && Object.hasOwn(WATCHES_WORDS.done, req.query["done"]) ? WATCHES_WORDS.done[req.query["done"]] : undefined;
   const problem = typeof req.query["problem"] === "string" && Object.hasOwn(WATCHES_WORDS.problems, req.query["problem"]) ? WATCHES_WORDS.problems[req.query["problem"]] : undefined;
   const common = { kind: "page", action: pageHref(caseId, "", part), problem, back: `/rules?case=${encodeURIComponent(caseId)}` };
+  // RR1-F4 (D-225): what the reader is offered, by their rights and their level on the case, read once after the part's own reads (so a
+  // refused read is answered before anything of the person is asked). Unread offers nothing. The routes decide all the same: a rule over
+  // several items and a hotlist are the case's Editor's (`keep_watches`), a check is `investigate`'s at any level, and a rule from a
+  // pattern is the rule editor's (`author_rules`, the case's Author).
+  const offers = async (): Promise<{ keeps: boolean; checks: boolean; authors: boolean } | undefined> => {
+    const rights = await rightsOfPerson(conduit);
+    const level = rights === "ended" ? "ended" : await levelOfPerson(conduit, caseId);
+    if (rights === "ended" || level === "ended") return void draw(res, 401, { kind: "ended", ended: refusalWords(401, undefined, "") }, part);
+    return {
+      keeps: mayDo(rights, "keep_watches") && atLeast(level, "editor"),
+      checks: mayDo(rights, "keep_watches", "investigate"),
+      authors: mayDo(rights, "author_rules") && atLeast(level, "author"),
+    };
+  };
 
   if (part === "several") {
     const monitors = await read(v1("investigations", caseId, "monitors"));
@@ -122,6 +137,8 @@ async function drawPage(req: Request, res: Response, caseId: string, conduit: Co
       settings.log("pages: watches: the rules over several items could not be read (502)");
       return unreadable();
     }
+    const may = await offers();
+    if (may === undefined) return;
     showRulesAndAlerts(req, res, caseId, "rules-several");
     const served = (req.app.locals["pagePaths"] as ReadonlySet<string> | undefined) ?? new Set<string>();
     return draw(res, status, {
@@ -129,7 +146,8 @@ async function drawPage(req: Request, res: Response, caseId: string, conduit: Co
       said: done,
       builder: served.has(PATTERNS_PATH) ? `${PATTERNS_PATH}?case=${encodeURIComponent(caseId)}` : undefined,
       // RULE-ED part 5 (R113): a saved pattern saved as a rule of the case, through the rule editor.
-      ruleFromPattern: `/rules?case=${encodeURIComponent(caseId)}&new=pattern`,
+      ruleFromPattern: may.authors ? `/rules?case=${encodeURIComponent(caseId)}&new=pattern` : undefined,
+      mayWatch: may.keeps,
       watches: watches.map((w) => ({
         ...w,
         every: EVERY.map((e) => ({ ...e, checked: e.value === w.every })),
@@ -149,6 +167,8 @@ async function drawPage(req: Request, res: Response, caseId: string, conduit: Co
     settings.log("pages: watches: the hotlists could not be read (502)");
     return unreadable();
   }
+  const may = await offers();
+  if (may === undefined) return;
   showRulesAndAlerts(req, res, caseId, "hotlists");
   // Batch 4, REQ-026: the hotlist just kept, said by its value and pointed out in the list.
   const addedId = req.query["done"] === "hotlist" ? identifier(req.query["added"]) : undefined;
@@ -166,6 +186,8 @@ async function drawPage(req: Request, res: Response, caseId: string, conduit: Co
     added: added ? { text: WATCHES_WORDS.added(added.identifier), href: `#hotlist-${added.id}` } : undefined,
     hotlists: hotlists.hotlists.map((h) => ({ ...h, justAdded: h.id === added?.id, choices: WATCHES_WORDS.audienceChoices.map((c) => ({ ...c, checked: c.value === h.audience })) })),
     audienceEditable: hotlists.editable,
+    mayKeep: may.keeps,
+    mayCheck: may.checks,
     newAudience: WATCHES_WORDS.audienceChoices.map((c) => ({ ...c, checked: c.value === (more["typed"] ? (more["audience"] as string | undefined) ?? hotlists.byDefault : hotlists.byDefault) })),
     matches: MATCHES.map((m) => ({ value: m.value, label: m.label, checked: m.value === typed.match })),
     lookIn,

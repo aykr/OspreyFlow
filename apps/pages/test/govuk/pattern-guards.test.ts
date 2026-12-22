@@ -13,6 +13,7 @@
  *   pattern 6    timeline dock and its Speed    -> PG5     pattern 7   section menu (sideNav) -> PG2
  *   pattern 8    empty state, short id          -> PG6     pattern 9   segmented choice       -> PG7, filters panel -> PG8
  *   Load data frame and step strip              -> PG9     the list's own rules               -> PG10
+ *   pattern 4    column widths (hand-off 059)  -> PG11 (a page table drawing its own resize handle or Reset)
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -74,6 +75,7 @@ const GUARDS: Record<string, Guard> = {
       "views/case-map.njk": "izi 021: the canvas and dock pages move to the pattern's parts (the case map's own tabs)",
       "views/maps-sites.njk": "izi (case map, site plan): the site plan's own tabs, izi 021",
       "views/cases.njk": "the integrator (Cowork): the case list's and the search results' sub-tabs, which are not the case header's tabs",
+      "views/admin/ask-safeguards.njk": "seat 3 (0.7.6 item 4.1): Admin > Ask safeguards' six sub-tabs (`app-sub-tabs`, as the case list's), a page's own sections, not the case header's tabs",
       "views/search.njk": "the integrator (Cowork): the search results' tabs, as for the case list",
       "tree-govuk/graph-timeline.njk": "izi 021: the canvas and dock pages move to the pattern's parts (the dock's view tabs)",
     },
@@ -125,8 +127,8 @@ const GUARDS: Record<string, Guard> = {
     // 'view choice (must move)' with who moves it (the test below holds each line to that).
     offences: (text) => [...drawsClass(text, ["app-segmented", "govuk-radios--inline"]), ...lines(text, /\{\{\s*radios\(.*inline:/)],
     allow: {
+      "views/admin/ask-safeguards.njk": "form question (stays): Admin > Ask safeguards, a watch's Active or Inactive is answered and saved with its threshold, not a choice that changes what is shown (seat 3, 0.7.6 item 4.1)",
       "views/boards/forms.njk": "form question (stays): sol 016, the board's form fields, inline chosen by length at the call site (fewer than seven), with hints",
-      "views/case-map-strip.njk": "view choice (must move): izi 021, the dock's Speed; uxf's dockSpeed (ux/v075-foundations-10) replaces it when that branch merges",
       "views/trends.njk": "view choice (must move): izi 024, Reports > Trends: What to count, By and Split as the segmented choice (the refrozen prototype)",
     },
     planted: '{{ radios({ name: "x", legend: "Pick", items: items, inline: true }) }}',
@@ -138,6 +140,8 @@ const GUARDS: Record<string, Guard> = {
         ? []
         : [...drawsClass(text, ["app-filters"]), ...lines(text, /<(form|details|div|section|fieldset)[^>]*class="[^"]*filter/)],
     allow: {
+      "views/search.njk":
+        "adviser hand-off 052 (the frozen v9 prototype's Search results, D-151): the filters stand open beside the results with no fold, Show and Where from the library's own checkboxes and select",
     },
     planted: '<form method="get" class="my-filters"><input name="q"></form>',
   },
@@ -146,6 +150,16 @@ const GUARDS: Record<string, Guard> = {
     offences: (text) => drawsClass(text, ["app-dataset-bar", "app-steps"]),
     allow: {},
     planted: '<div class="app-dataset-bar"><span class="app-dataset-bar__label">Dataset</span></div>',
+  },
+  PG11: {
+    // Column widths (pattern 4, hand-off 059, D-239): a table's resize handles and its Reset are the pattern's (`listTable`, `listTableFrame`, drawn by
+    // `modules/list-table-columns.ts`); no page draws a resize handle, a `separator`, the frame's column data or a Reset of its own.
+    offences: (text) => [
+      ...drawsClass(text, ["app-list-table__sash", "app-list-table__reset"]),
+      ...lines(text, /role="separator"|data-column-widths|col-resize|Resize column|Reset column widths/),
+    ],
+    allow: {},
+    planted: '{% call listTableFrame("People") %}<table class="govuk-table"><thead><tr><th scope="col">Name<span class="my-col-grip" role="separator" tabindex="0" aria-label="Resize column Name"></span></th></tr></thead></table>{% endcall %}',
   },
 };
 

@@ -98,7 +98,7 @@ export const patternsWorld = (): World => JSON.parse(readFileSync(new URL("./pat
  * which `test_govuk_patterns_scenario.py` holds this to). */
 export const ROLE_RIGHTS: Record<string, string[]> = {
   analyst: ["ask_model", "investigate"],
-  data_engineer: ["investigate"],
+  data_engineer: ["ask_model", "investigate"],
   // R90: the reader with no right to read the case (a reports_viewer now reads every case of its unit).
   rule_author: [],
 };

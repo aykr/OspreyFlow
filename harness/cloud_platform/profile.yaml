@@ -9,7 +9,6 @@
 # workload behind it and the workload's port. A door whose workload is not rendered is left out.
 doors:
   - {site: glass, workload: pages, port: 8090}
-  - {site: dashboards, workload: superset, port: 8088}
 
 # An image built for any user in group 0 (OpenShift's convention) that writes into its own folders
 # at start: its pod adds group 0 as a supplementary group, its user staying 10001 and non-root.
@@ -28,7 +27,6 @@ ours:
   ner: {dockerfile: services/ner/Dockerfile, context: .}
   worker: {dockerfile: services/worker/Dockerfile, context: .}
   report-sync: {dockerfile: services/report_sync/Dockerfile, context: .}
-  superset: {dockerfile: deploy/superset/Dockerfile, context: deploy/superset}
   # Built from its own folder alone, from the publisher's MIT files (the owner's ruling of 21
   # November 2026); the folder's own gate fails the build on the publisher's commercial parts.
   litellm: {dockerfile: deploy/litellm/Dockerfile, context: deploy/litellm}
@@ -41,7 +39,7 @@ egress:
   # On every render: the bucket (S3) and IRSA's role (STS). `{region}` is the platform's.
   always: ["s3.{region}.amazonaws.com", "sts.{region}.amazonaws.com"]
   # Entra ID's sign-in host, whose keys the Conduit reads to verify every token (P10 part 2), where
-  # Superset signs people in and the report sync gets its token (ADR-148 Amendments 9 and 10).
+  # the report sync gets its token (ADR-148 Amendment 10).
   sign_in: ["login.microsoftonline.com"]
   # A model engine that names no `api_base` is reached at its provider's own host.
   engine_hosts:
@@ -67,8 +65,8 @@ egress:
   others: [backup, backup-claims, restore, restore-claims, search-rebuild, search-drift, seed]
   reach:
     identity: [litellm]
-    # Superset's sign-in and the report sync's token (ADR-148 Amendments 9 and 10) too.
-    sign_in: [api, superset, report-sync]
+    # The report sync's token (ADR-148 Amendment 10) too.
+    sign_in: [api, report-sync]
     # ClickHouse too: its BACKUP TO S3 runs as its own backup role (ADR-148 Amendment 7, P9), as do
     # P9's backup and restore pods.
     # The search index's rebuild and drift check (ADR-150) sign as the namespace's role, so reach STS.
@@ -84,7 +82,7 @@ egress:
   # The search index's rebuild and drift check reach the OpenSearch domain on these networks (3a).
   # The POC seed path's Job (ADR-148 Amendment 14) writes the case store.
   # The page service (ADR-152 Amendment 3; ADR-148 Amendment 23) keeps its sessions in the cache.
-  managed: [api, worker, report-sync, superset, litellm, search-rebuild, search-drift, seed, pages]
+  managed: [api, worker, report-sync, litellm, search-rebuild, search-drift, seed, pages]
   # Their ports: RDS's PostgreSQL and ElastiCache's (the Terraform's own); the OpenSearch domain's
   # 443 is added when the deployment searches with it.
   managed_ports: [5432, 6379]
@@ -95,15 +93,13 @@ egress:
     pages: [6379]
   # Which of the namespace's own workloads each one calls, from the addresses its environment names
   # (the Glass the Conduit; the Conduit its stores, the identity provider, the gateway, the
-  # recogniser and the dashboards; a store its own replicas). A workload not rendered is left out.
+  # recogniser; a store its own replicas). A workload not rendered is left out.
   paths:
     # The page service forwards a person's `/v1` calls and live updates to the Conduit (PL10).
     pages: [api]
-    api: [arcadedb, clickhouse, litellm, ner, superset, laurium]
+    api: [arcadedb, clickhouse, litellm, ner, laurium]
     worker: [arcadedb, clickhouse, ner]
     report-sync: [api]
-    # Superset asks the Conduit who signed in (GET /v1/me, ADR-148 Amendment 9).
-    superset: [api]
     arcadedb: [arcadedb]
     clickhouse: [clickhouse, clickhouse-keeper]
     clickhouse-keeper: [clickhouse-keeper]
@@ -138,7 +134,6 @@ resources:
   worker: {cpu: 500m, memory: 2Gi, memory_limit: 4Gi}
   report-sync: {cpu: 100m, memory: 256Mi, memory_limit: 512Mi}
   ner: {cpu: 250m, memory: 1Gi, memory_limit: 2Gi}
-  superset: {cpu: 250m, memory: 1Gi, memory_limit: 2Gi}
   litellm: {cpu: 250m, memory: 512Mi, memory_limit: 1Gi}
   # Laurium 0.6.0, LangChain and spaCy's small English model in one process (ADR-135 Amendment 6).
   laurium: {cpu: 250m, memory: 1Gi, memory_limit: 2Gi}
@@ -154,14 +149,12 @@ resources:
 arcadedb_heap_fraction: 0.75
 
 # Our Secret (ADR-148 Amendment 5 point 22): read whole (`envFrom`) by the Conduit, the workers and
-# the report sync alone, which read the stores' passwords and the gateway's keys. Superset is given
-# the keys it reads by name (its own key, its sign-in client's secret, the embedding's, the report
-# mart reader's password); the Glass and the recogniser read no secret and get the ConfigMap alone.
+# the report sync alone, which read the stores' passwords and the gateway's keys. A workload given
+# only some keys names them under `named` (Superset was, until it left the product in 0.7.6,
+# ADR-156); the Glass and the recogniser read no secret and get the ConfigMap alone.
 secrets:
   whole: [api, worker, report-sync]
-  named:
-    superset: [SUPERSET_SECRET_KEY, SUPERSET_OIDC_CLIENT_SECRET, SUPERSET_GUEST_TOKEN_SECRET,
-               SUPERSET_EMBEDDER_PASSWORD, REPORT_MART_READER_PASSWORD]
+  named: {}
 
 # The proof-of-concept shape (`cloud_platform.shape: poc`, ADR-148 Amendment 5): the folders that
 # leave the shared claim for a claim of their own. The Ingest root (uploads and the drop folder),

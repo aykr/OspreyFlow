@@ -59,6 +59,8 @@ export const PUBLISHED_WORDS = {
   reasonMissing: "Say why it is being withdrawn",
   reasonLong: "The reason is at most 2,000 characters",
   withdrawn: "Withdrawn. Reports viewers no longer see it; the case record keeps it.",
+  // v9's line under the list once a version has been withdrawn (hand-off 086 p42).
+  withdrawnStay: "Withdrawn versions stay in the case record and its history.",
   bannerTitle: "Done",
   errorTitle: "There is a problem",
   // refusals
@@ -111,9 +113,10 @@ export interface ReportPublication {
   at: string;
 }
 
-/** "Not supported (unlikely)": a closed dossier's status, and its confidence where it has one, as the prototype says them. */
+/** "Not supported (Unlikely)": a closed dossier's status, and its confidence where it has one, as the prototype says them (v9's Published
+ * tab and dossier page; the confidence capitalised as the Dossiers page's yardstick says it). */
 export const conclusionWords = (status: string, confidence: string | null): string =>
-  `${STATUS_WORDS[status] ?? status}${confidence === null ? "" : ` (${confidence})`}`;
+  `${STATUS_WORDS[status] ?? status}${confidence === null || confidence === "" ? "" : ` (${confidence[0]!.toUpperCase()}${confidence.slice(1)})`}`;
 
 /** `PublishedDossierList`, strictly, in the order sent (newest first); `undefined` when it is not one. */
 export function publicationsOf(body: unknown): Publication[] | undefined {

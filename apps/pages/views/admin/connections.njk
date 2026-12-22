@@ -18,6 +18,7 @@
 {% from "ui/tag.njk" import tag %}
 {% from "ui/textarea.njk" import textarea %}
 {% from "ui/textField.njk" import textField %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block section %}
 {% if view.kind == "table" %}
 {% if view.said %}{{ notification({ text: view.said, kind: "success" }) }}
@@ -29,7 +30,7 @@
 <input type="hidden" name="connection" value="{{ c.id }}">
 {{ button({ text: c.test.words, kind: "secondary" }) }}
 </form>{% if c.result %}<p role="status">{{ tag({ text: c.result.tag, kind: "good" if c.result.tag == words.connected else "bad" }) }} {{ c.result.words }}</p>{% endif %}{% endif %}{% endset %}{% set rows = (rows.push([{ text: c.name }, { text: c.kind }, { text: c.reads }, { text: c.secret }, { text: c.datasets }, { html: testCell }]), rows) %}{% endfor %}
-{{ table({ caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% else %}<p>{{ words.noConnections }}</p>
 {% endif %}<p><a href="{{ view.newHref }}">{{ newWords.link }}</a></p>
 {% elif view.kind == "new-kind" %}

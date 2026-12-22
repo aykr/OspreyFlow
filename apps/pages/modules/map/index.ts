@@ -26,6 +26,8 @@ import { Map as MapLibreMap, addProtocol, setWorkerUrl } from "maplibre-gl";
 import type { StyleSpecification } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 
+import { mapMotion } from "../reducedMotion.js";
+
 export const READY_ATTRIBUTE = "data-map-state";
 export const LOADING_VALUE = "loading";
 export const READY_VALUE = "ready";
@@ -62,7 +64,7 @@ export function mountMap(container: HTMLElement, style: StyleSpecification | str
   const styleInput = prepareMap(style, options);
   container.setAttribute(READY_ATTRIBUTE, LOADING_VALUE);
   // The product's options (the workspace's `MapView.tsx`): no attribution control, which would draw a link to another site.
-  const map = new MapLibreMap({ container, style: styleInput, attributionControl: false });
+  const map = new MapLibreMap({ container, style: styleInput, attributionControl: false, ...mapMotion() });
   watchReady(container, map);
   return {
     map,

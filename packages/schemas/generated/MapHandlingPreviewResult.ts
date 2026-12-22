@@ -32,6 +32,7 @@ export type DrawnOriginalGrading = Grading | null;
 export type DrawnSourceNote = string | null;
 export type DrawnIcon = string | null;
 export type Gazetteer = string | null;
+export type MarkingStated = string | null;
 
 export interface MapHandlingPreviewResult {
   handling: Handling;
@@ -60,6 +61,7 @@ export interface Provenance {
   confirmed_by?: PrincipalId | null;
   drawn?: DrawnAssertion | null;
   gazetteer?: Gazetteer;
+  marking_stated?: MarkingStated;
   [k: string]: unknown;
 }
 export interface SourceRef {
@@ -81,7 +83,7 @@ export interface DrawnAssertion {
   board_id: DrawnBoardId;
   case_id: DrawnCaseId;
   label: DrawnLabel;
-  grading: Grading;
+  grading?: Grading | null;
   original_grading?: DrawnOriginalGrading;
   source_note?: DrawnSourceNote;
   source_document?: DocumentId | null;

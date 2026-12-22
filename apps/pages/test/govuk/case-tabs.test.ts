@@ -22,7 +22,7 @@ import { closeAll, openPage, recording } from "../kit/page.js";
 afterEach(closeAll);
 
 const doc = (html: string): Document => new JSDOM(html).window.document;
-const VIEW_NAMES = ["Graph", "Map", "Timeline", "Board", "Submitted data"];
+const VIEW_NAMES = ["Graph", "Map", "Timeline", "Field intelligence", "Submitted data"];
 const words = (el: Element | null | undefined): string => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 const tabs = (d: Document): [string, string | null, boolean][] =>
   // P3 (R225): the one row, This case; its views' tabs are the five views (Reports, Dossiers and Case follow them, `case-nav-p3.test.ts`).
@@ -47,7 +47,7 @@ describe("the case's own navigation (FE2)", () => {
       // R68: the Map tab is the graph's map, as the Graph | Map switch it replaces was.
       ["Map", "/cases/map?case=c-quay&graph=now", false],
       ["Timeline", null, true],
-      ["Board", "/cases/boards?case=c-quay&tab=1", false],
+      ["Field intelligence", "/cases/boards?case=c-quay&tab=1", false],
       // C3 (FC11; R94; scenario SD): the fifth tab, last, offered with the right to investigate, which its list route asks (R54).
       ["Submitted data", "/cases/submitted?case=c-quay", false],
     ]);
@@ -57,7 +57,7 @@ describe("the case's own navigation (FE2)", () => {
     const current = async (path: string, rec: string): Promise<string | undefined> => tabs(doc((await openPage(path, { recording: rec })).html)).find(([, , on]) => on)?.[0];
     expect(await current("/cases/graph?case=c-harbour", "graph")).toBe("Graph");
     expect(await current("/cases/map?case=c-quay&graph=now", "batch8-case-map")).toBe("Map");
-    expect(await current("/cases/boards?case=c-quay", "batch8-boards")).toBe("Board");
+    expect(await current("/cases/boards?case=c-quay", "batch8-boards")).toBe("Field intelligence");
   });
 
   it("CT6 (P1, R223): a view's page draws main as `app-main--view`, the heading scale's kind (`plain.css`); the case's other pages do not", async () => {
@@ -103,7 +103,7 @@ describe("the case's own navigation (FE2)", () => {
       ["Assessment", "/cases/assessment?case=c-quay"],
       ["Documents", "/cases/documents?case=c-quay"],
       ["Site plans", "/cases/sites?case=c-quay"],
-      ["Add items from a list", "/cases/graph/add?case=c-quay"],
+      // Hand-off 060: this reader is a Viewer of the case (its recording): Add items from a list (investigate at Editor) is not offered.
       ["Case settings", "/cases?case=c-quay&settings=1"],
     ]);
     const rec = recording("timeline-days");
@@ -168,9 +168,9 @@ describe("the case's own navigation (FE2)", () => {
       // PV-MAP item 5 (the owner's look at 17:08 on 6 December 2026): the map has the case's heading and its tabs only, no heading of
       // its own; its title is still its own name (CT6b).
       if (path.startsWith("/cases/map")) {
-        expect(words(d.querySelector("title")).endsWith(words(h1)), path).toBe(false);
-        // The case's own map (C-0154, Q3) is titled in R68's words: "<case>: the graph now, on a map".
-        expect(words(d.querySelector("title")), path).toContain("on a map");
+        expect(words(d.querySelector("title")), path).not.toBe(words(h1));
+        // The case's own map (C-0154, Q3) is titled in v9's words since 077 item 13: "Case map · <case>".
+        expect(words(d.querySelector("title")), path).toContain("Case map · ");
         continue;
       }
       const own = Array.from(d.querySelectorAll("main h2")).find((h) => (h1.compareDocumentPosition(h) & 4) === 4 && h.closest(".app-case-header") === null);

@@ -22,6 +22,19 @@ from enum import StrEnum
 from pydantic import BaseModel, Field
 
 
+class Capability(StrEnum):
+    """What a right lets a person do on a route (RR-1; D-227): read, create, update or delete.
+
+    A statement about the route, held in `services/api/route_registry.py`, not a check: the route's
+    behaviour is the same with or without it. A role holds a right with a set of these (F2).
+    """
+
+    READ = "read"
+    CREATE = "create"
+    UPDATE = "update"
+    DELETE = "delete"
+
+
 class Right(StrEnum):
     # Cases
     CREATE_CASE = "create_case"  # C1
@@ -111,6 +124,11 @@ class Right(StrEnum):
     # database commands on the dataset map, read-only and audited. Granted by an administrator,
     # singly (`right:read_store_commands`) or in a custom role; no built-in role holds it.
     READ_STORE_COMMANDS = "read_store_commands"  # D13
+    # 0.7.6 item P.B (ADR-021 Amendment 1; the owner's M1 of 17 December 2026): change a dataset's
+    # probable-match rules (blocking and comparisons, from the closed registry). On its own: no
+    # built-in role holds it; granted singly (`right:edit_matching_rules`) or in a custom role.
+    # Reading the rules is Edit domain model's (`edit_target_model`).
+    EDIT_MATCHING_RULES = "edit_matching_rules"  # D15
     # Reporting
     READ_REPORTS = "read_reports"  # R1, Viewer
     READ_REPORT_FEED = "read_report_feed"  # R2, Viewer
@@ -133,6 +151,12 @@ class Right(StrEnum):
     READ_EXPORT_LEDGER = "read_export_ledger"  # A8
     # ADR-112 Amendment 7 (ADR-135 Amendment 2): model engines, each job's model and their keys.
     MANAGE_MODELS = "manage_models"  # A9
+    # ADR-112 Amendment 17 (0.7.6 item 4.2; AS-16; the owner's rulings 3, 4 and 7 of 4 December
+    # 2026): the Ask watch's alerts, per-person counts, watches and word list (Admin's Ask
+    # safeguards). Granted singly (`right:watch_ask`) or in a custom role; no built-in role holds
+    # it, the Administrator's included, so it is held by nobody until a deployment gives it. Not an
+    # administration right: a people manager gives it, though nobody holds it yet.
+    WATCH_ASK = "watch_ask"  # A10
     # Maps (ADR-112 Amendment 11; WP part A, M3, the 6 December prototype): add a site plan to a
     # case and pin it on the map. The Analyst and the Data engineer hold it; a site plan's grid,
     # whose cells become graph items, still asks `edit_graph`.
@@ -140,51 +164,147 @@ class Right(StrEnum):
 
 
 R = Right
-ANALYST = frozenset({
-    R.CREATE_CASE, R.WORK_CASES, R.REMOVE_CASE, R.EXPORT, R.EXPORT_OVERRIDE,
-    R.INVESTIGATE, R.EDIT_GRAPH, R.CONFIRM_INFERRED, R.EXTRACT_FILES, R.RESOLVE_ENTITIES,
-    R.RECORD_ASSESSMENT, R.ASK_MODEL, R.RUN_ANALYSIS,
-    R.PROPOSE_TYPES,
+C = Capability
+
+
+def caps(letters: str) -> frozenset[Capability]:
+    """The table's shorthand: `caps("rcud")` is read, create, update and delete, by first letter."""
+    by_letter = {"r": C.READ, "c": C.CREATE, "u": C.UPDATE, "d": C.DELETE}
+    return frozenset(by_letter[letter] for letter in letters)
+
+
+#: The built-in roles' table, the one place that says what each holds (RR-1 F2; D-227): ADR-112's
+#: four roles and Amendment 5's *Rule author*, by the name the identity provider gives them, each
+#: with the rights it holds and the capabilities it holds each with (read, create, update, delete:
+#: what the right's routes carry, `services/api/route_registry.py`; a right no route carries says
+#: its own, `test_role_table.py`). None can be edited, only copied into a custom role (Amendment 4).
+#: Only the owner changes who holds what (D-225): the matrix is held to what it was when RR-1 began
+#: in `test_role_table.py`, and `roleTable.json` (what the pages read) is written from this table,
+#: never by hand.
+ROLE_TABLE: dict[str, dict[Right, frozenset[Capability]]] = {
     # ADR-112 Amendment 13 (R128): no held rows, which are the Data engineer's.
-    R.READ_ALERT_QUEUE, R.TRIAGE_ALERTS, R.DEPLOY_RULES, R.READ_RULE_AUDIT,
-    R.TRACE_OWNERSHIP, R.KEEP_WATCHES, R.MANAGE_STRENGTH_INFLUENCERS,
-    R.ADD_INGEST_FILES, R.READ_REPORTS, R.READ_DATA_FEEDS, R.ADD_SITE_PLANS, R.SUBMIT_DATA,
-    R.VERIFY_SUBMITTED,
-})  # fmt: skip
-DATA_ENGINEER = frozenset({
-    R.CREATE_CASE, R.WORK_CASES, R.INVESTIGATE, R.RUN_ANALYSIS,
-    R.READ_ALERT_QUEUE, R.DEPLOY_RULES, R.READ_RULE_AUDIT, R.READ_HELD_ROWS, R.DECIDE_HELD_ROWS,
-    R.LOAD_SCREENING_LISTS,
-    R.EDIT_PIPELINES, R.VERIFY_PIPELINES, R.PUBLISH_PIPELINES, R.RUN_PIPELINES,
-    R.SCHEDULE_PIPELINES, R.ADD_INGEST_FILES, R.REVERT_LOADS, R.EDIT_TARGET_MODEL,
-    R.REVIEW_PROMOTIONS, R.ACCEPT_TYPES, R.MERGE_DATASETS, R.READ_REPORTS, R.READ_DATA_FEEDS,
-    R.OPERATE_SCHEDULES, R.ADD_SITE_PLANS, R.MERGE_SUBMITTED,
-})  # fmt: skip
-ADMIN = frozenset({
-    R.REMOVE_CASE, R.READ_RULE_AUDIT, R.LOAD_SCREENING_LISTS, R.SCHEDULE_PIPELINES,
-    R.REVERT_LOADS, R.ADMINISTER_SYSTEM, R.MANAGE_PEOPLE, R.MANAGE_DASHBOARDS, R.OPERATE_SCHEDULES,
-    R.MANAGE_ONTOLOGY, R.MANAGE_GEOSPATIAL, R.READ_AUDIT, R.READ_EXPORT_LEDGER,
-    R.MANAGE_STRENGTH_INFLUENCERS, R.MANAGE_MODELS,
-})  # fmt: skip
-#: R90: a Reports viewer reads every case of their unit (`read_cases`), its views and reports.
-REPORTS_VIEWER = frozenset(
-    {R.READ_CASES, R.READ_ALERT_QUEUE, R.READ_REPORTS, R.READ_REPORT_FEED, R.READ_DATA_FEEDS}
-)
-
-#: ADR-112 Amendment 5 decision 2: works alerts and writes rules; holds no Studio right. It reads
-#: the alert queue, since whoever triages must (the owner's ruling on L2.9 Q1 (a), 8 November 2026;
-#: ADR-146 Amendment 2 point 5), so Rules and Monitoring's entry read answers it.
-RULE_AUTHOR = frozenset({R.AUTHOR_RULES, R.TRIAGE_ALERTS, R.READ_ALERT_QUEUE})
-
-#: The built-in roles: ADR-112's four and Amendment 5's *Rule author*, by the name the identity
-#: provider gives them. None can be edited, only copied into a custom role (Amendment 4).
-ROLE_RIGHTS: dict[str, frozenset[Right]] = {
-    "analyst": ANALYST,
-    "data_engineer": DATA_ENGINEER,
-    "osprey-admin": ADMIN,
-    "reports_viewer": REPORTS_VIEWER,
-    "rule_author": RULE_AUTHOR,
+    "analyst": {
+        R.CREATE_CASE: caps("c"),
+        R.WORK_CASES: caps("rcud"),
+        R.REMOVE_CASE: caps("d"),
+        R.EXPORT: caps("rc"),
+        R.EXPORT_OVERRIDE: caps("c"),
+        R.INVESTIGATE: caps("rcud"),
+        R.EDIT_GRAPH: caps("cud"),
+        R.CONFIRM_INFERRED: caps("u"),
+        R.EXTRACT_FILES: caps("rcu"),
+        R.RESOLVE_ENTITIES: caps("u"),
+        R.RECORD_ASSESSMENT: caps("rcud"),
+        R.ASK_MODEL: caps("rcu"),
+        R.RUN_ANALYSIS: caps("rud"),
+        R.PROPOSE_TYPES: caps("c"),
+        R.SUBMIT_DATA: caps("rcud"),
+        R.VERIFY_SUBMITTED: caps("u"),
+        R.READ_ALERT_QUEUE: caps("r"),
+        R.TRIAGE_ALERTS: caps("rcu"),
+        R.DEPLOY_RULES: caps("cud"),
+        R.READ_RULE_AUDIT: caps("r"),
+        R.TRACE_OWNERSHIP: caps("r"),
+        R.KEEP_WATCHES: caps("rcu"),
+        R.MANAGE_STRENGTH_INFLUENCERS: caps("rcu"),
+        R.ADD_INGEST_FILES: caps("rcud"),
+        R.READ_REPORTS: caps("r"),
+        R.READ_DATA_FEEDS: caps("r"),
+        R.ADD_SITE_PLANS: caps("cu"),
+    },
+    # D-221/D-224 (the owner, 19 December 2026): the Data engineer and the Administrator hold
+    # `ask_model`, so Ask AI is on every screen for them; the Data engineer, who holds
+    # `investigate`, also asks inside the cases it can open (accepted), reading only what it may
+    # see.
+    "data_engineer": {
+        R.CREATE_CASE: caps("c"),
+        R.WORK_CASES: caps("rcud"),
+        R.INVESTIGATE: caps("rcud"),
+        R.ASK_MODEL: caps("rcu"),
+        R.RUN_ANALYSIS: caps("rud"),
+        R.READ_ALERT_QUEUE: caps("r"),
+        R.DEPLOY_RULES: caps("cud"),
+        R.READ_RULE_AUDIT: caps("r"),
+        R.READ_HELD_ROWS: caps("r"),
+        R.DECIDE_HELD_ROWS: caps("u"),
+        R.LOAD_SCREENING_LISTS: caps("rcu"),
+        R.EDIT_PIPELINES: caps("rcu"),
+        R.VERIFY_PIPELINES: caps("ru"),
+        R.PUBLISH_PIPELINES: caps("rcu"),
+        R.RUN_PIPELINES: caps("rcud"),
+        R.SCHEDULE_PIPELINES: caps("rud"),
+        R.ADD_INGEST_FILES: caps("rcud"),
+        R.REVERT_LOADS: caps("u"),
+        R.EDIT_TARGET_MODEL: caps("rcud"),
+        R.REVIEW_PROMOTIONS: caps("ru"),
+        R.ACCEPT_TYPES: caps("ru"),
+        R.MERGE_DATASETS: caps("ru"),
+        R.MERGE_SUBMITTED: caps("ru"),
+        R.READ_REPORTS: caps("r"),
+        R.READ_DATA_FEEDS: caps("r"),
+        R.OPERATE_SCHEDULES: caps("ru"),
+        R.ADD_SITE_PLANS: caps("cu"),
+    },
+    "osprey-admin": {
+        R.REMOVE_CASE: caps("d"),
+        R.ASK_MODEL: caps("rcu"),
+        R.READ_RULE_AUDIT: caps("r"),
+        R.LOAD_SCREENING_LISTS: caps("rcu"),
+        R.MANAGE_STRENGTH_INFLUENCERS: caps("rcu"),
+        R.SCHEDULE_PIPELINES: caps("rud"),
+        R.REVERT_LOADS: caps("u"),
+        R.ADMINISTER_SYSTEM: caps("rcud"),
+        R.MANAGE_PEOPLE: caps("rcud"),
+        R.MANAGE_DASHBOARDS: caps("rcud"),
+        R.OPERATE_SCHEDULES: caps("ru"),
+        R.MANAGE_ONTOLOGY: caps("rud"),
+        R.MANAGE_GEOSPATIAL: caps("rcud"),
+        R.READ_AUDIT: caps("r"),
+        R.READ_EXPORT_LEDGER: caps("r"),
+        R.MANAGE_MODELS: caps("rcud"),
+    },
+    # R90: a Reports viewer reads every case of their unit (`read_cases`), its views and reports.
+    "reports_viewer": {
+        R.READ_CASES: caps("r"),
+        R.READ_ALERT_QUEUE: caps("r"),
+        R.READ_REPORTS: caps("r"),
+        R.READ_REPORT_FEED: caps("r"),
+        R.READ_DATA_FEEDS: caps("r"),
+    },
+    # ADR-112 Amendment 5 decision 2: works alerts and writes rules; holds no Studio right. It reads
+    # the alert queue, since whoever triages must (the owner's ruling on L2.9 Q1 (a), 8 November
+    # 2026; ADR-146 Amendment 2 point 5), so Rules and Monitoring's entry read answers it.
+    "rule_author": {
+        R.READ_ALERT_QUEUE: caps("r"),
+        R.TRIAGE_ALERTS: caps("rcu"),
+        R.AUTHOR_RULES: caps("rcu"),
+    },
 }
+
+#: The built-in roles as a person reads them (Admin › Roles' catalogue, the Studio's refusals, the
+#: roles the forms offer).
+ROLE_LABELS: dict[str, str] = {
+    "analyst": "Analyst",
+    "data_engineer": "Data Engineer",
+    "osprey-admin": "Admin",
+    "reports_viewer": "Reports Viewer",
+    "rule_author": "Rule author",
+}
+
+#: Each built-in role's rights, as the Conduit has always read them: the table's, without the
+#: capabilities.
+ROLE_RIGHTS: dict[str, frozenset[Right]] = {
+    role: frozenset(rights) for role, rights in ROLE_TABLE.items()
+}
+
+#: Each built-in role's rights by the name its bundle had before the table: columns of the table,
+#: not copies, kept because tests and fixtures read them by name
+#: (`from schemas.rights import ANALYST`).
+ANALYST = ROLE_RIGHTS["analyst"]
+DATA_ENGINEER = ROLE_RIGHTS["data_engineer"]
+ADMIN = ROLE_RIGHTS["osprey-admin"]
+REPORTS_VIEWER = ROLE_RIGHTS["reports_viewer"]
+RULE_AUTHOR = ROLE_RIGHTS["rule_author"]
 
 #: The *Super user* preset (ADR-145 decision 7, ADR-112 Amendment 5 decision 2): Analyst, Data
 #: Engineer and `author_rules`, given as these three roles together, never as one role, so that no
@@ -303,6 +423,8 @@ class MeResponse(BaseModel):
     id: str
     clearance: str
     org_unit: str
+    #: R92 (ADR-145 Amendment 26): every unit of theirs, `org_unit` first.
+    org_units: list[str] = Field(default_factory=list)
     roles: list[str]
     receivable_handling_codes: list[str]
     #: FC16 (R100): whether they have seen the Welcome page; `None` when it cannot be read, and the

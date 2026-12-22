@@ -1,0 +1,22 @@
+{
+  "//": "Reports's help topics (ADR-160 decision 5; D-112): read by the shell's help index as data, never imported. Each topic: slug, title, audience (who it is for), keywords (words search matches, with the title), summary (one sentence) and link (the page or guide section it opens, a path). Kept by the area's owner.",
+  "area": "reports",
+  "topics": [
+    {
+      "slug": "build-a-report-or-a-trend",
+      "title": "Build a report or a trend",
+      "audience": "Analysts",
+      "keywords": "report reports trend figures pack publish canvas chart",
+      "summary": "Drag kinds of item onto the report canvas, save a version, then publish.",
+      "link": "/help"
+    },
+    {
+      "slug": "choose-what-a-dashboard-shows",
+      "title": "Choose what a dashboard shows",
+      "audience": "Administrators",
+      "keywords": "dashboard dashboards figures unit cases admin reports",
+      "summary": "Pick the cases a unit's dashboard reads; nobody sees identifiers there.",
+      "link": "/help"
+    }
+  ]
+}

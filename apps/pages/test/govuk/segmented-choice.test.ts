@@ -26,7 +26,7 @@ const PLAIN_CSS = readFileSync(join(PAGES, "..", "..", "packages", "themes", "go
 /** Inline radios that stay, with why: a page that owns them, or a list the control would not fit. */
 const KEEP: Record<string, string> = {
   "views/trends.njk": "a filter's field, a list as long as the case's fields",
-  "views/case-map-strip.njk": "izi's timeline-dock speed: izi 008 moves it into the pack, then it is swapped",
+  "views/admin/ask-safeguards.njk": "a form question: a watch's Active or Inactive is saved with its threshold, not a choice that changes what is shown",
   "views/boards/forms.njk": "chosen by length at the call site (fewer than seven), with hints",
 };
 
@@ -81,10 +81,15 @@ describe("the segmented choice and the filters panel", () => {
     }
   });
 
-  it("SG1b (izi 021): the Live graph's Speed choice is drawn by the segmented choice, not by hand-written inline radios", () => {
-    const source = readFileSync(join(PAGES, "tree-govuk", "live-graph.njk"), "utf8");
-    expect(source).not.toContain("govuk-radios--inline");
-    expect(source).toMatch(/segmentedChoice\(\{[^}]*name: "speed"/);
+  it("SG1b (izi 021; D-294, hand-off 101): the Live graph's and the case map's Speed are the dock's one drop-down (v9's `.oftl-spd`), not inline radios", () => {
+    // D-294 (the owner, hand-off 101 step 1) asks for v9's drop-down, departing from REQ-006 (radios under seven choices), which kept a
+    // segmented row of five here (izi 021, 090). Both pages call the pack's `dockSpeed`, so the strip they share is drawn once.
+    for (const file of [join(PAGES, "tree-govuk", "live-graph.njk"), join(PAGES, "views", "case-map-strip.njk")]) {
+      const source = readFileSync(file, "utf8");
+      expect(source, file).not.toContain("govuk-radios--inline");
+      expect(source, file).not.toMatch(/(segmentedChoice|radios)\(\{[^}]*name: "(map-)?speed"/);
+      expect(source, file).toMatch(/dockSpeed\(\{[^}]*name: "(map-)?speed"/);
+    }
   });
 
   it("SG2: the scan is red on a planted template", () => {

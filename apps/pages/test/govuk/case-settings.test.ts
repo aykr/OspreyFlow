@@ -155,10 +155,12 @@ function postAs(w: World, s: Session, pairs: [string, string][], token = true) {
 const calls = (c: CasesConduit): string[] => c.calls.map((call) => `${call.method} ${call.url}`);
 const writes = (c: CasesConduit): string[] => c.calls.filter((call) => call.method !== "GET").map((call) => `${call.method} ${call.url} ${call.body}`);
 /** One render's reads (R90): the case, the list, its datasets, its access, its history, then the rights. */
-const FIVE = (id: string): string[] => [`GET /v1/investigations/${id}`, "GET /v1/investigations", `GET /v1/investigations/${id}/datasets`, `GET /v1/investigations/${id}/access`, `GET /v1/investigations/${id}/access/history`, "GET /v1/me/rights"];
+const FIVE = (id: string): string[] => [`GET /v1/investigations/${id}`, "GET /v1/investigations", `GET /v1/investigations/${id}/datasets`, `GET /v1/investigations/${id}/access`, `GET /v1/investigations/${id}/access/history`, "GET /v1/units/display-names?unit=Intelligence+unit%2C+North", "GET /v1/me/rights"];
 /** 0.7.5 group 7: after the rights, the settings page reads the purpose, the dossiers and the saved results (each once). */
-const SETTINGS_READS = (id: string): string[] => [...FIVE(id), `GET /v1/investigations/${id}/purpose`, `GET /v1/investigations/${id}/dossiers`, `GET /v1/investigations/${id}/results`];
-const OFFERED = (id: string): string[] => [...SETTINGS_READS(id), "GET /v1/datasets"];
+// Hand-off 050 item 4: then the case's whole History, v9's (`GET …/case-history`), once.
+const SETTINGS_READS = (id: string): string[] => [...FIVE(id), `GET /v1/investigations/${id}/purpose`, `GET /v1/investigations/${id}/dossiers`, `GET /v1/investigations/${id}/results`, `GET /v1/investigations/${id}/case-history`];
+// Hand-off 052 (D-223): the Author's settings page reads no datasets; the change's own step reads them.
+const OFFERED = (id: string): string[] => SETTINGS_READS(id);
 
 // ------------------------------------------------------------------------------------------------ reading a page
 
@@ -188,21 +190,22 @@ const summaryOf = (html: string): string[] =>
     return action ? `${key}: ${value} [${tidy(unescape(textOf(action[2] as string)))} ${attr(action[1] as string, "href")?.replace(/&amp;/g, "&")}]` : `${key}: ${value}`;
   });
 
-/** The history table's rows, each "when | who | what". */
+/** The History table's rows (hand-off 050 item 4: v9's, the case's whole History), each "when | who | kind | what | action". */
 const historyRows = (html: string): string[] => {
   const table = /<h2 id="history">[\s\S]*?<table\b[^>]*>([\s\S]*?)<\/table>/.exec(mainOf(html))?.[1] ?? "";
   const body = /<tbody\b[^>]*>([\s\S]*?)<\/tbody>/.exec(table)?.[1] ?? "";
-  return [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((r) => [...(r[1] as string).matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => tidy(unescape(textOf(c[1] as string)))).join(" | "));
+  return [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((r) => [...(r[1] as string).matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => tidy(unescape(textOf(c[1] as string)))).join(" | ").trim());
 };
 
 /** No account id on the page: names, or "An account with no name on record", only. */
 const idProblems = (html: string): string[] => ACCOUNT_IDS.filter((id) => mainOf(html).includes(id)).map((id) => `the page shows the account id ${id}`);
 
-/** The R90 words: who can work the case, by unit and role, and nothing of sharing one person at a time. */
+/** The R90 words: who can work the case, by unit and role, and nothing of sharing one person at a time. Hand-off 050 (D-213, D-214:
+ * markings are dormant in 0.7.6): unit and role only, nothing of clearance or handling codes, and no panel on marking items. */
 const whoProblems = (html: string, unit: string): string[] => {
   const found: string[] = [];
   if (!mainText(html).includes(tidy(SETTINGS_WORDS.who(unit)))) found.push("the page does not say who can work the case");
-  if (!mainText(html).includes(SETTINGS_WORDS.narrower)) found.push("the page does not say how to keep work narrower");
+  if (/clearance|handling code/i.test(mainText(html))) found.push("the page still speaks of clearance or handling codes");
   if (/Everyone in your unit|holds a level on this case|Who can open this case/.test(mainText(html))) found.push("the page still speaks of sharing");
   return found;
 };
@@ -248,14 +251,15 @@ const scriptsOffProblems = (html: string): string[] => {
 // ------------------------------------------------------------------------------------------------ the cases
 
 describe("A case's settings on the GOV.UK tree (scenario CS, R90)", () => {
-  it("CS62: to the case's Author holding work_cases: the name with Change, the dataset, the unit, the Author with Hand over, who can work it, and the history in words", async () => {
+  it("CS62: to the case's Author holding work_cases: the name with Change, the dataset with Change (052), the unit, the Author with Hand over, who can work it, and the history in words", async () => {
     const w = await world();
     const s = await w.as("author");
     const res = await getAs(w, s, settingsOf("c-harbour"));
     expect(res.status).toBe(200);
     expect(summaryOf(res.text)).toEqual([
       `Name: Wharf watch [Change name ${settingsOf("c-harbour")}&edit=name]`,
-      `Reads dataset: ${datasetLabel(SHORT_ID, "Quay ledger")}`,
+      // Hand-off 052 (D-223): Change on the dataset's row opens the change's own step.
+      `Reads dataset: ${datasetLabel(SHORT_ID, "Quay ledger")} [Change dataset ${settingsOf("c-harbour")}&edit=dataset]`,
       `Unit: ${UNIT}`,
       `Author: Avery Author [Hand over the case ${settingsOf("c-harbour")}&edit=author]`,
     ]);
@@ -268,19 +272,70 @@ describe("A case's settings on the GOV.UK tree (scenario CS, R90)", () => {
     expect(h2).not.toContain("This case");
     expect(h2).not.toContain("Domain models");
     expect(mainText(res.text)).not.toContain("Your level");
-    // The prototype's words, set as it sets them: the two role names in bold, the narrowing sentence an inset (the recheck's S3).
+    // The prototype's words, set as it sets them: the two role names in bold (the recheck's S3). Hand-off 050: no narrowing inset.
     expect(mainOf(res.text)).toContain("<strong>Analyst</strong>");
     expect(mainOf(res.text)).toContain("<strong>Reports viewer</strong>");
-    expect(mainOf(res.text)).toMatch(new RegExp(`<div class="govuk-inset-text">\\s*${SETTINGS_WORDS.narrower.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*</div>`));
+    expect(mainOf(res.text)).not.toContain("govuk-inset-text");
     expect(whoProblems(res.text, UNIT)).toEqual([]);
+    // Hand-off 050 item 4: v9's History, newest first, in the History's own words (`case_history.CaseHistoryService`): a settings change
+    // is of the kind Case, with no action; a person with no name on record is "an analyst", one handed to "another person".
     expect(historyRows(res.text)).toEqual([
-      "1 August 2026 | Avery Author | Created the case",
-      "3 August 2026 | Avery Author | Handed the case to Olu Old",
-      "4 August 2026 | Olu Old | Renamed the case to Wharf watch",
-      `5 August 2026 | ${SETTINGS_WORDS.noName} | Handed the case to ${SETTINGS_WORDS.noName}`,
+      "5 August | an analyst | Case | Handed the case to another person |",
+      "4 August | Olu Old | Case | Renamed the case |",
+      "3 August | Avery Author | Case | Handed the case to Olu Old |",
+      "1 August | Avery Author | Case | Created the case |",
     ]);
     expect(idProblems(res.text)).toEqual([]);
     expect(calls(w.conduit)).toEqual([...OFFERED("c-harbour"), ...FRAME_READS]);
+  });
+
+  it("CS-050-H (hand-off 050 item 4; v9's History): the case's whole History, its kinds as filters back to this page, Restore on a case step for an Editor or Author, Open on a dossier, data never undone", async () => {
+    const extra = {
+      "c-harbour": [
+        { at: "2026-08-06T09:00:00Z", by: "acct-author", by_name: "Avery Author", kind: "case_step" as const, what: "Added Quay crane 4", restore_step: "s-7" },
+        { at: "2026-08-07T09:00:00Z", by: "acct-author", by_name: "Avery Author", kind: "dossier" as const, what: "Dossier “Crane”: version 2", dossier_id: "d-1", version: 2 },
+        { at: "2026-08-08T09:00:00Z", by: "acct-author", by_name: "Avery Author", kind: "data" as const, what: "Submitted: Source 41", never_undone: true },
+      ],
+    };
+    const w = await world({ case_history_extra: extra });
+    const author = await w.as("author");
+    const page = await getAs(w, author, settingsOf("c-harbour"));
+    expect(page.status).toBe(200);
+    const main = mainOf(page.text);
+    expect(historyRows(page.text).slice(0, 3)).toEqual([
+      "8 August | Avery Author | Data | Submitted: Source 41 | Never undone",
+      "7 August | Avery Author | Dossier | Dossier “Crane”: version 2 | Open",
+      "6 August | Avery Author | Case step | Added Quay crane 4 | Restore to before this",
+    ]);
+    expect(main).toContain('href="/cases/history?case=c-harbour&amp;step=s-7"');
+    // The filters are plain links back to this page, each kind with its count as the route sent it.
+    expect(main).toContain('href="/cases?case=c-harbour&amp;settings=1&amp;kind=data#history"');
+    const data = await getAs(w, author, `${settingsOf("c-harbour")}&kind=data`);
+    expect(data.status).toBe(200);
+    expect(historyRows(data.text)).toEqual(["8 August | Avery Author | Data | Submitted: Source 41 | Never undone"]);
+    // A Viewer reads the History and is offered no Restore (the route restores at the Editor's level).
+    const reader = await getAs(w, await w.as("reader"), settingsOf("c-harbour"));
+    expect(mainOf(reader.text)).not.toContain("/cases/history?case=c-harbour&amp;step=");
+    expect(historyRows(reader.text)[2]).toBe("6 August | Avery Author | Case step | Added Quay crane 4 |");
+    // A kind none of the four, or one beside a change page, is a page that is not there.
+    expect((await getAs(w, author, `${settingsOf("c-harbour")}&kind=everything`)).status).toBe(404);
+    expect((await getAs(w, author, `${settingsOf("c-harbour")}&edit=name&kind=data`)).status).toBe(404);
+  });
+
+  it("CS-055-H (hand-off 055 item 1; v9 casesettings.html): the History's Kind is v9's coloured tag (Case step and Case grey, Dossier green, Data blue), and the lede's Restore bold", async () => {
+    const extra = {
+      "c-harbour": [
+        { at: "2026-08-06T09:00:00Z", by: "acct-author", by_name: "Avery Author", kind: "case_step" as const, what: "Added Quay crane 4", restore_step: "s-7" },
+        { at: "2026-08-07T09:00:00Z", by: "acct-author", by_name: "Avery Author", kind: "dossier" as const, what: "Dossier version 2", dossier_id: "d-1", version: 2 },
+        { at: "2026-08-08T09:00:00Z", by: "acct-author", by_name: "Avery Author", kind: "data" as const, what: "Submitted: Source 41", never_undone: true },
+      ],
+    };
+    const w = await world({ case_history_extra: extra });
+    const res = await getAs(w, await w.as("author"), settingsOf("c-harbour"));
+    const table = /<div id="history-table">([\s\S]*?)<\/div>\s*$/m.exec(mainOf(res.text))?.[1] ?? mainOf(res.text);
+    const kinds = [...table.matchAll(/<strong class="govuk-tag ([^"]*)">\s*([^<]*?)\s*<\/strong>/g)].map((m) => `${m[2]} ${m[1]}`);
+    expect(kinds.slice(0, 4)).toEqual(["Data govuk-tag--blue", "Dossier govuk-tag--green", "Case step govuk-tag--grey", "Case govuk-tag--grey"]);
+    expect(mainOf(res.text)).toMatch(/<p>Everything that happened in this case\. <strong>Restore<\/strong> works on case steps only:/);
   });
 
   it("CS63: an Editor, a Reports viewer and an Author without work_cases see the same summary and words, with no Change, no Hand over and no change form", async () => {
@@ -295,7 +350,7 @@ describe("A case's settings on the GOV.UK tree (scenario CS, R90)", () => {
       expect(headingsOf(res.text), who).toEqual(who === "reader" ? ["Who can work this case", "History"] : ["What this case is for", "Who can work this case", "Case record", "History"]);
       expect(whoProblems(res.text, UNIT), who).toEqual([]);
       expect(mainOf(res.text), who).not.toMatch(/<form\b/);
-      expect(calls(w.conduit), who).toEqual([...(who === "reader" ? [...FIVE("c-harbour"), "GET /v1/investigations/c-harbour/purpose"] : SETTINGS_READS("c-harbour")), ...FRAME_READS]);
+      expect(calls(w.conduit), who).toEqual([...(who === "reader" ? [...FIVE("c-harbour"), "GET /v1/investigations/c-harbour/purpose", "GET /v1/investigations/c-harbour/case-history"] : SETTINGS_READS("c-harbour")), ...FRAME_READS]);
     }
   });
 
@@ -361,7 +416,7 @@ describe("A case's settings on the GOV.UK tree (scenario CS, R90)", () => {
     expect(summaryOf(after.text)[3]).toBe(`Author: Alex Analyst`);
     // 0.7.5 group 7: the history's own read names who made each change and to whom a hand-over went (ADR-106: the accounts its entries carry), so the
     // person who has just handed the case on is named, though no longer its Author.
-    expect(historyRows(after.text).at(-1)).toBe("5 December 2026 | Avery Author | Handed the case to Alex Analyst");
+    expect(historyRows(after.text).at(0)).toBe("5 December | Avery Author | Case | Handed the case to Alex Analyst |");  // newest first (050)
     // A home case is kept.
     const home = await world({}, undefined, { "c-harbour": "ds-home" });
     const hs = await home.as("author");
@@ -492,9 +547,16 @@ describe("What a case is for, on Case settings (0.7.5 group 7, scenario CP)", ()
     expect(text).toContain("Case record 2 dossiers and 1 saved result. Open the dossiers");
     expect(mainOf(res.text)).toContain('href="/cases/dossiers?case=c-harbour"');
     expect(mainOf(res.text)).toContain('href="/cases?case=c-harbour&amp;settings=1&amp;edit=purpose"');
-    expect(calls(w.conduit).slice(0, 9)).toEqual([...FIVE("c-harbour"), ...PURPOSE("c-harbour")]);
+    expect(calls(w.conduit).slice(0, 10)).toEqual([...FIVE("c-harbour"), ...PURPOSE("c-harbour")]);
     // No id of a question is on the page.
     expect(res.text).not.toContain("q-1");
+  });
+
+  it("CS-055-T (hand-off 055 item 1; v9 casesettings.html): each question's status is v9's coloured tag, Open blue and Answered green, the library's tag atom", async () => {
+    const w = await world({ cases: [{ ...CASES_FOR_CP, ...withPurpose() }] });
+    const res = await getAs(w, await w.as("author"), settingsOf("c-harbour"));
+    const tags = [...mainOf(res.text).matchAll(/<li>([^<]*?)\s*<strong class="govuk-tag ([^"]*)">\s*([^<]*?)\s*<\/strong>\s*<\/li>/g)].map((m) => `${(m[1] as string).trim()} | ${m[3]} | ${m[2]}`);
+    expect(tags).toEqual(["Who runs it? | Open | govuk-tag--blue", "Where is it kept? | Answered | govuk-tag--green"]);
   });
 
   it("CP2: the Change link is the Author's holding work_cases; an Editor reads the same words with none", async () => {

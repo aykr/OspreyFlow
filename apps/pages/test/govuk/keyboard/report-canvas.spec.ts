@@ -2,7 +2,7 @@
 // prototype is a button; `CLAUDE.md` rule 13; ADR-152 decision 6 and I4). Each case proves its actions end to end: a report started from
 // the list, a block added and another, one moved up and down again, one removed, the blocks tidied and the version published; and an
 // existing report opened by Edit from the list and its title changed. No `page.mouse`, no `.click()`, no script's focus on a field: Tab,
-// arrows, typing and Enter only. The service is started for the `govuk` tree against `reportCanvasConduit.ts`, which refuses what the
+// arrows, typing and Enter only. The first block is added from the palette beside the empty canvas (Add CALLED; hand-off 071 item 3). The service is started for the `govuk` tree against `reportCanvasConduit.ts`, which refuses what the
 // real `…/canvas-reports` routes refuse and keeps what a form changes. `../scripts-off/report-canvas.spec.ts` is the same walk followed
 // by links and forms alone.
 import { expect, test } from "@playwright/test";
@@ -45,7 +45,7 @@ async function openActions(page: Page, block: string): Promise<void> {
 const blockHeadings = (page: Page): Locator => page.locator("main section.report-block h2");
 
 /** Create a report, name it, add two blocks, move one up and down again, remove one, tidy and publish. */
-async function startToPublish(page: Page, base: string): Promise<void> {
+async function startToPublish(page: Page, base: string, scripts: boolean): Promise<void> {
   await page.goto(`${base}/session/sign-in`);
   await page.goto(`${base}${REPORT_CANVAS_PAGE}`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Reports");
@@ -58,12 +58,18 @@ async function startToPublish(page: Page, base: string): Promise<void> {
   await press(page, page.getByRole("button", { name: "Change the title" }));
   await expect(page.getByText("The title is changed.")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Weekend calls");
-  await expect(page.getByText("This report has no blocks yet.")).toBeVisible();
-
-  // A block: Kinds of event (checked first), the kind typed, and Count (checked first).
-  await tabTo(page, page.locator("#kind"));
-  await page.keyboard.type("CALLED");
-  await press(page, page.getByRole("button", { name: "Add the block" }));
+  // v9's empty canvas (hand-off 071 item 3), and its palette's Add (hand-off 090): v9's question for the kind, a dialog with scripts and
+  // the same question on the page without; its first view chosen, Count chosen by arrows, then Put it on the canvas.
+  await expect(page.getByText("Drag a kind of item or event here to start.")).toBeVisible();
+  await expect(page.locator(".report-palette__item", { hasText: "CALLED" }).locator(".report-palette__count")).toHaveText("4");
+  await press(page, page.getByRole(scripts ? "button" : "link", { name: "Add CALLED" }));
+  await expect(page.getByRole("heading", { name: "How should CALLED show?" })).toBeVisible();
+  const chooser = page.locator(".report-chooser:visible");
+  await expect(chooser.locator('input[name="view"]:checked')).toHaveValue("over_time");
+  await tabTo(page, chooser.locator('input[name="view"]:checked'));
+  for (let i = 0; i < 2; i += 1) await page.keyboard.press("ArrowDown");
+  await expect(chooser.locator('input[name="view"][value="count"]')).toBeChecked();
+  await press(page, page.getByRole("button", { name: "Put it on the canvas" }));
   await expect(page.getByText("The block is on the report.")).toBeVisible();
   await expect(blockHeadings(page)).toHaveText(["CALLED: a count"]);
 
@@ -114,24 +120,66 @@ async function editFromTheList(page: Page, base: string): Promise<void> {
   await press(page, page.getByRole("button", { name: "Change the title" }));
   await expect(page.getByText("The title is changed.")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Calls around the March throw-overs");
-  await press(page, page.getByRole("link", { name: "Done", exact: true }));
+  // Hand-off 112 (RCE2): Done is v9's button in the Edit title row (a link drawn as a button).
+  await press(page, page.getByRole("button", { name: "Done", exact: true }));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Calls around the March throw-overs");
   await expect(page.getByRole("button", { name: "Tidy", exact: true })).toHaveCount(0);
 }
 
 test.describe("the report canvas with scripts", () => {
   test("RCK1: a report started, two blocks added, one moved up and down, one removed, tidied and published, by keyboard alone", async ({ page }) => {
-    await withReportCanvas(assets, (base) => startToPublish(page, base));
+    await withReportCanvas(assets, (base) => startToPublish(page, base, true));
   });
   test("RCK2: a report opened by Edit from the list and its title changed, by keyboard alone", async ({ page }) => {
     await withReportCanvas(assets, (base) => editFromTheList(page, base));
+  });
+  test("RCK5: v9's question by keyboard (hand-off 090): its focus kept inside, Esc and Cancel close it and give the focus back; a breakdown by a property; a dossier's Add", async ({ page }) => {
+    await withReportCanvas(assets, async (base) => {
+      await page.goto(`${base}/session/sign-in`);
+      await page.goto(`${base}${REPORT_CANVAS_PAGE}&report=r-calls&edit=1`);
+      const opener = page.getByRole("button", { name: "Add Person" });
+      await press(page, opener);
+      const dialog = page.getByRole("dialog", { name: "How should Person show?" });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator('input[name="view"][value="count"]')).toBeFocused();
+      // Round the dialog and back: the focus never leaves it.
+      for (let i = 0; i < 8; i += 1) {
+        await page.keyboard.press("Tab");
+        expect(await dialog.evaluate((d) => d.contains(document.activeElement))).toBe(true);
+      }
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(opener).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(dialog).toBeVisible();
+      await press(page, dialog.getByRole("button", { name: "Cancel" }));
+      await expect(dialog).toBeHidden();
+      await expect(opener).toBeFocused();
+
+      // Breakdown by a property: Count to Breakdown by arrows, then the property Role.
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      await expect(dialog.locator('input[name="view"][value="breakdown"]')).toBeChecked();
+      await tabTo(page, dialog.locator('input[name="property"]').first());
+      await page.keyboard.press("ArrowDown");
+      await expect(dialog.locator('input[name="property"][value="Role"]')).toBeChecked();
+      await press(page, dialog.getByRole("button", { name: "Put it on the canvas" }));
+      await expect(page.getByText("The block is on the report.")).toBeVisible();
+      await expect(blockHeadings(page).filter({ hasText: "Person: breakdown by Role" })).toHaveCount(1);
+
+      // A dossier's Add puts it on the canvas at once, as v9.
+      await press(page, page.getByRole("button", { name: "Add Dossier d-open" }));
+      await expect(page.getByText("The block is on the report.")).toBeVisible();
+      await expect(blockHeadings(page).filter({ hasText: "Dossier d-open" })).toHaveCount(1);
+    });
   });
 });
 
 test.describe("the report canvas with scripts off", () => {
   test.use({ javaScriptEnabled: false });
   test("RCK3: with scripts off, the same start-to-publish walk by keyboard", async ({ page }) => {
-    await withReportCanvas(assets, (base) => startToPublish(page, base));
+    await withReportCanvas(assets, (base) => startToPublish(page, base, false));
   });
   test("RCK4: with scripts off, Edit from the list and the title changed by keyboard", async ({ page }) => {
     await withReportCanvas(assets, (base) => editFromTheList(page, base));

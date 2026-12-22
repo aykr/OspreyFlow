@@ -1,6 +1,7 @@
 // The GOV.UK Home with scripts switched off (slice HM1, its cards since ruling R18; ADR-152 decision 6 and invariant I4; scenario HO9):
 // the same page, and its cards' links still open their places by Enter, because the page needs no script; so does R18's "Continue:",
-// which names the case the reader last opened.
+// which names the case the reader last opened. Since the frozen v9 prototype (adviser 045 item 3) Home's search is the page's own, a GET
+// form: HO3-off sends it with no script.
 import { expect, test } from "@playwright/test";
 
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
@@ -30,7 +31,7 @@ test.describe("the GOV.UK Home with scripts switched off", () => {
   test("HO2-off: after a case is opened, Continue: names it on the card and opens it by Enter, with no script", async ({ page }) => {
     await withCases(assets, async (base) => {
       await openCases(page, base, "/");
-      const recent = page.getByRole("table").getByRole("link").first();
+      const recent = page.locator('main [data-part="recent"] a').first();
       const name = (await recent.textContent())?.trim() ?? "";
       expect(name).not.toBe("");
       await focusThenEnter(page, recent);
@@ -43,6 +44,19 @@ test.describe("the GOV.UK Home with scripts switched off", () => {
       await expect(card.locator('[data-part="line"]').filter({ hasText: "Continue:" })).toHaveText(`Continue: ${name}`);
       await focusThenEnter(page, resume);
       await expect(page).toHaveURL(opened);
+    });
+  });
+
+  test("HO3-off: Home's search, typed and sent by Enter, opens the case list searched, with no script", async ({ page }) => {
+    await withCases(assets, async (base) => {
+      await openCases(page, base, "/");
+      const box = page.getByRole("main").getByRole("search").getByRole("textbox", { name: "Search your cases" });
+      await box.focus();
+      await page.keyboard.type("Harbour");
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(new RegExp(`^${base}/cases\\?q=Harbour$`));
+      // The words are kept in the row's box on the case list, where the row's Search is.
+      await expect(page.locator(".app-context-bar").getByRole("textbox", { name: "Search your cases" })).toHaveValue("Harbour");
     });
   });
 });

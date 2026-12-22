@@ -7,6 +7,7 @@
  * One case with three views the signed-in reader made: `k-small`, five items on a line with saved places (a walk along its links is
  * predictable) and one item on its own; `k-forty`, 40 items and 60 links; and `k-empty`, none.
  */
+import { resizeStops } from "./resizeStops.js";
 import { createServer, request as forward } from "node:http";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -83,7 +84,7 @@ export const TABLES_TAB_ORDER = [
   ...FOOTER_TAB_STOPS,
 ];
 /** With the graph drawn: the zoom buttons, the canvas, then each Matrix grid once (its first row's name), and the ways back. */
-export const GRAPH_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true, analyse: true }), "a: Skip to the Matrix", "button: Zoom in", "button: Zoom out", "button: Fit to view", "div: The saved view as a graph", "div: Items in this view, 6. Sorted by name, A to Z. Rows 1 to 6 of 6.", "th: Hale, Rowan", "div: Links in this view, 4. Sorted by link, A to Z. Rows 1 to 4 of 4.", "th: Moored at", "div: Each item of this view, and when it was first seen", "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS];
+export const GRAPH_TAB_ORDER = ["a: Skip to main content", "a: Home", ...GLASS_PLACE_STOPS, ...NAV_SEARCH_STOPS, "a: Your account", "button: Sign out", ...CASE_BAR_STOPS, ...caseNavStops(null, { submitted: true, analyse: true }), "a: Skip to the Matrix", "button: Zoom out", "button: Zoom in", "button: Fit to view", "button: Full screen", "div: The saved view as a graph", "div: Items in this view, 6. Sorted by name, A to Z. Rows 1 to 6 of 6.", "th: Hale, Rowan", "div: Links in this view, 4. Sorted by link, A to Z. Rows 1 to 4 of 4.", "th: Moored at", "div: Each item of this view, and when it was first seen", ...resizeStops(["Item", "Type", "First seen"]), "a: Back to this case", "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 export interface SavedViewServer {
   base: string;

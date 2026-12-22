@@ -101,11 +101,13 @@ describe("Reports › Published (FC12, R124)", () => {
     const page = await open(w, LIST);
     expect(page.status).toBe(200);
     const main = mainOf(page.html);
-    expect(textIn(main.querySelector("h1"))).toBe("Published");
+    // Hand-off 088 item 3 (v9 `reports.html`): the Reports frame's h1, and the tab's own name its h2.
+    expect(textIn(main.querySelector("h1"))).toBe("Reports");
+    expect(textIn(main.querySelector("h2"))).toBe("Published");
     expect(page.text).toContain("Dossiers and reports. A published version is frozen: what it holds does not change. Reports viewers read these. Publish a closed dossier from its page.");
     expect(Array.from(main.querySelectorAll("#published-table thead th")).map((th) => textIn(th))).toEqual(["Dossier", "Conclusion", "Published", "Action"]);
     expect(rows(main)).toEqual([
-      ["Callum Vance throws the packages himself Dossier · Version 2 · Marking OFFICIAL", "Not supported (unlikely)", "Alex Morgan 5 December 2026", "Withdraw Callum Vance throws the packages himself"],
+      ["Callum Vance throws the packages himself Dossier · Version 2 · Marking OFFICIAL", "Not supported (Unlikely)", "Alex Morgan 5 December 2026", "Withdraw Callum Vance throws the packages himself"],
     ]);
     const link = main.querySelector("#published-table tbody a") as HTMLAnchorElement;
     expect(link.getAttribute("href")).toBe(`/reports/published?case=${CASE}&dossier=d-callum`);
@@ -115,6 +117,18 @@ describe("Reports › Published (FC12, R124)", () => {
     expect(textIn(main)).not.toContain("acct-alex");
     // The Reports tab row: no Packs (R124).
     expect(Array.from(main.ownerDocument.querySelectorAll("[aria-label='Reports places'] a, [aria-label='Reports places'] [aria-current]")).map((a) => textIn(a))).not.toContain("Packs");
+    // v9's "Published" tab (hand-off 086 p42): the table sits in the list's frame (RT1); the last column's heading is said to a screen
+    // reader alone, as v9 draws it blank; each row's second line (what it is, its version and marking; the day it was published) is the
+    // list's quiet line, under words of the row's normal weight.
+    const frame = main.querySelector("#published-table > .app-list-table");
+    expect(frame?.querySelectorAll("table")).toHaveLength(1);
+    expect(main.querySelectorAll("#published-table .app-table-region")).toHaveLength(0);
+    expect(frame?.querySelectorAll("table.app-published-list")).toHaveLength(1);
+    const heads = Array.from(main.querySelectorAll("#published-table thead th"));
+    expect(heads.map((th) => th.querySelector(".govuk-visually-hidden") !== null)).toEqual([false, false, false, true]);
+    const first = main.querySelector("#published-table tbody tr") as Element;
+    expect(Array.from(first.querySelectorAll(".app-row-meta")).map((s) => textIn(s))).toEqual(["Dossier · Version 2 · Marking OFFICIAL", "5 December 2026"]);
+    expect(page.text).not.toContain("Withdrawn versions stay in the case record and its history.");
     await checkPage(page);
   });
 
@@ -123,7 +137,7 @@ describe("Reports › Published (FC12, R124)", () => {
     const page = await open(w, LIST);
     expect(page.status).toBe(200);
     expect(rows(mainOf(page.html))).toEqual([
-      ["Callum Vance throws the packages himself Dossier · Version 2 · Marking OFFICIAL", "Not supported (unlikely)", "Alex Morgan 5 December 2026", ""],
+      ["Callum Vance throws the packages himself Dossier · Version 2 · Marking OFFICIAL", "Not supported (Unlikely)", "Alex Morgan 5 December 2026", ""],
     ]);
     expect(page.text).not.toContain("Withdraw");
     expect(page.text).not.toContain("Source 41");
@@ -174,7 +188,7 @@ describe("Reports › Published (FC12, R124)", () => {
     expect(textIn(main.querySelector("h1"))).toBe("Callum Vance throws the packages himself");
     expect(page.text).toContain("Dossier · Version 2 · Published, so frozen");
     expect(page.text).toContain("Marking: OFFICIAL");
-    expect(page.text).toContain("Not supported (unlikely)");
+    expect(page.text).toContain("Not supported (Unlikely)");
     expect(page.text).toContain("The phone places him elsewhere on two of the nights.");
     expect(page.text).toContain("07700 900418");
     expect(page.text).toContain("Fairlop, Dominic");
@@ -218,6 +232,11 @@ describe("Reports › Published (FC12, R124)", () => {
     // The prototype's words for a withdrawal done.
     expect(done.text).toContain("Withdrawn. Reports viewers no longer see it; the case record keeps it.");
     expect(done.text).toContain("No dossier has been published in this case yet.");
+    // v9's line under the list once a version is withdrawn (hand-off 086 p42), said with the withdrawal it follows.
+    expect(done.text).toContain("Withdrawn versions stay in the case record and its history.");
+    // v9's green "Done" box: the library's success notification, not a bare block of the page's own.
+    const banner = mainOf(done.html).querySelector(".govuk-notification-banner--success");
+    expect(textIn(banner)).toBe("Done Withdrawn. Reports viewers no longer see it; the case record keeps it.");
   });
 
   it("PU8: a withdrawal posted by hand by a Reports viewer is the route's refusal, said with the right", async () => {
@@ -237,7 +256,7 @@ describe("Reports › Published (FC12, R124)", () => {
     expect(rows(main)).toEqual([
       // R155, Published 1 (a): a report's row says its marking as worked out for this reader, as their read of it does.
       ["Calls around the throw-overs Report · Version 2 · Marking OFFICIAL", "Report", "Priya Shah 5 December 2026", "Withdraw Calls around the throw-overs"],
-      ["Callum Vance throws the packages himself Dossier · Version 2 · Marking OFFICIAL", "Not supported (unlikely)", "Alex Morgan 5 December 2026", "Withdraw Callum Vance throws the packages himself"],
+      ["Callum Vance throws the packages himself Dossier · Version 2 · Marking OFFICIAL", "Not supported (Unlikely)", "Alex Morgan 5 December 2026", "Withdraw Callum Vance throws the packages himself"],
     ]);
     const links = Array.from(main.querySelectorAll("#published-table tbody th a")).map((a) => a.getAttribute("href"));
     expect(links).toEqual([`/reports/published?case=${CASE}&report=r-calls`, `/reports/published?case=${CASE}&dossier=d-callum`]);

@@ -18,6 +18,8 @@
  * on the same inputs as the shared one, so a copy that drifts is red.
  */
 
+import { LIST_PAGE_SIZE, pageHref, pagerOf } from "./listPages.js";
+import type { Pager } from "./listPages.js";
 import type { PlaceTree } from "./rulesAndAlertsNav.js";
 
 export const PERIODS = [4, 12, 26, 52] as const;
@@ -129,6 +131,9 @@ export const ALERT_MONITORING_WORDS = {
   nothingNext: "See this case's alert rules",
   noClosedNext: "Work the alert queue",
   tableFollows: "The same figures are in the table below.",
+  // D-204: a table of more than one page, and its chart, show one page; the line under the table says which rows.
+  chartPage: "It draws the rows of the page of the table shown.",
+  pagesOf: (caption: string): string => `Pages of ${caption.charAt(0).toLowerCase()}${caption.slice(1)}`,
   bars: {
     week: {
       id: "am-raised-each-week",
@@ -242,54 +247,53 @@ export const ALERT_MONITORING_WORDS = {
 
 // -------------------------------------------------------------------------------------------------- what the route sends
 
-interface Count {
-  week_start: string;
+/**
+ * The report's tables (D-204, hand-off 043), each its own address parameter `<id>_page` and its own page, in the order the Conduit
+ * sends them (`REPORT_TABLE_IDS`, `packages/schemas/domain.py`). Each row's `counts` are in the table's column order: `open` the four age
+ * bands; `team` unassigned, mine, older than seven days, closed, closed as not of interest; every other table one count.
+ */
+export const TABLE_IDS = ["open", "week", "rule", "outcome", "time", "team", "pole", "pole_types"] as const;
+export type TableId = (typeof TABLE_IDS)[number];
+const WIDTHS: Record<TableId, number> = { open: 4, week: 1, rule: 1, outcome: 1, time: 1, team: 5, pole: 1, pole_types: 1 };
+
+/** The address parameter of a table's page: `rule_page=3`. */
+export const pageParam = (table: TableId): string => `${table}_page`;
+
+export interface SentRow {
   label: string;
   typology: string;
-  count: number;
+  counts: number[];
 }
 
-/** The four age bands of `open_by_source`, in the order of the table's columns (`AgeBand` in `schemas/domain.py`). */
-const AGE_BANDS = ["under a day", "1 to 7 days", "7 to 30 days", "over 30 days"] as const;
-type Age = (typeof AGE_BANDS)[number];
-
-interface OpenCount {
-  label: string;
-  typology: string;
-  age: Age;
-  count: number;
+/** One page of one table, as the Conduit cut it from the figures it counted as the reader (rule 3): never cut or counted here. */
+export interface PagedTable {
+  rows: SentRow[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
-interface Team {
-  label: string;
-  typology: string;
-  unassigned: number;
-  mine: number;
-  older: number;
-  closed: number;
-  notOfInterest: number;
-}
-
-/** What the report route sent that the page draws, checked: the same names as the Conduit's `ReportFigures`. */
+/** What the report route sent, asked a page at a time (`ReportFiguresPage`), checked. */
 export interface Report {
   weeks: number;
   asOf: string;
   /** The moment the route counted the figures: the newest alerts' ages are counted from it, never from the page's own clock. */
   generatedAt: string;
-  /** The alerts raised in the period, of every kind: the sum of the rows of `raised_by_rule`, never the route's `alerts_total` (typology alerts alone). */
+  /** The rule group the route chose among the reader's own (`rule=`), or `null` for every rule. */
+  rule: RuleGroup | null;
+  /** The reader's own rule groups, the filter's choices. */
+  groups: RuleGroup[];
+  /** The alerts raised in the period, of every kind, under the rule: the route's whole figure, never a page's sum. */
   total: number;
-  raised: Count[];
-  closed: Count[];
-  took: { label: string; value: number }[];
+  /** The alerts still open, under the rule (whenever they were raised). */
+  open: number;
   hotlists: number;
-  /** The alerts still open, by rule group and age band, as the route counted them for this reader (whenever they were raised). */
-  open: OpenCount[];
-  team: Team[];
+  tables: Record<TableId, PagedTable>;
   held: { held: number; released: number; rejected: number } | null;
   /** `null` where the case reads no `fibo` pack (the route sends none: ADR-126 decision 3). */
   kyc: Kyc | null;
-  /** `null` where the case's packs are exactly `fibo`. */
-  pole: Pole | null;
+  /** `null` where the case's packs are exactly `fibo`: the POLE card's sentences, beside its two tables. */
+  pole: { links: number; countedAt: string } | null;
 }
 
 export interface Kyc {
@@ -297,13 +301,6 @@ export interface Kyc {
   verified: number;
   unverified: number;
   byBand: { label: string; value: number }[];
-}
-
-export interface Pole {
-  classes: { poleClass: string; total: number; types: { type: string; count: number }[] }[];
-  other: { type: string; count: number }[];
-  links: number;
-  countedAt: string;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -323,46 +320,35 @@ function listOf<T>(value: unknown, read: (item: unknown) => T | undefined): T[] 
 }
 
 // Every field of a row is required, a default included: the route serialises the whole model (`typology` is `""` where there is none, a
-// count is `0`), and `packages/schemas/generated/ReportFigures.ts` marks them optional only because the model gives them a default.
-// A row with a field missing is not the route's row, so it is never read with a zero or an empty word put in its place.
+// count is `0`), and the generated types mark them optional only because the model gives them a default. A row with a field missing is
+// not the route's row, so it is never read with a zero or an empty word put in its place.
 
-const weekCount = (item: unknown): Count | undefined =>
-  isRecord(item) && isText(item["week_start"]) && isText(item["label"]) && isText(item["typology"]) && isCount(item["count"])
-    ? { week_start: item["week_start"], label: item["label"], typology: item["typology"], count: item["count"] }
-    : undefined;
+const ruleGroup = (item: unknown): RuleGroup | undefined =>
+  isRecord(item) && isText(item["label"]) && isText(item["typology"]) ? { label: item["label"], typology: item["typology"], key: groupKey(item["label"], item["typology"]) } : undefined;
 
-const openCount = (item: unknown): OpenCount | undefined =>
-  isRecord(item) && isText(item["label"]) && isText(item["typology"]) && (AGE_BANDS as readonly unknown[]).includes(item["age"]) && isCount(item["count"])
-    ? { label: item["label"], typology: item["typology"], age: item["age"] as Age, count: item["count"] }
-    : undefined;
-
-function teamRow(item: unknown): Team | undefined {
-  if (!isRecord(item) || !isText(item["label"]) || !isText(item["typology"])) return undefined;
-  const { unassigned, mine, older_than_week: older, closed, not_of_interest: notOfInterest } = item;
-  if (!isCount(unassigned) || !isCount(mine) || !isCount(older) || !isCount(closed) || !isCount(notOfInterest)) return undefined;
-  return { label: item["label"], typology: item["typology"], unassigned, mine, older, closed, notOfInterest };
+/**
+ * One table's page, strictly: its rows each of the table's width, no more rows than a page holds, and a page the Conduit could send (one
+ * past the last is answered as the last, so a page past it is not the route's).
+ */
+function tableOf(item: unknown, width: number): PagedTable | undefined {
+  // The page asks for 100 rows a page (`LIST_PAGE_SIZE`): an answer of another size is not the answer to what was asked.
+  if (!isRecord(item) || !isCount(item["total"]) || !isCount(item["page"]) || item["page_size"] !== LIST_PAGE_SIZE || item["page"] < 1) return undefined;
+  const rows = listOf(item["rows"], (row) =>
+    isRecord(row) && isText(row["label"]) && isText(row["typology"]) && Array.isArray(row["counts"]) && row["counts"].length === width && row["counts"].every(isCount)
+      ? { label: row["label"], typology: row["typology"], counts: row["counts"] as number[] }
+      : undefined,
+  );
+  const [total, page, pageSize] = [item["total"], item["page"], item["page_size"]];
+  if (rows === undefined || rows.length > pageSize || page > Math.max(1, Math.ceil(total / pageSize))) return undefined;
+  const before = (page - 1) * pageSize;
+  return before + rows.length === Math.min(total, before + pageSize) ? { rows, total, page, pageSize } : undefined;
 }
-
-const typeCount = (item: unknown): { type: string; count: number } | undefined =>
-  isRecord(item) && isText(item["entity_type"]) && isCount(item["count"]) ? { type: item["entity_type"], count: item["count"] } : undefined;
 
 /** `KycFigures`, every field required (a default included, as the route serialises the model); `undefined` when it is not one. */
 function kycOf(value: unknown): Kyc | undefined {
   if (!isRecord(value) || !isCount(value["customers"]) || !isCount(value["verified"]) || !isCount(value["unverified"])) return undefined;
   const byBand = listOf(value["by_band"], (item) => (isRecord(item) && isText(item["label"]) && isCount(item["value"]) ? { label: item["label"], value: item["value"] } : undefined));
   return byBand === undefined ? undefined : { customers: value["customers"], verified: value["verified"], unverified: value["unverified"], byBand };
-}
-
-/** `PoleFigures`, every field required; `undefined` when it is not one. */
-function poleOf(value: unknown): Pole | undefined {
-  if (!isRecord(value) || !isCount(value["links"]) || !isText(value["counted_at"])) return undefined;
-  const classes = listOf(value["classes"], (item) => {
-    if (!isRecord(item) || !isText(item["pole_class"]) || !isCount(item["total"])) return undefined;
-    const types = listOf(item["types"], typeCount);
-    return types === undefined ? undefined : { poleClass: item["pole_class"], total: item["total"], types };
-  });
-  const other = listOf(value["other"], typeCount);
-  return classes === undefined || other === undefined ? undefined : { classes, other, links: value["links"], countedAt: value["counted_at"] };
 }
 
 /** A card the route always sends, as `null` where the case has none: absent is not `null`, and is not read as it. */
@@ -372,25 +358,28 @@ function cardOf<T>(body: Record<string, unknown>, key: string, read: (value: unk
 }
 
 /**
- * The route's figures, or `undefined` when the body is anything but them: a partial figure is never made from what could be read, and a
- * field the route always sends but this body lacks is "could not be read", never a zero (the owner's ruling of 25 November 2026, from
- * the finding that `{"alerts_total": 3, "monitoring": {}}` was drawn as "0 alerts raised"). Required: `period_weeks`, `as_of`,
- * `generated_at`, `alerts_total`, `monitoring` with each of its six lists, and `held` (an object, or `null` where the route sends none).
- * `alerts_total` is checked and not drawn: the route counts typology alerts alone in it ("as they always have", `schemas/domain.py`), and
- * the page's count of alerts raised is that of `monitoring.raised_by_rule`, which counts every kind, as the React board's is.
+ * The route's page of the figures (`ReportFiguresPage`), or `undefined` when the body is anything but it: a partial figure is never made
+ * from what could be read, and a field the route always sends but this body lacks is "could not be read", never a zero (the owner's ruling
+ * of 25 November 2026, from the finding that `{"alerts_total": 3, "monitoring": {}}` was drawn as "0 alerts raised"). Required:
+ * `period_weeks`, `as_of`, `generated_at`, `alerts_total` (read, never drawn: it counts typology alerts alone), `rule` (a group or `null`),
+ * `groups`, `raised`, `open`, `hotlist_matches`, every table once and
+ * nothing else, `held`, `kyc` and `pole` (each an object, or `null` where the route sends none).
  */
 export function readReport(body: unknown): Report | undefined {
-  if (!isRecord(body) || !isCount(body["alerts_total"]) || !isRecord(body["monitoring"])) return undefined;
+  if (!isRecord(body) || !isCount(body["alerts_total"]) || !isCount(body["raised"]) || !isCount(body["open"]) || !isCount(body["hotlist_matches"])) return undefined;
   const period = body["period_weeks"];
   if (!isCount(period) || period < 1 || period > 52 || !isText(body["as_of"]) || !isText(body["generated_at"])) return undefined;
-  const monitoring = body["monitoring"];
-  const raised = listOf(monitoring["raised_by_rule"], weekCount);
-  const closed = listOf(monitoring["closed_by_outcome"], weekCount);
-  const hotlists = listOf(monitoring["hotlist_matches"], weekCount);
-  const took = listOf(monitoring["time_to_close"], (item) => (isRecord(item) && isText(item["label"]) && isCount(item["value"]) ? { label: item["label"], value: item["value"] } : undefined));
-  const team = listOf(monitoring["team"], teamRow);
-  const open = listOf(monitoring["open_by_source"], openCount);
-  if (!raised || !closed || !hotlists || !took || !team || !open) return undefined;
+  const groups = listOf(body["groups"], ruleGroup);
+  const rule = body["rule"] === null ? null : ruleGroup(body["rule"]);
+  if (groups === undefined || rule === undefined || !Array.isArray(body["tables"]) || body["tables"].length !== TABLE_IDS.length) return undefined;
+  const tables: Partial<Record<TableId, PagedTable>> = {};
+  for (const item of body["tables"] as unknown[]) {
+    const id = isRecord(item) ? item["id"] : undefined;
+    if (!(TABLE_IDS as readonly unknown[]).includes(id) || tables[id as TableId] !== undefined) return undefined;
+    const table = tableOf(item, WIDTHS[id as TableId]);
+    if (table === undefined) return undefined;
+    tables[id as TableId] = table;
+  }
   let held: Report["held"] = null;
   const sent = body["held"];
   if (sent === undefined) return undefined;
@@ -399,19 +388,18 @@ export function readReport(body: unknown): Report | undefined {
     held = { held: sent["held"], released: sent["released"], rejected: sent["rejected"] };
   }
   const kyc = cardOf(body, "kyc", kycOf);
-  const pole = cardOf(body, "pole", poleOf);
+  const pole = cardOf(body, "pole", (value) => (isRecord(value) && isCount(value["links"]) && isText(value["counted_at"]) ? { links: value["links"], countedAt: value["counted_at"] } : undefined));
   if (kyc === undefined || pole === undefined) return undefined;
   return {
     weeks: period,
     asOf: body["as_of"],
     generatedAt: body["generated_at"],
-    total: raised.reduce((n, row) => n + row.count, 0),
-    raised,
-    closed,
-    took,
-    hotlists: hotlists.reduce((n, row) => n + row.count, 0),
-    open,
-    team,
+    rule,
+    groups,
+    total: body["raised"],
+    open: body["open"],
+    hotlists: body["hotlist_matches"],
+    tables: tables as Record<TableId, PagedTable>,
     held,
     kyc,
     pole,
@@ -468,8 +456,11 @@ export interface Figure {
   empty: string | null;
   /** A sentence under the heading (the hotlist matches). */
   says: string | null;
-  /** More tables after the first, with no chart of their own (the POLE summary's types). */
-  more?: { caption: string; columns: readonly string[]; rows: TableRow[] }[];
+  /** D-204: the way between the table's pages and the line "Showing 101 to 200 of N" (`views/listPages.ts`), for a table of more than one
+   *  page; `null` for a table on one page, which shows every row. */
+  pager: Pager | null;
+  /** More tables after the first, with no chart of their own (the POLE summary's types), each paged on its own. */
+  more?: { caption: string; columns: readonly string[]; rows: TableRow[]; pager: Pager | null }[];
   /** Sentences after the tables (the POLE summary's links and the day it was counted). */
   notes?: string[];
   /** The *Alerts* panel's newest few (GR3d). */
@@ -547,20 +538,6 @@ export const queueHref = (caseId: string): string => `/alert-queue?case=${encode
 /** `groupKey`, React's (`figureParts.tsx`): `<label>:<typology>`. */
 export const groupKey = (label: string, typology: string): string => `${label}:${typology}`;
 
-/** Every rule group the figures name, as React's `groupsOf`: typologies by name, then hotlists, then the rest. Only what the route sent
- *  this reader, so a group only a more cleared reader's figures hold is never offered (rule 4). */
-export function groupsOf(report: Report): RuleGroup[] {
-  const seen = new Map<string, RuleGroup>();
-  for (const g of [...report.raised, ...report.open, ...report.team]) seen.set(groupKey(g.label, g.typology), { label: g.label, typology: g.typology, key: groupKey(g.label, g.typology) });
-  const rank = (g: RuleGroup): number => (g.label === "typology" ? 0 : g.label === "hotlists" ? 1 : 2);
-  return [...seen.values()].sort((a, b) => rank(a) - rank(b) || a.typology.localeCompare(b.typology));
-}
-
-/** The rule group asked for, if it is one of the reader's own; anything else is every rule. */
-export function chosenGroup(report: Report, asked: string | undefined): RuleGroup | null {
-  return groupsOf(report).find((g) => g.key === asked) ?? null;
-}
-
 /** The queue's kind as the figures group it (`reports.py`'s `_RULE_GROUP`; glass-shared's `alertRuleGroup`). */
 const KIND_GROUP: Record<string, string> = { typology: "typology", hotlist: "hotlists", monitor: "monitors", drawn_watch: "drawn_items" };
 
@@ -611,7 +588,7 @@ function periodsFor(caseId: string, current: number, only: (weeks: number) => bo
 }
 
 /** The chart of a figure's rows: one bar for each, the largest `WIDEST` wide and the others in proportion to it. */
-export function chartOf(words: { title: string; desc: string }, rows: { label: string; count: number }[]): Chart {
+export function chartOf(words: { title: string; desc: string }, rows: { label: string; count: number }[], paged = false): Chart {
   const most = Math.max(1, ...rows.map((row) => row.count));
   const bars = rows.map((row, i): Bar => {
     const width = Math.round((row.count / most) * WIDEST);
@@ -620,60 +597,74 @@ export function chartOf(words: { title: string; desc: string }, rows: { label: s
   });
   return {
     title: words.title,
-    desc: `${words.desc} ${ALERT_MONITORING_WORDS.tableFollows}`,
+    desc: `${words.desc} ${ALERT_MONITORING_WORDS.tableFollows}${paged ? ` ${ALERT_MONITORING_WORDS.chartPage}` : ""}`,
     viewBox: `0 0 ${VIEW_WIDTH} ${rows.length * ROW_HEIGHT + 8}`,
     bars,
   };
 }
 
-function figureOf(words: { id: string; heading: string; caption: string; columns: readonly string[]; title: string; desc: string }, rows: { label: string; count: number }[], none: string): Figure {
-  const empty = rows.every((row) => row.count === 0);
+/** A table's way between pages, or `null` when it fits one page (every row is drawn, nothing to page). */
+type PagerFor = (table: TableId, caption: string) => Pager | null;
+
+function figureOf(
+  words: { id: string; heading: string; caption: string; columns: readonly string[]; title: string; desc: string },
+  table: PagedTable,
+  label: (row: SentRow) => string,
+  none: string,
+  pagerFor: PagerFor,
+  id: TableId,
+): Figure {
+  const rows = table.rows.map((row) => ({ label: label(row), count: row.counts[0] as number }));
+  const pager = pagerFor(id, words.caption);
+  const empty = table.total === 0 || (pager === null && rows.every((row) => row.count === 0));
   return {
     id: words.id,
     heading: words.heading,
     caption: words.caption,
     columns: words.columns,
     rows: empty ? [] : rows.map((row) => ({ head: row.label, cells: [formatNumber(row.count)] })),
-    chart: empty ? null : chartOf(words, rows),
+    chart: empty ? null : chartOf(words, rows, pager !== null),
     empty: empty ? none : null,
     says: null,
+    pager: empty ? null : pager,
   };
 }
 
-const RANK: Record<string, number> = { typology: 0, hotlists: 1, monitors: 2 };
-const rankOf = (label: string): number => RANK[label] ?? 3;
-
-/** The KYC card as a figure: the route's three counts in words, and a chart of its bands before their table. */
+/** The KYC card as a figure: the route's three counts in words, and a chart of its bands before their table (three rows, one page). */
 function kycFigure(kyc: Kyc): Figure {
   const words = ALERT_MONITORING_WORDS.kyc;
-  const figure = figureOf(words, kyc.byBand.map((b) => ({ label: words.band(b.label), count: b.value })), words.none);
-  return { ...figure, says: words.says(kyc.customers, kyc.verified, kyc.unverified) };
-}
-
-/** The POLE card as a figure: a bar and a row for each class in the route's order (and *Other*), the types, the links and the day counted. */
-function poleFigure(pole: Pole): Figure {
-  const words = ALERT_MONITORING_WORDS.pole;
-  const className = (c: string): string => words.classes[c] ?? c;
-  const otherTotal = pole.other.reduce((n, t) => n + t.count, 0);
-  const rows = [...pole.classes.map((c) => ({ label: className(c.poleClass), count: c.total })), ...(pole.other.length > 0 ? [{ label: words.other, count: otherTotal }] : [])];
-  const figure = figureOf(words, rows, words.none);
-  const types = [
-    ...pole.classes.flatMap((c) => c.types.map((t): TableRow => ({ head: t.type, cells: [className(c.poleClass), formatNumber(t.count)] }))),
-    ...pole.other.map((t): TableRow => ({ head: t.type, cells: [words.other, formatNumber(t.count)] })),
-  ];
+  const bands = kyc.byBand.map((b) => ({ label: words.band(b.label), count: b.value }));
+  const empty = bands.every((b) => b.count === 0);
   return {
-    ...figure,
-    more: figure.rows.length > 0 && types.length > 0 ? [{ caption: words.typesCaption, columns: words.typesColumns, rows: types }] : [],
-    notes: [words.links(pole.links), words.counted(utcStampOf(pole.countedAt))],
+    id: words.id,
+    heading: words.heading,
+    caption: words.caption,
+    columns: words.columns,
+    rows: empty ? [] : bands.map((b) => ({ head: b.label, cells: [formatNumber(b.count)] })),
+    chart: empty ? null : chartOf(words, bands),
+    empty: empty ? words.none : null,
+    says: words.says(kyc.customers, kyc.verified, kyc.unverified),
+    pager: null,
   };
 }
 
-/** The report as a page: sections in the React board's order, each figure the sum of rows the route sent. */
+/** The POLE card as a figure: its classes (and *Other*) as the route's `pole` table, its types as `pole_types`, each paged on its own. */
+function poleFigure(card: { links: number; countedAt: string }, classes: PagedTable, types: PagedTable, pagerFor: PagerFor): Figure {
+  const words = ALERT_MONITORING_WORDS.pole;
+  const className = (c: string): string => (c === "other" ? words.other : (words.classes[c] ?? c));
+  const figure = figureOf(words, classes, (row) => className(row.label), words.none, pagerFor, "pole");
+  const typeRows = types.rows.map((row): TableRow => ({ head: row.label, cells: [className(row.typology), formatNumber(row.counts[0] as number)] }));
+  return {
+    ...figure,
+    more: figure.rows.length > 0 && types.total > 0 ? [{ caption: words.typesCaption, columns: words.typesColumns, rows: typeRows, pager: pagerFor("pole_types", words.typesCaption) }] : [],
+    notes: [words.links(card.links), words.counted(utcStampOf(card.countedAt))],
+  };
+}
+
+/** The report as a page: sections in the React board's order, each table the page of rows the route sent. */
 export interface Extras {
   download: boolean;
   places: Place;
-  /** The rule group asked for (`rule=<label>:<typology>`); one the reader's figures do not hold is every rule. */
-  rule?: string | undefined;
   /** The alert the page was opened from, a plain name already checked. */
   from?: string | null;
   newest?: Newest;
@@ -682,16 +673,28 @@ export interface Extras {
   opensAlerts?: boolean;
 }
 
+/**
+ * A table's page link (D-204): the page's own address, its period, rule and origin, every other table's page kept, and this table's set
+ * (left out on its first page), so each table pages on its own with no script.
+ */
+export function tablePageHref(caseId: string, report: Pick<Report, "weeks" | "rule" | "tables">, from: string | null, table: TableId, n: number): string {
+  const kept: [string, string][] = [
+    ["case", caseId],
+    ["weeks", String(report.weeks)],
+  ];
+  if (report.rule !== null) kept.push(["rule", report.rule.key]);
+  if (from) kept.push(["from", from]);
+  for (const other of TABLE_IDS) if (other !== table && report.tables[other].page > 1) kept.push([pageParam(other), String(report.tables[other].page)]);
+  return pageHref("/reports", kept, n, pageParam(table));
+}
+
 export function monitoringView(report: Report, caseId: string, extras: Extras = { download: false, places: null }): MonitoringView {
   const words = ALERT_MONITORING_WORDS;
-  // The filter chooses among the rows the reader was sent and decides nothing about access (rule 3): the route was asked as before.
-  const chosen = chosenGroup(report, extras.rule);
-  const ruleGroups = groupsOf(report);
+  // The filter chose among the reader's own rows in the Conduit (`rule`), and decided nothing about access (rule 3).
+  const chosen = report.rule;
   const from = extras.from ?? null;
-  const inGroup = (g: { label: string; typology: string }): boolean => chosen === null || groupKey(g.label, g.typology) === chosen.key;
   const every = chosen === null ? "" : words.filter.everyRule;
-  const raisedRows = report.raised.filter(inGroup);
-  report = { ...report, raised: raisedRows, open: report.open.filter(inGroup), team: report.team.filter(inGroup), total: raisedRows.reduce((n, row) => n + row.count, 0) };
+  const t = report.tables;
   const headline = words.raised(report.total, report.weeks);
   const countedOn = !Number.isNaN(new Date(report.asOf).getTime()) ? words.countedOn(formatDay(report.asOf)) : null;
   const keep = { rule: chosen?.key ?? null, from };
@@ -701,41 +704,27 @@ export function monitoringView(report: Report, caseId: string, extras: Extras = 
     weeks: report.weeks,
     from,
     applied: chosen !== null || from !== null,
-    options: [{ value: "", text: words.filter.every, selected: chosen === null }, ...ruleGroups.map((g) => ({ value: g.key, text: groupName(g.label, g.typology), selected: g.key === chosen?.key }))],
+    options: [
+      { value: "", text: words.filter.every, selected: chosen === null },
+      ...report.groups.map((g) => ({ value: g.key, text: groupName(g.label, g.typology), selected: g.key === chosen?.key })),
+    ],
+  };
+  const pagerFor: PagerFor = (table, caption) => {
+    const shown = t[table];
+    if (shown.total <= shown.pageSize) return null;
+    return pagerOf({ items: shown.rows, ...shown }, shown.rows.length, (n) => tablePageHref(caseId, report, from, table, n), words.pagesOf(caption)) ?? null;
   };
   // The period bounds what was RAISED in it and nothing else: the route counts a closure by when it was decided and the team view over
   // every alert the reader may see (`services/api/reports.py` `_monitoring_figures`, `_panel_figures`), and sends the held rows to
   // Editors whatever the period holds. With nothing raised, the two sections of what was raised are said once in words and every other
   // figure the route sent is still drawn (a round-4 finding: a page that said only this hid figures the route had sent).
   const nothing = report.total === 0 ? words.noAlerts : null;
-  const weeks = new Map<string, number>();
-  for (const row of report.raised) weeks.set(row.week_start, (weeks.get(row.week_start) ?? 0) + row.count);
-  const week = [...weeks].sort(([a], [b]) => a.localeCompare(b)).map(([start, count]) => ({ label: formatDay(start), count }));
+  const outcome = (row: SentRow): string => closingReasonLabel(row.label === "closed" ? null : row.label) || "Closed, no outcome";
+  const time = (row: SentRow): string => row.label.charAt(0).toUpperCase() + row.label.slice(1);
 
-  const groups = new Map<string, { label: string; typology: string; count: number }>();
-  for (const row of report.raised) {
-    const key = `${row.label}:${row.typology}`;
-    const seen = groups.get(key) ?? { label: row.label, typology: row.typology, count: 0 };
-    seen.count += row.count;
-    groups.set(key, seen);
-  }
-  const byRule = [...groups.values()]
-    .sort((a, b) => rankOf(a.label) - rankOf(b.label) || a.typology.localeCompare(b.typology) || a.label.localeCompare(b.label))
-    .map((g) => ({ label: groupName(g.label, g.typology), count: g.count }));
-
-  const outcomes = new Map<string, number>();
-  for (const row of report.closed) outcomes.set(row.label, (outcomes.get(row.label) ?? 0) + row.count);
-  const outcome = [...outcomes].map(([label, count]) => ({ label: closingReasonLabel(label === "closed" ? null : label) || "Closed, no outcome", count }));
-
-  const time = report.took.map((row) => ({ label: row.label.charAt(0).toUpperCase() + row.label.slice(1), count: row.value }));
-
-  // The open alerts, as the board's *Alerts* panel draws them: the count in words and a table of source by age, groups in the order the
-  // route sent them, a cell the sum of the rows the route sent for it. Drawn whatever the period holds (the route counts them over every
-  // alert the reader may see, `_panel_figures`); with none open, the count alone, as the board does.
-  const sources = [...new Map(report.open.map((c) => [`${c.label}:${c.typology}`, c])).values()];
-  const cell = (key: string, age: Age): number => report.open.filter((c) => `${c.label}:${c.typology}` === key && c.age === age).reduce((n, c) => n + c.count, 0);
-  const openRows = sources.map((c): TableRow => ({ head: groupName(c.label, c.typology), cells: AGE_BANDS.map((age) => formatNumber(cell(`${c.label}:${c.typology}`, age))) }));
-  const openTotal = report.open.reduce((n, c) => n + c.count, 0);
+  // The open alerts, as the board's *Alerts* panel draws them: the count in words and a table of source by age, a row a source, as the
+  // route counted them over every alert the reader may see (`_panel_figures`); with none open, the count alone, as the board does.
+  const openRows = t.open.rows.map((c): TableRow => ({ head: groupName(c.label, c.typology), cells: c.counts.map((n) => formatNumber(n)) }));
 
   const figures: Figure[] = [
     {
@@ -746,36 +735,38 @@ export function monitoringView(report: Report, caseId: string, extras: Extras = 
       rows: openRows,
       chart: null,
       empty: null,
-      says: words.open.says(openTotal),
+      says: words.open.says(report.open),
+      pager: pagerFor("open", words.open.caption),
       // GR3d: the newest few of the group, from the queue's own rows, and always the way to the rest.
       newest: extras.newest === undefined ? undefined : newestView(extras.newest, chosen, caseId, report.generatedAt, extras.opensAlerts !== false),
     },
-    ...(nothing === null ? [figureOf(words.bars.week, week, words.noAlerts), figureOf(words.bars.rule, byRule, words.noAlerts)] : []),
+    ...(nothing === null
+      ? [
+          figureOf(words.bars.week, t.week, (row) => formatDay(row.label), words.noAlerts, pagerFor, "week"),
+          figureOf(words.bars.rule, t.rule, (row) => groupName(row.label, row.typology), words.noAlerts, pagerFor, "rule"),
+        ]
+      : []),
     // Closures and the time to close carry no rule group the board could filter by: drawn whole, and said to be, under a rule.
-    { ...figureOf(words.bars.outcome, outcome, words.noClosed), heading: `${words.bars.outcome.heading}${every}` },
-    { ...figureOf(words.bars.time, time, words.noClosed), heading: `${words.bars.time.heading}${every}` },
+    { ...figureOf(words.bars.outcome, t.outcome, outcome, words.noClosed, pagerFor, "outcome"), heading: `${words.bars.outcome.heading}${every}` },
+    { ...figureOf(words.bars.time, t.time, time, words.noClosed, pagerFor, "time"), heading: `${words.bars.time.heading}${every}` },
     // The hotlist matches are the hotlists' group's: drawn for every rule or for the hotlists, as the board does.
     ...(chosen === null || chosen.label === "hotlists"
-      ? [{ id: words.hotlist.id, heading: words.hotlist.heading, caption: "", columns: [], rows: [], chart: null, empty: null, says: words.hotlist.says(report.hotlists) }]
+      ? [{ id: words.hotlist.id, heading: words.hotlist.heading, caption: "", columns: [], rows: [], chart: null, empty: null, says: words.hotlist.says(report.hotlists), pager: null }]
       : []),
   ];
-  if (report.team.length > 0) {
-    const team = [...report.team]
-      .sort((a, b) => rankOf(a.label) - rankOf(b.label) || a.typology.localeCompare(b.typology) || a.label.localeCompare(b.label))
-      .map((t): TableRow => ({
-        head: groupName(t.label, t.typology),
-        cells: [
-          formatNumber(t.unassigned),
-          formatNumber(t.mine),
-          formatNumber(t.older),
-          t.closed === 0 ? words.team.noneClosed : `${Math.round((t.notOfInterest / t.closed) * 100)}% of ${formatNumber(t.closed)}`,
-        ],
-      }));
-    figures.push({ id: words.team.id, heading: words.team.heading, caption: words.team.caption, columns: words.team.columns, rows: team, chart: null, empty: null, says: null });
+  if (t.team.total > 0) {
+    const team = t.team.rows.map((r): TableRow => {
+      const [unassigned, mine, older, closed, notOfInterest] = r.counts as [number, number, number, number, number];
+      return {
+        head: groupName(r.label, r.typology),
+        cells: [formatNumber(unassigned), formatNumber(mine), formatNumber(older), closed === 0 ? words.team.noneClosed : `${Math.round((notOfInterest / closed) * 100)}% of ${formatNumber(closed)}`],
+      };
+    });
+    figures.push({ id: words.team.id, heading: words.team.heading, caption: words.team.caption, columns: words.team.columns, rows: team, chart: null, empty: null, says: null, pager: pagerFor("team", words.team.caption) });
   }
   // The cards, as the React view orders them (KYC, POLE, then the held rows), each only when the route sent it.
   if (report.kyc !== null) figures.push(kycFigure(report.kyc));
-  if (report.pole !== null) figures.push(poleFigure(report.pole));
+  if (report.pole !== null) figures.push(poleFigure(report.pole, t.pole, t.pole_types, pagerFor));
   // Only when the route sent them: for a Viewer it sends none, and nothing here says there are any.
   if (report.held !== null) {
     const h = report.held;
@@ -788,6 +779,7 @@ export function monitoringView(report: Report, caseId: string, extras: Extras = 
       chart: null,
       empty: null,
       says: null,
+      pager: null,
     });
   }
   return { kind: "figures", headline, countedOn, periods, nothing, figures, download: extras.download ? downloadHref(caseId, report.weeks) : null, places: extras.places, filter, from };

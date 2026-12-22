@@ -45,7 +45,7 @@ test("S29-2: the version the draft is built on is a visible row, not behind the 
     async (base, conduit) => {
       seedModel(conduit);
       await openModel(page, base);
-      await expect(page.locator(".studio-model > p", { hasText: "Built on:" }).first(), "Built on is on the page's face").toBeVisible();
+      await expect(page.locator(".studio-model-built-on", { hasText: "Built on:" }).first(), "Built on is on the page's face (v9's row of tick boxes, or the sentence for anyone else)").toBeVisible();
     },
     MODEL_PERSON,
   );

@@ -28,8 +28,11 @@
 {% macro graphTimeline(t, controls, status) %}
 {% set W = t.words %}
 {% set D = W.dock %}
-{% set headHtml %}<span class="timeline-dock__title">{{ W.label }}</span>{% if t.summary.startsWith(W.label ~ " · ") %} <span class="timeline-dock__sep">·</span> <span class="timeline-dock__meta">{{ t.summary | replace(W.label ~ " · ", "") }}</span>{% else %} <span class="timeline-dock__meta">{{ t.summary | replace(W.label ~ " ", "") }}</span>{% endif %}{% if t.mini %}<svg class="graph-timeline__mini timeline-dock__mini" aria-hidden="true" focusable="false" viewBox="0 0 120 16">{% for b in t.mini %}<rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.width }}" height="{{ b.height }}"></rect>{% endfor %}</svg>{% endif %}{% if t.state == "read" %} <span class="timeline-dock__shown">{{ t.time.shown }}</span>{% endif %}{% endset %}
-{% call timelineDock({ id: "graph-timeline", kind: "graph", classes: "graph-timeline", label: W.label, open: t.open, head: headHtml, status: status }) %}
+{% set headHtml %}<span class="timeline-dock__title">{{ W.label }}</span>{% if t.summary.startsWith(W.label ~ " · ") %} <span class="timeline-dock__sep">·</span> <span class="timeline-dock__meta">{{ t.summary | replace(W.label ~ " · ", "") }}</span>{% else %} <span class="timeline-dock__meta">{{ t.summary | replace(W.label ~ " ", "") }}</span>{% endif %}{% if t.spark %}<svg class="graph-timeline__mini timeline-dock__mini" aria-hidden="true" focusable="false" viewBox="0 0 200 20"><polyline points="{{ t.spark }}"></polyline></svg>{% endif %}{% endset %}
+{#- 073 (v9's `.oftl-shown`): what is shown, and Clear with a span, on its own line beside the fold, seen folded. -#}
+{#- 090 (v9's `.oftl-shown`): the dates chosen bold. -#}
+{% set shownHtml %}{% if t.state == "read" %}{% if t.time.shownRange %}{{ W.shownLead }} <b>{{ t.time.shownRange }}</b>.{% else %}{{ t.time.shown }}{% endif %}{% if t.time.showWhole %} <a href="{{ t.time.showWhole }}">{{ W.showWhole }}</a>{% endif %}{% endif %}{% endset %}
+{% call timelineDock({ id: "graph-timeline", kind: "graph", classes: "graph-timeline", label: W.label, open: t.open, asked: t.asked, head: headHtml, shown: shownHtml | trim, status: status }) %}
 {% if t.state == "read" %}
 {% set T = t.time %}
 <div class="timeline-dock__bar">
@@ -37,7 +40,8 @@
 {% for v in t.views %}<li>{% if v.current %}<strong aria-current="page" data-dock-view="{{ v.key }}">{{ v.text }}</strong>{% else %}<a href="{{ v.href }}" data-dock-view="{{ v.key }}">{{ v.text }}</a>{% endif %}</li>
 {% endfor %}</ul></nav>
 <div class="timeline-dock__controls">
-<p id="graph-timeline-shown" class="timeline-dock__clear{% if not T.showWhole %} visually-hidden{% endif %}" role="status" aria-live="polite"><span class="visually-hidden">{{ T.shown }} </span>{% if T.showWhole %}<a href="{{ T.showWhole }}">{{ W.showWhole }}</a>{% endif %}</p>
+{#- 090 (v9 draws one Clear, on the Shown line): the row's status says what is shown to a screen reader alone, with no Clear of its own. -#}
+<p id="graph-timeline-shown" class="timeline-dock__clear visually-hidden" role="status" aria-live="polite">{{ T.shown }}</p>
 {{ controls | safe }}
 {% set items = [{ text: D.chooseDates, href: "#graph-timeline-dates", panel: "graph-timeline-dates" }] %}
 {% if t.week %}{% set items = (items.push({ text: D.chooseCells, href: "#graph-timeline-cells", panel: "graph-timeline-cells" }), items) %}{% endif %}

@@ -1,0 +1,38 @@
+{#- sendToDossier (UX foundations 1.4.0, 0.7.6 F7; the frozen v8 prototype's `ask.html` `dossModal()`): what is sent, which dossier, the
+    marking line, Send and Cancel, built on the `dialog` atom (its body is this form; Send is the dialog's `submit`, Cancel its close button).
+    Parameters: id, title ("Send to a dossier", "Cite in a dossier"), opener { text, href } (the dialog's: with scripts off a link to the
+    plain page), form { action, csrf (the anti-forgery token, as every form posts it: `_csrf`), hidden [{ name, value }] }, sent
+    [{ strong, text }] (what is sent: each in bold, then in words), name (the radios' name), dossiers [{ value, text }] (the caller's: only
+    dossiers the person may write to), marking (the caller's word for the marking line), plain { back } (optional: draw the plain page's
+    content instead, the same form with a heading, Send in it and Cancel a link to `back`).
+    The pattern holds no route and makes no read: the dossiers, the marking word and where the form posts are all the caller's. "A new
+    dossier" sends the value `new`; it is chosen when there is no dossier, the first dossier otherwise. What the page says once it is sent
+    (v8: a success `notification`, "Sent to “<title>”: …") is the page's, not this pattern's. -#}
+{% from "ui/dialog.njk" import dialog %}
+{% from "ui/radios.njk" import radios %}
+{% from "ui/button.njk" import button %}
+{% macro sendToDossierForm(p, formId) -%}
+{%- set items = [] -%}
+{%- for d in p.dossiers %}{% set items = (items.push({ value: d.value, text: d.text, checked: loop.first }), items) %}{% endfor -%}
+{%- set items = (items.push({ value: "new", text: "A new dossier", checked: not (p.dossiers and p.dossiers.length) }), items) -%}
+<form method="post" action="{{ p.form.action }}" id="{{ formId }}" class="app-send-dossier" novalidate>
+<input type="hidden" name="_csrf" value="{{ p.form.csrf }}">
+{% for h in p.form.hidden %}<input type="hidden" name="{{ h.name }}" value="{{ h.value }}">
+{% endfor -%}
+<div class="app-send-dossier__sent">{% for s in p.sent %}<p>{% if s.strong %}<b>{{ s.strong }}</b>{% if s.text %}<br>{% endif %}{% endif %}{{ s.text }}</p>{% endfor %}</div>
+{{ radios({ name: p.name, id: formId + "-which", legend: "Which dossier", items: items, classes: "govuk-radios--small app-send-dossier__which" }) }}
+<p class="govuk-body-s app-send-dossier__marking">The dossier takes at least the highest marking of what it cites: {{ p.marking }}. Nothing is added to the case's data.</p>
+{% if p.plain %}<div class="govuk-button-group">{{ button({ text: "Send" }) }}{{ button({ text: "Cancel", kind: "secondary", href: p.plain.back }) }}</div>
+{% endif -%}
+</form>
+{%- endmacro %}
+{% macro sendToDossier(p) -%}
+{%- set formId = p.id + "-form" -%}
+{%- if p.plain -%}
+<h1 class="govuk-heading-l">{{ p.title }}</h1>
+{{ sendToDossierForm(p, formId) }}
+{%- else -%}
+{%- set body %}{{ sendToDossierForm(p, formId) }}{% endset -%}
+{{ dialog({ id: p.id, title: p.title, opener: p.opener, html: body, close: "Cancel", submit: { text: "Send", form: formId } }) }}
+{%- endif -%}
+{%- endmacro %}

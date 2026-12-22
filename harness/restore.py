@@ -79,6 +79,7 @@ from harness.backup import (
     _compose,
     _env_value,
     _run,
+    arcadedb_password_input,
     arcadedb_request,
     backups_folder,
     find_sets,
@@ -331,12 +332,13 @@ def restore_graph_store(compose_file: Path, archive: Path, *, database: str) -> 
             "arcadedb",
             "sh",
             "-c",
-            f"{arcadedb_request(password, '/api/v1/server', drop)} > /dev/null 2>&1 || true; "
+            f"{arcadedb_request('/api/v1/server', drop)} > /dev/null 2>&1 || true; "
             f"rm -rf /home/arcadedb/databases/{database}; "
             f"cd /home/arcadedb && ./bin/restore.sh "
             f"-f file:///home/arcadedb/backups/{name} -d /home/arcadedb/databases/{database}",
         ],
         item="graph",
+        input=arcadedb_password_input(password),  # S-01: on stdin, in no argv
     )
     if "restore completed" not in output.lower():
         raise BackupFailed("graph", f"the restore tool did not complete: {output.strip()[-400:]}")
@@ -350,9 +352,10 @@ def restore_graph_store(compose_file: Path, archive: Path, *, database: str) -> 
             "arcadedb",
             "sh",
             "-c",
-            arcadedb_request(password, "/api/v1/server", reopen),
+            arcadedb_request("/api/v1/server", reopen),
         ],
         item="graph",
+        input=arcadedb_password_input(password),  # S-01: on stdin, in no argv
     )
     if '"error"' in answer:
         raise BackupFailed("graph", f"the restored database would not open: {answer.strip()[:400]}")
@@ -401,7 +404,7 @@ def _without_passwords(roles: bytes) -> bytes:
     """The roles with any `PASSWORD '…'` clause taken out. A role's password belongs to the
     deployment being restored into (its `deployment.env`), not to the one backed up: a set taken
     before backups left passwords out (`--no-role-passwords`) carries the old hashes, and replaying
-    them refused the Conduit and Superset at sign-in (found at B2e)."""
+    them refused the Conduit at sign-in (found at B2e)."""
     return re.sub(rb" PASSWORD '(?:[^']|'')*'", b"", roles)
 
 
@@ -458,15 +461,19 @@ def _close_to_public(compose_file: Path, database: str, *, mart: bool) -> None:
         )
 
 
+#: ADR-156: databases of components the product no longer has. A backup taken before 0.7.6 may hold
+#: Superset's (`superset.sql`); it is not loaded into a deployment that has no Superset to read it.
+RETIRED_DATABASES = frozenset({"superset"})
+
+
 def restore_postgres_all(compose_file: Path, dumps: list[Path], roles: Path | None) -> None:
     """The roles first — the dumps grant to them — tolerating the ones the fresh install already
     made; then each database. `dump.sql` is the deployment's own database (ADR-114 Amendment 3),
-    loaded over the schema the running Conduit made, which is this commit's own. Any other
-    (`superset`) is dropped, ending the running service's connections, and made again empty before
-    its dump is loaded: the fresh install's service built that schema for itself, and a `--clean`
-    dump drops only what it made — Superset 6.1 built fresh has a foreign key the same revision
-    reached by upgrading from 4.1 has not, and the dump's `DROP CONSTRAINT` was refused (found at
-    B4's replacement)."""
+    loaded over the schema the running Conduit made, which is this commit's own. Any other is
+    dropped, ending the running service's connections, and made again empty before its dump is
+    loaded: a fresh install's service builds its own schema for itself, and a `--clean` dump drops
+    only what it made (Superset 6.1's foreign key, found at B4's replacement). A retired
+    component's database (`RETIRED_DATABASES`) is passed over, in words."""
     main_database = _env_value(compose_file.parent / "deployment.env", "POSTGRES_DB")
     if roles is not None:
         replayed = _psql(
@@ -486,6 +493,13 @@ def restore_postgres_all(compose_file: Path, dumps: list[Path], roles: Path | No
     )
     for dump in dumps:
         database = main_database if dump.name == "dump.sql" else dump.stem
+        if database != main_database and database in RETIRED_DATABASES:
+            print(
+                f"Not restored: the '{database}' database, Superset's, which left OspreyFlow in "
+                "0.7.6 (ADR-156). Nothing in this deployment reads it.",
+                file=sys.stderr,
+            )
+            continue
         if database != main_database and database in present:
             dropped = _psql(
                 compose_file, "postgres", command=f'DROP DATABASE "{database}" WITH (FORCE)'
@@ -605,8 +619,6 @@ def restore_identity(compose_file: Path, held: Path) -> dict[str, int]:
     _register_sign_in(env_path)
     if carried.get("report_sync_dashboards"):
         _set_env_line(env_path, "REPORT_SYNC_DASHBOARDS", carried["report_sync_dashboards"])
-    if carried.get("superset_secret_key"):
-        _set_env_line(env_path, "SUPERSET_SECRET_KEY", carried["superset_secret_key"])
     return summary
 
 

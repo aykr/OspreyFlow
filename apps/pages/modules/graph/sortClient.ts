@@ -27,13 +27,19 @@ function said(error: unknown): string {
 
 /** One call for the sort asked, over the links the graph holds now; the figures by link id, or the refusal in words (never zeros). */
 export async function askSort(kind: SortKind, caseId: string, graph: WorkingSetGraph, deps: { csrf: string }): Promise<SortAnswer> {
+  return (await askSortTold(kind, caseId, graph, deps)).answer;
+}
+
+/** The same call, with a refusal's status kept beside its words (`undefined` when none came: the forwarder not reached), so the live
+ * re-read of the strength figures (D-151) can tell a refusal (401, 403, 404: taken away, as a sort refused is) from a failure to read. */
+export async function askSortTold(kind: SortKind, caseId: string, graph: WorkingSetGraph, deps: { csrf: string }, edgeIds: string[] = graph.edges()): Promise<{ answer: SortAnswer; status: number | undefined }> {
   const headers = { "X-CSRF-Token": deps.csrf };
   try {
     if (kind === "strength") {
-      const found = await fetchConnectionStrengths("", null, caseId, graph.edges(), headers);
+      const found = await fetchConnectionStrengths("", null, caseId, edgeIds, headers);
       const strength: Record<string, number> = {};
       for (const link of found.links) strength[link.edge_id] = link.strength;
-      return { values: { strength } };
+      return { answer: { values: { strength } }, status: 200 };
     }
     const pairs = new Map<string, [string, string]>();
     const byPair = new Map<string, string[]>();
@@ -50,8 +56,9 @@ export async function askSort(kind: SortKind, caseId: string, graph: WorkingSetG
       const [a, b] = pair.a < pair.b ? [pair.a, pair.b] : [pair.b, pair.a];
       for (const id of byPair.get(`${a}\u0000${b}`) ?? []) rarity[id] = pair.score;
     }
-    return { values: { rarity } };
+    return { answer: { values: { rarity } }, status: 200 };
   } catch (error) {
-    return { refused: said(error) };
+    const status = (error ?? {}) as { status?: unknown };
+    return { answer: { refused: said(error) }, status: typeof status.status === "number" ? status.status : undefined };
   }
 }

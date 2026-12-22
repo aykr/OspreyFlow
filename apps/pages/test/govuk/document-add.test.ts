@@ -14,7 +14,7 @@
  *  - a field after the file read and dropped, two files sent, a field the form has not sent on                             -> DR24
  *  - the cap checked after the stream                                                                                      -> DR25
  *  - a kind the reader cannot show said in the Conduit's words, or the name changed on the way                             -> DR26
- *  - the whole scheme offered, a marking chosen for the person                                                             -> DR27
+ *  - the choices worked out by the page, not GET /v1/markings', a label sent, a marking chosen beyond v8's lowest-first      -> DR27
  *  - a marking refusal shown raw, the legal basis lost                                                                     -> DR28
  *  - an empty legal basis sent on                                                                                          -> DR29
  *  - the 409s said by their status alone                                                                                   -> DR30
@@ -56,6 +56,7 @@ import {
   COMPOSITE_WORDS,
   EXTRACT_REFUSAL,
   LEVEL_TOO_LOW,
+  MARKINGS,
   NOT_FOUND_CASE,
   SCHEME,
   TYPE_WORDS,
@@ -194,19 +195,22 @@ const mainText = (html: string): string => textOf(mainOf(html));
 const refusalProblems = (refused: { status: number; text: string }, unknown: { status: number; text: string }): string[] =>
   refused.status === unknown.status && withoutNonce(refused.text) === withoutNonce(unknown.text) ? [] : ["the refusal is not the page of a path nothing serves"];
 
-/** The add form as drawn: its action, its fields in order, the markings offered and which is chosen, the legal basis's value. */
-function formOn(html: string): { action: string | undefined; enctype: string | undefined; fields: string[]; markings: { value: string; checked: boolean }[]; legal: string | undefined } | undefined {
+/** The add form as drawn: its action, its fields in order, the markings offered (each its code, its label and whether it is chosen), the
+ * legal basis's value. The marking is the shared drop-down (UX18 M5): a select's options. */
+function formOn(html: string): { action: string | undefined; enctype: string | undefined; fields: string[]; markings: { value: string; text: string; selected: boolean }[]; prompt: { text: string; selected: boolean } | undefined; legal: string | undefined } | undefined {
   const found = /<form\b([^>]*)>([\s\S]*?)<\/form>/g;
   for (const m of mainOf(html).matchAll(found)) {
     const attrs = m[1] as string;
     if (attr(attrs, "enctype") !== "multipart/form-data") continue;
     const inner = m[2] as string;
-    const inputs = [...inner.matchAll(/<(input|button)\b([^>]*)>/g)].map((i) => ({ tag: i[1] as string, attrs: i[2] as string }));
+    const inputs = [...inner.matchAll(/<(input|button|select)\b([^>]*)>/g)].map((i) => ({ tag: i[1] as string, attrs: i[2] as string }));
+    const select = /<select\b[^>]*\sname="classification"[^>]*>([\s\S]*?)<\/select>/.exec(inner)?.[1] ?? "";
     return {
       action: attr(attrs, "action") === undefined ? undefined : unescape(attr(attrs, "action") as string),
       enctype: attr(attrs, "enctype"),
-      fields: inputs.filter((i) => i.tag === "input").map((i) => attr(i.attrs, "name") ?? ""),
-      markings: inputs.filter((i) => attr(i.attrs, "name") === "classification").map((i) => ({ value: attr(i.attrs, "value") ?? "", checked: /\schecked\b/.test(i.attrs) })),
+      fields: inputs.filter((i) => i.tag === "input" || i.tag === "select").map((i) => attr(i.attrs, "name") ?? ""),
+      markings: [...select.matchAll(/<option\b([^>]*)>([^<]*)<\/option>/g)].filter((o) => (attr(o[1] as string, "value") ?? "") !== "").map((o) => ({ value: unescape(attr(o[1] as string, "value") ?? ""), text: textOf(o[2] as string), selected: /\sselected\b/.test(o[1] as string) })),
+      prompt: [...select.matchAll(/<option\b([^>]*)>([^<]*)<\/option>/g)].filter((o) => (attr(o[1] as string, "value") ?? "") === "").map((o) => ({ text: textOf(o[2] as string), selected: /\sselected\b/.test(o[1] as string) }))[0],
       legal: inputs.find((i) => attr(i.attrs, "name") === "legal_basis")?.attrs.match(/\svalue="([^"]*)"/)?.[1],
     };
   }
@@ -254,7 +258,7 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
     const form = await getAs(w, formOf(CASE));
     expect(form.status).toBe(200);
     expect(formOn(form.text)?.action).toBe(postOf(CASE));
-    expect(formOn(form.text)?.fields).toEqual(["_csrf", "classification", "classification", "legal_basis", "file"]);
+    expect(formOn(form.text)?.fields).toEqual(["_csrf", "classification", "legal_basis", "file"]);
     w.conduit.calls.splice(0);
     const file = { filename: "harbour-gate.png", data: pngOf(3 * 1024 * 1024) };
     const res = await post(w, filled(w, file));
@@ -372,18 +376,22 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
     expect(w.fixture.documents).toEqual([]);
   });
 
-  it("DR27: the markings offered are the scheme's at or below the reader's clearance, in its order, none chosen; no handling code", async () => {
+  it("DR27: the markings offered are GET /v1/markings', by label, sending codes, lowest first, the lowest shown first as v8 draws it; no handling code", async () => {
     const w = await world();
     const res = await getAs(w, formOf(CASE));
+    // UX18 M5 (ADR-157 decision 7): the route's choices, the list's not retired at or below the reader's clearance, as the shared
+    // drop-down draws them; none of them chosen: the empty "Choose a marking" comes first and is chosen, so no marking is chosen for
+    // the person (proposed, seat 5: v8's select has no empty choice and would show the lowest chosen; that waits for the owner).
+    expect(formOn(res.text)?.prompt).toEqual({ text: "Choose a marking", selected: true });
     expect(formOn(res.text)?.markings).toEqual([
-      { value: "OFFICIAL", checked: false },
-      { value: "OFFICIAL-SENSITIVE", checked: false },
+      { value: "OFFICIAL", text: "Official", selected: false },
+      { value: "OFFICIAL-SENSITIVE", text: "Official sensitive", selected: false },
     ]);
     expect(SCHEME.slice(0, CLEARANCE + 1)).toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE"]);
     expect(mainOf(res.text)).not.toContain("handling_code");
-    expect(w.conduit.calls.map((c) => `${c.method} ${c.url}`).sort()).toEqual(["GET /v1/handling-scheme", "GET /v1/investigations", "GET /v1/me", "GET /v1/me/rights", ...FRAME_READS].sort());
+    expect(w.conduit.calls.map((c) => `${c.method} ${c.url}`).sort()).toEqual(["GET /v1/investigations", "GET /v1/markings", "GET /v1/me/rights", ...FRAME_READS].sort());
     // The full scheme offered is seen.
-    const whole = res.text.replace('value="OFFICIAL-SENSITIVE">', 'value="OFFICIAL-SENSITIVE"><input type="radio" name="classification" value="SECRET">');
+    const whole = res.text.replace('<option value="OFFICIAL-SENSITIVE">Official sensitive</option>', '<option value="OFFICIAL-SENSITIVE">Official sensitive</option><option value="SECRET">Secret</option>');
     expect(formOn(whole)?.markings.map((m) => m.value)).not.toEqual(["OFFICIAL", "OFFICIAL-SENSITIVE"]);
   });
 
@@ -391,7 +399,8 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
     const w = await world();
     const file = { filename: "gate.png", data: pngOf(1024) };
     const above = await post(w, filled(w, file, { classification: "SECRET" }));
-    expect(above.status).toBe(422);
+    // UX18 M5: the route's own check, before the body (409 `above_your_clearance`).
+    expect(above.status).toBe(409);
     expect(mainText(above.text)).toContain(ADD_WORDS.marking);
     expect(mainText(above.text)).not.toContain("could not read yourself");
     expect(formOn(above.text)?.legal).toBe(LEGAL);
@@ -532,10 +541,16 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
     // The name and the type: a plain detail, no error.
     expect(await send(at2(CASE, { ...full, name: ".hidden.png" }), as(t))).toEqual({ status: 400, body: { detail: BAD_NAME_WORDS } });
     expect(await send(at2(CASE, { ...full, name: "notes.html" }), as(t))).toEqual({ status: 415, body: { detail: TYPE_WORDS } });
-    // The ceiling before the body; the reader's own marking after it.
+    // The marking, all before the body (UX18 M5): off the list (a label among them), then retired, then the ceiling, then the reader's own
+    // clearance.
+    expect(await send(at2(CASE, { ...full, classification: "NOT A MARKING" }), as(t))).toMatchObject({ status: 422, body: { error: "not_a_marking" } });
+    expect(await send(at2(CASE, { ...full, classification: "Official" }), as(t))).toMatchObject({ status: 422, body: { error: "not_a_marking" } });
     expect((await send(at2(CASE, { ...full, classification: "TOP SECRET" }), as(t))).body).toMatchObject({ error: "above_the_deployments_highest_marking" });
-    expect((await send(at2(CASE, { ...full, classification: "SECRET" }), as(t))).body).toMatchObject({ error: "upload_refused" });
-    expect((await send(at2(CASE, { ...full, classification: "NOT A MARKING" }), as(t))).body).toMatchObject({ error: "upload_refused" });
+    expect(await send(at2(CASE, { ...full, classification: "SECRET" }), as(t))).toMatchObject({ status: 409, body: { error: "above_your_clearance" } });
+    const retiring = await world({ markings: MARKINGS.map((m) => ({ ...m, retired: m.code === "OFFICIAL" })) });
+    const at3 = `${retiring.conduit.url}/v1/investigations/${CASE}/documents?${new URLSearchParams(full).toString()}`;
+    expect(await send(at3, as(retiring.reader.token))).toMatchObject({ status: 422, body: { error: "marking_retired" } });
+    expect(retiring.fixture.documents).toEqual([]);
     const kept = await send(at2(CASE, full), as(t));
     expect(kept.status).toBe(200);
     expect(Object.keys(kept.body as object).sort()).toEqual(["delta", "document_id"]);
@@ -545,15 +560,15 @@ describe("adding a file to a case, on the GOV.UK tree, scripts off (scenario DR,
     const w = await world();
     const res = await getAs(w, formOf(CASE));
     expect(headingsOf(res.text)).toEqual([{ level: 1, text: ADD_WORDS.title }]);
-    const stops = [...mainOf(res.text).matchAll(/<(a|input|button)\b([^>]*)>([^<]*)/g)]
+    const stops = [...mainOf(res.text).matchAll(/<(a|input|button|select)\b([^>]*)>([^<]*)/g)]
       .filter((m) => !(m[1] === "input" && attr(m[2] as string, "type") === "hidden"))
-      .map((m) => (m[1] === "a" ? `a: ${textOf(m[3] as string)}` : m[1] === "button" ? `button: ${textOf(m[3] as string)}` : `input: ${attr(m[2] as string, "id") ?? ""}`));
-    // The radios component names the first choice by the group's id, the next "-2" (0.7.5 batch 3, slice D1).
-    expect(stops).toEqual(["input: marking", "input: marking-2", "input: legal-basis", "input: file-to-add", "button: Add the file", "a: Back to the case", "a: Back to Home"]);
+      .map((m) => (m[1] === "a" ? `a: ${textOf(m[3] as string)}` : m[1] === "button" ? `button: ${textOf(m[3] as string)}` : `${m[1] as string}: ${attr(m[2] as string, "id") ?? ""}`));
+    // The marking is the shared drop-down (UX18 M5): one stop.
+    expect(stops).toEqual(["select: marking", "input: legal-basis", "input: file-to-add", "button: Add the file", "a: Back to the case", "a: Back to Home"]);
     expect(/<[^>]*\sstyle\s*=/.test(res.text)).toBe(false);
     expect([...strip(res.text).matchAll(/<script\b([^>]*)>/g)].every((s) => attr(s[1] as string, "type") === "application/json")).toBe(true);
     // Each field has its label.
-    for (const id of ["marking", "marking-2", "legal-basis", "file-to-add"]) expect(mainOf(res.text), id).toMatch(new RegExp(`<label[^>]*for="${id}"`));
+    for (const id of ["marking", "legal-basis", "file-to-add"]) expect(mainOf(res.text), id).toMatch(new RegExp(`<label[^>]*for="${id}"`));
   });
 
   it("DR36: one reader and one allow-list: the page and the forwarder both call translateFormUpload, whose table is the only one", () => {

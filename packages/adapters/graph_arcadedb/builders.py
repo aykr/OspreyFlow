@@ -337,7 +337,8 @@ def render_reach_step_gremlin(
     the node across it. One row per (from, to): the record ids of both, the near node's `id` (on
     the first step, the subject's), the far node's label and its `id`. The access step is on the
     node stepped from, the link and the node reached, so a hidden node is neither an answer nor a
-    bridge to one. On the `last` step only nodes of `target_type` are kept: what lies beyond is
+    bridge to one. A `NOT_SAME_AS` link is never stepped over (5.19; ADR-133 Amendment 14).
+    On the `last` step only nodes of `target_type` are kept: what lies beyond is
     never needed.
 
     **Why one step at a time.** A single walk per subject (`repeat(...).until(...)`) followed
@@ -357,12 +358,52 @@ def render_reach_step_gremlin(
     label = groovy_string_literal(physical_type_name(target_type))
     source = f"g.V({REACH_RECORDS_PARAM})" if any_record else "g.V().limit(0)"
     only = f".hasLabel({label})" if last else ""
+    # A `NOT_SAME_AS` judgement is never a step (0.7.6 item 5.19, the owner's ruling of 18 December
+    # 2026; ADR-133 Amendment 14): it says two records are different, as on a route.
+    never = groovy_string_literal(physical_type_name("NOT_SAME_AS"))
     return (
         f"{source}.{has_access}.as('u')"
-        f".bothE().{has_access}.otherV(){only}.{has_access}"
+        f".bothE().not(hasLabel({never})).{has_access}.otherV(){only}.{has_access}"
         ".project('u','w','v','l','i')"
         ".by(select('u').id()).by(select('u').values('id')).by(id()).by(label()).by(values('id'))"
         ".dedup()"
+    )
+
+
+#: The name `render_links_of_gremlin`'s record ids are bound under.
+LINKS_RECORDS_PARAM = "rids"
+
+
+def render_links_of_gremlin(
+    access: AccessFilter,
+    principal: Principal,
+    *,
+    edge_types: Sequence[str] | None,
+    any_record: bool,
+) -> str:
+    """One chunk of `GraphPort.links_of` (ADR-133 Amendment 13): from the vertices bound as
+    `LINKS_RECORDS_PARAM` (one chunk of the subjects, resolved by `render_record_id_lookup_sql`),
+    every link either way, of `edge_types` if given, and the node across it. One row per (subject,
+    link): the subject's `id`, the link's and the far node's element maps. The access step is on
+    the subject, the link and the far node, so a hidden subject has no row, and neither has a
+    hidden link nor a visible link to a hidden node.
+
+    **No id is written into the text**, as `render_reach_step_gremlin`'s: the text depends only on
+    the reader and `edge_types`, so one script serves every chunk. With no record id (every id of
+    the chunk absent) the query is still sent, `g.V().limit(0)`, never `g.V([])`, which is every
+    vertex, so the round trips never depend on what the reader may see. A link from a subject to
+    itself gives a row whose far node is the subject; the adapter leaves it out."""
+    has_access = access.gremlin_has_step(principal)
+    label_filter = ""
+    if edge_types:
+        physical = [label for t in edge_types for label in physical_edge_labels(t)]
+        label_filter = f".hasLabel({groovy_args_literal(physical)})"
+    source = f"g.V({LINKS_RECORDS_PARAM})" if any_record else "g.V().limit(0)"
+    return (
+        f"{source}.{has_access}.as('u')"
+        f".bothE(){label_filter}.{has_access}.as('e')"
+        f".otherV().{has_access}.as('v')"
+        ".select('u','e','v').by(values('id')).by(elementMap()).by(elementMap())"
     )
 
 
@@ -416,6 +457,15 @@ def render_record_id_lookup_sql(type_name: str) -> str:
     checked as an identifier, since a name cannot be bound, and quoted in backticks: a proposal's
     storage type, `KNOWN_TO__01JP...`, needs them."""
     return f"SELECT @rid AS rid FROM `{groovy_identifier(type_name)}` WHERE id IN :ids"
+
+
+def render_superseded_by_sql(type_name: str) -> str:
+    """0.7.6 item 5.15 (`GraphPort.node_revisions`): the id of the node of one stored type that a
+    correction replaced by the node bound to `:id` (its `superseded_by`). No access step: the id
+    never leaves the adapter, which reads it again through the access step before saying anything
+    of it. The type name is checked as an identifier and quoted, as `render_record_id_lookup_sql`
+    does."""
+    return f"SELECT id FROM `{groovy_identifier(type_name)}` WHERE superseded_by = :id"
 
 
 def render_existing_ids_sql(type_name: str) -> str:

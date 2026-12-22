@@ -3,8 +3,9 @@
  * the final prototype's `welcome`), with scripts off, against recorded answers built here.
  *
  * Which test fails if it is broken (rule 12):
- *  - the page not by role, or a role's three starting points not the prototype's, in order, each a link                -> WE1, WE2
- *  - a person holding two roles shown one, or one holding none shown another's                                          -> WE3
+ *  - the steps not chosen by the person's rights (RR1-F4, D-228), or a set's three starting points not the prototype's     -> WE1, WE2, WE6
+ *  - a person whose rights open two sets shown one, or one whose rights open none shown another's                      -> WE3
+ *  - a role id named in the page's code (choosing by role again)                                                     -> WE6, and kit NR1
  *  - the page not marking itself seen, so it shows at every sign-in                                                     -> WE1
  *  - a first sign-in not sent to it from home, a later one sent to it, or one whose flag cannot be read sent to it    -> WE4
  *  - the service named by anything but the setting                                                                     -> WE1 (and SN1's scan)
@@ -14,25 +15,34 @@ import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { HELP_WORDS } from "../../server/views/helpWords.js";
-import { WELCOME_ROLES, WELCOME_WORDS } from "../../server/views/welcomeWords.js";
+import { WELCOME_STARTS, WELCOME_WORDS } from "../../server/views/welcomeWords.js";
 import { closeAll, openPage, recording } from "../kit/page.js";
 import type { Answer, Recording } from "../kit/page.js";
 import { checkPage } from "../kit/pageRules.js";
 
 afterEach(closeAll);
 
-const FRAME: Answer[] = [
-  { request: "GET /v1/handling-scheme", status: 200, body: { name: "synthetic", classification: ["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"] } },
-  { request: "GET /v1/me/rights", status: 200, body: { rights: ["investigate"] } },
-  { request: "GET /v1/investigations", status: 200, body: [] },
-];
+const SCHEME: Answer = { request: "GET /v1/handling-scheme", status: 200, body: { name: "synthetic", classification: ["OFFICIAL", "OFFICIAL-SENSITIVE", "SECRET"] } };
+const FRAME: Answer[] = [SCHEME, { request: "GET /v1/me/rights", status: 200, body: { rights: ["investigate"] } }, { request: "GET /v1/investigations", status: 200, body: [] }];
+/** The built-in roles' rights (`packages/schemas/rights.py`), as `GET /v1/me/rights` answers a holder: the steps follow these, never the role. */
+const RIGHTS_OF: Record<string, string[]> = {
+  analyst: ["create_case", "work_cases", "investigate", "edit_graph", "record_assessment", "ask_model", "read_alert_queue", "keep_watches", "read_reports", "submit_data"],
+  data_engineer: ["create_case", "work_cases", "investigate", "run_analysis", "read_alert_queue", "edit_pipelines", "run_pipelines", "merge_submitted", "read_reports", "operate_schedules"],
+  reports_viewer: ["read_cases", "read_alert_queue", "read_reports", "read_report_feed", "read_data_feeds"],
+  "osprey-admin": ["remove_case", "administer_system", "manage_people", "operate_schedules", "read_audit", "manage_models"],
+};
+const rightsAnswer = (rights: string[]): Answer => ({ request: "GET /v1/me/rights", status: 200, body: { rights: [...rights].sort() } });
 const me = (roles: string[]): Answer => ({
   request: "GET /v1/me",
   status: 200,
   body: { id: "sub-w", clearance: "OFFICIAL", org_unit: "Intelligence unit, North", roles, receivable_handling_codes: [] },
 });
 const MARKED: Answer = { request: "POST /v1/me/welcome/seen", status: 200, body: { seen: true, seen_at: "2026-12-06T09:00:00Z" } };
-const rec = (roles: string[], ...more: Answer[]): Recording => ({ about: "FC16 Welcome. Synthetic.", answers: [...FRAME, me(roles), MARKED, ...more] });
+/** A person by their roles, their rights the roles' own unless given: what the page reads is the rights. */
+const rec = (roles: string[], rights?: string[]): Recording => ({
+  about: "FC16 Welcome. Synthetic.",
+  answers: [SCHEME, rightsAnswer(rights ?? roles.flatMap((r) => RIGHTS_OF[r] ?? [])), { request: "GET /v1/investigations", status: 200, body: [] }, me(roles), MARKED],
+});
 
 const doc = (html: string): Document => new JSDOM(html).window.document;
 const text = (el: Element | null | undefined): string => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -55,30 +65,44 @@ describe("the Welcome page (FC16)", () => {
     expect(intro).toContain("helps analysts stitch intelligence together to support an investigation");
     expect(intro).toContain("You're signed in as an Analyst");
     expect(intro).toContain("in Intelligence unit, North, with clearance OFFICIAL.");
-    expect(stepsOf(page.html)).toEqual(WELCOME_ROLES["analyst"]!.steps.map((s) => ({ title: s.title, link: s.link, href: s.href })));
+    expect(stepsOf(page.html)).toEqual(WELCOME_STARTS["cases"].steps.map((s) => ({ title: s.title, link: s.link, href: s.href })));
     expect(d.querySelector(`main a[href="/"]`)?.textContent?.trim()).toBe(WELCOME_WORDS.home);
     expect(text(d.querySelector("main"))).toContain(WELCOME_WORDS.reopen);
     expect(page.calls).toContain("POST /v1/me/welcome/seen");
   });
 
-  it("WE2: each built-in role it welcomes is shown its own three starting points", async () => {
-    for (const role of ["data_engineer", "reports_viewer", "osprey-admin"]) {
+  it("WE2: each built-in role's rights open their own three starting points", async () => {
+    const opens: [string, keyof typeof WELCOME_STARTS, string][] = [["data_engineer", "data", "Data Engineer"], ["reports_viewer", "reports", "Reports Viewer"], ["osprey-admin", "admin", "Administrator"]];
+    for (const [role, start, name] of opens) {
       const page = await openPage("/start", { recording: rec([role]) });
       expect(page.status, role).toBe(200);
-      expect(stepsOf(page.html), role).toEqual(WELCOME_ROLES[role]!.steps.map((s) => ({ title: s.title, link: s.link, href: s.href })));
-      expect(text(doc(page.html).querySelector("main .welcome-intro")), role).toContain(WELCOME_ROLES[role]!.name);
+      expect(stepsOf(page.html), role).toEqual(WELCOME_STARTS[start].steps.map((s) => ({ title: s.title, link: s.link, href: s.href })));
+      expect(text(doc(page.html).querySelector("main .welcome-intro")), role).toContain(name);
     }
   });
 
-  it("WE3: a person holding two roles is shown both, each under its own heading; one holding none is told where to begin", async () => {
+  it("WE3: rights that open two sets are shown both, each under its own heading; rights that open none are told where to begin", async () => {
     const both = await openPage("/start", { recording: rec(["data_engineer", "analyst"]) });
     const d = doc(both.html);
-    expect(Array.from(d.querySelectorAll("main .welcome-role h3.welcome-role__heading")).map(text)).toEqual(["As an analyst", "As a data engineer"]);
+    expect(Array.from(d.querySelectorAll("main .welcome-role h3.welcome-role__heading")).map(text)).toEqual([WELCOME_STARTS["cases"].heading, WELCOME_STARTS["data"].heading]);
     expect(d.querySelectorAll("main ol.welcome-steps > li")).toHaveLength(6);
-    const none = await openPage("/start", { recording: rec(["role:nothing"]) });
+    const none = await openPage("/start", { recording: rec(["role:nothing"], []) });
     expect(none.status).toBe(200);
     expect(doc(none.html).querySelectorAll("main ol.welcome-steps > li")).toHaveLength(0);
     expect(text(doc(none.html).querySelector("main"))).toContain(WELCOME_WORDS.noRole);
+  });
+
+  it("WE6 (RR1-F4, D-228): the steps follow the rights, never the role: a custom role holding an analyst's rights is shown the cases' steps; an analyst whose rights could not be read is shown none", async () => {
+    const custom = await openPage("/start", { recording: rec(["role:field-team"], RIGHTS_OF["analyst"]) });
+    expect(custom.status).toBe(200);
+    expect(stepsOf(custom.html)).toEqual(WELCOME_STARTS["cases"].steps.map((s) => ({ title: s.title, link: s.link, href: s.href })));
+    // Two people with different rights get the steps their rights open: an analyst holding only the reports' rights is a reader of reports.
+    const reader = await openPage("/start", { recording: rec(["analyst"], RIGHTS_OF["reports_viewer"]) });
+    expect(stepsOf(reader.html)).toEqual(WELCOME_STARTS["reports"].steps.map((s) => ({ title: s.title, link: s.link, href: s.href })));
+    const unread: Recording = { about: "FC16 Welcome. Synthetic.", answers: [SCHEME, { request: "GET /v1/me/rights", status: 503, body: { detail: "no" } }, me(["analyst"]), MARKED] };
+    const page = await openPage("/start", { recording: unread });
+    expect(page.status).toBe(200);
+    expect(doc(page.html).querySelectorAll("main ol.welcome-steps > li")).toHaveLength(0);
   });
 
   it("WE4: a person who has not seen it is sent to it from home, once their own me says so; one who has, or whose flag cannot be read, is shown home", async () => {

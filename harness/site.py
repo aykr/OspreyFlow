@@ -2,8 +2,9 @@
 answers at, all derived from `network.public_origin`, the front proxy's routing table, and the
 loopback answer a host tool gives itself for a `*.localhost` name.
 
-The Glass is the origin itself; the identity provider is `id.` and the dashboards `bi.` in front of
-the same host, with the same scheme and port. So moving a deployment's address or port is one edit.
+The Glass is the origin itself; the identity provider is `id.` in front of the same host, with the
+same scheme and port (the dashboards' `bi.` went with Superset in 0.7.6, ADR-156). So moving a
+deployment's address or port is one edit.
 """
 
 from __future__ import annotations
@@ -56,10 +57,8 @@ class Sites:
     port: int
     glass: str
     identity: str
-    dashboards: str
     #: The names the proxy answers to, from `harness.page_addresses` (the one place making them).
     identity_host: str
-    dashboards_host: str
 
 
 def sites(config: OspreyConfig) -> Sites:
@@ -67,16 +66,13 @@ def sites(config: OspreyConfig) -> Sites:
     `network.public_origin`: the scheme's default port is never written (PL7f round 2)."""
     scheme, host, port = page_addresses.parse_origin(config)
     identity_host = page_addresses.identity_name(host)
-    dashboards_host = page_addresses.dashboards_name(host)
     return Sites(
         scheme,
         host,
         port,
         page_addresses.address(config, scheme, host, port),
         page_addresses.address(config, scheme, identity_host, port),
-        page_addresses.address(config, scheme, dashboards_host, port),
         identity_host,
-        dashboards_host,
     )
 
 
@@ -92,8 +88,6 @@ def render_caddyfile(config: OspreyConfig, *, doors: bool = True) -> str:
     derived = page_addresses.require(config)
     glass = pages_service.UPSTREAM
     routes = [(names.host, glass), (names.identity_host, "keycloak:8080")]
-    if config.reporting.superset:
-        routes.append((names.dashboards_host, "superset:8088"))
     plain = names.scheme == "http"
     own = serves_a_given_certificate(config)
     lines = [
@@ -482,6 +476,9 @@ def marking_floor(config: OspreyConfig) -> str:
     The scheme is the one the Conduit loads (UK law enforcement)."""
     from ontology.handling import load_uk_le_scheme
 
+    # D-217: a single-marking deployment's strip is its one marking's label, whatever the scheme.
+    if config.markings.mode == "off":
+        return (config.markings.label or DEFAULT_MARKING).strip()
     known = load_uk_le_scheme().classification
     chosen = config.governance.marking
     if chosen is None:
@@ -497,9 +494,13 @@ def marking_floor(config: OspreyConfig) -> str:
 def highest_marking(config: OspreyConfig) -> str:
     """The highest marking the deployment may hold (ADR-148 decision 10): its own, else its
     profile's own (`PROFILE_CEILINGS`), else its handling scheme's highest. The scheme is the one
-    the Conduit loads (UK law enforcement); a profile's default it does not hold is refused."""
+    the Conduit loads (UK law enforcement); a profile's default it does not hold is refused.
+    With markings off (D-217) it is the one label: the single marking is the ceiling, and the
+    one-marking scheme the Conduit then holds lists nothing above it (035, D-237)."""
     from ontology.handling import load_uk_le_scheme
 
+    if config.markings.mode == "off":
+        return (config.markings.label or "OFFICIAL").strip()
     known = load_uk_le_scheme().classification
     chosen = config.deployment.highest_marking
     if chosen is None:
@@ -575,11 +576,6 @@ def render_glass_settings(config: OspreyConfig, *, entra: EntraSignInConfig | No
             None if config.components.source_path is None else Path(config.components.source_path)
         ),
     }
-    if config.reporting.superset:
-        # The owner's ruling of 13 November 2026 (Q2): where "Build a report" opens Superset, for a
-        # holder of `manage_dashboards`; Superset gives them its builder's role (ADR-148 Amendment
-        # 9).
-        settings["reports_url"] = sites(config).dashboards
     if entra is not None:
         del settings["identity_provider"], settings["realm"]
         settings["sign_in"] = {
@@ -676,7 +672,7 @@ def answer_the_deployment_here(config: OspreyConfig) -> None:
         return
     names = sites(config)
     address = config.network.listen_address or LOOPBACK
-    for name in (names.host.lower(), names.identity_host.lower(), names.dashboards_host.lower()):
+    for name in (names.host.lower(), names.identity_host.lower()):
         _HERE[name] = address
     _answer_here()
     _trust([tls.certificate, *([tls.ca] if tls.ca else [])])
@@ -703,11 +699,11 @@ def carry_the_pass(config: OspreyConfig, directory: Path) -> None:
     """The tools on the server (`harness.apply`, `harness.register_sign_in`, backup and restore)
     reach a deployment that asks for the shared key as a browser that has answered does: with the
     pass from its key file, which only the file's owner can read. On `urllib`'s requests to the
-    deployment's three names alone, never elsewhere. Nothing for a deployment that does not ask."""
+    deployment's two names alone, never elsewhere. Nothing for a deployment that does not ask."""
     if not config.network.access_key:
         return
     names = sites(config)
-    for name in (names.host.lower(), names.identity_host.lower(), names.dashboards_host.lower()):
+    for name in (names.host.lower(), names.identity_host.lower()):
         _PASSES[name] = directory
     import urllib.request
 

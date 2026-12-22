@@ -14,6 +14,8 @@
  *  - a refusal of the report drawn as its route's words, or anything of another unit's dataset shown      -> PR4 (rules 3 and 4)
  *  - the promotions read refused said as nothing changed                                                   -> PR4
  *  - the CSV not the page's numbers, or not a download                                                     -> PR5
+ *  - a CSV cell a spreadsheet would run as a formula (a first character `=`, `+`, `-`, `@`, a tab or a carriage return), in any
+ *    column the export writes, left as it was                                                             -> PR8, PR9 (0.7.6 hand-off 004, P-04)
  *  - the strip's step 5 left as words now its page is served                                               -> PR6
  */
 import { afterEach, describe, expect, it } from "vitest";
@@ -21,6 +23,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ALL_PAGES } from "../../server/allPages.js";
 import { ALL_RIGHTS, DATASET, person, textOf, world } from "../support/studioWorld.js";
 import type { World } from "../support/studioWorld.js";
+import { csvCell } from "../../server/views/provenanceWords.js";
 import { promotion, seedPromotions } from "./promotionsConduit.js";
 
 const NOW = Date.now();
@@ -113,6 +116,14 @@ describe("Load data's provenance report (Scenario PR)", () => {
     expect(tableRows(place, "Where the items come from").map((r) => r[2])).toEqual(["48%", "19%", "24%", "5%", "5%"]);
   });
 
+  it("PR1b (062): each table is in one scroll group, the list's frame: never a second, nested group of the same name (two stops, one name)", async () => {
+    const w = await make();
+    const html = placeOf((await w.get(PAGE)).text);
+    expect(html).toContain('aria-label="Pipeline runs"');
+    expect(html.match(/aria-label="Pipeline runs"/g)?.length, "one group named Pipeline runs").toBe(1);
+    expect(html).not.toContain("app-table-region");
+  });
+
   it("PR2: the runs of the period, a withheld run's counts said as withheld, the starter said by the trigger, never an id", async () => {
     const w = await make();
     const rows = tableRows(placeOf((await w.get(PAGE)).text), "Pipeline runs");
@@ -193,5 +204,71 @@ describe("FC15 part 2: links updated and rows withdrawn (the owner's ruling (a) 
     ((bad["30d"] as { runs: { run: Record<string, unknown> }[] }).runs[0] as { run: Record<string, unknown> }).run["rows_withdrawn"] = "6";
     const refused = await make({ provenance: bad as unknown as typeof REPORT });
     expect(placeOf((await refused.get(PAGE)).text)).toContain("The provenance report could not be read just now.");
+  });
+});
+
+/** The CSV read back as a spreadsheet would read it (RFC 4180: a quoted cell may hold a comma, a quote, a tab or a line break). */
+function cellsOf(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charAt(i);
+    if (quoted) {
+      if (c === '"' && text.charAt(i + 1) === '"') {
+        cell += '"';
+        i += 1;
+      } else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (c === "\r" && text.charAt(i + 1) === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+      i += 1;
+    } else cell += c;
+  }
+  return rows;
+}
+
+const PLANTED = ['=HYPERLINK("http://x.invalid","a")', "+1+1", "-2+3", "@SUM(1)", "\t=1+1", "\r=1+1", "\t", "\r"];
+const FORMULA_LEAD = /^[=+\-@\t\r]/;
+
+describe("P-04 (pen test 027): a spreadsheet never runs a cell of the provenance export as a formula", () => {
+  it("PR8: a value planted in the data (a pipeline's name, a case's name, who added and who verified) comes out of the real export route led by a quote, whichever character it began with", async () => {
+    const report = structuredClone(REPORT) as unknown as typeof REPORT;
+    report["30d"].sources = PLANTED.map((name) => ({ kind: "pipeline", name, items: 1, last_loaded: null }));
+    report["30d"].runs = [];
+    const w = await make({ provenance: report });
+    seedPromotions(w.me, {
+      author: true,
+      promotions: PLANTED.map((name, at) =>
+        promotion({ id: "p-" + String(at), status: "committed", proposed_by_name: name, reviewed_by_name: name, reviewed_at: iso(1), case_name: name }),
+      ),
+    });
+    const res = await w.get(`${PAGE}&period=30d&format=csv`);
+    expect(res.status).toBe(200);
+    const cells = cellsOf(res.text).flat();
+    // Every planted value is there (as a source's name and in the submissions), and led by a quote that stops it being a formula.
+    for (const name of PLANTED) expect(cells.filter((cell) => cell === "'" + name).length, JSON.stringify(name)).toBeGreaterThanOrEqual(2);
+    for (const cell of cells) expect(FORMULA_LEAD.test(cell), JSON.stringify(cell)).toBe(false);
+  });
+
+  it("PR9: csvCell leaves an ordinary cell as it was and quotes a leading tab or carriage return as it does `=`, `+`, `-` and `@`", () => {
+    expect(csvCell("Visit bookings")).toBe("Visit bookings");
+    expect(csvCell("12 March 2026, 04:00 UTC")).toBe('"12 March 2026, 04:00 UTC"');
+    expect(csvCell("a\tb")).toBe("a\tb");
+    expect(csvCell("=1+1")).toBe("'=1+1");
+    expect(csvCell("+1")).toBe("'+1");
+    expect(csvCell("-1")).toBe("'-1");
+    expect(csvCell("@a")).toBe("'@a");
+    expect(csvCell("\t=1+1")).toBe("'\t=1+1");
+    expect(csvCell("\r=1+1")).toBe('"\'\r=1+1"');
+    expect(csvCell("\t")).toBe("'\t");
   });
 });

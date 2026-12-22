@@ -992,3 +992,53 @@ describe("the Case tab on the Query builder (izi 039)", () => {
     expect(/app-case-nav__case--here/.test(res.text), "Query builder: the Case tab is marked current (uxf 024, izi 039)").toBe(true);
   });
 });
+
+// 028 slice b (v9's Query: "1 match, shown on the graph"): a run's result offers Show on the graph, a link to the graph's Analyse panel on
+// its Query tab with the run's items as `match=`, in the route's order, so the panel lists them and the graph lights them. No new read:
+// the link is the run already shown. A result past the link's own bounds is said, never cut (rule 2); a refused or failed run, a count
+// alone and a job offer no link and name nothing.
+// Which test fails if it is broken: the link missing, elsewhere, or not every item in order -> PQ-SG1; a link under a refusal, a count
+// or a job, or the result cut to fit -> PQ-SG2.
+describe("Show on the graph (028 slice b)", () => {
+  const showLink = (html: string): string | undefined => {
+    const a = /<a\b[^>]*>\s*Show on the graph\s*<\/a>/.exec(mainOf(html))?.[0];
+    return a === undefined ? undefined : unescape(attr(a, "href") ?? "");
+  };
+
+  it("PQ-SG1: a run's result links to the graph's Analyse panel on Query, with every item it shows, in the route's order", async () => {
+    const e = await world();
+    const ran = await postAs(e, step("run", b19()));
+    // 065 item 2 (p20): with the pattern it ran (`pattern=`), so the panel says it as v9 does and offers Run the query and Save result.
+    const link = new URL(showLink(ran.text) ?? "", "https://osprey.test");
+    expect(link.pathname + "?" + [...link.searchParams.keys()].join(",") + link.hash).toBe("/cases/graph?case,analyse,pattern,match,match,match,match#analyse");
+    expect(link.searchParams.get("case")).toBe(CASE);
+    expect(link.searchParams.get("analyse")).toBe("query");
+    expect(link.searchParams.getAll("match")).toEqual(["n-desk-a", "n-dock", "n-haulage", "n-pallet"]);
+    expect(JSON.parse(link.searchParams.get("pattern") ?? "null")).toEqual(b19());
+    // A Viewer reads the same run: the link is a read, offered to whoever may run the pattern.
+    const viewer = await postAs(await world({ reader: "viewer" }), step("run", b19()));
+    expect(showLink(viewer.text)).toBeDefined();
+  });
+
+  it("PQ-SG2: no link under a refused or failed run, a count, a job or nothing found; a result too large for the link is said, not cut", { timeout: 30_000 }, async () => {
+    const e = await world();
+    expect(showLink((await postAs(e, step("count", b19()))).text)).toBeUndefined();
+    for (const answer of [{ status: 403, body: { detail: { error: "right_required", right: "investigate" } } }, { status: 500, body: { detail: "boom" } }]) {
+      const ran = await postAs(await world({ answers_over: { run: answer } }), step("run", b19()));
+      expect(showLink(ran.text), String(answer.status)).toBeUndefined();
+      // No result of the refused run is drawn (the pinned part's own name is the pattern's, and stays).
+      expect(resultTable(ran.text), String(answer.status)).toBeUndefined();
+    }
+    const job = await postAs(await world({ answers_over: { run: { status: 200, body: WORLD.answers.run["analyst|open-orders"] as Json } } }), step("run", b19()));
+    expect(showLink(job.text)).toBeUndefined();
+    const run = WORLD.answers.run["analyst|b19"] as { subgraph: { nodes: Json[] } };
+    const onlyPinned = { mode: "sync", subgraph: { nodes: [run.subgraph.nodes[0]], edges: [] }, matched_count: 1, job_id: null };
+    expect(showLink((await postAs(await world({ answers_over: { run: { status: 200, body: onlyPinned } } }), step("run", b19()))).text)).toBeUndefined();
+    const node = run.subgraph.nodes[1] as Json;
+    const many = Array.from({ length: 101 }, (_, i) => ({ ...node, id: `n-contact-${String(i).padStart(4, "0")}` }));
+    const big = await postAs(await world({ answers_over: { run: { status: 200, body: { mode: "sync", subgraph: { nodes: many, edges: [] }, matched_count: 101, job_id: null } } } }), step("run", b19()));
+    expect(resultTable(big.text)?.rows).toHaveLength(101);
+    expect(showLink(big.text)).toBeUndefined();
+    expect(mainText(big.text)).toContain("These items are too many to show on the graph from here. Add a condition or pin a part, and run the pattern again.");
+  });
+});

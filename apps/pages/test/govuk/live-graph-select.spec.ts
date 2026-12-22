@@ -122,13 +122,14 @@ test.describe("the live graph's selection", () => {
     const barSays = (await bar(page).getByRole("button").allInnerTexts()).map((t) => t.replace(" (Esc)", ""));
     // FC2 (R97): How are these connected? with 2 to 25 chosen, to a holder of the right to investigate (this reader holds it).
     // FC1 (R96, C-0154): no Save as a view; Remove from the case, the prototype's words.
-    // Group 2: the prototype's Ask about these, shown as it does (Ask is 0.7.6; using it says so).
-    expect(barSays).toEqual(["Show links", "Ask about these", "How are these connected?", "Remove from the case", "Clear"]);
+    // 0.7.6 item 5.10: Ask about these is a link, to Ask beside the graph about the chosen items; the bar's buttons are the rest.
+    expect(barSays).toEqual(["Show links", "How are these connected?", "Remove from the case", "Clear"]);
+    await expect(bar(page).getByRole("link", { name: "Ask about these" })).toHaveAttribute("href", /\/cases\/graph\?case=[^&]+&ask=open&about=[^,]+,[^,#]+#graph-ask$/);
     await page.keyboard.press("Escape");
     await canvasOf(page).focus();
     await page.keyboard.press("\\");
     await expect(page.locator("#live-graph-menu-heading")).toHaveText("2 selected");
-    expect(await page.getByRole("menu").getByRole("menuitem").allInnerTexts()).toEqual(barSays.filter((t) => t !== "Ask about these")); // the bar alone shows Ask (0.7.6); the menu has no action that only says it is coming
+    expect(await page.getByRole("menu").getByRole("menuitem").allInnerTexts()).toEqual(barSays); // the bar alone links to Ask beside the graph
   }));
 
   test("GW67: one item selected: the selection's actions first, then its link types, those with none folded into one line opened in place", run(async (page) => {
@@ -196,7 +197,9 @@ test.describe("the live graph's selection", () => {
     await walkTo(page, "North quay");
     await page.keyboard.press("Space");
     await bar(page).locator("summary", { hasText: "More" }).click();
-    expect(await bar(page).getByRole("button").allInnerTexts()).toEqual(["Ask about these", "How are these connected?", "Clear (Esc)"]);
+    expect(await bar(page).getByRole("button").allInnerTexts()).toEqual(["How are these connected?", "Clear (Esc)"]);
+    // 0.7.6 item 5.10: a link; Ask beside the graph says what asking needs (a Viewer asks nothing: B8G5's words).
+    await expect(bar(page).getByRole("link", { name: "Ask about these" })).toHaveCount(1);
   }, "viewer"));
 
   test("GW73: the selection's ten ids are offered on the page, each proved by keys alone in the keyboard folder, none left in the not-offered list", () => {

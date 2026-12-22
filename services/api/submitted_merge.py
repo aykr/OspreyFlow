@@ -48,6 +48,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from schemas.domain import Principal
+from schemas.load_rules import DatasetLoadRules
 from schemas.rights import Right, rights_for
 
 from .boards import Boards
@@ -81,6 +82,16 @@ class MergeItemMissing(Exception):
 
 
 @dataclass(frozen=True)
+class UnfitItem:
+    """0.7.6 item 5.5 (b): an item a merge refuses or holds under the dataset's load rules, with the
+    words of the check it fails (the promotion's own, as a refusal of the whole merge said them)."""
+
+    item_id: str
+    label: str
+    words: str
+
+
+@dataclass(frozen=True)
 class MergeOutcome:
     dry_run: bool
     case_id: str
@@ -95,6 +106,10 @@ class MergeOutcome:
     model_to: int | None = None
     load_id: str | None = None
     promotion_id: str | None = None
+    #: 0.7.6 item 5.5 (b): the items the dataset's load rules refuse (back to *Added*, the words the
+    #: reason) and hold (left *Verified*); none outside a merge that has load rules to apply.
+    refused: tuple[UnfitItem, ...] = ()
+    held: tuple[UnfitItem, ...] = ()
 
 
 #: C-0520: a merge that makes a model version live needs the rights the Model tab's *Add it to the
@@ -118,6 +133,7 @@ async def merge_submitted(
     item_ids: Sequence[str],
     merger: Principal,
     confirm: bool,
+    load_rules: Callable[[str], Awaitable[DatasetLoadRules]] | None = None,
 ) -> MergeOutcome:
     """The dry run (`confirm` false: counted, nothing written) or the merge of `item_ids`, one
     case's: its new types first, made live in the dataset's model (`make_live`, *Make live*'s own
@@ -238,6 +254,47 @@ async def merge_submitted(
             problems[read.item.item_id] = [
                 p for p in problems[read.item.item_id] if p[0] != "types"
             ]
+    # 0.7.6 item 5.5 (b), D-168: the dataset's load rules, as a load applies them. An item that
+    # fails a check is unfit: refused or held by `unfit_rows`, the rest going on; a link goes with
+    # an unfit end. Without rules to apply, a failing item refuses the whole merge, as before.
+    rules = None if load_rules is None else await load_rules(dataset.id)
+    unfit: dict[str, UnfitItem] = {}
+    if rules is not None:
+        by_item = {r.item.item_id: r for r in reads}
+        for item_id in elements:
+            found = problems.get(item_id) or []
+            if found:
+                unfit[item_id] = UnfitItem(
+                    item_id, promotions._label(by_item[item_id]), found[0][1]
+                )
+        unfit_ends = {by_item[i].item.element_id: by_item[i] for i in unfit if i in by_item}
+        for item_id in elements:
+            read = by_item[item_id]
+            if item_id in unfit or read.item.kind == "node":
+                continue
+            end = next(
+                (unfit_ends[e] for e in (read.item.source, read.item.target) if e in unfit_ends),
+                None,
+            )
+            if end is not None:
+                verb = "held" if rules.unfit_rows == "hold" else "refused"
+                unfit[item_id] = UnfitItem(
+                    item_id,
+                    promotions._label(read),
+                    f"Its end, {promotions._label(end)}, is {verb}.",
+                )
+        elements = [i for i in elements if i not in unfit]
+        reads = [r for r in reads if r.item.item_id not in unfit]
+        riding = [p for p in riding if p not in unfit]
+        chosen = [i for i in chosen if i not in unfit]
+        if rules.change_limit is not None and len(elements) > rules.change_limit:
+            raise MergeRefused(
+                "past_change_limit",
+                f"This merge would change {len(elements)} items, past {dataset.name}'s change "
+                f"limit of {rules.change_limit}: merge fewer at a time, or ask for the limit to "
+                "be raised.",
+                409,
+            )
     goes, left = await promotions._plan(reads, problems, elements, dataset, merger)
     waiting = [x for x in left if x.item_id in elements]
     if waiting:
@@ -260,6 +317,10 @@ async def merge_submitted(
         new_types=tuple(name for name, _storage in new_types.values()),
         model_from=model_from,
         model_to=None if model_from is None else model_from + 1,
+        refused=tuple(
+            u for u in unfit.values() if rules is not None and rules.unfit_rows != "hold"
+        ),
+        held=tuple(u for u in unfit.values() if rules is not None and rules.unfit_rows == "hold"),
     )
     if not confirm:
         return outcome
@@ -311,6 +372,14 @@ async def merge_submitted(
         if isinstance(failed, SubmissionRefused):
             raise MergeRefused(failed.code, str(failed), 409) from failed
         raise
+    # 0.7.6 item 5.5 (b): once what goes is in (or nothing goes), each refused item goes back to
+    # *Added* with its check's words, as a merger's *Reject* sends it; a held one stays *Verified*.
+    for refused_item in outcome.refused:
+        await submissions.reject(
+            refused_item.item_id,
+            by=merger.id,
+            reason=f"Refused at merge by the dataset's load rules: {refused_item.words}",
+        )
     if done is None:
         return outcome
     return MergeOutcome(**{**outcome.__dict__, "load_id": done.load_id, "promotion_id": done.id})

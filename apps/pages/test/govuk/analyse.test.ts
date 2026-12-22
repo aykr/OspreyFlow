@@ -55,7 +55,8 @@ import { bearer, providerFor } from "../support/studioWorld.js";
 import { byRole, casesConduit } from "./casesConduit.js";
 import type { Case, CasesConduit, CasesConduitOptions, Reader } from "./casesConduit.js";
 import { capOf } from "../../server/views/batchWords.js";
-import { routeCheck } from "../../server/analyse.js";
+import { TAB_RIGHTS, analysePanel, routeCheck } from "../../server/analyse.js";
+import { attachAnalyse } from "../../modules/graph/liveAnalyse.js";
 
 /** The Reports viewer role's own rights, as `packages/schemas/rights.py`'s `REPORTS_VIEWER` gives them (R121's RV tests' list). */
 const REPORTS_VIEWER_RIGHTS = ["read_cases", "read_alert_queue", "read_reports", "read_report_feed", "read_data_feeds"];
@@ -152,18 +153,24 @@ describe("the Analyse panel (FC2; R96, R97)", () => {
     expect(form?.getAttribute("action")).toBe("/cases/graph");
     expect(form?.querySelector<HTMLInputElement>("input[type='hidden'][name='case']")?.value).toBe(CASE);
     expect(form?.querySelector<HTMLInputElement>("input[type='hidden'][name='analyse']")?.value).toBe("connected");
-    // A choice of fewer than seven is radios (REQ-006), else a select: read either, value and words.
+    // 082 (v9's `graph.html`, D-302): From, To and Up to are drop-downs, however few the items: read each one's options, value and words.
     const options = (name: string): string[][] => {
       const select = form?.querySelector(`select[name='${name}']`);
       if (select) return Array.from(select.querySelectorAll<HTMLOptionElement>("option")).map((o) => [o.value, words(o)]);
       return Array.from(form?.querySelectorAll<HTMLInputElement>(`input[type='radio'][name='${name}']`) ?? []).map((r) => [r.value, words(form?.querySelector(`label[for='${r.id}']`))]);
     };
     const items = [["n-phone", "07700 900418"], ["n-handset", "Seized handset"], ["n-callum", "Vance, Callum"], ["n-ryan", "Vance, Ryan"]];
-    expect(options("source")).toEqual(items);
-    expect(options("target")).toEqual(items);
+    const chooseOne = ["", "Choose an item"]; // 082: nothing is picked for the person
+    expect(options("source")).toEqual([chooseOne, ...items]);
+    expect(options("target")).toEqual([chooseOne, ...items]);
     expect(options("steps")).toEqual([["3", "3"], ["4", "4"], ["5", "5"], ["6", "6"], ["8", "8"]]);
-    expect(form?.querySelector<HTMLInputElement>("input[name='steps']:checked")?.value).toBe("6");
-    expect(Array.from(form?.querySelectorAll("legend") ?? []).map(words)).toEqual(["From", "To", "Up to how many steps"]);
+    expect(form?.querySelector<HTMLSelectElement>("select[name='steps']")?.value).toBe("6");
+    // each select has its own label, in the order From, To, Up to, then the button; none is radios
+    expect(Array.from(form?.querySelectorAll("label") ?? []).map(words)).toEqual(["From", "To", "Up to"]);
+    expect(form?.querySelectorAll("input[type='radio'], fieldset, legend")).toHaveLength(0);
+    expect(Array.from(form?.querySelectorAll("select") ?? []).map((x) => x.getAttribute("name"))).toEqual(["source", "target", "steps"]);
+    expect(words(form?.querySelector("#analyse-steps-word"))).toBe("steps");
+    expect(form?.querySelector("select[name='steps']")?.getAttribute("aria-describedby")).toBe("analyse-steps-word");
     expect(Array.from(form?.querySelectorAll("button") ?? []).map(words)).toEqual(["Find the connection"]);
     expect(words(panel)).toContain("steps");
     // No id as text: an id is only an option's value.
@@ -181,9 +188,9 @@ describe("the Analyse panel (FC2; R96, R97)", () => {
     expect(Array.from(panel?.querySelectorAll("ol[data-analyse-steps] li") ?? []).map(words)).toEqual(["Vance, Ryan", "USES → Seized handset", "CALLED → 07700 900418"]);
     expect(dataOf(d)["analyseLit"]).toEqual({ nodes: ["n-ryan", "n-handset", "n-phone"], edges: ["e-1", "e-2"] });
     // The form keeps what was asked.
-    expect(panel?.querySelector<HTMLInputElement>("input[name='source']:checked")?.value).toBe("n-ryan");
-    expect(panel?.querySelector<HTMLInputElement>("input[name='target']:checked")?.value).toBe("n-phone");
-    expect(panel?.querySelector<HTMLInputElement>("input[name='steps']:checked")?.value).toBe("5");
+    expect(panel?.querySelector<HTMLSelectElement>("select[name='source']")?.value).toBe("n-ryan");
+    expect(panel?.querySelector<HTMLSelectElement>("select[name='target']")?.value).toBe("n-phone");
+    expect(panel?.querySelector<HTMLSelectElement>("select[name='steps']")?.value).toBe("5");
     const off = await open(w, `${GRAPH}&analyse=connected&source=n-callum&target=n-phone&steps=6`);
     const said = words(panelOf(off.d));
     expect(said).toContain("Kestrel Holdings");
@@ -365,8 +372,8 @@ describe("the Analyse panel (FC2; R96, R97)", () => {
   // cites Ryan, the phone and Callum: its pairs are Ryan to the phone, Ryan to Callum, the phone to Callum.
   const answerCiting = (ids: string[][]) => ({
     id: "q-cites", author: "acct-reader", author_name: null, question: "Who called the phone?", answer: "Named [G-1].", citations: [], candidates: [], unplaced: 0,
-    created_at: "2026-11-05T09:00:00Z", graph_citations: ids.map((node_ids, i) => ({ number: i + 1, label: `[G-${i + 1}]`, node_ids, link_ids: [], about: "named" })),
-    engine: "local", model: "m", read: null, search_citations: [], in_dataset: [],
+    created_at: "2026-11-05T09:00:00Z", graph_citations: ids.map((node_ids, i) => ({ number: i + 1, label: `[G-${i + 1}]`, node_ids, link_ids: [], about: "named", classification: null })),
+    engine: "local", model: "m", read: null, search_citations: [], in_dataset: [], conversation_id: "q-cites", carried: 0, revision_of: null, version: 1, revision: null, flagged: [], sentences: [], trace: null, help_citations: [], marked_wrong: false, read_names: null,
   });
   const ASKED = { questions: { [CASE]: [answerCiting([["n-ryan", "n-phone"], ["n-callum"]])] } };
   it("AN12: with via=ai the tool's answer is labelled Asked through AI, above it; the same address without it has no label; the call is the same", async () => {
@@ -546,5 +553,408 @@ describe("the Analyse panel (FC2; R96, R97)", () => {
     const said = words(panelOf((await open(w, OFF_ROUTE)).d)?.querySelector("[data-analyse-added]"));
     expect(said).toBe("1 item added to the case. Case history records it. 1 of them could not be added.");
     expect(said).not.toContain("e-9");
+  });
+});
+
+/**
+ * 028 (seat 5; v9's `graph.html`, its Analyse panel; D-225): the panel as v9 draws it, beside the graph. The side column's heading is
+ * "Analyse panel"; the three tabs' bodies are all drawn (the one asked for shown, the others `hidden`), so the module switches them in place
+ * and the links still work with scripts off; How are these connected? says v9's hint, "Or Shift-click 2 to 25 items on the graph."; Query
+ * holds the builder's first steps (Ask in words, a part to find), each a plain post to the query builder's own page (`/cases/patterns`),
+ * which stays the no-script route and the deep link, as Find connections and Find paths stay theirs; Metrics hands the module the most
+ * connected items to light. No new route or read: the panel draws from what the graph page already reads (the rights, the members).
+ *
+ * Rights (D-225: guard by right, never role; hide what rights do not allow). Each tab is offered by the right its own page and route take:
+ * all three `investigate` (the paths route, the members route, the query builder's `investigates`); Ask in words also `ask_model` (the
+ * ask route's two). A tab whose right is not held is not drawn at all, never drawn disabled.
+ *
+ * Which test fails if it is broken:
+ *  - a tab shown to a reader without its right, or drawn disabled; Ask in words shown without `ask_model`              -> AP2, AP3
+ *  - a refused read in the panel saying more than the refusal: a count, a name off the form, a route lit               -> AP4
+ *  - the tabs' bodies not all drawn, the asked one not the one shown, the heading or hint not v9's                     -> AP1
+ *  - Query's forms not posting to the query builder's page, the deep links to the three pages gone                     -> AP5
+ *  - Metrics' most connected not handed to the module in order                                                           -> AP6
+ */
+describe("the Analyse panel as v9 draws it (028)", () => {
+  const TAB_IDS = ["connected", "query", "metrics"] as const;
+  const bodyOf = (d: Document, tab: string): Element | null => panelOf(d)?.querySelector(`[data-analyse-body='${tab}']`) ?? null;
+
+  it("AP1: the side column says Analyse panel; all three tabs' bodies drawn, the asked one shown and the others hidden; v9's Shift-click hint", async () => {
+    const w = await world();
+    for (const tab of TAB_IDS) {
+      const { d } = await open(w, `${GRAPH}&analyse=${tab}`);
+      expect(d.querySelector("[data-panel-frame='side']")?.getAttribute("data-label-title"), tab).toBe("Analyse panel");
+      const shown = TAB_IDS.filter((t) => bodyOf(d, t)?.hasAttribute("hidden") === false);
+      expect(shown, tab).toEqual([tab]);
+      for (const t of TAB_IDS) expect(bodyOf(d, t), `${tab}: ${t} drawn`).not.toBeNull();
+      expect(Array.from(panelOf(d)?.querySelectorAll("[data-analyse-tab]") ?? []).map((li) => li.getAttribute("data-analyse-tab")), tab).toEqual([...TAB_IDS]);
+    }
+    const { d } = await open(w, GRAPH);
+    expect(bodyOf(d, "connected")?.hasAttribute("hidden")).toBe(false);
+    expect(words(bodyOf(d, "connected")?.querySelector("[data-analyse-hint]"))).toBe("Or Shift-click 2 to 25 items on the graph.");
+    expect(pathCalls(w)).toEqual([]);
+  });
+
+  it("AP2: each tab is guarded by its page's right (investigate), never a role; without it the panel offers no tab at all, hidden not disabled", async () => {
+    expect(TAB_RIGHTS).toEqual({ connected: "investigate", query: "investigate", metrics: "investigate" });
+    const members = { kind: "read" as const, json: MEMBERS };
+    const asked: unknown[] = [];
+    const ask = async (call: unknown): Promise<undefined> => {
+      asked.push(call);
+      return undefined;
+    };
+    // The rights as the members and paths routes refuse them (an Editor holding none, read_cases alone, a Reports viewer's own, ask_model alone).
+    for (const held of [[], ["read_cases"], REPORTS_VIEWER_RIGHTS, ["ask_model"]]) {
+      for (const tab of [null, ...TAB_IDS]) {
+        const out = await analysePanel({ caseId: CASE, query: { source: "n-ryan", target: "n-phone", steps: "6" }, tab, held, members, ask });
+        if (out === "ended") throw new Error("ended");
+        const at = `${held.join(",")} ${String(tab)}`;
+        expect(out.view.hidden, at).toBe(true);
+        expect(out.view.tabs, at).toEqual([]);
+        expect(out.view.items, at).toEqual([]);
+        expect(out.view.most ?? [], at).toEqual([]);
+        expect(out.lit, at).toBeUndefined();
+      }
+    }
+    expect(asked).toEqual([]);
+    const holder = await analysePanel({ caseId: CASE, query: {}, tab: null, held: ["investigate"], members, ask });
+    if (holder === "ended") throw new Error("ended");
+    expect(holder.view.hidden).toBeUndefined();
+    expect(holder.view.tabs.map((t) => t.tab)).toEqual([...TAB_IDS]);
+  });
+
+  it("AP3: Query's Ask in words is offered only with ask_model (and investigate), the ask route's two rights: hidden without it, nothing drawn disabled", async () => {
+    const without = await world(["investigate"]);
+    const a = await open(without, `${GRAPH}&analyse=query`);
+    expect(bodyOf(a.d, "query")?.querySelector("form[data-analyse-ask]")).toBeNull();
+    expect(words(bodyOf(a.d, "query"))).not.toContain("Ask in words");
+    const withAsk = await world(["investigate", "ask_model"]);
+    const b = await open(withAsk, `${GRAPH}&analyse=query`);
+    const form = bodyOf(b.d, "query")?.querySelector<HTMLFormElement>("form[data-analyse-ask]");
+    expect(form?.getAttribute("method")).toBe("post");
+    expect(form?.getAttribute("action")).toBe(`/cases/patterns?case=${CASE}`);
+    expect(form?.querySelector<HTMLInputElement>("input[name='step']")?.value).toBe("ask");
+    expect(form?.querySelector("textarea[name='question']")).not.toBeNull();
+    for (const d of [a.d, b.d]) expect(panelOf(d)?.querySelectorAll("[disabled], [aria-disabled]").length).toBe(0);
+  });
+
+  it("AP4: a refused read in the panel says only the refusal: no count, no route, no name but the form's own, nothing lit", { timeout: 30_000 }, async () => {
+    for (const [status, body, said] of [
+      [403, { detail: { error: "right_required", right: "investigate" } }, "You need the right to investigate cases to analyse this graph."],
+      [404, { detail: "Investigation not found" }, "This case could not be found, or you cannot open it, so nothing was found."],
+      [500, { detail: "boom" }, "The connection could not be found just now. Try again in a moment."],
+    ] as const) {
+      for (const query of ["&source=n-ryan&target=n-phone&steps=6", "&choose=n-ryan&choose=n-phone&choose=n-callum&steps=6"]) {
+        const w = await world(["investigate"], "viewer", { paths_answer: { status, body } });
+        const { d } = await open(w, `${GRAPH}&analyse=connected${query}`);
+        const connected = bodyOf(d, "connected");
+        const at = `${status} ${query}`;
+        expect(words(connected?.querySelector("[data-analyse-problem]")), at).toBe(said);
+        // Everything in the body but the form, the hint and the deep links is the refusal alone.
+        const rest = Array.from(connected?.children ?? []).filter((el) => el.tagName !== "FORM" && !el.hasAttribute("data-analyse-hint") && !el.hasAttribute("data-analyse-pages"));
+        expect(rest.map(words), at).toEqual([said]);
+        for (const sel of ["[data-analyse-said]", "[data-analyse-steps]", "[data-analyse-unjoined]", "form[data-analyse-add]"]) expect(connected?.querySelector(sel), `${at} ${sel}`).toBeNull();
+        expect(dataOf(d)["analyseLit"], at).toBeUndefined();
+        // The form says no count of the refused read (v9's hint, "2 to 25 items", is the panel's own and stays).
+        expect(words(connected?.querySelector("form#analyse-connected")), at).not.toMatch(/\d+ (steps?|links?|items?) (shown|join)/);
+      }
+    }
+  });
+
+  it("AP5: Query starts the builder in the panel, each form a post to the query builder's page; the three pages stay as deep links", async () => {
+    const w = await world();
+    const { d } = await open(w, `${GRAPH}&analyse=query`);
+    const query = bodyOf(d, "query");
+    const part = query?.querySelector<HTMLFormElement>("form[data-analyse-part]");
+    expect(part?.getAttribute("method")).toBe("post");
+    expect(part?.getAttribute("action")).toBe(`/cases/patterns?case=${CASE}`);
+    expect(part?.querySelector<HTMLInputElement>("input[name='step']")?.value).toBe("add-part");
+    expect(JSON.parse(part?.querySelector<HTMLInputElement>("input[name='pattern']")?.value ?? "null")).toEqual({ nodes: [], edges: [] });
+    expect(part?.querySelector<HTMLInputElement>("input[name='_csrf']")?.value).toBeTruthy();
+    // The kinds of item on the case's graph, by name, as the builder's own type choice.
+    const kinds = Array.from(part?.querySelectorAll<HTMLInputElement | HTMLOptionElement>("input[name='type'], option") ?? []).map((o) => o.value);
+    expect(kinds).toEqual(["Device", "Endpoint", "Person"]);
+    expect(query?.querySelector(`a[href='/cases/patterns?case=${CASE}']`)).not.toBeNull();
+    const connected = bodyOf(d, "connected");
+    expect(connected?.querySelector(`a[href='/cases/connections?case=${CASE}']`)).not.toBeNull();
+    expect(connected?.querySelector(`a[href='/cases/paths?case=${CASE}']`)).not.toBeNull();
+    expect(pathCalls(w)).toEqual([]);
+  });
+
+  it("AP6: Metrics hands the module its most connected items, in the order said, to light with Show on the graph", async () => {
+    const w = await world();
+    const { d } = await open(w, `${GRAPH}&analyse=metrics`);
+    expect(dataOf(d)["analyseMost"]).toEqual(["n-handset", "n-ryan", "n-phone"]);
+    expect(words(bodyOf(d, "metrics"))).not.toContain("n-handset");
+  });
+});
+
+/**
+ * 028, with scripts (`modules/graph/liveAnalyse.ts`), run on the page the server draws: the tabs switched in place as a tab list (the arrow
+ * keys, Home and End), How are these connected? answered beside the graph by the paths route the panel already asks (one `POST …/paths`,
+ * as the person, the page's token), the route listed in the panel and lit on the graph; a refusal said in the panel's own words and
+ * nothing else; Shift-click filling From and To (two) or the selection (3 to 25); Metrics' Show on the graph; the answer brought into
+ * view at once for a reader who asked for reduced motion.
+ *
+ * Which test fails if it is broken:
+ *  - the tabs not a tab list, the arrow keys not moving, a body shown that is not the chosen tab's                    -> AM1
+ *  - the search sent elsewhere or otherwise, its answer not listed or not lit, the page navigated                     -> AM2
+ *  - a refused read saying more than its refusal, an earlier answer or light left standing                           -> AM3
+ *  - a route with items off the graph answered in place (its Add them to the case needs the server's check)           -> AM4
+ *  - Shift-click not filling From and To, or the 3-to-25 selection not offered                                       -> AM5
+ *  - Show on the graph not lighting the most connected                                                                -> AM6
+ *  - the answer scrolled smoothly for a reader who asked for reduced motion                                          -> AM7
+ */
+
+describe("the Analyse panel in place, with scripts (028)", () => {
+  interface Seen {
+    lit: { nodes: string[]; edges: string[] }[];
+    cleared: number;
+    went: string[];
+    calls: { url: string; init: RequestInit }[];
+    scrolled: unknown[];
+  }
+  const reply = (status: number, body: unknown) => async (url: string, init: RequestInit, seen: Seen): Promise<Response> => {
+    seen.calls.push({ url, init });
+    return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  };
+  type Answer = ReturnType<typeof reply>;
+  const attach = async (path: string, answers: Answer[] = [], opts: { reduced?: boolean; holds?: (id: string) => boolean; most?: string[] } = {}) => {
+    const w = await world();
+    const { d } = await open(w, path);
+    const seen: Seen = { lit: [], cleared: 0, went: [], calls: [], scrolled: [] };
+    (d.defaultView as unknown as { Element: { prototype: { scrollIntoView: unknown } } }).Element.prototype.scrollIntoView = function (this: Element, how: unknown) {
+      seen.scrolled.push(how);
+    };
+    const queue = [...answers];
+    const ui = attachAnalyse(d, {
+      caseId: CASE,
+      csrf: "tok-1",
+      most: opts.most ?? [],
+      holds: opts.holds ?? (() => true),
+      light: (nodes, edges) => void seen.lit.push({ nodes, edges }),
+      clear: () => void (seen.cleared += 1),
+      go: (href) => void seen.went.push(href),
+      reduced: () => opts.reduced === true,
+      fetcher: (url, init) => (queue.shift() ?? reply(500, {}))(url, init, seen),
+    });
+    return { d, ui, seen };
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const key = (el: Element | null | undefined, k: string) => el?.dispatchEvent(new (el.ownerDocument.defaultView as unknown as typeof globalThis).KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+  const submit = (d: Document) => {
+    const ev = new (d.defaultView as unknown as typeof globalThis).Event("submit", { bubbles: true, cancelable: true });
+    d.querySelector("form#analyse-connected")?.dispatchEvent(ev);
+    return ev;
+  };
+  const choose = (d: Document, name: string, value: string) => {
+    const field = d.querySelector<HTMLSelectElement>(`form#analyse-connected select[name='${name}']`);
+    if (field) field.value = value;
+  };
+  const shownBodies = (d: Document) => Array.from(d.querySelectorAll("[data-analyse-body]")).filter((b) => !b.hasAttribute("hidden")).map((b) => b.getAttribute("data-analyse-body"));
+
+  it("AM1: the tabs are a tab list: one tab stop, the arrow keys, Home and End move and show; a click shows", async () => {
+    const { d } = await attach(GRAPH);
+    const list = d.querySelector("#analyse [role='tablist']");
+    expect(list).not.toBeNull();
+    const tabs = Array.from(list?.querySelectorAll<HTMLElement>("[role='tab']") ?? []);
+    expect(tabs.map(words)).toEqual(TABS);
+    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
+    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1]);
+    for (const t of tabs) expect(d.getElementById(t.getAttribute("aria-controls") ?? "")?.getAttribute("role")).toBe("tabpanel");
+    key(tabs[0], "ArrowRight");
+    expect(d.activeElement).toBe(tabs[1]);
+    expect(shownBodies(d)).toEqual(["query"]);
+    key(tabs[1], "End");
+    expect(shownBodies(d)).toEqual(["metrics"]);
+    key(tabs[2], "ArrowRight");
+    expect(shownBodies(d)).toEqual(["connected"]);
+    key(tabs[0], "ArrowLeft");
+    expect(shownBodies(d)).toEqual(["metrics"]);
+    key(tabs[2], "Home");
+    expect(shownBodies(d)).toEqual(["connected"]);
+    tabs[1]?.click();
+    expect(shownBodies(d)).toEqual(["query"]);
+    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["false", "true", "false"]);
+    // 028 slice b's function check: a click on the tab's own box around its words (its list item, as a mouse lands it) chooses it too.
+    (tabs[0]?.parentElement as HTMLElement | null)?.click();
+    expect(shownBodies(d)).toEqual(["connected"]);
+  });
+
+  it("AM2: Find the connection is answered beside the graph: one paths read as the person, the steps listed, the route lit, no page load", async () => {
+    const { d, seen } = await attach(GRAPH, [reply(200, [PATH_RYAN_PHONE])]);
+    choose(d, "source", "n-ryan");
+    choose(d, "target", "n-phone");
+    expect(submit(d).defaultPrevented).toBe(true);
+    await settle();
+    expect(seen.calls.map((c) => `${String(c.init.method)} ${c.url}`)).toEqual([`POST /v1/investigations/${CASE}/paths`]);
+    expect(JSON.parse(String(seen.calls[0]?.init.body))).toEqual({ source: "n-ryan", target: "n-phone", max_hops: 6, k: 1 });
+    expect((seen.calls[0]?.init.headers as Record<string, string>)["X-CSRF-Token"]).toBe("tok-1");
+    const result = d.querySelector("[data-analyse-result]");
+    expect(words(result?.querySelector("[data-analyse-said]"))).toBe("2 steps, shown on the graph:");
+    expect(Array.from(result?.querySelectorAll("ol li") ?? []).map(words)).toEqual(["Vance, Ryan", "USES → Seized handset", "CALLED → 07700 900418"]);
+    expect(seen.lit).toEqual([{ nodes: ["n-ryan", "n-handset", "n-phone"], edges: ["e-1", "e-2"] }]);
+    expect(seen.went).toEqual([]);
+    for (const id of ["n-ryan", "n-handset", "e-1"]) expect(words(result)).not.toContain(id);
+  });
+
+  it("AM3: a refused read in the panel says only the refusal: the earlier answer gone, nothing lit, no count, no name", { timeout: 30_000 }, async () => {
+    for (const [status, said] of [
+      [403, "You need the right to investigate cases to analyse this graph."],
+      [404, "This case could not be found, or you cannot open it, so nothing was found."],
+      [422, "The connection could not be asked as chosen. Choose the items and steps again."],
+      [500, "The connection could not be found just now. Try again in a moment."],
+    ] as const) {
+      const { d, seen } = await attach(GRAPH, [reply(200, [PATH_RYAN_PHONE]), reply(status, { detail: { error: "right_required", right: "investigate" }, nodes: [OFF_GRAPH] })]);
+      choose(d, "source", "n-ryan");
+      choose(d, "target", "n-phone");
+      submit(d);
+      await settle();
+      const clearedBefore = seen.cleared;
+      submit(d);
+      await settle();
+      const result = d.querySelector("[data-analyse-result]");
+      expect(words(result), String(status)).toBe(said);
+      expect(result?.querySelector("[data-analyse-problem]")?.getAttribute("role"), String(status)).toBe("alert");
+      expect(result?.querySelectorAll("ol, [data-analyse-said]").length, String(status)).toBe(0);
+      expect(seen.lit.length, String(status)).toBe(1);
+      expect(seen.cleared, String(status)).toBeGreaterThan(clearedBefore);
+      expect(words(result), String(status)).not.toContain("Kestrel");
+    }
+  });
+
+  it("AM4: a route holding items off the graph is asked of the page itself, so Add them to the case carries the server's check", async () => {
+    const { d, seen } = await attach(GRAPH, [reply(200, [PATH_CALLUM_PHONE])], { holds: (id) => id !== "n-kestrel" });
+    choose(d, "source", "n-callum");
+    choose(d, "target", "n-phone");
+    submit(d);
+    await settle();
+    expect(seen.went).toEqual([`${GRAPH}&analyse=connected&source=n-callum&target=n-phone&steps=6#analyse`]);
+    expect(seen.lit).toEqual([]);
+  });
+
+  it("AM5: Shift-click fills From and To with two chosen, and offers the selection's question with 3 to 25", async () => {
+    const { d, ui, seen } = await attach(`${GRAPH}&analyse=metrics`);
+    ui?.chosen(["n-callum", "n-phone"]);
+    expect(shownBodies(d)).toEqual(["connected"]);
+    expect(d.querySelector<HTMLSelectElement>("select[name='source']")?.value).toBe("n-callum");
+    expect(d.querySelector<HTMLSelectElement>("select[name='target']")?.value).toBe("n-phone");
+    expect(words(d.querySelector("[data-analyse-chosen]"))).toBe("From and To filled in from the 2 items chosen on the graph.");
+    ui?.chosen(["n-callum", "n-phone", "n-ryan"]);
+    const chosen = d.querySelector("[data-analyse-chosen]");
+    expect(words(chosen?.querySelector("p"))).toBe("3 items selected (Shift-click on the graph, up to 25).");
+    chosen?.querySelector<HTMLButtonElement>("button")?.click();
+    expect(seen.went).toEqual([`/cases/graph?case=${CASE}&analyse=connected&choose=n-callum&choose=n-phone&choose=n-ryan#analyse`]);
+    ui?.chosen(["n-callum"]);
+    expect(d.querySelector("[data-analyse-chosen]")).toBeNull();
+  });
+
+  it("AM6: Metrics' Show on the graph lights the most connected", async () => {
+    const { d, seen } = await attach(`${GRAPH}&analyse=metrics`, [], { most: ["n-handset", "n-ryan", "n-phone"] });
+    const show = Array.from(d.querySelectorAll<HTMLButtonElement>("[data-analyse-body='metrics'] button")).find((b) => words(b) === "Show on the graph");
+    show?.click();
+    expect(seen.lit).toEqual([{ nodes: ["n-handset", "n-ryan", "n-phone"], edges: [] }]);
+  });
+
+  it("AM7: the answer is brought into view at once for a reader who asked for reduced motion, smoothly for anyone else", async () => {
+    for (const reduced of [true, false]) {
+      const { d, seen } = await attach(GRAPH, [reply(200, [PATH_RYAN_PHONE])], { reduced });
+      choose(d, "source", "n-ryan");
+      choose(d, "target", "n-phone");
+      submit(d);
+      await settle();
+      expect(seen.scrolled, String(reduced)).toEqual([{ block: "nearest", behavior: reduced ? "auto" : "smooth" }]);
+    }
+  });
+});
+
+/**
+ * 028 slice b (v9's `graph.html`: Query's matches "shown on the graph", Metrics' "Links between groups"). No new route or read:
+ *  - the query builder's run offers "Show on the graph" (`patterns.test.ts` PQ-SG), which brings its matches here as `match=` on the
+ *    panel's Query tab: those on the case's graph (its members, as this reader may see them) listed by name and lit with the links among
+ *    them; those not on it counted, never named; ids never written as text;
+ *  - Metrics names the items that join groups otherwise apart (each one's removal leaves the case's graph in more pieces), counted from
+ *    the members the page already read.
+ *
+ * Which test fails if it is broken:
+ *  - matches not listed by name, not lit, links to items not matched lit, an id written as text, off-graph not counted  -> AQ1
+ *  - matches drawn or lit for a reader without the Query tab's right (D-225: hidden, not disabled)                     -> AQ2
+ *  - a refused or unread read of the graph's items, or matches the panel cannot take, saying more than the refusal      -> AQ3
+ *  - Links between groups not the items that join groups, or said where there are none                                  -> AQ4
+ */
+describe("the Analyse panel, slice b (028): Query's matches on the graph, Metrics' links between groups", () => {
+  const bodyOf = (d: Document, tab: string): Element | null => panelOf(d)?.querySelector(`[data-analyse-body='${tab}']`) ?? null;
+  const MATCHED = `${GRAPH}&analyse=query&match=n-ryan&match=n-handset&match=n-kestrel`;
+
+  it("AQ1: the query builder's matches on Query: those on the graph listed by name and lit with the links among them; the rest counted", async () => {
+    const w = await world();
+    const { d } = await open(w, MATCHED);
+    const query = bodyOf(d, "query");
+    expect(query?.hasAttribute("hidden")).toBe(false);
+    expect(words(query?.querySelector("[data-analyse-matched]"))).toBe("3 matches from the query builder, shown on the graph:");
+    expect(Array.from(query?.querySelectorAll("ol[data-analyse-matches] li") ?? []).map(words)).toEqual(["Vance, Ryan", "Seized handset"]);
+    expect(words(query)).toContain("1 of these isn't on the case's graph yet.");
+    // Lit: the matches the graph holds and the one link between them (Ryan USES the handset), not the handset's CALLED to the phone.
+    expect(dataOf(d)["analyseLit"]).toEqual({ nodes: ["n-ryan", "n-handset"], edges: ["e-1"] });
+    for (const id of ["n-ryan", "n-handset", "n-kestrel", "e-1"]) expect(words(panelOf(d)), id).not.toContain(id);
+    expect(words(query)).not.toContain("Kestrel");
+    expect(pathCalls(w)).toEqual([]);
+    // On any other tab the address's matches are not the panel's to draw.
+    const other = await open(w, `${GRAPH}&analyse=metrics&match=n-ryan&match=n-handset`);
+    expect(dataOf(other.d)["analyseLit"]).toBeUndefined();
+    expect(bodyOf(other.d, "query")?.querySelector("[data-analyse-matches]")).toBeNull();
+  });
+
+  it("AQ2: without the Query tab's right (investigate) no match is drawn, named, counted or lit: the panel is hidden, not disabled", async () => {
+    const members = { kind: "read" as const, json: MEMBERS };
+    const ask = async (): Promise<undefined> => undefined;
+    const query = { match: ["n-ryan", "n-handset", "n-kestrel"] };
+    for (const held of [[], ["read_cases"], REPORTS_VIEWER_RIGHTS, ["ask_model"]]) {
+      const out = await analysePanel({ caseId: CASE, query, tab: "query", held, members, ask });
+      if (out === "ended") throw new Error("ended");
+      expect(out.view.hidden, held.join(",")).toBe(true);
+      expect(out.view.matched, held.join(",")).toBeUndefined();
+      expect(out.lit, held.join(",")).toBeUndefined();
+    }
+    const holder = await analysePanel({ caseId: CASE, query, tab: "query", held: ["investigate"], members, ask });
+    if (holder === "ended") throw new Error("ended");
+    expect(holder.lit).toEqual({ nodes: ["n-ryan", "n-handset"], edges: ["e-1"] });
+  });
+
+  it("AQ3: the graph's items refused or unread, or matches the panel cannot take, say only that: no name, no count, nothing lit", { timeout: 30_000 }, async () => {
+    const cap = { error: "limit_exceeded", cap_kind: "working_set", cap: 500, would_be: 612, options: ["narrow", "page", "raise"] };
+    for (const [answer, said] of [
+      [{ status: 500, body: { detail: "boom" } }, "The items on this case's graph could not be read just now, so there is nothing to analyse. Try again in a moment."],
+      [{ status: 409, body: cap }, `${capOf(cap) ?? ""} The case's graph holds more than you can open at once, so it cannot be analysed here. Take some items off the graph first.`],
+    ] as const) {
+      const w = await world(["investigate"], "viewer", { members_answer: answer });
+      const { d } = await open(w, MATCHED);
+      expect(words(panelOf(d)?.querySelector("#analyse")), String(answer.status)).toBe(`${TABS.join(" ")} ${said}`);
+      expect(dataOf(d)["analyseLit"], String(answer.status)).toBeUndefined();
+    }
+    const w = await world();
+    const many = Array.from({ length: 101 }, (_, i) => `match=n-${i}`).join("&");
+    for (const bad of ["match=n-ryan&match=n-ryan", many, "match=", "match=n-ryan&match=a%2Fb"]) {
+      const { status, d } = await open(w, `${GRAPH}&analyse=query&${bad}`);
+      expect(status, bad.slice(0, 40)).toBe(200);
+      const query = bodyOf(d, "query");
+      expect(words(query?.querySelector("[data-analyse-problem]")), bad.slice(0, 40)).toBe("These matches could not be shown. Run the pattern again on the query builder's page.");
+      expect(query?.querySelector("[data-analyse-matches], [data-analyse-matched]"), bad.slice(0, 40)).toBeNull();
+      expect(dataOf(d)["analyseLit"], bad.slice(0, 40)).toBeUndefined();
+    }
+  });
+
+  it("AQ4: Metrics' Links between groups names the items that join groups otherwise apart, from the case's graph; none is said so", async () => {
+    const w = await world();
+    const metrics = bodyOf((await open(w, `${GRAPH}&analyse=metrics`)).d, "metrics");
+    expect(words(metrics?.querySelector("[data-analyse-between-title]"))).toBe("Links between groups");
+    expect(Array.from(metrics?.querySelectorAll("ol[data-analyse-between] li") ?? []).map(words)).toEqual(["Seized handset", "Vance, Ryan"]);
+    // A ring: every item has another way round, so none joins two groups.
+    const ring = { nodes: MEMBERS.nodes, edges: [...MEMBERS.edges, edge("e-4", "CALLED", "n-callum", "n-phone")] };
+    const closed = await world(["investigate"], "viewer", { members: { [CASE]: ring } });
+    const none = bodyOf((await open(closed, `${GRAPH}&analyse=metrics`)).d, "metrics");
+    expect(none?.querySelector("ol[data-analyse-between]")).toBeNull();
+    expect(words(none)).toContain("No item joins two groups that are otherwise apart.");
+    expect(pathCalls(w)).toEqual([]);
   });
 });

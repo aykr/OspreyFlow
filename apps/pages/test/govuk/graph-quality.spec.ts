@@ -10,13 +10,14 @@
 //  - with an item chosen and Communities pressed, the selection bar over the drawing, the legend under the bar,
 //    two panels of the side column overlapping, or a list that scrolls with nothing to show it            -> GQ4
 //  - the first drag of a session stalling for the best part of half a second (link labels built on first movement) -> GQ5
+//  - 269 items' discs drawn over one another at the fit (D-299, hand-off 103: the smallest was 67 pixels across)    -> GQ6
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { GAPS_ENTITY_TYPES } from "./graphGapsWorld.js";
 import { buildPackedAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
-import { READY, edgeOf, nodeOf, openLive, withLive } from "./liveGraphServer.js";
+import { READY, edgeOf, nodeOf, openLive, withLive, pressTool } from "./liveGraphServer.js";
 
 const TYPES = ["Person", "Endpoint", "Device", "Vehicle", "Location", "Establishment", "Incident", "Visit", "Account", "Group", "Search", "Document"];
 const ICONS = ["person", "building", "pin", "calendar", "device", "device", "vehicle"];
@@ -61,6 +62,20 @@ for (const width of [1280, 1440]) {
           const withIcon = Array.from({ length: 269 }, (_, i) => TYPES[i % TYPES.length] as string).filter((t) => GAPS_ENTITY_TYPES.some((e) => e.name === t)).length;
           await expect(canvasOf(page)).toHaveAttribute("data-icon-items", String(withIcon));
           await expect(canvasOf(page)).toHaveAttribute("data-item-looks", /Person:indigo:square.*Vehicle:jade:triangle/);
+        },
+        { snapshots: [caseOf(269)], level: "editor", world: ONTOLOGY },
+      );
+    });
+
+    test(`GQ6: no two of 269 items' discs are drawn over one another at the fit, and the smallest is still 8 pixels across (${width})`, async ({ page }) => {
+      await withLive(
+        assets,
+        async (server) => {
+          await openLive(page, server.base);
+          await expect(page.locator(READY)).toHaveCount(1);
+          await expect(canvasOf(page)).toHaveAttribute("data-drawn-items", "269");
+          await expect(canvasOf(page)).toHaveAttribute("data-fit-disc-overlaps", "0");
+          await expect.poll(() => number(page, "data-smallest-item")).toBeGreaterThanOrEqual(8);
         },
         { snapshots: [caseOf(269)], level: "editor", world: ONTOLOGY },
       );
@@ -125,7 +140,7 @@ for (const [width, height] of [[1280, 720], [1280, 900], [1440, 800], [1440, 900
         await expect(page.locator(READY)).toHaveCount(1);
         await expect(canvasOf(page)).toHaveAttribute("data-labels-shown", /^\d+\/269$/);
         await canvasOf(page).focus();
-        await page.getByRole("button", { name: "Communities" }).click();
+        await pressTool(page, "communities"); // 083 step 5 (v9's toolbar): the display group is in Tools.
         await expect(page.getByText(/\d+ groups found/).first()).toBeVisible();
         const bar = page.locator(".live-graph__selection");
         await expect(bar).toBeVisible();

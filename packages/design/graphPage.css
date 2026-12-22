@@ -133,6 +133,14 @@
 .live-graph__key[data-channel="jade"] { background: var(--ch-jade); }
 .live-graph__key[data-channel="moss"] { background: var(--ch-moss); }
 .live-graph__legend > .live-graph__legend-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+/* UX09b (v9's Live graph): folded, the legend is its Key button alone, as narrow as its word; open, the box it was. The mark before
+   Key says which, as v9's disclosure does (hidden from assistive technology: the button's aria-expanded says it). */
+.live-graph__legend[data-folded] { width: auto; padding: var(--sp-4); }
+.live-graph__legend h2:has(> .live-graph__key-button) { margin: 0; }
+.live-graph__key-button { margin: 0; }
+.live-graph__key-mark::before { content: "\25B6"; display: inline-block; margin-right: var(--sp-6); font-size: 0.75em; }
+.live-graph__key-button[aria-expanded="true"] > .live-graph__key-mark::before { content: "\25BC"; }
+.live-graph__legend-label { margin: var(--sp-8) 0 var(--sp-4); font-weight: 700; }
 .live-graph__legend[data-position="bottom-right"] { top: auto; bottom: var(--sp-16); }
 .live-graph__legend[data-position="bottom-left"] { top: auto; right: auto; bottom: var(--sp-16); left: var(--sp-16); }
 .live-graph__legend[data-position="top-left"] { right: auto; left: var(--sp-16); }

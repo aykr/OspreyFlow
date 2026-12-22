@@ -20,6 +20,9 @@
  */
 import { TYPOLOGY_LABELS } from "@ospreyflow/glass-shared";
 
+import { pagerOf, showingWords } from "./listPages.js";
+import type { Pager } from "./listPages.js";
+
 /** A right as the page says it: `investigate` is "the right to investigate", `trace_ownership` "the right to trace ownership". */
 export const rightWords = (right: string): string => `the right to ${right.replace(/_/g, " ")}`;
 
@@ -47,8 +50,10 @@ export const SEARCH_WORDS = {
   againFor: (q: string): string => `For “${q}”. To search again, use the search bar at the top of the page.`,
   againNone: "Search this case with the search bar at the top of the page.",
   filters: "Show",
-  filterPanel: "Filter the results",
+  /** The no-script way to apply the filters (v9 applies a change as it is made: `modules/search-filters.ts`, hand-off 052). */
   filter: "Filter",
+  /** WCAG 3.2.2, advised beforehand: shown only where the module runs (with scripts off nothing updates by itself, and Filter applies). */
+  autoHint: "The results update as you choose.",
   words: "Words to search for",
   group: "Group",
   all: "All",
@@ -64,7 +69,6 @@ export const SEARCH_WORDS = {
   limited: "Results are limited.",
   found: (count: string): string => `Found ${count}.`,
   foundInGroup: (count: string, group: string): string => `Found ${count} in all groups. This table lists one group: ${group}.`,
-  dated: (earliest: string, latest: string): string => `The matches are dated from ${earliest} to ${latest}.`,
   caption: (query: string): string => `Results for ‘${query}’`,
   // The prototype's Search results: one table for each type, so the type is the heading and no column. The last column holds the
   // action (Show, or Add to the graph) and has no heading of its own.
@@ -80,14 +84,15 @@ export const SEARCH_WORDS = {
     { value: "added", label: "Added in this case only" },
   ],
   moreFilters: "More filters",
-  clearance: "You see only what your clearance and codes allow; nothing hints at the rest.",
+  // D-213, D-214 (hand-off 052): markings are dormant in 0.7.6, so what decides what a reader sees is their unit and role.
+  clearance: "You see only what your unit and role allow; nothing hints at the rest.",
   noResults: (q: string): string =>
-    `No results for “${q}” in this case. Check the spelling, try part of a name or number, or look across your cases. You see only what your clearance and codes allow.`,
-  // 0.7.5 group 2 (the prototype's Search results): two tabs, "In this case" here and "Across your cases", which looks at case names alone
-  // (the cases page's own search), and the results under a heading for each type.
+    `No results for “${q}” in this case. Check the spelling, try part of a name or number, or look across your cases. You see only what your unit and role allow.`,
+  // 0.7.5 group 2 (the prototype's Search results): two tabs, "In this case" here and the second, which looks at case names alone (the
+  // cases page's own search), and the results under a heading for each type. The second is v9's "Everything you can open" (hand-off 052).
   tabsLabel: "Where to search",
   tabHere: "In this case",
-  tabAcross: "Across your cases",
+  tabAcross: "Everything you can open",
   groupCaption: (type: string, caption: string): string => `${type}: ${caption}`,
   groupHeading: (type: string, n: number): string => `${type} (${n})`,
   noName: "No name",
@@ -99,10 +104,9 @@ export const SEARCH_WORDS = {
   nonePage: "There are no results on this page.",
   /** REQ-040: an empty result's next step, a search begun again. */
   again: "Start a new search",
-  pages: "Pages",
-  previous: "Previous page",
-  next: "Next page",
-  page: (n: number): string => `Page ${n}`,
+  /** D-204 (hand-off 052): the library's pagination's name; its line when the counts are not exact says "of about N", as every count then. */
+  pages: "Pages of results",
+  showingAbout: (first: number, last: number, total: number): string => showingWords(first, last, total).replace(/ of ([\d,]+)$/, " of about $1"),
   problem: "There is a problem",
   errors: {
     noWords: "Enter the words to search for",
@@ -126,14 +130,14 @@ export const SEARCH_WORDS = {
 
 /** Each model the page reads: the fields it draws from and the fields it leaves out (Scenario SP names the same). */
 export const CENSUS = {
-  SearchPageResponse: { drawn: ["nodes", "query", "limited", "limited_reason", "total", "counts_exact", "groups", "filters", "page", "more", "results"], left: ["source", "page_size"] },
-  SearchResult: { drawn: ["node_ids", "type", "match", "datasets", "marking", "on_graph", "held"], left: ["is_document", "passage", "date"] },
+  SearchPageResponse: { drawn: ["nodes", "query", "limited", "limited_reason", "total", "counts_exact", "groups", "filters", "page", "more", "results"], left: ["source", "page_size", "strictness"] },
+  SearchResult: { drawn: ["node_ids", "type", "match", "datasets", "marking", "on_graph", "held"], left: ["is_document", "passage", "date", "how_sure"] },
   SearchMatch: { drawn: ["why"], left: ["band", "field"] },
   PassagePart: { drawn: [], left: ["text", "match"] },
   SearchGroup: { drawn: ["key", "label", "count"], left: [] },
-  OfferedFilters: { drawn: ["datasets", "dates"], left: [] },
+  OfferedFilters: { drawn: ["datasets"], left: ["dates"] },
   DatasetFilter: { drawn: ["id", "name", "count"], left: [] },
-  DateSpan: { drawn: ["earliest", "latest"], left: [] },
+  DateSpan: { drawn: [], left: ["earliest", "latest"] },
   Node: { drawn: ["id", "type", "properties"], left: ["provenance", "handling", "resolution", "audit", "datasets"] },
 } as const;
 
@@ -306,8 +310,10 @@ function passageOf(body: unknown): { text: string; match: boolean } | undefined 
 
 function resultOf(body: unknown): Result | undefined {
   if (!isObject(body)) return undefined;
-  const { node_ids, type, match, passage, date, datasets, is_document, marking, on_graph, held } = body;
+  const { node_ids, type, match, passage, date, datasets, is_document, marking, on_graph, held, how_sure } = body;
   if (!isTexts(node_ids) || node_ids.length === 0 || !isText(type) || !isTextOrNull(date) || !isTexts(datasets) || !isFlag(is_document)) return undefined;
+  // S.2: how sure a grouped match is, sent with every result (left out of the page, read strictly as the route sends it).
+  if (!(how_sure === null || (typeof how_sure === "number" && how_sure >= 0 && how_sure <= 1))) return undefined;
   if (!isText(marking) || !isFlag(held)) return undefined;
   const onGraph = ON_GRAPH.find((known) => known === on_graph);
   if (onGraph === undefined) return undefined;
@@ -338,10 +344,15 @@ function datesOf(body: unknown): { earliest: string | null; latest: string | nul
 }
 
 /** `SearchPageResponse`, or `undefined` when the body is not the route's (said as a failure). */
+/** `SearchPageResponse.strictness` (S.2, `packages/schemas/search.py`). */
+const STRICTNESS = ["strict", "balanced", "none"] as const;
+
 export function readResponse(body: unknown): SearchResponse | undefined {
   if (!isObject(body)) return undefined;
-  const { nodes, query, source, limited, limited_reason, total, counts_exact, groups, filters, page, page_size, more, results } = body;
+  const { nodes, query, source, limited, limited_reason, total, counts_exact, groups, filters, page, page_size, more, results, strictness } = body;
   if (!isText(query) || !SOURCES.some((known) => known === source) || !isFlag(limited) || !isTextOrNull(limited_reason)) return undefined;
+  // S.2: the strictness the results were grouped at (left out of the page, read strictly as the route sends it).
+  if (!STRICTNESS.some((known) => known === strictness)) return undefined;
   if (!isCount(total) || !isFlag(counts_exact) || !isPage(page) || !isPage(page_size) || !isFlag(more) || !isObject(filters)) return undefined;
   const readNodes = eachOf(nodes, nodeOf);
   const readGroups = eachOf(groups, groupOf);
@@ -443,15 +454,14 @@ export interface ResultsView {
   /** The summary line's bold part ("12 results") and the rest of its sentence (the prototype's wording). */
   count: string;
   summaryRest: string;
-  dated: string | undefined;
   caption: string;
   rows: ResultRow[];
   nothing: string | undefined;
   /** REQ-040: where "Start a new search" goes when there is nothing to show: this case's search, nothing chosen. */
   again: string;
-  page: string;
-  previous: string | undefined;
-  next: string | undefined;
+  /** D-204 (hand-off 052): the line "Showing F to L of N" and the library's pagination (`ui/pagination.njk`); `undefined` for one page
+   * of nothing. */
+  pager: Pager | undefined;
   /** GG2f1b: the add form's address, for a reader at Editor or above; otherwise `undefined`, and no form. */
   add?: { action: string } | undefined;
 }
@@ -524,9 +534,8 @@ export function resultsView(caseId: string, chosen: Chosen, response: SearchResp
   const ticked = chosen.types.length > 0 ? chosen.types : chosen.group !== "" ? [chosen.group] : undefined;
   const shown = ticked === undefined ? response.total : response.groups.reduce((sum, g) => (ticked.includes(g.key) ? sum + g.count : sum), 0);
   const total = countedResults(shown, response.counts_exact);
-  const { dates } = response;
   // The prototype's summary: "N results for “…” in <case>, from <dataset> and what has been added in this case. You see only what your
-  // clearance and codes allow; nothing hints at the rest." A case whose name cannot be read is "this case".
+  // unit and role allow; nothing hints at the rest." A case whose name cannot be read is "this case". v9 has no dated line (hand-off 052).
   const from = response.datasets.length === 0 ? "" : `, from ${response.datasets.map((d) => d.name).join(" and ")} and what has been added in this case`;
   const summaryRest = ` for “${response.query}” in ${caseName ?? "this case"}${from}. ${SEARCH_WORDS.clearance}`;
   return {
@@ -534,7 +543,6 @@ export function resultsView(caseId: string, chosen: Chosen, response: SearchResp
     limited: response.limited ? [SEARCH_WORDS.limited, ...(response.limited_reason === null ? [] : [response.limited_reason])].join(" ") : undefined,
     count: total,
     summaryRest,
-    dated: dates !== null && dates.earliest !== null && dates.latest !== null ? SEARCH_WORDS.dated(dates.earliest, dates.latest) : undefined,
     caption: SEARCH_WORDS.caption(response.query),
     rows: response.results.map((result) => ({
       // The reader has checked that every record a result names is among the nodes.
@@ -551,11 +559,35 @@ export function resultsView(caseId: string, chosen: Chosen, response: SearchResp
     })),
     nothing: response.results.length > 0 ? undefined : response.page === 1 ? SEARCH_WORDS.noResults(response.query) : SEARCH_WORDS.nonePage,
     again: `/cases/search?${new URLSearchParams({ case: caseId }).toString()}`,
-    page: SEARCH_WORDS.page(response.page),
-    previous: response.page > 1 ? searchHref(caseId, chosen, response.page - 1) : undefined,
-    // Only the route's `more` says there is another page: never worked out from a count.
-    next: response.more ? searchHref(caseId, chosen, response.page + 1) : undefined,
+    pager: searchPager(caseId, chosen, response, shown),
   };
+}
+
+/**
+ * D-204 (hand-off 052): the way between the pages of results, the library's pagination, and the line "Showing 1 to 20 of 50" over it.
+ * `shown` is the route's count of what the ticked types hold, the summary line's. Only the route's `more` says there is another page,
+ * never a count. With exact counts the pages up to the last the count gives are numbered (none past the current one when the route says
+ * there is no more). With counts that are not exact (rules 2 and 7: no bare count the route has not vouched for) the line says "of about
+ * N", as every count on the page then does, and no page is numbered: only Previous and Next. A page past the end draws no line and keeps
+ * its way back, as before.
+ */
+function searchPager(caseId: string, chosen: Chosen, response: SearchResponse, shown: number): Pager | undefined {
+  const rows = response.results.length;
+  const hrefFor = (n: number): string => searchHref(caseId, chosen, n);
+  const previous = response.page > 1 ? { href: hrefFor(response.page - 1) } : undefined;
+  const next = response.more ? { href: hrefFor(response.page + 1) } : undefined;
+  const ways = { ...(previous ? { previous } : {}), ...(next ? { next } : {}), ...(previous || next ? { landmarkLabel: SEARCH_WORDS.pages } : {}) };
+  if (rows === 0) return previous || next ? { showing: "", ...ways } : undefined;
+  const first = (response.page - 1) * PAGE_SIZE + 1;
+  const last = first + rows - 1;
+  const counted = Math.max(shown, last);
+  if (!response.counts_exact) return { showing: SEARCH_WORDS.showingAbout(first, last, counted), ...ways };
+  const showing = showingWords(first, last, counted);
+  if (!(previous || next)) return { showing };
+  // The pages the count gives, the current one at least, and one past it whenever the route says there is more.
+  const lastPage = next ? Math.max(Math.ceil(counted / PAGE_SIZE), response.page + 1) : response.page;
+  const numbered = pagerOf({ items: [], total: lastPage * PAGE_SIZE, page: response.page, pageSize: PAGE_SIZE }, rows, hrefFor, SEARCH_WORDS.pages);
+  return { showing, ...ways, ...(numbered?.items ? { items: numbered.items } : {}) };
 }
 
 // ------------------------------------------------------------------------------------------------ a refused search

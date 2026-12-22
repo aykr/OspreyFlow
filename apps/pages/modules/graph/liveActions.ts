@@ -4,6 +4,10 @@
 // pages' Vitest suite runs them as they are (`test/govuk/live-graph-actions.test.ts`).
 import { linkTypeName, namedLabel } from "@ospreyflow/glass-shared";
 
+import { FIND_WORDS } from "../../server/views/findWords.js";
+
+export { FIND_WORDS };
+
 export const LIVE_ACTION_WORDS = {
   link: "link",
   links: "links",
@@ -35,6 +39,9 @@ export const READ_ONLY_LIVE_ACTIONS = [
   "focused-node-is-announced",
   "l-steps-through-the-focused-nodes-links",
 ] as const;
+
+/** UX09e (v9): Find on the graph, its case `keyboard/live-graph.spec.ts` LK16; read-only (it chooses, never writes). */
+export const FIND_LIVE_ACTIONS = ["find-on-the-graph-by-keyboard"] as const;
 
 /** GG2f1a's expansion ids, each with its case in `keyboard/live-graph.spec.ts` (LX1 to LX9): writes, offered to an Editor. */
 export const EXPANSION_LIVE_ACTIONS = [
@@ -140,7 +147,7 @@ export const PROVENANCE_LIVE_ACTIONS = ["menu-item-provenance"] as const;
 export const BOARD_LIVE_ACTIONS = ["menu-item-add-to-a-board", "menu-item-attach-evidence"] as const;
 
 /** Every `CANVAS_ACTIONS` id the live page offers. */
-export const OFFERED_LIVE_ACTIONS = [...BOARD_LIVE_ACTIONS, ...READ_ONLY_LIVE_ACTIONS, ...EXPANSION_LIVE_ACTIONS, ...SELECTION_LIVE_ACTIONS, ...ARRANGE_LIVE_ACTIONS, ...GROUP_LIVE_ACTIONS, ...SUPPRESSION_LIVE_ACTIONS, ...LABEL_LIVE_ACTIONS, ...LIT_LIVE_ACTIONS, ...PATH_LIVE_ACTIONS, ...PICTURE_LIVE_ACTIONS, ...RESOLUTION_LIVE_ACTIONS, ...RESOLVE_LIVE_ACTIONS, ...PROVENANCE_LIVE_ACTIONS] as const;
+export const OFFERED_LIVE_ACTIONS = [...BOARD_LIVE_ACTIONS, ...READ_ONLY_LIVE_ACTIONS, ...FIND_LIVE_ACTIONS, ...EXPANSION_LIVE_ACTIONS, ...SELECTION_LIVE_ACTIONS, ...ARRANGE_LIVE_ACTIONS, ...GROUP_LIVE_ACTIONS, ...SUPPRESSION_LIVE_ACTIONS, ...LABEL_LIVE_ACTIONS, ...LIT_LIVE_ACTIONS, ...PATH_LIVE_ACTIONS, ...PICTURE_LIVE_ACTIONS, ...RESOLUTION_LIVE_ACTIONS, ...RESOLVE_LIVE_ACTIONS, ...PROVENANCE_LIVE_ACTIONS] as const;
 
 /** The `MATRIX_ACTIONS` ids the live Matrix offers (the brief's item 8 and 9); `expand-from-a-row-by-keyboard` is a write, GG2f1's. */
 export const OFFERED_LIVE_MATRIX_ACTIONS = ["selection-carried-to-the-canvas", "canvas-selection-carried-to-the-matrix", "show-a-row-on-the-graph-by-keyboard", "sort-links-by-strength-and-rarity-by-keyboard"] as const;
@@ -222,4 +229,19 @@ export function legendOf(types: readonly string[], folded = false, position: Leg
     move: () => legendOf(types, folded, POSITIONS[(POSITIONS.indexOf(position) + 1) % POSITIONS.length] as LegendPosition, leftOut),
     hidden: () => rows.filter((row) => !row.shown).map((row) => row.type),
   };
+}
+
+
+export type FindAnswer = { kind: "empty"; says: string } | { kind: "none"; says: string } | { kind: "found"; id: string; says: string };
+
+/** What a typed name finds among the items drawn on this graph (a hidden item is not looked at), in the graph's order: the first match
+ * is the one chosen, matched by part of its name in any case (UX09e, v9). */
+export function findOnGraph(items: readonly { id: string; label: string; drawn: boolean }[], typed: string): FindAnswer {
+  const wanted = typed.trim();
+  if (wanted === "") return { kind: "empty", says: FIND_WORDS.empty };
+  const low = wanted.toLocaleLowerCase("en-GB");
+  const hits = items.filter((item) => item.drawn && item.label.toLocaleLowerCase("en-GB").includes(low));
+  const first = hits[0];
+  if (first === undefined) return { kind: "none", says: FIND_WORDS.none(wanted) };
+  return { kind: "found", id: first.id, says: hits.length > 1 ? FIND_WORDS.several(hits.length, first.label) : FIND_WORDS.found(first.label) };
 }

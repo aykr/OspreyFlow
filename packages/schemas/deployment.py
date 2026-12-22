@@ -29,6 +29,7 @@ build (`tools/schemas_check.py`), per `CLAUDE.md`'s own Conventions.
 from __future__ import annotations
 
 import re
+import unicodedata
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -53,6 +54,7 @@ from schemas.appearance import (
     FooterLinks,
     FooterStatement,
     HeaderLinks,
+    MarkingLabel,
     Organisation,
     Phase,
     PrivacyNotice,
@@ -62,6 +64,7 @@ from schemas.appearance import (
 from schemas.domain import BUILT_IN_GRADING_SCHEMES, GradingSchemeAnswer
 from schemas.mapconfig import MapConfig, MapProvider
 from schemas.model_catalogue import Job, load_catalogue
+from schemas.rights import ROLE_RIGHTS
 from schemas.sources import (
     ATHENA_NAME,
     AWS_REGION,
@@ -78,6 +81,16 @@ from schemas.sources import (
 #: HTTPS with the deployment's own authority (`harness.local_ca`), since the page service, which
 #: every install runs (the owner's ruling F1 of 1 December 2026), signs nobody in over plain HTTP.
 DEFAULT_PUBLIC_ORIGIN = "https://ospreyflow.localhost"
+
+#: **The demo unit's key** (0.7.6 item 8.10; hand-offs 021 and 047, D-211): the unit a new install's
+#: verify subject and demo personas hold, where `apply` seeds its investigation and the demo packs
+#: make their cases. One constant: the realm, the starting units, the seeds and the Ledger fixture
+#: read it, and the command's own copy (`cli/ospreyflow/maps.py`, which cannot import the checkout)
+#: is held to it by a test. The key stays `verify` (D-211); what a person reads is its display name,
+#: "Intelligence unit, North" as v9 draws it, set once through D-191's display name (seat 4's
+#: D-191a seed). A later `demo add` seeds into the unit the demo analyst holds
+#: (`scripts.seed_internal`), never the constant alone.
+DEMO_UNIT = "verify"
 
 
 class Profile(StrEnum):
@@ -967,6 +980,80 @@ class OrganisationProvider(BaseModel):
         return value
 
 
+#: The owner's word of 18 December 2026 (D-159): the longest implementation party a deployment
+#: records, in characters. `cli/ospreyflow/answers.py` holds the same number (the command imports
+#: no schema); `tests/cli/test_implementation_party.py` holds the two to one limit.
+IMPLEMENTATION_PARTY_MAX = 200
+
+
+def implementation_party_problem(value: object) -> str | None:
+    """Why `value` is not an implementation party, in words, or None when it is one: a name on one
+    line (no control character, no line or paragraph separator), at most
+    `IMPLEMENTATION_PARTY_MAX` characters once its surrounding spaces are taken off."""
+    if not isinstance(value, str):
+        return f"is a name (text), not {value!r}"
+    text = value.strip()
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in text):
+        return (
+            "is a name on one line: it holds a line break, a tab or another control character; "
+            "give the name alone, with no contact details"
+        )
+    if len(text) > IMPLEMENTATION_PARTY_MAX:
+        return (
+            f"is at most {IMPLEMENTATION_PARTY_MAX} characters (a name, with no contact "
+            f"details); {len(text)} were given"
+        )
+    return None
+
+
+#: 0.7.6 item UX20 M7 (D-175): the starting markings profiles a new install may name, as the
+#: markings store ships them (`services.api.markings.PROFILES`, held to these by
+#: `tests/harness/test_markings_profile.py`).
+MARKINGS_PROFILES = ("ospreyflow", "uk-law-enforcement", "us-criminal-intelligence")
+
+
+class MarkingsConfig(BaseModel):
+    """`markings.*` (ADR-157; 0.7.6 item UX20 M7, the owner's ruling D-175): the profile a new
+    install's markings list is seeded from, once ever: OspreyFlow's own (PUBLIC and OFFICIAL, the
+    installer's default, D-049), the UK law-enforcement list or the US criminal-intelligence one.
+    None, the default here, seeds the deployment's handling scheme as before, every marking used:
+    an existing deployment, a test or CI names none and keeps its four."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    profile: Literal["ospreyflow", "uk-law-enforcement", "us-criminal-intelligence"] | None = Field(
+        default=None,
+        description="Default: none. The starting markings list, for data markings (mode on); "
+        "refused beside mode off",
+    )
+    #: D-217 (D-213, D-214): `off` is the single-marking deployment, a new install's list seeded
+    #: with `label` alone; `on` (data markings, DM-1) is refused in 0.7.6. None renders and seeds
+    #: as before (an existing deployment, a test, CI).
+    mode: Literal["off", "on"] | None = Field(
+        default=None,
+        description="Default: off for a new install. off: one marking on every page and item; on "
+        "(data markings) arrives in a later release and is refused",
+    )
+    label: str | None = Field(
+        default=None, description="Default: OFFICIAL. The single marking's label (with mode off)"
+    )
+
+    @model_validator(mode="after")
+    def _single_marking_alone(self) -> MarkingsConfig:
+        if self.mode == "on":
+            raise ValueError("markings.mode on: Data markings arrive in a later release (DM-1)")
+        if self.label is not None:
+            label = self.label.strip()
+            if not label or len(label) > 40 or "\n" in self.label:
+                raise ValueError("markings.label is one line of 1 to 40 characters")
+        if self.mode == "off" and self.profile is not None:
+            raise ValueError(
+                "markings.profile is for data markings (markings.mode on), which arrive in a "
+                "later release (DM-1): leave it out with mode off"
+            )
+        return self
+
+
 class GovernanceConfig(BaseModel):
     """`05_DEPLOYMENT.md` §2.1's Governance screen: "Identity provider, handling scheme, ontology.
     Ships with a UK law-enforcement scheme, a US criminal-intelligence scheme, and the default
@@ -1034,6 +1121,20 @@ class GovernanceConfig(BaseModel):
             "brings a running deployment's realm to it)."
         ),
     )
+    implementation_party: str | None = Field(
+        default=None,
+        # Left out of every dump while unset, so a deployment that records none renders byte for
+        # byte what it did.
+        exclude_if=lambda unset: unset is None,
+        description=(
+            "Default: none (Admin, System says Not recorded). The party who implements and "
+            "supports this installation, by name only: free text on one line, at most 200 "
+            "characters, with no contact details and never a secret. Asked at install "
+            "(`install.yaml`'s `governance.implementation_party`, or `--implementation-party`) "
+            "and shown read-only in Admin, System; changed by editing it here and running "
+            "`ospreyflow apply`, never in the page."
+        ),
+    )
     real_data_exceptions: str = Field(
         default="config/real_data_exceptions.yaml",
         description=(
@@ -1041,6 +1142,17 @@ class GovernanceConfig(BaseModel):
             "contents."
         ),
     )
+
+    @field_validator("implementation_party", mode="before")
+    @classmethod
+    def _a_name_on_one_line(cls, value: object) -> object:
+        if value is None:
+            return None
+        problem = implementation_party_problem(value)
+        if problem is not None:
+            raise ValueError(f"governance.implementation_party {problem}")
+        text = str(value).strip()
+        return text or None
 
     @field_validator("session_hours", mode="before")
     @classmethod
@@ -1264,6 +1376,229 @@ class ConnectorSources(BaseModel):
 _ENTRA_ID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 
 
+#: ADR-159: an address of the access-token provider's: https, or http for a loopback
+#: address alone (a test's).
+_PROVIDER_ADDRESS = (
+    r"^(https://[^\s/?#]+[^\s?#]*|http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(/[^\s?#]*)?)$"
+)
+_SETTING_CLAIM = r"^[A-Za-z0-9_.:/-]{1,100}$"
+_ONE_NAME = r"^\S{1,200}$"
+
+
+class AccessTokenFirstAccess(BaseModel):
+    """The first administrators' clearance, unit and handling codes, given with the Admin role when
+    each is first recorded (under access-token sign-in, these values are always the
+    administrator's)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    clearance: str = Field(min_length=1, description="The first administrators' clearance")
+    org_unit: str = Field(min_length=1, description="The first administrators' unit")
+    handling_codes: list[str] = Field(
+        default_factory=list, description="Default: none. Their handling codes"
+    )
+
+
+#: The asymmetric algorithms an access-token provider may sign with (ADR-159).
+SigningAlgorithm = Literal[
+    "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"
+]
+
+
+def _default_algorithms() -> list[SigningAlgorithm]:
+    return ["RS256"]
+
+
+class AccessTokenSignInConfig(BaseModel):
+    """ADR-159: sign-in with an OAuth 2.0 provider that issues an access token and no ID
+    token. The token only admits a person: its signature (the provider's published keys), issuer,
+    expiry, client and one required role are checked, and the person is keyed by the user-ID
+    claim. Roles, clearance, unit and handling codes are set in Admin › People (or the deployment's
+    defaults), never read from the token. The client secret is never here: the installer gives it
+    in `OSPREY_ACCESS_TOKEN_CLIENT_SECRET`, kept only in the deployment's own secrets file."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    issuer: str = Field(
+        pattern=_PROVIDER_ADDRESS, description="The provider's issuer, exactly as its tokens' iss"
+    )
+    jwks_uri: str = Field(
+        pattern=_PROVIDER_ADDRESS, description="Where the provider publishes its signing keys"
+    )
+    authorization_endpoint: str | None = Field(
+        default=None,
+        pattern=_PROVIDER_ADDRESS,
+        description="Default: from the provider's discovery document. Its authorisation address",
+    )
+    token_endpoint: str | None = Field(
+        default=None,
+        pattern=_PROVIDER_ADDRESS,
+        description="Default: from the provider's discovery document. Its token address",
+    )
+    end_session_endpoint: str | None = Field(
+        default=None,
+        pattern=_PROVIDER_ADDRESS,
+        description="Default: none (signing out ends the service's own session alone)",
+    )
+    scope: str = Field(
+        pattern=r"^\S+( \S+)*$", description="The scope asked for, as the provider names it"
+    )
+    audience: str | None = Field(
+        default=None,
+        pattern=_ONE_NAME,
+        description="Default: none (the token's aud is not checked). The audience it must name",
+    )
+    algorithms: list[SigningAlgorithm] = Field(
+        default_factory=_default_algorithms,
+        min_length=1,
+        description="Default: RS256. The algorithms the provider signs with (asymmetric only)",
+    )  # fmt: skip
+    client_id: str = Field(
+        pattern=_ONE_NAME, description="This deployment's client at the provider"
+    )
+    client_claim: str = Field(
+        pattern=_SETTING_CLAIM, description="The claim naming the client a token was issued to"
+    )
+    user_id_claim: str = Field(
+        pattern=_SETTING_CLAIM, description="The claim holding the person's user ID"
+    )
+    display_name_claim: str | None = Field(
+        default=None,
+        pattern=_SETTING_CLAIM,
+        description="Default: none (the user ID is shown). The claim holding their name",
+    )
+    roles_claim: str = Field(
+        pattern=_SETTING_CLAIM, description="The claim holding the provider's roles"
+    )
+    required_role: str = Field(
+        pattern=_ONE_NAME, description="The one role that admits a person to the service"
+    )
+    role_prefix: str = Field(
+        default="",
+        pattern=r"^\S{0,50}$",
+        description="Default: none. A prefix the provider may write before the role",
+    )
+    first_administrators: list[Annotated[str, Field(pattern=_ONE_NAME)]] = Field(
+        default_factory=list,
+        description=(
+            "Default: none. The first administrators, by user ID (D-216: `sign_in.initial_people` "
+            "replaces it; still read, as administrators, for compatibility)"
+        ),
+    )
+    first_administrator_access: AccessTokenFirstAccess | None = Field(
+        default=None,
+        description="Default: none. The first administrators' clearance, unit and handling codes",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _claim_names_given(cls, data: Any) -> Any:
+        """058 (the owner's list): which claims hold the user ID and the roles is confirmed with the
+        provider only at install, so an install without either stops, naming it and saying what it
+        is, with nothing installed."""
+        if isinstance(data, dict):
+            for name, holds in (
+                ("user_id_claim", "the person's user ID"),
+                ("roles_claim", "the provider's roles"),
+            ):
+                given = data.get(name)
+                if given is None or (isinstance(given, str) and not given.strip()):
+                    raise ValueError(
+                        f"sign_in.access_token.{name} is not set: give the name of the claim "
+                        f"in the provider's access token that holds {holds} (the provider "
+                        "confirms it), and run the install again. Nothing was installed."
+                    )
+        return data
+
+    @model_validator(mode="after")
+    def _endpoints_as_a_pair(self) -> AccessTokenSignInConfig:
+        if (self.authorization_endpoint is None) != (self.token_endpoint is None):
+            raise ValueError(
+                "sign_in.access_token: give authorization_endpoint and token_endpoint together, "
+                "or neither (then the provider's discovery document names them)"
+            )
+        return self
+
+
+#: D-216: the roles an initial person may be given: the shipped ones (`schemas.rights.ROLE_RIGHTS`).
+INITIAL_ROLES: tuple[str, ...] = tuple(ROLE_RIGHTS)
+#: The administrator's role (`schemas.rights`'s ADMIN set).
+INITIAL_ADMIN_ROLE = "osprey-admin"
+
+
+class InitialPerson(BaseModel):
+    """D-216 (hand-off 059): a person the install adds once, before they first sign in, keyed by the
+    sign-in type's own user ID (an Entra object ID; the access-token provider's user ID)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str = Field(
+        pattern=r"^\S{1,200}$", description="Their user ID at the sign-in provider"
+    )
+    display_name: str | None = Field(
+        default=None, max_length=200, description="Default: none (the user ID is shown). Their name"
+    )
+    unit: str = Field(min_length=1, max_length=60, description="Their unit (made if not declared)")
+    roles: list[str] = Field(min_length=1, description="Their roles, from the shipped role list")
+
+    @model_validator(mode="after")
+    def _known_roles_and_a_real_unit(self) -> InitialPerson:
+        if not self.unit.strip():
+            raise ValueError("sign_in.initial_people: a person's unit is blank")
+        unknown = [r for r in self.roles if r not in INITIAL_ROLES]
+        if unknown:
+            raise ValueError(
+                f"sign_in.initial_people: {unknown[0]!r} is not a role this release ships "
+                f"({', '.join(INITIAL_ROLES)})"
+            )
+        return self
+
+
+class SignInConfig(BaseModel):
+    """ADR-159: a sign-in type other than the deployment's own Keycloak or Entra ID; and D-216's
+    initial people, for access-token sign-in or Entra ID."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    access_token: AccessTokenSignInConfig | None = Field(
+        default=None,
+        description="Default: none. Sign-in with a provider that issues an access token and no ID "
+        "token",
+    )
+    initial_people: list[InitialPerson] = Field(
+        default_factory=list,
+        description="Default: none. The people the install adds once, at least one an "
+        "administrator",
+    )
+
+    @model_validator(mode="after")
+    def _one_each_and_an_administrator(self) -> SignInConfig:
+        seen: set[str] = set()
+        for person in self.initial_people:
+            if person.user_id in seen:
+                raise ValueError(f"sign_in.initial_people names {person.user_id!r} twice")
+            seen.add(person.user_id)
+        admins = [p for p in self.initial_people if INITIAL_ADMIN_ROLE in p.roles]
+        if self.initial_people and not admins:
+            raise ValueError(
+                "sign_in.initial_people names no administrator: it needs at least one "
+                f"administrator (a person with the {INITIAL_ADMIN_ROLE} role), or nobody could "
+                "administer the deployment"
+            )
+        held = self.access_token
+        if held is not None:
+            if not self.initial_people and not held.first_administrators:
+                raise ValueError(
+                    "sign_in: name at least one administrator, in sign_in.initial_people (or "
+                    "sign_in.access_token.first_administrators)"
+                )
+            if held.first_administrators and held.first_administrator_access is None:
+                raise ValueError(
+                    "sign_in.access_token.first_administrators needs first_administrator_access"
+                )
+        return self
+
+
 class EntraSignInConfig(BaseModel):
     """ADR-148 decision 9 and Amendment 8: how this deployment's people sign in with Entra ID, and
     where `principal_auth` finds each of clearance, unit and handling codes in their token (a claim,
@@ -1273,6 +1608,16 @@ class EntraSignInConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _superset_registration_retired(cls, data: Any) -> Any:
+        """ADR-156: Superset left the product in 0.7.6, and with it its own app registration
+        (ADR-148 Amendment 9). A file written before keeps `superset_client_id`; it is read and set
+        aside, admitting nothing: no token issued to that registration is a session of ours."""
+        if isinstance(data, dict) and "superset_client_id" in data:
+            data = {k: v for k, v in data.items() if k != "superset_client_id"}
+        return data
+
     tenant_id: str = Field(pattern=_ENTRA_ID, description="Your organisation's Entra tenant id")
     client_id: str = Field(
         pattern=_ENTRA_ID, description="The Glass's own app registration (application id)"
@@ -1281,20 +1626,13 @@ class EntraSignInConfig(BaseModel):
         pattern=_ENTRA_ID,
         description="This API's app registration (application id): the token's audience",
     )
-    superset_client_id: str | None = Field(
-        default=None,
-        pattern=_ENTRA_ID,
-        description="Superset's own app registration (application id), when reporting.superset is "
-        "on: people sign in to Superset with it, and its delegated token reads the Conduit's "
-        "GET /v1/me and /v1/me/rights alone (ADR-148 Amendment 9)",
-    )
     pages_client_id: str | None = Field(
         default=None,
         pattern=_ENTRA_ID,
-        description="The pages service's own app registration (application id). The page service "
-        "is not for use yet; this is what people will sign in to it with, and its delegated token "
-        "will be the person on every route their rights allow, as the Glass's "
-        "(ADR-152 decision 11)",
+        description="Default: none. Leave it unset: since D-117 (ADR-148 Amendment 25) the page "
+        "service signs in through the Glass's one Web registration, client_id, with its client "
+        "secret. A separate registration named here is still admitted as the Glass's, for an "
+        "older mapping",
     )
     api_id_uri: str | None = Field(
         default=None,
@@ -1393,8 +1731,6 @@ class EntraSignInConfig(BaseModel):
             "org_unit": self.org_unit,
             "handling_codes": self.handling_codes,
             "groups_claim": self.groups_claim,
-            # ADR-148 Amendment 9: Superset's registration, admitted for its two reads alone.
-            **({"superset_client_id": self.superset_client_id} if self.superset_client_id else {}),
             # ADR-152 decision 11: the pages service's registration, admitted as the Glass's.
             **({"pages_client_id": self.pages_client_id} if self.pages_client_id else {}),
         }
@@ -1653,10 +1989,27 @@ class NetworkConfig(BaseModel):
 
 
 class ReportingConfig(BaseModel):
-    """Dashboards for the business (`06_DECISIONS.md` ADR-111 Amendment 2): the report sync service
-    and Superset, each a component of its own with its own memory, both off by default."""
+    """The reporting mart's feed (`06_DECISIONS.md` ADR-111 Amendment 2): the report sync service, a
+    component of its own with its own memory, off by default. Superset, its companion, left the
+    product in 0.7.6 (ADR-156): OspreyFlow is not a business-intelligence tool."""
 
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _superset_retired(cls, data: Any) -> Any:
+        """ADR-156: a file written before 0.7.6 says `superset: false` (the installer wrote it) and
+        may name `superset_memory`; both are read and set aside. One that turns Superset on is
+        refused in words, before anything is rendered or started."""
+        if not isinstance(data, dict):
+            return data
+        if data.get("superset") not in (None, False):
+            raise ValueError(
+                "reporting.superset: Superset was removed from OspreyFlow in 0.7.6 (ADR-156: it "
+                "is not a business-intelligence tool). Remove reporting.superset and "
+                "reporting.superset_memory from osprey.yaml"
+            )
+        return {k: v for k, v in data.items() if k not in ("superset", "superset_memory")}
 
     sync: bool = Field(default=False, description="Default: false — run report-sync")
     sync_interval_seconds: int = Field(
@@ -1667,8 +2020,6 @@ class ReportingConfig(BaseModel):
     sync_memory: str = Field(
         default="256m", description="Default: 256m. Report sync's memory limit."
     )
-    superset: bool = Field(default=False, description="Default: false — run Superset")
-    superset_memory: str = Field(default="2g", description="Default: 2g. Superset's memory limit.")
 
 
 class MonitoringConfig(BaseModel):
@@ -1864,6 +2215,8 @@ class AppearanceConfig(BaseModel):
     organisation: Organisation = None
     phase: Phase = "none"
     banner_text: BannerText = None
+    #: D-214: the strip's label; the appearance file's, once Admin › Themes sets it.
+    marking_label: MarkingLabel = None
     # The wider list (slice AD4e), the same declarations; each left out of every dump while unset,
     # so a deployment that sets none renders byte for byte what it did.
     header_links: HeaderLinks = Field(default=None, exclude_if=lambda unset: unset is None)
@@ -1908,6 +2261,9 @@ class AppearanceConfig(BaseModel):
         dumped = self.model_dump()
         if self.banner_text is None:
             del dumped["banner_text"]
+        # D-214: the strip's label only when set, the same way (else the install's floor stands).
+        if self.marking_label is None:
+            del dumped["marking_label"]
         # `govuk_identity` is left out of the dump while it is false (the field's `exclude_if`):
         # the Glass reads an absent key as off (ADR-152 decision 14).
         return dumped
@@ -2195,7 +2551,7 @@ class ResourcesConfig(BaseModel):
                 f"({profiles.CONDUIT_POOL_CEILING} pool connections at their ceiling and "
                 f"{profiles.RUNNING_LOADS_ALLOWED} for running loads, {conduit}), Keycloak's pool "
                 f"({profiles.KEYCLOAK_POOL_MAX}), the gateway's ({profiles.GATEWAY_POOL_MAX}), "
-                f"Superset and the report sync ({profiles.SUPERSET_AND_REPORT_SYNC_MAX}) and the "
+                f"the reporting clients ({profiles.REPORTING_CLIENTS_MAX}) and the "
                 f"operator reserve ({profiles.OPERATOR_RESERVE}) may hold at once. The computed "
                 f"number, used when this is not set, is {profiles.POSTGRES_MAX_CONNECTIONS} (two "
                 f"Conduits). Set it to {floor} or more, or remove it to take "
@@ -2268,6 +2624,7 @@ class OspreyConfig(BaseModel):
     components: ComponentsConfig = Field(default_factory=ComponentsConfig)
     models: ModelsConfig = Field(default_factory=ModelsConfig)
     governance: GovernanceConfig = Field(default_factory=GovernanceConfig)
+    markings: MarkingsConfig = Field(default_factory=MarkingsConfig)
     cluster: ClusterConfig = Field(default_factory=ClusterConfig)
     cloud_platform: CloudPlatformConfig | None = Field(
         default=None, description="Default: none — only at profile: cloud-platform (ADR-148)"
@@ -2293,6 +2650,43 @@ class OspreyConfig(BaseModel):
     grading: GradingConfig = Field(default_factory=GradingConfig)
     external: ExternalConfig = Field(default_factory=ExternalConfig)
     resources: ResourcesConfig = Field(default_factory=ResourcesConfig)
+    #: ADR-159: access-token sign-in, on Lite and Small alone.
+    sign_in: SignInConfig | None = Field(
+        default=None, description="Default: none (the deployment's own sign-in)"
+    )
+
+    @model_validator(mode="after")
+    def _access_token_sign_in_alone(self) -> OspreyConfig:
+        """ADR-159: one sign-in type per deployment, on the compose profiles in 0.7.6. D-216:
+        initial
+        people without access-token sign-in are Entra ID's (`cloud_platform.claims`), or on the
+        deployment's own Keycloak by username (D-222)."""
+        if self.sign_in is None:
+            return self
+        if self.sign_in.access_token is None:
+            entra = self.cloud_platform is not None and self.cloud_platform.claims is not None
+            if self.sign_in.initial_people and not entra:
+                # D-222 (hand-off 063): on the deployment's own Keycloak each `user_id` is a
+                # username, the account made by the install (`harness.keycloak_people`). Keycloak
+                # keeps a username in lower case, so one in capitals would not be the one made.
+                for person in self.sign_in.initial_people:
+                    if person.user_id != person.user_id.lower():
+                        raise ValueError(
+                            f"sign_in.initial_people: {person.user_id!r} is a Keycloak username "
+                            "here, which is kept in lower case: write it in lower case"
+                        )
+            return self
+        if self.profile not in (Profile.LOCAL_LITE, Profile.SMALL):
+            raise ValueError(
+                "sign_in.access_token is for Lite and Small (profile: local-lite or small) in "
+                f"this release, not profile: {self.profile.value}"
+            )
+        if self.governance.organisation_provider is not None:
+            raise ValueError(
+                "sign_in.access_token is the deployment's only sign-in: leave "
+                "governance.organisation_provider out"
+            )
+        return self
 
     @model_validator(mode="after")
     def _external_services_belong_to_a_cloud(self) -> OspreyConfig:

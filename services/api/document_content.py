@@ -410,16 +410,19 @@ class DocumentContentService:
         candidate_id: str,
         principal: Principal,
         *,
+        scheme: HandlingScheme,
         reason: str | None = None,
     ) -> None:
         """One finding dismissed (owner, 6 October 2026; FC10's word): marked so, with who and, if
         given, why; nothing written."""
         await self._held_document(investigation_id, document_id, principal)
-        record = await self._candidates.get_authorized(candidate_id, principal)
+        record = await self._candidates.get_authorized(candidate_id, principal, scheme=scheme)
         if record.document_id != document_id:
             # Answered as Place answers it (the clearance's S5): a finding that is not there.
             raise ExtractionCandidateNotFoundError(candidate_id)
-        await reject_candidate(self._candidates, candidate_id, principal, reason=reason)
+        await reject_candidate(
+            self._candidates, candidate_id, principal, scheme=scheme, reason=reason
+        )
 
     async def suggestion(
         self,
@@ -428,6 +431,7 @@ class DocumentContentService:
         candidate_id: str,
         principal: Principal,
         *,
+        scheme: HandlingScheme,
         marking: str,
         grading: Grading,
     ) -> tuple[ExtractionCandidateRecord, DrawnItemInput, Handling]:
@@ -436,7 +440,7 @@ class DocumentContentService:
         a finding not theirs to read or of another Document is the missing thing's answer (rules 3
         and 4); a finding no longer a suggestion is `CandidateNotPendingError`."""
         node, _ref = await self._held_document(investigation_id, document_id, principal)
-        record = await self._candidates.get_authorized(candidate_id, principal)
+        record = await self._candidates.get_authorized(candidate_id, principal, scheme=scheme)
         if record.document_id != document_id:
             raise ExtractionCandidateNotFoundError(candidate_id)
         if record.status is not CandidateStatus.PENDING:

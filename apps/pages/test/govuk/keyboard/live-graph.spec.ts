@@ -13,8 +13,9 @@ import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { limitOf } from "../expandConduit.js";
 import type { ExpandWorld, Recorded } from "../expandConduit.js";
-import { READY, edgeOf, moreTool, nodeOf, openLive, withLive } from "../liveGraphServer.js";
+import { READY, edgeOf, moreTool, nodeOf, openKey, openLive, withLive, openMore } from "../liveGraphServer.js";
 import { RESOLUTION_WORLD } from "../resolutionConduit.js";
+import { chooseByTyping, nextValueOf, firstValueLike } from "../chooseByTyping.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -54,6 +55,17 @@ async function tabTo(page: Page, target: Locator): Promise<void> {
     if (await target.evaluate((element) => element === document.activeElement)) return;
   }
   throw new Error("Tab never reached the target");
+}
+
+/** 073 (the owner, 20 December 06:21): the timeline strip under the graph is one line as the page arrives; Play, Speed and Select what is
+ * shown are inside it. Tab to its opener and Enter opens it, by keyboard, as a person does (D-296: the opener is a real button,
+ * "Timeline", with aria-expanded; the summary around it leaves the tab order). */
+async function openStrip(page: Page): Promise<void> {
+  const fold = page.locator("#graph-timeline-fold");
+  await expect(fold).not.toHaveAttribute("open", "");
+  await tabTo(page, page.locator("#graph-timeline").getByRole("button", { name: "Timeline", exact: true }));
+  await page.keyboard.press("Enter");
+  await expect(fold).toHaveAttribute("open", "");
 }
 
 /** The owner's look at 17:08, item 4: the toolbar's less-used tools are under More, reached by Tab and opened by Enter. */
@@ -187,20 +199,24 @@ test.describe("the live graph's canvas by keyboard", () => {
     registerCovered("CANVAS_ACTIONS", "fit-to-view-by-keyboard");
   }));
 
-  test("LK10: the legend folds and opens by Enter on its heading", run(async (page, base) => {
+  test("LK10: the Key, folded as the page opens (UX09b, v9), opens by Enter to the legend's lists and folds again", run(async (page, base) => {
     await live(page, base);
-    const fold = page.getByRole("button", { name: "Legend", exact: true });
+    const fold = page.getByRole("button", { name: "Key", exact: true });
+    await expect(fold).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("#live-graph-legend-types")).toBeHidden();
     await tabTo(page, fold);
+    await page.keyboard.press("Enter");
+    await expect(fold).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("#live-graph-legend-types")).toBeVisible();
     await page.keyboard.press("Enter");
     await expect(fold).toHaveAttribute("aria-expanded", "false");
     await expect(page.locator("#live-graph-legend-types")).toBeHidden();
-    await page.keyboard.press("Enter");
-    await expect(fold).toHaveAttribute("aria-expanded", "true");
     registerCovered("CANVAS_ACTIONS", "legend-folds-by-keyboard");
   }));
 
   test("LK11: a link type left out of the drawing by Space on its tick box, and back", run(async (page, base) => {
     await live(page, base);
+    await openKey(page); // UX09b (v9): the legend opens folded, a Key button; opened first, by keyboard, as a reader does.
     const owns = page.getByRole("checkbox", { name: "Show Owns links" });
     await tabTo(page, owns);
     await expect(owns).toBeChecked();
@@ -215,6 +231,7 @@ test.describe("the live graph's canvas by keyboard", () => {
 
   test("LK12: the legend moves round the canvas's corners by Enter", run(async (page, base) => {
     await live(page, base);
+    await openKey(page); // UX09b (v9): the legend opens folded, a Key button; opened first, by keyboard, as a reader does.
     const move = page.getByRole("button", { name: "Move the legend" });
     await tabTo(page, move);
     await page.keyboard.press("Enter");
@@ -222,6 +239,25 @@ test.describe("the live graph's canvas by keyboard", () => {
     await page.keyboard.press("Enter");
     await expect(page.locator("#live-graph-legend")).toHaveAttribute("data-position", "bottom-left");
     registerCovered("CANVAS_ACTIONS", "legend-moves-by-keyboard");
+  }));
+
+  // UX09e (v9): Find on the graph by keyboard alone: Tab to the button, Enter opens the form with the focus in its box, Enter finds, and
+  // Escape folds it back to the button.
+  test("LK16: Find on the graph by Tab and Enter, a name typed and found by Enter, folded again by Escape", run(async (page, base) => {
+    await live(page, base);
+    const open = page.getByRole("button", { name: "Find on the graph", exact: true });
+    await tabTo(page, open);
+    await page.keyboard.press("Enter");
+    const box = page.getByRole("searchbox", { name: "Find an item on this graph" });
+    await expect(box).toBeFocused();
+    await page.keyboard.type("north");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#live-graph-find-said")).toHaveText("Found in this case: North quay.");
+    await expect(canvasOf(page)).toHaveAttribute("data-selected-name", "North quay");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#live-graph-find")).toBeHidden();
+    await expect(open).toBeFocused();
+    registerCovered("CANVAS_ACTIONS", "find-on-the-graph-by-keyboard");
   }));
 
   test("LK13: L steps through the focused item's links, said by type and ends", run(async (page, base) => {
@@ -603,11 +639,11 @@ test.describe("arranging the live graph by keyboard", () => {
     registerCovered("CANVAS_ACTIONS", "move-the-selection-with-shift-and-arrows");
   }));
 
-  test("LA2: the Layout menu, reached by Tab, arranges by the arrow keys", asEditor({ around: {} }, async (page) => {
+  test("LA2: the Layout menu, reached by Tab, arranges by typing a layout's name", asEditor({ around: {} }, async (page) => {
     await tabTo(page, canvasOf(page));
     const menu = page.getByRole("combobox", { name: "Layout" });
     await tabTo(page, menu);
-    await page.keyboard.press("ArrowDown");
+    await chooseByTyping(page, menu, await nextValueOf(menu));
     await expect(canvasOf(page)).not.toHaveAttribute("data-layout-mode", "organic");
     registerCovered("CANVAS_ACTIONS", "layout-menu-chooses-layout");
   }));
@@ -616,15 +652,16 @@ test.describe("arranging the live graph by keyboard", () => {
     await tabTo(page, canvasOf(page));
     const menu = page.getByRole("combobox", { name: "Layout" });
     await tabTo(page, menu);
-    for (let i = 0; i < 8 && (await canvasOf(page).getAttribute("data-layout-mode")) !== "tree"; i += 1) await page.keyboard.press("ArrowDown");
+    await chooseByTyping(page, menu, "tree");
     await expect(canvasOf(page)).toHaveAttribute("data-layout-mode", "tree");
     registerCovered("CANVAS_ACTIONS", "layout-menu-chooses-force-directed-tree");
   }));
 
   test("LA4: Show previous positions, once a layout has moved items, toggles by Enter", asEditor({ around: {} }, async (page) => {
     await tabTo(page, canvasOf(page));
-    await tabTo(page, page.getByRole("combobox", { name: "Layout" }));
-    await page.keyboard.press("ArrowDown");
+    const layout = page.getByRole("combobox", { name: "Layout" });
+    await tabTo(page, layout);
+    await chooseByTyping(page, layout, await nextValueOf(layout));
     await openMoreByTab(page);
     const previous = moreTool(page, "previous-positions");
     await expect(previous).toHaveText("Show previous positions");
@@ -680,14 +717,17 @@ test.describe("groups on the live graph by keyboard", () => {
   const groupsOf = (page: Page): Locator => page.getByRole("list", { name: "Groups" }).getByRole("listitem");
   // The owner's answer 2 (5 December 2026): Communities is a display option in the toolbar beside Layout, reached by Tab from the top.
   const communities = async (page: Page): Promise<void> => {
-    const button = page.locator(".live-graph__toolbar").getByRole("button", { name: "Communities" });
+    // 083 step 5 (v9's toolbar): Communities is in Tools, opened by keyboard, then reached by Tab.
+    await openMore(page);
+    const button = moreTool(page, "communities");
     await tabTo(page, button);
     await page.keyboard.press("Enter");
+    await openKey(page); // UX09b (v9): the legend opens folded, a Key button; opened first, by keyboard, as a reader does.
     await expect(groupsOf(page).first()).toBeVisible();
   };
   test("LG1: Communities by Tab and Enter finds the groups", asEditor({ around: {} }, async (page) => {
     await communities(page);
-    await expect(page.getByRole("button", { name: "Communities" })).toHaveAttribute("aria-pressed", "true");
+    await expect(moreTool(page, "communities")).toHaveAttribute("aria-pressed", "true");
     registerCovered("CANVAS_ACTIONS", "communities-button-by-keyboard");
   }));
 
@@ -771,18 +811,20 @@ test("LL1: Labels by Tab and Enter, a type's picker by Tab, an arrow key chooses
     assets,
     async ({ base }) => {
       await live(page, base);
-      const button = page.getByRole("button", { name: "Labels" });
+      // 083 step 5: Labels is in Tools, opened by keyboard, then reached by Tab.
+      await openMore(page);
+      const button = moreTool(page, "labels");
       await tabTo(page, button);
       await page.keyboard.press("Enter");
       await expect(button).toHaveAttribute("aria-expanded", "true");
       const person = page.getByRole("combobox", { name: "Name each Person by" });
       await tabTo(page, person);
-      await page.keyboard.press("ArrowDown");
-      await expect(person).toHaveValue("family_name");
+      await chooseByTyping(page, person, "family_name");
       await expect(page.locator("#live-matrix-entities-grid tbody th").filter({ hasText: /^Hale$/ })).toHaveCount(1);
       await page.keyboard.press("Escape");
       await expect(page.locator("#live-graph-labels")).toBeHidden();
-      await expect(button).toBeFocused();
+      // 083 step 5: its button is in Tools, closed, so the focus is back on Tools.
+      await expect(page.locator("details.live-graph__more > summary")).toBeFocused();
       await tabTo(page, canvasOf(page));
       await expect(page.locator("#graph")).toHaveAttribute("data-selected-name", "Hale");
       registerCovered("CANVAS_ACTIONS", "labels-menu-by-keyboard");
@@ -804,7 +846,8 @@ test("LL2: the legend's value-icon line reached by Tab, folded and opened by Ent
     assets,
     async ({ base }) => {
       await live(page, base);
-      const fold = page.getByRole("button", { name: "Legend", exact: true });
+      await openKey(page); // UX09b (v9): the legend opens folded, a Key button; opened first, by keyboard, as a reader does.
+      const fold = page.getByRole("button", { name: "Key", exact: true });
       await tabTo(page, fold);
       // N7 (R249): the value icons are behind a closed disclosure, which the legend's fold hides with the rest.
       const disclosure = page.locator("#live-graph-legend-icons-details");
@@ -851,6 +894,7 @@ const litRun = (body: (page: Page, writes: Recorded[]) => Promise<void>) => asyn
 const litSelected = (page: Page): Locator => page.locator("#live-graph-selection-count");
 
 test("LT1: Select what is shown by Tab and Enter, then Remove from the case from the bar by Tab and Enter (FC1, R96)", litRun(async (page, writes) => {
+  await openStrip(page);
   await tabTo(page, page.getByRole("button", { name: "Select what is shown" }));
   await page.keyboard.press("Enter");
   await expect(litSelected(page)).toHaveText("2 selected");
@@ -865,6 +909,7 @@ test("LT1: Select what is shown by Tab and Enter, then Remove from the case from
 test("LT2: Undo select what is lit from the bar by Tab and Enter", litRun(async (page) => {
   await tabTo(page, canvasOf(page));
   await expect(litSelected(page)).toHaveText("1 selected");
+  await openStrip(page);
   await tabTo(page, page.getByRole("button", { name: "Select what is shown" }));
   await page.keyboard.press("Enter");
   await expect(litSelected(page)).toHaveText("2 selected");
@@ -879,6 +924,7 @@ test("LT2: Undo select what is lit from the bar by Tab and Enter", litRun(async 
 
 test("LT3: Undo select what is lit from the selection's menu, by the backslash, End and Enter", litRun(async (page) => {
   await tabTo(page, canvasOf(page));
+  await openStrip(page);
   await tabTo(page, page.getByRole("button", { name: "Select what is shown" }));
   await page.keyboard.press("Enter");
   await expect(litSelected(page)).toHaveText("2 selected");
@@ -935,8 +981,11 @@ test("LI1: Set picture… from the item's menu by the backslash, End and Enter; 
   await expect(file).toBeFocused();
   await file.setInputFiles({ name: "pier-office.png", mimeType: "image/png", buffer: PICTURE_PNG });
   await page.keyboard.press("Tab");
-  // Batch 2 (REQ-006): the deployment's few markings are radios; Tab reaches the chosen one.
-  await expect(page.locator("#live-graph-picture-marking input:checked")).toBeFocused();
+  // UX21 M8: the shared marking drop-down, nothing chosen for the person; Tab reaches it, and a key chooses the first marking.
+  const marking = page.locator("#live-graph-picture-marking select");
+  await expect(marking).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(marking).toHaveValue("OFFICIAL");
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("Legal basis")).toBeFocused();
   await page.keyboard.type("Synthetic test");
@@ -948,25 +997,27 @@ test("LI1: Set picture… from the item's menu by the backslash, End and Enter; 
   registerCovered("CANVAS_ACTIONS", "menu-item-set-picture");
 }));
 
-test("LI2: Icons by Tab and Enter, a type's picker by Tab, an arrow key chooses a drawing, Escape closes", pictureRun(async (page) => {
-  const button = page.getByRole("button", { name: "Icons" });
+test("LI2: Icons by Tab and Enter, a type's picker by Tab, typing chooses a drawing, Escape closes", pictureRun(async (page) => {
+  // 083 step 5: Icons is in Tools, opened by keyboard, then reached by Tab.
+  await openMore(page);
+  const button = moreTool(page, "icons");
   await tabTo(page, button);
   await page.keyboard.press("Enter");
   await expect(button).toHaveAttribute("aria-expanded", "true");
   const depot = page.getByRole("combobox", { name: "Draw each Depot with" });
   await tabTo(page, depot);
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await expect(depot).toHaveValue(/^glyph:/);
+  await chooseByTyping(page, depot, await firstValueLike(depot, /^glyph:/));
   await expect(canvasOf(page)).toHaveAttribute("data-icon-items", "1");
   await page.keyboard.press("Escape");
   await expect(page.locator("#live-graph-icons")).toBeHidden();
-  await expect(button).toBeFocused();
+  // 083 step 5: its button is in Tools, closed, so the focus is back on Tools.
+  await expect(page.locator("details.live-graph__more > summary")).toBeFocused();
   registerCovered("CANVAS_ACTIONS", "icons-menu-by-keyboard");
 }));
 
 test("LI3: a picture of the reader's own for a type, from the file control reached by Tab, drawn and said", pictureRun(async (page) => {
-  await tabTo(page, page.getByRole("button", { name: "Icons" }));
+  await openMore(page); // 083 step 5: Icons is in Tools.
+  await tabTo(page, moreTool(page, "icons"));
   await page.keyboard.press("Enter");
   const file = page.getByLabel("Or a picture of your own for each Order (png, jpeg, webp or gif, up to 5 MB)");
   await tabTo(page, file);
@@ -992,6 +1043,7 @@ test("LP1: Play by Tab and Enter advances the clock, and Enter again pauses it",
       await openLive(page, base, "/cases/graph?case=k-harbour&from=2026-03-01&to=2026-03-31");
       await expect(page.locator(READY)).toHaveCount(1);
       await expect(canvasOf(page)).toHaveAttribute("data-playback", "ready");
+      await openStrip(page);
       const play = page.getByRole("button", { name: "Play" });
       await tabTo(page, play);
       await page.keyboard.press("Enter");

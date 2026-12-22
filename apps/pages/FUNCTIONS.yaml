@@ -39,6 +39,14 @@ functions:
     scenario: "MP1, MP2, MP3, MP4, MP5, MP6, MP7, MP8, MP9, MP10, MP11, MP12, MP13, MP14, MP15, MP16, MP17"
     route: "/studio/model/proposals"
     status: "planned"
+  # 0.7.6 item P.B p (D-194): no React original; built to the drawn Load data pages' pattern.
+  - id: studio-model-probable-matches
+    name: "Studio: Domain model, probable-match rules"
+    where: "apps/pages/server/probableMatchRules.ts (no React original: 0.7.6 item P.B p, D-194)"
+    slice: "P.B p"
+    scenario: "PM1, PM2, PM3, PM4, PM5, PM6, PM7, PM8, PM9"
+    route: "/studio/model/probable-matches"
+    status: "planned"
   # B11 names it by its wording only.
   - id: inspector-define-link-type
     name: "Inspector: define a new link type"
@@ -61,7 +69,7 @@ functions:
     name: "Studio frame: tabs, readiness strip, rights gate, dataset switch, Needs-you reminder"
     where: "apps/workspace/src/ingest/IngestStudio.tsx (tabs :44–51), studio/{ReadinessStrip,rightsGate,useStudioData,datasets,vocabulary}"
     slice: "IS5a"
-    scenario: "SF1, SF2, SF3, SF4, SF5, SF6, SF7, SF8, SF9, SF10, SF11, SF12, SF14, SF15, SF16, SF17, SF18, SF19, SF20, SF21, SF22, SF23"
+    scenario: "SF1, SF2, SF3, SF4, SF5, SF6, SF7, SF8, SF9, SF10, SF11, SF12, SF14, SF15, SF16, SF17, SF18, SF19, SF20, SF21, SF22, SF23, SF24, SF25"
     route: ""
     status: "planned"
   - id: studio-sources
@@ -91,7 +99,7 @@ functions:
     name: "Studio: dataset map"
     where: "does not exist (no file; grep -ri \"dataset map\" apps/workspace/src/ finds only \"dataset maps\" in a ModelTab sentence); the drawing (GOV.UK tree): apps/pages/server/views/datasetMapDrawing.ts and tree-govuk/studio/dataset-map-drawing.njk (DM1); the detail panel and its actions: apps/pages/server/views/datasetMapPanel.ts, through IS4e's pipelineActions.ts (DM2)"
     slice: "IS3"
-    scenario: "DM1, DM2, DM3, DM4, DM5, DM6, DM7, DM8, DM9, DM10, DM11, DM12, DM13, DM14, DM15, DM16, DM17, DM18, DM19, DM20, DM21, DM22, DM23, DM24, DM25, DM26, DM27, DM28, DM29, DM30, DM31, DM32, DM33, DM34, DM35, DM36, DM37, DM38, DM39, DM40, DM41, DM42, DM43, DM44, DM45, DM46, DM47, DM48, DM49, DM50, DM51, DM52, DM53, DM54, DM55, DM56, DM57, DM58, DM59, DM60, DM61, DM62, DM63, DM64, DM65, DM66, DM67, DM68, DM69, DM70, DM71, DM72, DM73, DM74, DM75, DM76, DM77, DM78, DM79, DM80, DM81, DM82, DM83, DM84, DM85, DM86, DL35, DL36, DL37, DL38, DL39, DL40, DL41, DL42, DL43, DL44, DL45, DL46, DL47, DL48, DL49, DL50"
+    scenario: "DM1, DM2, DM3, DM4, DM5, DM6, DM7, DM8, DM9, DM10, DM11, DM12, DM13, DM14, DM15, DM16, DM17, DM18, DM19, DM20, DM21, DM22, DM23, DM24, DM25, DM26, DM27, DM28, DM29, DM30, DM31, DM32, DM33, DM34, DM35, DM36, DM37, DM38, DM39, DM40, DM41, DM42, DM43, DM44, DM45, DM46, DM47, DM48, DM49, DM50, DM51, DM52, DM53, DM54, DM55, DM56, DM57, DM58, DM59, DM60, DM61, DM62, DM63, DM64, DM65, DM66, DM67, DM68, DM69, DM70, DM71, DM72, DM73, DM74, DM75, DM76, DM77, DM78, DM79, DM80, DM81, DM82, DM83, DM84, DM85, DM86, DM87, DM88, DM89, DM90, DM91, DM92, DM93, DM94, DL35, DL36, DL37, DL38, DL39, DL40, DL41, DL42, DL43, DL44, DL45, DL46, DL47, DL48, DL49, DL50"
     route: "/studio/dataset-map"
     status: "built"
   - id: studio-pipeline-canvas
@@ -202,6 +210,13 @@ functions:
     scenario: "SR1, SR2, SR3, SR4, SR5, SR6, SR7, SR8, SR9, SR10, SR11, SR12, SR13, SR14, SR15, SR16, SK1, SK2, SK3, SO1, SO2, SO3"
     route: "/studio/releases"
     status: "planned"
+  - id: studio-new-dataset
+    name: "Studio: New dataset"
+    where: "apps/pages/server/newDataset.ts"
+    slice: "U-01"
+    scenario: "ND1, ND2, ND3, ND4"
+    route: "/studio/new-dataset"
+    status: "planned"
   - id: studio-publish-export
     name: "Studio: Publish and export"
     where: "apps/workspace/src/ingest/releases/"
@@ -228,7 +243,7 @@ functions:
     name: "Working set, delta stream, cap refusal, batch expansion (\"large sets\")"
     where: "apps/workspace/src/workingset/ (store and deltaClient: 713 plain; BatchExpansion, ViewOverCap: 675 React); apps/workspace/src/canvas/CapRefusalPrompt.tsx, LargeExpansionPrompt.tsx"
     slice: "GG2e1"
-    scenario: "GW1, GW2, GW3, GW4, GW5, GW6, GW7, GW8, GW9, GW10, GW11, GW12, GW14, GW15, GW16, GW17, GW18, GW19, GW20, GW21, GW22, GW23, GW24, GW25, GW26, GW27, GW28, GW29, GW30, GW31, GW32, GW33, GW34, GW35, GW36, GW37, GW38, GW39, GW40, GW41, GW63, GW64, GW65, GW66, GW67, GW68, GW69, GW70, GW71, GW72, GW73, GW74, GW75, GW76, GW77, GW78, GW79, GW80, GW81, GW82, GW83, GW84, GW85, GW86, GW87, GW88, GW89, GW90, GW91, GW92, GW93, GW94, GW95, GW96, GW97, GW98, GW99, GW100, GW101, GW102, GW103, GW104, GW105, GW106, GW107, GW108, GW109, GW110, GW111, GW112, GW113, GW114, GW115, GW116, GW117, GW118, GW119, GW120, GW121, GW122, GW123, GW124, GW125, GW126, GW127, GW128, GW129, GW130, GW131, GW132, GW133, GW134, GW135, GW136, GW146, GW147, GW148, GW149, GW150, GW151, GW152, GW153, GW154, GW155, GW156, GW157, GW158, GW159, GW160, GW161, GW162, GW163, GW164, GW165, GW166, GW167, GW168, GW169, GW170, GW171, GW172, GW173, GW174, GW175, GW176"
+    scenario: "GW1, GW2, GW3, GW4, GW5, GW6, GW7, GW8, GW9, GW10, GW11, GW12, GW14, GW15, GW16, GW17, GW18, GW19, GW20, GW21, GW22, GW23, GW24, GW25, GW26, GW27, GW28, GW29, GW30, GW31, GW32, GW33, GW34, GW35, GW36, GW37, GW38, GW39, GW40, GW41, GW63, GW64, GW65, GW66, GW67, GW68, GW69, GW70, GW71, GW72, GW73, GW74, GW75, GW76, GW77, GW78, GW79, GW80, GW81, GW82, GW83, GW84, GW85, GW86, GW87, GW88, GW89, GW90, GW91, GW92, GW93, GW94, GW95, GW96, GW97, GW98, GW99, GW100, GW101, GW102, GW103, GW104, GW105, GW106, GW107, GW108, GW109, GW110, GW111, GW112, GW113, GW114, GW115, GW116, GW117, GW118, GW119, GW120, GW121, GW122, GW123, GW124, GW125, GW126, GW127, GW128, GW129, GW130, GW131, GW132, GW133, GW134, GW135, GW136, GW146, GW147, GW148, GW149, GW150, GW151, GW152, GW153, GW154, GW155, GW156, GW157, GW158, GW159, GW160, GW161, GW162, GW163, GW164, GW165, GW166, GW167, GW168, GW169, GW170, GW171, GW172, GW173, GW174, GW175, GW176, GW177, GW178, GW179, GW180, GW181, GW182, GW183, GW184, GW185, GW186, GW187, GW188, GW189"
     route: ""
     status: "planned"
   # Slice GG2f2: the cap's third choice, a batch expansion started, followed and opened at /cases/graph/batch?case=…&job=…, a row of its
@@ -297,7 +312,7 @@ functions:
     name: "Timeline and playback"
     where: "apps/workspace/src/timeline/, apps/workspace/src/playback/"
     slice: "R5"
-    scenario: "A4, A5, A11, B16, B17, B18, TL1, TL2, TL3, TL4, TL5, TL6, TL7, TL8, TL9, TL10, TL11, TL12, TL13, TL14, TL15, TL16, TL17, TL18, TL19, TL20, TL21, TL22, TL23, TL24, TL25, TL26, TL27, TL28, TL29, TL30, TL31, TL32, TL33, TL34, TL35, TL36, TL37, TL38, TL39, TL40"
+    scenario: "A4, A5, A11, B16, B17, B18, TL1, TL2, TL3, TL4, TL5, TL6, TL7, TL8, TL9, TL10, TL11, TL12, TL13, TL14, TL15, TL16, TL17, TL18, TL19, TL20, TL21, TL22, TL23, TL24, TL25, TL26, TL27, TL28, TL29, TL30, TL31, TL32, TL33, TL34, TL35, TL36, TL37, TL38, TL39, TL40, TL41, TL42, TL43, TL44, TL45, TL46, TL47, TL48, TL49, TL50, TL51, TL52, TL53"
     route: ""
     status: "planned"
   # The plan has not yet named a build for this row; the inventory's own slice is kept.
@@ -497,7 +512,7 @@ functions:
     name: "Admin: every section in `W/admin/sections.json` (people, roles, dashboard identities, datasets, connections, operations, system, models, maps, grading scheme, audit, demo packs; 2 still \"coming\")"
     where: "apps/workspace/src/admin/ except needsYou (6,326), plus apps/workspace/src/models/ (458)"
     slice: "R7"
-    scenario: "AP1, AP2, AP3, AP4, AP5, AP6, AP7, AP8, AP9, AP10, AP11, AP12, AP13, AP14, AP15, AP16, AP17, AP18, AP19, AP20, AP21, AP22, AP23, AP24, AP25, AP26, AP27, AP28, AP29, AP30, AP31, AP32, AP33, AP34, AP35, AP36, AP37, AP38, AP39, AP40, AP41, AP42, AP43, AP44, AP45, AP46, AP47, AP48, AP49, AP50, AP51, AP52, AP53, AP54, AP55, AP56, AP57, AP58, AP59, AP60, AP61, AP62, AP63, AP64, AP65, AP66, AP67, AP68, AP69, AP70, AP71, AX1, AX2, AX3, AX4, AX5, AX6, AX7, AX8, AX9, AX10, AX11, AX12, AX13, AX14, AX15, AX16, AX17, AX18, AX19, AX20, AX21, AR1, AR2, AR3, AR4, AR5, AR6, AR7, AR8, AR9, AR10, AR11, AR12, AR13, AR14, AR15, AR16, AR17, AR18, AR19, AR20, AR21, AR22, AR23, AR24, AR25, DS1, DS2, DS3, DS4, DS5, DS6, DS7, DS8, DS9, DS10, DS11, DS12, DS13, DS14, DS15, DS16, DS17, DS18, DS19, DS20, DS21, DS22, DS23, DS24, DS25, DS26, DS27, DS28, DS29, DS30, DS31, DS32, DS33, CX1, CX2, CX3, CX4, CX5, CX6, CX7, CX8, CX9, CX10, CX11, CX12, CX13, CX14, CX15, CX16, CX17, CX18, CX19, CX20, CX21, OP1, OP2, OP3, OP4, OP5, OP6, OP7, OP8, OP9, OP10, OP11, OP12, OP13, OP14, OP15, OP16, OP17, OP18, OP19, OP20, OP21, OP22, OP23, OP24, SY1, SY2, SY3, SY4, SY5, SY6, SY7, SY8, SY9, MO1, MO2, MO3, MO4, MO5, MO6, MO7, MO8, MO9, MO10, MO11, MO12, MO13, MO14, MO15, MO16, MO17, MO18, MO19, MO20, MO21, MO22, MO23, MO24, MO25, MO26, MO27, MO28, MO29, MO30, MO31, MO32, MO33, MO34, MO35, MO36, MO37, MO38, MO39, MO40, MO41, MO42, MO43, MO44, MO45, MO46, MO47, MO48, MO49, MO50, MO51, MO52, MO53, MO54, MG1, MG2, MG3, MG4, MG5, MG6, MG7, MG8, MG9, MG10, MG11, MG12, MG13, MG14, MG15, MG16, MG17, MG18, MG19, MG20, MG21, MG22, MG23, MG24, MG25, MG26, MG27, MG28, MG29, MG30, MG31, MG32, MG33, MG34, MG35, MG36, MG37, MG38, MG39, MG40, MG41, MG42, GD1, GD2, GD3, GD4, GD5, GD6, AU1, AU2, AU3, AU4, AU5, AU6, AU7, AU8, AU9, AU10, AU11, AU12, DP1, DP2, DP3, DP4, DP5, DP6, DI1, DI2, DI3, DI4, DI5, DI6, DI7, DI8, DI9, DI10, DI11, TH27, TH28, TH29, TH30, TH31, TH32, TH33, TH34, TH35, TH36, TH37, TH38, TH39, TH40, TH60, TH64"
+    scenario: "AP1, AP2, AP3, AP4, AP5, AP6, AP7, AP8, AP9, AP10, AP11, AP12, AP13, AP14, AP15, AP16, AP17, AP18, AP19, AP20, AP21, AP22, AP23, AP24, AP25, AP26, AP27, AP28, AP29, AP30, AP31, AP32, AP33, AP34, AP35, AP36, AP37, AP38, AP39, AP40, AP41, AP42, AP43, AP44, AP45, AP46, AP47, AP48, AP49, AP50, AP51, AP52, AP53, AP54, AP55, AP56, AP57, AP58, AP59, AP60, AP61, AP62, AP63, AP64, AP65, AP66, AP67, AP68, AP69, AP70, AP71, AX1, AX2, AX3, AX4, AX5, AX6, AX7, AX8, AX9, AX10, AX11, AX12, AX13, AX14, AX15, AX16, AX17, AX18, AX19, AX20, AX21, AR1, AR2, AR3, AR4, AR5, AR6, AR7, AR8, AR9, AR10, AR11, AR12, AR13, AR14, AR15, AR16, AR17, AR18, AR19, AR20, AR21, AR22, AR23, AR24, AR25, AR26, DS1, DS2, DS3, DS4, DS5, DS6, DS7, DS8, DS9, DS10, DS11, DS12, DS13, DS14, DS15, DS16, DS17, DS18, DS19, DS20, DS21, DS22, DS23, DS24, DS25, DS26, DS27, DS28, DS29, DS30, DS31, DS32, DS33, CX1, CX2, CX3, CX4, CX5, CX6, CX7, CX8, CX9, CX10, CX11, CX12, CX13, CX14, CX15, CX16, CX17, CX18, CX19, CX20, CX21, OP1, OP2, OP3, OP4, OP5, OP6, OP7, OP8, OP9, OP10, OP11, OP12, OP13, OP14, OP15, OP16, OP17, OP18, OP19, OP20, OP21, OP22, OP23, OP24, SY1, SY2, SY3, SY4, SY5, SY6, SY7, SY8, SY9, MO1, MO2, MO3, MO4, MO5, MO6, MO7, MO8, MO9, MO10, MO11, MO12, MO13, MO14, MO15, MO16, MO17, MO18, MO19, MO20, MO21, MO22, MO23, MO24, MO25, MO26, MO27, MO28, MO29, MO30, MO31, MO32, MO33, MO34, MO35, MO36, MO37, MO38, MO39, MO40, MO41, MO42, MO43, MO44, MO45, MO46, MO47, MO48, MO49, MO50, MO51, MO52, MO53, MO54, MO55, MO56, MG1, MG2, MG3, MG4, MG5, MG6, MG7, MG8, MG9, MG10, MG11, MG12, MG13, MG14, MG15, MG16, MG17, MG18, MG19, MG20, MG21, MG22, MG23, MG24, MG25, MG26, MG27, MG28, MG29, MG30, MG31, MG32, MG33, MG34, MG35, MG36, MG37, MG38, MG39, MG40, MG41, MG42, GD1, GD2, GD3, GD4, GD5, GD6, GD7, AU1, AU2, AU3, AU4, AU5, AU6, AU7, AU8, AU9, AU10, AU11, AU12, DP1, DP2, DP3, DP4, DP5, DP6, DI1, DI2, DI3, DI4, DI5, DI6, DI7, DI8, DI9, DI10, DI11, DI12, DI13, DI14, TH27, TH28, TH29, TH30, TH31, TH32, TH33, TH34, TH35, TH36, TH37, TH38, TH39, TH40, TH60, TH64"
     route: "/admin"
     status: "planned"
   # The plan has not yet named a build for this row; the inventory counts it inside the Admin row.
@@ -523,7 +538,7 @@ functions:
     name: "Help: the roles, teams and Authors, and what each right lets a person do"
     where: "apps/workspace/src/help/RolesHelpPage.tsx, packages/glass-shared/src/help/roles.ts; GOV.UK page apps/pages/server/help.ts"
     slice: "GR2a"
-    scenario: "HP1, HP2, HP3, HP4, HP5, HP6, HP7, HP8, HP9, HP10, HP11, HP12, HP13, HP14, HP15"
+    scenario: "HP1, HP2, HP3, HP4, HP5, HP6, HP7, HP8, HP9, HP10, HP11, HP12, HP13, HP14, HP15, HP16"
     route: "/help"
     status: "planned"
   # The owner rules on this row line by line. The light/dark switch is a parity exception (a part of the row); the rest of the row stays a function.
@@ -587,6 +602,6 @@ functions:
     name: "Sign-in page's GOV.UK assets"
     where: "harness/keycloak_theme.py (the sign-in theme's stylesheet); harness/site.py (the sign-in name's /assets/govuk/* route); packages/themes/govuk/ (signinAssets.mjs, govuk_chrome.js); apps/pages/server/signinAssets.ts"
     slice: "PL7; SA1"
-    scenario: "SG17, SG18, SG19, SG20, SG21, SG22, SG23"
+    scenario: "SG17, SG18, SG19, SG20, SG21, SG22, SG23, SG24"
     route: ""
     status: "parity exception"

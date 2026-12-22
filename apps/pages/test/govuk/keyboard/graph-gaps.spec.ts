@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import { GAPS_SNAPSHOT } from "../graphGapsWorld.js";
 import { buildPackedAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
-import { openLive, withLive } from "../liveGraphServer.js";
+import { openKey, openLive, withLive } from "../liveGraphServer.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -47,6 +47,7 @@ test("GK4: Move the legend, whole in a legend taller than the canvas, is reached
     async (server) => {
       await openLive(page, server.base);
       await expect(page.locator(READY)).toHaveCount(1);
+      await openKey(page); // UX09b (v9): the legend opens folded, a Key button; opened first, by keyboard.
       const legend = page.locator("#live-graph-legend");
       await expect(legend).toHaveAttribute("data-position", "top-right");
       const move = legend.getByRole("button", { name: "Move the legend" });
@@ -65,7 +66,7 @@ test("GK4: Move the legend, whole in a legend taller than the canvas, is reached
 
 // The owner's look of 6 December 2026, 17:08, item 4: More, on the toolbar's one row, opened by Enter; Tab reaches its tools in
 // order, Enter on one acts and closes More with the focus back on it; Escape closes it the same way.
-test("GK9: Grid on the row acts on Enter and keeps the focus; Tools by Enter opens the less-used tools; Escape closes it; the focus goes back to Tools", async ({ page }) => {
+test("GK9: Grid in Tools (083 step 5, v9's toolbar) acts on Enter and Tools closes, the focus back on it; Tools by Enter opens again; Escape closes it; the focus goes back to Tools", async ({ page }) => {
   await withLive(
     assets,
     async (server) => {
@@ -73,14 +74,15 @@ test("GK9: Grid on the row acts on Enter and keeps the focus; Tools by Enter ope
       await expect(page.locator(READY)).toHaveCount(1);
       const more = page.locator("details.live-graph__more");
       const summary = more.locator("summary");
-      const grid = page.locator('.live-graph__toolbar button[data-action="grid"]');
-      for (let i = 0; i < 200 && !(await grid.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
+      const grid = more.locator('button[data-action="grid"]');
+      for (let i = 0; i < 200 && !(await summary.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+      for (let i = 0; i < 40 && !(await grid.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
       await expect(grid).toBeFocused();
       await expect(grid).toHaveAttribute("aria-pressed", "false");
       await page.keyboard.press("Enter");
       await expect(grid).toHaveAttribute("aria-pressed", "true");
-      await expect(grid).toBeFocused();
-      for (let i = 0; i < 200 && !(await summary.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
+      await expect(more).not.toHaveAttribute("open", "");
       await expect(summary).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(more).toHaveAttribute("open", "");

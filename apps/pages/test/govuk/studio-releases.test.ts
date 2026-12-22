@@ -68,7 +68,7 @@ function multipart(parts: FormPart[]): { type: string; body: Buffer } {
 }
 
 /** A browser's folder upload with scripts off: the token first, then the fields, then a file part per file named by its path. */
-function upload(w: World, parts: Part[] = FOLDER, options: { csrf?: string | false; tokenFirst?: boolean; session?: string } = {}) {
+function upload(w: World, parts: Part[] = FOLDER, options: { csrf?: string | false; tokenFirst?: boolean; session?: string; path?: string } = {}) {
   const token = options.csrf === undefined ? w.signed.csrf : options.csrf;
   const fields: FormPart[] = [
     { name: "dataset", value: DATASET },
@@ -78,7 +78,7 @@ function upload(w: World, parts: Part[] = FOLDER, options: { csrf?: string | fal
   const files: FormPart[] = parts.map((p) => ({ name: "folder", filename: p.path, data: Buffer.from(p.text) }));
   const form = multipart(options.tokenFirst === false ? [...fields, ...proof, ...files] : [...proof, ...fields, ...files]);
   return request(w.app)
-    .post("/studio/publish-export")
+    .post(options.path ?? "/studio/publish-export")
     .set("Cookie", options.session ?? w.signed.cookie)
     .set("Content-Type", form.type)
     .send(form.body);
@@ -92,8 +92,8 @@ const stagedOf = (html: string): string => /name="staged" value="([^"]+)"/.exec(
 const importCalls = (w: World) => w.conduit.calls.filter((c) => c.path.endsWith("/release/import"));
 const staged = (w: World): string[] => w.store.keys().filter((k) => k.startsWith("pages-staged:"));
 
-async function checked(w: World, token: string, extra: Record<string, string> = {}) {
-  return w.post("/studio/publish-export", { dataset: DATASET, staged: token, action: "check", ...extra });
+async function checked(w: World, token: string, extra: Record<string, string> = {}, path = "/studio/publish-export") {
+  return w.post(path, { dataset: DATASET, staged: token, action: "check", ...extra });
 }
 
 describe("Releases: the page (Scenario S, Releases)", () => {
@@ -104,35 +104,34 @@ describe("Releases: the page (Scenario S, Releases)", () => {
     expect(none.text).not.toContain('name="export"');
     const w = await make();
     const res = await w.get(PAGE);
-    expect(textOf(res.text)).toContain(
-      "A release carries this dataset's domain model, its published pipelines and its reference lists' definitions to another environment, as YAML. It never carries a credential, loaded data, case membership, an owner, or a licensed screening list's rows.",
-    );
+    // p99 (hand-off 055): v9's intro; what a release never carries is said under the Release field (`studio-publish-export-v9.test.ts`).
+    expect(textOf(res.text)).toContain("Export writes a release as files, to move it to another environment.");
+    expect(textOf(res.text)).toContain("Never included: credentials, loaded data, case membership, owners, or a licensed screening list's rows.");
     expect(res.text).toContain('<h2 class="govuk-heading-m" id="release-export-title">Export</h2>');
-    expect(res.text).toContain('<h2 class="govuk-heading-m" id="release-import-title">Import</h2>');
+    // 090 (D-320): Import is folded after Export; the fold's summary names it, and its heading is for a screen reader.
+    expect(res.text).toContain('<h2 class="govuk-heading-m govuk-visually-hidden" id="release-import-title">Import a release from another environment</h2>');
   });
 
-  it("SR17 (hand-off 023, p63): the export's name and version are one field group and the Export button is in one action row after it", async () => {
+  it("SR17 (hand-off 023, p63; p99, hand-off 055): the export is one Release field and the Export it button in one action row after the never-included words", async () => {
     const w = await make();
     const html = (await w.get(PAGE)).text;
     const form = /<form method="get" action="\/studio\/publish-export"[\s\S]*?<\/form>/.exec(html)?.[0] ?? "";
-    const group = /<fieldset[\s\S]*?<\/fieldset>/.exec(form)?.[0] ?? "";
-    expect(group, "a field group").toContain("<legend");
-    expect(group).toContain('id="release-name"');
-    expect(group).toContain('id="release-version"');
-    expect(group, "the button is not inside the fields").not.toContain("<button");
+    expect(form).toContain('id="release-field"');
+    expect(form, "no field group").not.toContain("<fieldset");
     const row = /<div class="studio-release-actions">[\s\S]*?<\/div>/.exec(form)?.[0] ?? "";
-    expect(row, "one action row").toContain(">Export</button>");
-    expect(form.indexOf("</fieldset>")).toBeLessThan(form.indexOf("studio-release-actions"));
+    expect(row, "one action row").toContain(">Export it</button>");
+    expect(form.indexOf("Never included:")).toBeLessThan(form.indexOf("studio-release-actions"));
   });
 
   it("SR2: export offers the name and version fields with their defaults, asks the Conduit with the person's token, and says how many files it has, what it left out and how to keep them", async () => {
     const w = await make(person({ leftOut: 2 }));
     const form = await w.get(PAGE);
     expect(form.text).toMatch(/<form method="get" action="\/studio\/publish-export"/);
-    expect(form.text).toMatch(/<label class="govuk-label" for="release-name">\s*Release name\s*<\/label>\s*<input[^>]*class="govuk-input[^"]*" id="release-name" name="name" type="text" value="harbour-prison-extract-synthetic"\s*>/);
-    expect(form.text).toMatch(/<label class="govuk-label" for="release-version">\s*Release version\s*<\/label>\s*<input[^>]*class="govuk-input[^"]*" id="release-version" name="version" type="text" value="1"\s*>/);
+    // p99: one field, "name version"; the dataset's name and version 1 until the person says another.
+    expect(form.text).toMatch(/<label class="govuk-label" for="release-field">\s*Release\s*<\/label>/);
+    expect(form.text).toMatch(/<input[^>]*class="govuk-input[^"]*" id="release-field" name="release" type="text" value="harbour-prison-extract-synthetic 1"/);
     expect(w.conduit.calls.some((c) => c.path.endsWith("/release"))).toBe(false); // nothing is exported until it is asked for
-    const res = await w.get(`${PAGE}&name=wing-release&version=2&export=1`);
+    const res = await w.get(`${PAGE}&release=${encodeURIComponent("wing-release 2")}&export=1`);
     const call = w.conduit.calls.find((c) => c.path === `/v1/datasets/${DATASET}/release`);
     expect(call?.query.get("name")).toBe("wing-release");
     expect(call?.query.get("version")).toBe("2");
@@ -148,9 +147,8 @@ describe("Releases: the page (Scenario S, Releases)", () => {
     expect(res.text).toMatch(/<div class="govuk-inset-text">To keep the files as a folder, run: /);
     for (const path of Object.keys(EXPORT_FILES)) expect(text).toContain(path);
     expect(text).toContain(`To keep the files as a folder, run: ospreyflow release export ${DATASET} --name wing-release --release-version 2 --out <folder>`);
-    // The name and version typed stay in the fields.
-    expect(res.text).toMatch(/name="name"[^>]*value="wing-release"/);
-    expect(res.text).toMatch(/name="version"[^>]*value="2"/);
+    // What was said stays in the field.
+    expect(res.text).toMatch(/name="release"[^>]*value="wing-release 2"/);
   });
 
   it("SR3: an export the Conduit refuses is said in its own words in an alert; a dataset that is not the person's and a right they do not hold read exactly alike, naming neither", async () => {
@@ -177,12 +175,12 @@ describe("Releases: the page (Scenario S, Releases)", () => {
     expect(said(ended.text)).toContain("Sign in again");
   });
 
-  it("SR4: without Edit domain model and Publish pipelines the export is a real disabled control with the reason beside it, the Conduit is never asked, and a forced address is refused in words", async () => {
+  it("SR4: (D-229, hand-off 053) without Edit domain model and Publish pipelines the export is left out, the Conduit is never asked, and a forced address is refused in words", async () => {
     const w = await make(person({ rights: ["edit_pipelines"] }));
     const res = await w.get(PAGE);
-    expect(res.text).toMatch(/<input[^>]*id="release-name"[^>]*disabled/);
-    expect(res.text).toMatch(/<input[^>]*id="release-version"[^>]*disabled/);
-    expect(textOf(res.text)).toContain("Exporting needs Edit domain model and Publish pipelines.");
+    expect(res.text).not.toContain('id="release-name"');
+    expect(res.text).not.toContain('id="release-version"');
+    expect(/<button\b[^>]*>Export it<\/button>/.test(res.text)).toBe(false);
     const forced = await w.get(`${PAGE}&export=1`);
     expect(textOf(forced.text)).toContain("Exporting needs Edit domain model and Publish pipelines.");
     expect(textOf(forced.text)).not.toContain("The release has");
@@ -387,8 +385,9 @@ describe("Releases: rights and anti-forgery on every route (rules 3 and 4)", () 
   it("SR11: without Edit domain model and Edit pipelines the folder is not read, checked or imported, the Conduit is not asked, and the words say why", async () => {
     const w = await make(person({ rights: ["publish_pipelines"] }));
     const page = await w.get(PAGE);
-    expect(page.text).toMatch(/<input [^>]*type="file"[^>]*disabled/);
-    expect(textOf(page.text)).toContain("Importing needs Edit domain model and Edit pipelines.");
+    // D-229 (hand-off 053): Import's forms are left out; a forced post is refused in words, below.
+    expect(page.text).not.toContain('type="file"');
+    expect(page.text).not.toMatch(/value="(check|import)"/);
     const up = await upload(w);
     expect(up.status).toBe(403);
     expect(textOf(up.text)).toContain("Importing needs Edit domain model and Edit pipelines.");
@@ -593,22 +592,51 @@ describe("Releases: words and the page's shape", () => {
 });
 
 describe("Releases on the GOV.UK tree: what that tree adds", () => {
-  it("SF7: on Releases, an action that needs a right is a real disabled button with the reason as hint text tied to it; with rights unknown it is offered", async () => {
+  it("SR-P1 (hand-off 058 part 1; D-040, D-052; v9 loaddata.html's Promote to live): Promote to live is the import on this install, its preview said as what would change on live, then Promote to live imports", async () => {
+    const PROMOTE = "/studio/publish-export?view=promote";
+    const w = await make();
+    const page = await w.get(`/studio/publish-export?dataset=${DATASET}&view=promote`);
+    expect(page.status).toBe(200);
+    expect(/<h1[^>]*>\s*Promote to live\s*<\/h1>/.test(page.text)).toBe(true);
+    expect(page.text).toContain('aria-current="page">Promote to live</strong>');
+    // The export is Releases' and Publish and export's; this leaf is the live install's half alone.
+    expect(page.text).not.toContain('id="release-export-title"');
+    expect(textOf(page.text)).toContain("A release moves between installs as a file");
+    expect(page.text).toContain(`action="/studio/publish-export?view=promote"`);
+    // Read, then checked: the existing preview, said as v9 says it, and the import's button named Promote to live.
+    const up = await upload(w, FOLDER, { path: PROMOTE });
+    expect(up.status).toBe(200);
+    const check = await checked(w, stagedOf(up.text), {}, PROMOTE);
+    expect(check.status).toBe(200);
+    expect(textOf(check.text)).toContain("What would change on live:");
+    expect(check.text).toMatch(/<button type="submit" class="govuk-button" name="action" value="import">Promote to live<\/button>/);
+    expect(check.text).not.toContain(">Import as drafts</button>");
+    // Without the import's rights the leaf draws none of it (D-229): no folder, no button.
+    const reader = await make(person({ rights: ["edit_pipelines"] }));
+    const none = await reader.get(`/studio/publish-export?dataset=${DATASET}&view=promote`);
+    expect(none.text).not.toContain('id="release-folder"');
+    expect(none.text).not.toContain(">Promote to live</button>");
+  });
+
+  it("SF7: (D-229, hand-off 053) on Releases, an action that needs a right is drawn with it, left out without it (no disabled button, no reason), and offered with rights unknown", async () => {
+    const both = await make(person({ rights: ["edit_pipelines", "edit_target_model", "publish_pipelines"] }));
+    const full = await both.get(PAGE);
+    expect(/<button\b[^>]*>Export it<\/button>/.exec(full.text)?.[0]).toBe('<button type="submit" class="govuk-button" name="export" value="1">Export it</button>');
+    expect(full.text).toMatch(/<input class="govuk-file-upload" id="release-folder" type="file" name="folder" multiple webkitdirectory>/);
     const w = await make(person({ rights: ["edit_pipelines"] }));
     const res = await w.get(PAGE);
-    const button = /<button\b[^>]*>Export<\/button>/.exec(res.text)?.[0] ?? "";
-    expect(button).toBe('<button type="submit" class="govuk-button" name="export" value="1" disabled aria-describedby="why-export">Export</button>');
-    expect(res.text).toContain('<p id="why-export" class="govuk-hint" data-why-not>You need Edit domain model. Ask an administrator to give it to you.</p>');
+    expect(/<button\b[^>]*>Export it<\/button>/.test(res.text)).toBe(false);
+    expect(res.text).not.toContain("data-why-not");
     expect(res.text).not.toMatch(/<a [^>]*aria-disabled/);
     expect(res.text).not.toContain("edit_target_model");
     const importer = await make(person({ rights: ["publish_pipelines"] }));
     const page = await importer.get(PAGE);
-    expect(page.text).toMatch(/<p id="why-import" class="govuk-hint" data-why-not>You need Edit domain model\./);
-    expect(page.text).toMatch(/<input class="govuk-file-upload" id="release-folder" type="file" name="folder" multiple webkitdirectory disabled aria-describedby="why-import">/);
+    expect(page.text).not.toContain('id="release-folder"');
+    expect(page.text).not.toContain("data-why-not");
     const unknown = await make();
     unknown.conduit.failing.add("/me/rights");
     const offered = await unknown.get(PAGE);
-    expect(/<button\b[^>]*>Export<\/button>/.exec(offered.text)?.[0]).not.toMatch(/\bdisabled\b/);
+    expect(/<button\b[^>]*>Export it<\/button>/.exec(offered.text)?.[0]).not.toMatch(/\bdisabled\b/);
     expect(offered.text).not.toContain("data-why-not");
   });
 
@@ -672,7 +700,7 @@ describe("Releases' export says nothing of what the person may not view (batch 1
   it("SR-B1: an export that left two pipelines out and one that left none out read the same, with no count", async () => {
     const said = async (leftOut: number): Promise<string> => {
       const w = await make(person({ leftOut }));
-      const res = await w.get(`${PAGE}&name=wing-release&version=2&export=1`);
+      const res = await w.get(`${PAGE}&release=${encodeURIComponent("wing-release 2")}&export=1`);
       return /<p class="govuk-body" role="status">([\s\S]*?)<\/p>/.exec(res.text)?.[1] ?? "";
     };
     const none = await said(0);

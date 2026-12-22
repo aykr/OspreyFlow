@@ -31,6 +31,9 @@ export type Views = number;
 export type Cases = number;
 export type Problem1 = string | null;
 export type HighestMarking = string | null;
+export type ImplementationParty = string | null;
+export type MarkingsMode = "off" | null;
+export type MarkingLabel = string | null;
 
 /**
  * The Admin area's *System* screen (ADR-110 Amendment 1): each component, asked as the screen
@@ -45,6 +48,9 @@ export interface SystemStatus {
   update?: UpdateNotice | null;
   converted_views?: ConvertedViews | null;
   highest_marking?: HighestMarking;
+  implementation_party?: ImplementationParty;
+  markings_mode?: MarkingsMode;
+  marking_label?: MarkingLabel;
   [k: string]: unknown;
 }
 /**

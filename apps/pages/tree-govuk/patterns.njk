@@ -101,6 +101,9 @@
 </table>{% endcall %}
 {% if view.add %}<form method="post" action="{{ view.action }}">{{ carried(view, csrfToken, "add") }}{% for id in view.add.ids %}<input type="hidden" name="id" value="{{ id }}">{% endfor %}<button type="submit" class="govuk-button">{{ words.addThem }}</button></form>{% endif %}
 {% if view.tooLargeToAdd %}<p>{{ words.tooLargeToAdd }}</p>{% endif %}
+{#- 028 slice b: the run's items on the graph's Analyse panel, Query tab, listed there and lit. -#}
+{% if view.showOnGraph %}<p><a href="{{ view.showOnGraph }}">{{ words.showOnGraph }}</a></p>{% endif %}
+{% if view.tooManyToShow %}<p>{{ words.tooManyToShow }}</p>{% endif %}
 {% else %}
 {{ emptyState({ text: words.noneFound }) }}
 {% endif %}

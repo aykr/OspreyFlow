@@ -21,7 +21,9 @@ export const MAP_TABS_WORDS = {
   /** A pane's heading, where it is not the part's own. */
   headings: { throwovers: "Throw-overs", layers: "Layers", keys: "Mouse and keyboard" },
   throwovers: {
-    lede: "Things thrown over a wall, found in four steps. Each step opens the tool on this map that does it; none changes the case.",
+    // 073 (v9's Throw-overs: "Four steps, each a button; the map follows."): the steps are buttons, numbered, with no prose of their own.
+    lede: "Four steps, each a button; the map follows.",
+    step: (n: number, name: string): string => `${n}. ${name}`,
     steps: [
       { name: "Where and when", says: "Which places have the most events, and when the events fall.", tab: "hotspots" },
       { name: "Who was near", says: "Draw a boundary round a road or a wall and ask which vehicles were read inside it close in time to an event.", tab: "boundary" },
@@ -29,12 +31,11 @@ export const MAP_TABS_WORDS = {
       { name: "Who is behind it", says: "Take the people, numbers and vehicles found to the case's graph.", tab: "graph" },
     ],
     /** The throw-overs on the case's graph, by place (step 1, "Where and when"); counted from the items the page already read. */
-    empty: "The case's graph holds no throw-over incidents, so there is nothing to count here. The tools below still work on any events the case has.",
+    empty: "The case's graph holds no throw-over incidents, so there is nothing to count here. The steps above still work on any events the case has.",
     total: (n: number): string => (n === 1 ? "1 throw-over on the case's graph." : `${n.toLocaleString("en-GB")} throw-overs on the case's graph.`),
     caption: "Throw-overs by place",
     headers: { place: "Place", count: "Throw-overs" },
     elsewhere: (n: number): string => (n === 1 ? "1 throw-over has no place on this map." : `${n.toLocaleString("en-GB")} throw-overs have no place on this map.`),
-    holds: (places: number): string => (places === 1 ? "The map holds 1 place." : `The map holds ${places.toLocaleString("en-GB")} places.`),
     inferred: "The people and vehicles found this way are inferred from where and when they were read. They are a lead, not a finding.",
   },
   /** The Places tab's Filter (the prototype's "name or type"): script-only, it narrows the table the page already holds. */
@@ -56,6 +57,8 @@ export const MAP_TABS_WORDS = {
     page: "See the plan on its own page",
     others: "Another site plan",
   },
+  /** 073: v9's Keys tab says this under its table; the keyboard help under the map is now here. */
+  keysSay: "Every action also has a button. Dragging is never the only way.",
   keysTable: {
     caption: "Mouse and keyboard on the map",
     headers: { to: "To", mouse: "Mouse", keyboard: "Keyboard, on the map" },

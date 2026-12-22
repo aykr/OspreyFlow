@@ -11,7 +11,7 @@ data:
   {{ $key }}: {{ $value | quote }}
   {{- end }}
 {{- end }}
-{{- if .Values.files }}
+{{- if or .Values.files .Values.binaryFiles }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -19,8 +19,18 @@ metadata:
   name: ospreyflow-files
   labels:
     {{- include "ospreyflow.labels" (dict "name" "files" "root" $) | nindent 4 }}
+{{- with .Values.files }}
 data:
-  {{- range $key, $value := .Values.files }}
+  {{- range $key, $value := . }}
   {{ $key }}: {{ $value | quote }}
   {{- end }}
+{{- end }}
+{{- /* A file that is not text (ArcadeDB's MCP mask, 0.7.6 item 5.13), base64 as the values hold it;
+       mounted by its key like any other file of this ConfigMap. */}}
+{{- with .Values.binaryFiles }}
+binaryData:
+  {{- range $key, $value := . }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+{{- end }}
 {{- end }}

@@ -1,0 +1,60 @@
+{
+  "params": {
+    "id": "turn-1-v1-trace",
+    "level": 3,
+    "question": "How is Vance, Ryan linked to the seized handset?",
+    "steps": [
+      { "name": "Asked", "mark": "done", "words": "You, with the right to ask and Editor on this case" },
+      { "name": "Read", "mark": "done", "words": "Your selection: 3 documents, 3 graph facts" },
+      { "name": "Checks", "mark": "check", "words": "Size: within the limit. Planted text found in [3]. Your limit: 5 of 40 this hour" },
+      { "name": "Routed", "mark": "done", "words": "Granite 4 Tiny, on this service. Gemini Flash could not answer: a dataset does not allow it" },
+      { "name": "Model", "mark": "done", "words": "Granite 4 Tiny, answered in 3 min 12 s" },
+      { "name": "After", "mark": "check", "words": "4 sources cited, 0 dropped. 1 sentence with no source" }
+    ],
+    "counts": { "items": 4, "facts": 3, "documents": 3, "carried": 0 },
+    "read": [
+      { "id": "rv", "name": "Vance, Ryan", "type": "Person" },
+      { "id": "dv", "name": "Seized handset", "type": "Device" },
+      { "id": "ph", "name": "07700 900418", "type": "Phone number" },
+      { "id": "cv", "name": "Vance, Callum", "type": "Person" }
+    ],
+    "sources": [
+      { "label": "[1]", "name": "Wing F search note.pdf", "type": "Document", "how": "read-from-text", "from": ["rv", "dv"] },
+      { "label": "[2]", "name": "PIN calls extract.csv", "type": "Document", "how": "read-from-text", "cited": false, "from": ["ph"] },
+      { "label": "[3]", "name": "Intercepted letter, 9 March.pdf", "type": "Document", "how": "read-from-text", "flagged": true, "from": ["ph", "rv"] },
+      { "label": "[G-2]", "name": "Seized handset to 07700 900418, Called, 11 events", "type": "Graph fact", "how": "looked-up", "from": ["dv", "ph"] },
+      { "label": "[G-3]", "name": "Vance, Callum to 07700 900418, Used, 1 record", "type": "Graph fact", "how": "looked-up", "from": ["cv", "ph"] },
+      { "label": "[G-4]", "name": "Vance, Callum to Vance, Ryan, Brother of, 1 record", "type": "Graph fact", "how": "looked-up", "from": ["cv", "rv"] }
+    ],
+    "sentences": [
+      { "text": "The seized handset was found in Vance, Ryan's cell, cell 14 on Wing F, during the search of 16 March.", "sources": ["[1]"], "sourced": true },
+      { "text": "It called 07700 900418 eleven times in March.", "sources": ["[G-2]"], "sourced": true },
+      { "text": "That number is used by Vance, Callum, who is recorded as Ryan Vance's brother.", "sources": ["[G-3]", "[G-4]"], "sourced": true },
+      { "text": "A letter intercepted on 9 March gives the same number.", "sources": ["[3]"], "sourced": true },
+      { "text": "This suggests Ryan Vance used the handset to keep in touch with his brother.", "sources": [], "sourced": false }
+    ]
+  },
+  "shows": [
+    "How this was answered",
+    "Asked: done, Read: done, Checks: check, Routed: done, Model: done, After: check",
+    "✓ Looked up",
+    "4 items · 3 graph facts, by name or attribute",
+    "… Read from text",
+    "3 documents, by the model",
+    "Size: within the limit. Planted text found in [3]. Your limit: 5 of 40 this hour",
+    "What it read, by stage",
+    "matched by name or attribute in the case's data. Nothing interpreted.",
+    "the model read a document and drew this from it. Check the source.",
+    "1 Your question",
+    "2 What it read",
+    "3 Sources",
+    "4 The answer",
+    "Show as text",
+    "PIN calls extract.csv (Document, read, not cited)",
+    "Intercepted letter, 9 March.pdf (Document, flagged)",
+    "Leads to:",
+    "Seized handset → Seized handset to 07700 900418, Called, 11 events (looked up)",
+    "Wing F search note.pdf → The seized handset was found in Vance, Ryan's cell, cell 14 on Wing F, during the search of 16 March. (read from text)",
+    "Only you see these names. Everything here is something you may already open. Your administrator sees this question as counts, with no names."
+  ]
+}

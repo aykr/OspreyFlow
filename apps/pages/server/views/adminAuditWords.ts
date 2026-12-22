@@ -27,6 +27,7 @@ export const ADMIN_AUDIT_WORDS = {
   columns: ["When", "Who", "What", "Kind", "Case", "Words"],
   shown: (from: number, to: number, total: number): string => `Entries ${from}–${to} of ${total}, newest first.`,
   noEntries: "No entries you may read match these filters.",
+  askLink: "Open Ask safeguards",
   newer: "Newer entries",
   older: "Older entries",
   caseRequired: "Choose the case whose rule audit to read: the rule audit is read for one case at a time.",

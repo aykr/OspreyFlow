@@ -122,6 +122,9 @@ export const PATTERNS_WORDS = {
   tooMany: (said: string): string => `${said}: too many to show here. Add a condition or pin a part.`,
   job: "This pattern found too many items to show here. Add a condition or pin a part.",
   tooLargeToAdd: "These items are too many to add from this page at once. Add a condition or pin a part, and run the pattern again.",
+  // 028 slice b (v9's Query: "shown on the graph"): the run's items on the graph's Analyse panel, and past its bounds, said.
+  showOnGraph: "Show on the graph",
+  tooManyToShow: "These items are too many to show on the graph from here. Add a condition or pin a part, and run the pattern again.",
   // The add's banner (GG2f1's words: what is on the graph, and the answer's `not_shown` as a count, never which).
   allAdded: (n: number): string => `The ${items(n)} are on the case's graph.`,
   someAdded: (shown: number, asked: number, missing: number): string =>
@@ -175,9 +178,10 @@ export const CENSUS = {
   SavedPattern: { drawn: ["name", "version", "created_at", "definition"], checked: ["pattern_id"], left: ["id", "owner_id", "dataset_id"] },
   SavedPatternList: { drawn: ["patterns"], checked: [], left: [] },
   AddedByIds: { drawn: ["not_shown"], checked: ["outcome"], left: [] },
-  SearchPageResponse: { drawn: ["nodes", "results", "more"], checked: ["query"], left: ["source", "limited", "limited_reason", "total", "counts_exact", "groups", "filters", "page", "page_size"] },
-  SearchResult: { drawn: ["node_ids", "type"], checked: [], left: ["match", "passage", "date", "datasets", "is_document", "marking", "on_graph", "held"] },
-  PatternProposal: { drawn: ["pattern", "explanation", "estimated_count", "is_floor", "engine", "model"], checked: [], left: [] },
+  SearchPageResponse: { drawn: ["nodes", "results", "more"], checked: ["query"], left: ["source", "limited", "limited_reason", "total", "counts_exact", "groups", "filters", "page", "page_size", "strictness"] },
+  SearchResult: { drawn: ["node_ids", "type"], checked: [], left: ["match", "passage", "date", "datasets", "is_document", "marking", "on_graph", "held", "how_sure"] },
+  // AS-17 (0.7.6 item 2.5): `trace`, the Conduit's "How this was answered", is left out by this page; the 0.7.6 Ask page draws it (F2, P1).
+  PatternProposal: { drawn: ["pattern", "explanation", "estimated_count", "is_floor", "engine", "model"], checked: [], left: ["trace"] },
   CouldNotExpressBody: { drawn: ["reason"], checked: ["error"], left: ["detail"] },
 } as const;
 

@@ -10,7 +10,7 @@ import { assertAllCovered, registerCovered } from "../../../../provedActions.js"
 import { OFFERED_METRICS_ACTIONS } from "../../../modules/graph/liveMetrics.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
-import { READY, openLive, withLive } from "../liveGraphServer.js";
+import { READY, openLive, withLive, openMore } from "../liveGraphServer.js";
 import { METRICS_WORLD, metricsSnapshot } from "../metricsConduit.js";
 
 let assets: Assets;
@@ -46,6 +46,7 @@ const run = (body: (page: Page) => Promise<void>) => async ({ page }: { page: Pa
 
 /** Opens the section by Tab and Enter, then chooses the measure by its select (typed, since an arrow on a closed select opens it on macOS). */
 async function rankByKeys(page: Page, typed: string, value: string): Promise<void> {
+  await openMore(page); // 083 step 5: Ranking is in Tools.
   await tabTo(page, fold(page));
   await page.keyboard.press("Enter");
   await expect(items(page).first()).toBeVisible();
@@ -60,6 +61,7 @@ async function rankByKeys(page: Page, typed: string, value: string): Promise<voi
 test("MT15a: Enter on Ranking, in the toolbar, opens the ranking loaded in the side column's Analyse panel, ranked at once, and Enter folds it again", run(async (page) => {
   // The owner's answer 2 (5 December 2026): Ranking is a display option in the toolbar; its figures are in the Analyse panel (P5: Metrics is one of its tabs).
   await expect(page.locator(".live-graph__toolbar button[data-action='ranking-fold']")).toHaveCount(1);
+  await openMore(page); // 083 step 5: Ranking is in Tools.
   await tabTo(page, fold(page));
   await expect(fold(page)).toHaveAttribute("aria-expanded", "false");
   await page.keyboard.press("Enter");
@@ -67,13 +69,17 @@ test("MT15a: Enter on Ranking, in the toolbar, opens the ranking loaded in the s
   await expect(page.locator('#analyse #live-metrics-body')).toBeVisible();
   await expect(items(page).first()).toHaveText("Hale, Rowan");
   await expect(page.locator("#live-metrics-table caption")).toHaveText("Ranked 1 to 20 of 20 in view");
+  // 083 step 5 (v9's toolbar): Ranking is in Tools; chosen there, Tools closes with the focus on it. Folded again the same way.
+  await openMore(page);
+  await tabTo(page, fold(page));
   await page.keyboard.press("Enter");
   await expect(page.locator("#live-metrics-body")).toBeHidden();
-  await expect(fold(page)).toBeFocused();
+  await expect(page.locator("details.live-graph__more > summary")).toBeFocused();
   registerCovered("METRICS_PANEL_ACTIONS", "ranking-opens-loaded-and-folds-by-keyboard");
 }));
 
 test("MT15b: Tab to an item's button and Enter focuses and centres it on the canvas and says it", run(async (page) => {
+  await openMore(page); // 083 step 5: Ranking is in Tools.
   await tabTo(page, fold(page));
   await page.keyboard.press("Enter");
   const ash = items(page).filter({ hasText: "Ash Cole" });

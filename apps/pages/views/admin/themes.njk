@@ -29,6 +29,7 @@
 {% endfor %}{% set items = [] %}{% for p in phases %}{% set items = (items.push({ value: p.value, text: p.label, checked: p.value == view.values.phase }), items) %}{% endfor %}
 {{ radios({ name: "phase", legend: words.phase, hint: words.phaseHint, items: items, error: err.words if (err and err.field == "phase") else none }) }}
 {{ textField({ name: "banner_text", label: words.banner, hint: words.bannerHint, value: view.values.banner_text, error: err.words if at == "banner_text" else none }) }}
+{{ textField({ name: "marking_label", label: words.markingLabel, hint: words.markingLabelHint, value: view.values.marking_label, error: err.words if at == "marking_label" else none }) }}
 {#- The wider list (slice AD4e): 8 fixed pairs of fields for each link list, so it works with scripts off; blank pairs are left out. -#}
 {% for list in [{ name: "header_links", which: "header", legend: words.headerLinks }, { name: "footer_links", which: "footer", legend: words.footerLinks }] %}{% set pairs %}{% for pair in view.values[list.name] %}{% set n = loop.index %}{% set textId = list.name + "-" + n + "-text" %}{% set hrefId = list.name + "-" + n + "-href" %}{{ textField({ name: textId, label: words.linkText(list.which, n), value: pair.text, error: err.words if at == textId else none }) }}{{ textField({ name: hrefId, label: words.linkAddress(list.which, n), value: pair.href, error: err.words if at == hrefId else none }) }}{% endfor %}{% endset %}
 {{ fieldGroup({ id: list.name, legend: list.legend, hint: words.linksHint, html: pairs }) }}

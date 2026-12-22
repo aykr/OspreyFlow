@@ -44,6 +44,7 @@ import type { Call, Conduit, Reply } from "../conduit.js";
 import { ADMIN_MAPS_WORDS, sitePlansView, areasOf, draftOf, fetchableOf, mapsHistoryView, mapsView, prefetchRunsView, providerView, verifyView } from "../views/adminMapsWords.js";
 import type { AreaInput, MapsView, ProviderView } from "../views/adminMapsWords.js";
 import { refusalWords as sessionWords } from "../views/studioWords.js";
+import { unitNamesFor } from "../unitNames.js";
 import { ask, refused } from "./section.js";
 import type { Access, AdminSection, SectionOutcome } from "./section.js";
 
@@ -134,7 +135,11 @@ const providerHref = (id: string): string => SECTION_HREF + "&provider=" + encod
 /** M2: the site plans of the reader's units, as the person; `undefined` when they could not be read (said in their place). */
 async function readPlans(conduit: Conduit): Promise<ReturnType<typeof sitePlansView>> {
   const reply = await ask(conduit, v1("admin", "maps", "site-plans"));
-  return reply?.status === 200 ? sitePlansView(reply.json) : undefined;
+  const plans = reply?.status === 200 ? sitePlansView(reply.json) : undefined;
+  if (plans === undefined) return undefined;
+  // D-208: each plan's unit by its display name, one read for the units the table names; a plan's unit is only ever shown.
+  const units = await unitNamesFor(conduit, plans.map((p) => p.unit));
+  return plans.map((p) => ({ ...p, unit: units.shown(p.unit) }));
 }
 
 const planHref = (id: string): string => SECTION_HREF + "&plan=" + encodeURIComponent(id) + "&action=remove";

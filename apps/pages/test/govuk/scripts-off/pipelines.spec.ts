@@ -32,9 +32,8 @@ test.describe("the Pipelines page with scripts switched off", () => {
         "a: Home",
         // The Load data place (HM2, named by its task since H1).
         "a: Load data",
-        "a: Search", "input: ", "button: Search",
         "a: Your account", "button: Sign out",
-        // The Load data strip, the menu and the editor's other tab (Amendment 29).
+        // The crumb's Load data and the frame's Search (v9: the row under the navigation), the Load data strip, the menu and the editor's other tab (Amendment 29).
         ...editorFrameStops(false),
         // Since slice IS4d the pipeline links to its definition, first. Its link to the workspace's Studio went with D5.
         "a: Definition",

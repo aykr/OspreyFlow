@@ -100,7 +100,51 @@ describe("Proposals and versions (izi 053)", () => {
   it("PT6: with no proposal, the page says so and still shows the Versions", async () => {
     const w = await make({}, []);
     const m = main((await w.get(PAGE)).text);
-    expect(textOf(m)).toContain("No link types have been proposed for this dataset.");
+    // The owner (071): in place of the empty Proposals table, the library's empty state, "No proposals waiting".
+    expect(/<p class="govuk-body app-empty">No proposals waiting<\/p>/.test(m)).toBe(true);
+    expect(m).not.toContain("proposals-caption");
+    expect(m).not.toContain("Impact if made live");
+    expect(textOf(m)).not.toContain("No link types have been proposed");
     expect(m).toContain("What changed");
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ 0.7.6 item 8.18p (v8's Proposals)
+// v8's row: From says whose submission it came from and who verified it; Impact if made live is the count and the pipelines that would
+// change (8.18r's read, as the reader, per proposal). Which test fails if it is broken: PT8.18-1 to -3.
+describe("Proposals' From and Impact (0.7.6 item 8.18p)", () => {
+  const rowOf = (html: string): string[] => {
+    const table = /<table[^>]*>[\s\S]*?Proposal[\s\S]*?<\/table>/.exec(main(html))?.[0] ?? "";
+    const row = /<tbody[\s\S]*?<tr[^>]*>([\s\S]*?)<\/tr>/.exec(table)?.[1] ?? "";
+    return [...row.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((m) => textOf(m[1] as string).replace(/\s+/g, " ").trim());
+  };
+  const impacts = (w: World) => w.conduit.calls.filter((c) => /\/model\/proposals\/[^/]+\/impact$/.test(c.path));
+  const seeded = (over: Partial<FakeProposal>): FakeProposal[] => [{ ...(ONE[0] as FakeProposal), ...over }];
+
+  it("PT8.18-1: From names the submission and who verified it; Impact is the read's words, asked once for the proposal, as the person", async () => {
+    const w = await make({}, seeded({
+      submission: { state: "merged", added_by: "alex-3", added_at: "2026-11-19T10:00:00Z", verified_by: "priya-4", verified_at: "2026-11-19T12:00:00Z" },
+      impact: { items: 1, pipelines: [], words: "1 item would use it; no pipeline changes" },
+    }));
+    const cells = rowOf((await w.get(PAGE)).text);
+    expect(cells[1]).toBe("alex-3's submission, verified by priya-4.");
+    expect(cells[2]).toBe("1 item would use it; no pipeline changes");
+    expect(impacts(w).map((c) => c.path)).toEqual([`/v1/datasets/${DATASET}/model/proposals/p-drone/impact`]);
+  });
+
+  it("PT8.18-2: with no submission, From is who proposed it and when; a submission not yet verified says only whose it is", async () => {
+    const plain = rowOf((await (await make({}, seeded({ impact: { items: 3, pipelines: ["Wing visits"], words: "3 items would use it; 1 pipeline would need attention: Wing visits" } }))).get(PAGE)).text);
+    expect(plain[1]).toBe("Proposed by bob-2 on 2026-11-20.");
+    expect(plain[2]).toBe("3 items would use it; 1 pipeline would need attention: Wing visits");
+    const unverified = rowOf((await (await make({}, seeded({ submission: { state: "submitted", added_by: "alex-3", added_at: null, verified_by: null, verified_at: null } }))).get(PAGE)).text);
+    expect(unverified[1]).toBe("alex-3's submission.");
+  });
+
+  it("PT8.18-3: an impact that cannot be read is one sentence, never a count; a withheld proposal's impact is never asked", async () => {
+    const failing = await make({}, seeded({ impact: "fail" }));
+    expect(rowOf((await failing.get(PAGE)).text)[2]).toBe("Its impact could not be read just now.");
+    const above = await make({}, seeded({ aboveClearance: true }));
+    await above.get(PAGE);
+    expect(impacts(above)).toEqual([]);
   });
 });

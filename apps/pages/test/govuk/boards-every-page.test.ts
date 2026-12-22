@@ -112,10 +112,10 @@ describe("every state of the boards pages passes the every-page check", { timeou
     }
     // The forms' error states: the name, an item, a link, each with a field missing (REQ-008), through the kit's submit.
     const list = await open(LIST);
-    const named = await submit(list, { button: "Make the board" }, { name: "" });
+    const named = await submit(list, { button: "Make the sketch" }, { name: "" });
     for (const line of await problemsOf(named)) found.push(`the name's error: ${line}`);
     const person = await open(`${QUAY}&add=item&type=Person`);
-    const item = await submit(person, { button: "Add to board" }, { label: "", "property.family_name": "Tallis", marking: "OFFICIAL", "grade.source": "B", "grade.intelligence": "2", "grade.handling": "1", source_note: "Seen at the gate" });
+    const item = await submit(person, { button: "Add to sketch" }, { label: "", "property.family_name": "Tallis", marking: "OFFICIAL", "grade.source": "B", "grade.intelligence": "2", "grade.handling": "1", source_note: "Seen at the gate" });
     expect(item.status).toBe(422);
     for (const line of await problemsOf(item)) found.push(`the item's error: ${line}`);
     const linking = await open(`${QUAY}&add=link`);
@@ -127,9 +127,11 @@ describe("every state of the boards pages passes the every-page check", { timeou
 
   it("EP2: an error on a radios group is on the group as GOV.UK marks it, and the kit raises nothing", async () => {
     const person = await open(`${QUAY}&add=item&type=Person`);
-    const wrong = await submit(person, { button: "Add to board" }, { label: "Tall man", "property.family_name": "Tallis", "grade.source": "B", "grade.intelligence": "2", "grade.handling": "1", source_note: "Seen at the gate" });
+    // No marking and no grade's source: the grade's part is a radios group; the marking (UX21 M8) the shared drop-down, its error on it.
+    const wrong = await submit(person, { button: "Add to sketch" }, { label: "Tall man", "property.family_name": "Tallis", "grade.intelligence": "2", "grade.handling": "1", source_note: "Seen at the gate" });
     expect(wrong.status).toBe(422);
-    expect(wrong.html).toMatch(/<fieldset[^>]*aria-describedby="[^"]*item-marking-error/);
+    expect(wrong.html).toMatch(/<fieldset[^>]*aria-describedby="[^"]*item-grade-source-error/);
+    expect(wrong.html).toMatch(/<select[^>]*aria-describedby="[^"]*item-marking-error/);
     // The kit once raised REQ-008 here, looking for the message on the linked radio; since batch 1's kit fix (5ae434559, in batch 2 as
     // 76f9c3c71) it finds the message through the group's fieldset, as GOV.UK marks it, so nothing is raised.
     expect(pageRuleProblems(wrong.html).map((p) => p.rule)).toEqual([]);

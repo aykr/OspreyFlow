@@ -16,7 +16,8 @@
 {% if view.kind == "inventory" %}
 {#- The final prototype's All alert rules (step 6; group 4, gap row 15): Write a new rule, the green button; the table of Rule, About, State
     (a tag), Severity and Raised; then Changes to rules, Held rows and Screening lists. The filters, folded, over the shown columns. -#}
-<p><a href="{{ view.newRuleHref }}" role="button" draggable="false" class="govuk-button" data-module="govuk-button">{{ words.newRule }}</a></p>
+{% if view.newRuleHref %}<p><a href="{{ view.newRuleHref }}" role="button" draggable="false" class="govuk-button" data-module="govuk-button">{{ words.newRule }}</a></p>
+{% endif %}
 {% if view.all == 0 %}{{ emptyState({ text: words.noSources }) }}
 {% else %}{% set filterFormHtml %}<form method="get" action="{{ view.action }}" class="rules__filters" novalidate>
 <input type="hidden" name="case" value="{{ view.caseId }}">

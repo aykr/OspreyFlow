@@ -54,12 +54,17 @@ export interface QueueRow {
   verified_comment: string;
   content: string;
   waits_for?: string | null;
+  /** Hand-off 058 part 2 (D-241): the item's evidence files the merger may read, by name, as the route sends them (`SubmissionView.evidence`). */
+  evidence?: string[];
   /** For the fixture alone: the row's marking (0 or 1); never sent. */
   marking?: number;
   /** For the fixture alone: the refusal a merge of this row gives (a link whose end does not go with it, say). */
   blocked?: { status: number; error: string; message: string };
   /** What a rejection of it said, once rejected. */
   rejected_reason?: string | null;
+  /** For the fixture alone (0.7.6 item 5.5 (b)): the words of the promotion check this row fails at merge; the dataset's load rules
+   * refuse or hold it, as `merge_submitted` does. */
+  unfit?: string;
 }
 
 export interface ReviewSeed {
@@ -76,6 +81,8 @@ export interface ReviewSeed {
   clearance?: number;
   /** The load a merge of elements writes. */
   loadId?: string;
+  /** The dataset's load rules' `unfit_rows` (0.7.6 item 5.5 (b)); refuse when left out, as the rules' default. */
+  unfitRows?: "refuse" | "hold";
 }
 
 const SEEDS = new WeakMap<Person, ReviewSeed>();
@@ -152,6 +159,7 @@ function sent(row: QueueRow, me: string): Record<string, unknown> {
     case_name: row.case_name,
     own: row.added_by === me || row.verified_by === me,
     waits_for: row.waits_for ?? null,
+    evidence: row.evidence ?? [],
   };
 }
 
@@ -318,9 +326,13 @@ export async function reviewSubmittedConduit(people: Person[]): Promise<FakeCond
     for (const row of elements) {
       if (row.blocked !== undefined) return void send(res, row.blocked.status, { detail: { error: row.blocked.error, message: row.blocked.message } });
     }
-    const nodes = elements.filter((r) => r.kind === "node").length;
-    const pictures = elements.filter((r) => r.kind === "picture").length;
-    const links = elements.length - nodes - pictures;
+    // 0.7.6 item 5.5 (b): an unfit row is refused or held by the dataset's load rules, and the rest go.
+    const unfit = elements.filter((r) => r.unfit !== undefined).map((r) => ({ item_id: r.item_id, label: r.label, words: r.unfit as string }));
+    const holding = seed.unfitRows === "hold";
+    const going = elements.filter((r) => r.unfit === undefined);
+    const nodes = going.filter((r) => r.kind === "node").length;
+    const pictures = going.filter((r) => r.kind === "picture").length;
+    const links = going.length - nodes - pictures;
     const outcome = {
       dry_run: !confirm,
       case_id: caseId,
@@ -334,11 +346,19 @@ export async function reviewSubmittedConduit(people: Person[]): Promise<FakeCond
       model_to: modelFrom === null ? null : modelFrom + 1,
       load_id: null as string | null,
       promotion_id: null as string | null,
+      refused: holding ? [] : unfit,
+      held: holding ? unfit : [],
     };
     if (!confirm) return void send(res, 200, outcome);
-    for (const row of rows) row.state = "merged";
+    for (const row of rows) {
+      if (row.unfit === undefined) row.state = "merged";
+      else if (!holding) {
+        row.state = "added";
+        row.rejected_reason = `Refused at merge by the dataset's load rules: ${row.unfit}`;
+      }
+    }
     if (modelFrom !== null) seed.live = modelFrom + 1;
-    if (elements.length > 0) {
+    if (going.length > 0) {
       outcome.load_id = seed.loadId ?? "L-0457";
       outcome.promotion_id = "p-merge-1";
     }

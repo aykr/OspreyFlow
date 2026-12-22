@@ -1,0 +1,11 @@
+# 0.7.6 P2 (the Ask safeguards set; the frozen v9 prototype's guide): the Ask safeguards guide, a page of static words under Help,
+# built from F9's register (`server/askSafeguards.json`). No right, no call to the Conduit.
+
+functions:
+  - id: help-ask-safeguards
+    name: "Ask safeguards guide: the seventeen safeguards in plain words, under Help"
+    where: "GOV.UK page apps/pages/server/askSafeguardsGuide.ts, apps/pages/server/askSafeguards.json"
+    slice: "P2"
+    scenario: "AG1, AG2, AG3, AG4, AG5, AG6"
+    route: "/help/ask-safeguards"
+    status: "planned"

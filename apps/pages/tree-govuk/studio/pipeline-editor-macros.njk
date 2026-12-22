@@ -15,4 +15,7 @@
 <input type="hidden" name="template" value="{{ ed.targets.template }}">
 <input type="hidden" name="baseTemplate" value="{{ ed.targets.baseTemplate }}">
 <input type="hidden" name="unmapped" value="{{ ed.unmapped }}">
+<input type="hidden" name="collapsed" value="{{ ed.collapsed }}">
+{% if ed.via %}<input type="hidden" name="via" value="{{ ed.via }}">
+{% endif %}
 {% endmacro %}

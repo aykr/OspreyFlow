@@ -17,6 +17,7 @@ No read here counts what it left out: a figure for what the reader may not read 
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -44,9 +45,11 @@ from ports.graph import (
     AmbiguousElementId,
     BulkEdgeResult,
     DatasetFootprint,
+    DatasetUnitMove,
     FindLimitExceeded,
     LinkCloned,
     NodeIdHeld,
+    NodeRevisions,
     NodeSuggestions,
     NotPromotable,
     PromotionReverted,
@@ -56,6 +59,8 @@ from ports.graph import (
     StoredNode,
     SubgraphTooLarge,
     SuggestOptions,
+    UnitRename,
+    check_links_of,
     check_reach,
 )
 from ports.index_feed import PendingIndex
@@ -120,6 +125,7 @@ from schemas.strength import (
 from .access_filter import AccessFilter
 from .builders import (
     EXPAND_SEEDS_PARAM,
+    LINKS_RECORDS_PARAM,
     REACH_RECORDS_PARAM,
     BusiestLinksBuilder,
     ExpandBuilder,
@@ -143,12 +149,14 @@ from .builders import (
     render_get_nodes_gremlin,
     render_items_by_load_gremlin,
     render_link_structure_gremlin,
+    render_links_of_gremlin,
     render_live_node_ids_sql,
     render_reach_step_gremlin,
     render_recent_loads_gremlin,
     render_recently_confirmed_gremlin,
     render_record_id_lookup_sql,
     render_shared_contacts_gremlin,
+    render_superseded_by_sql,
     render_type_counts_gremlin,
     suggestion_scope,
 )
@@ -201,6 +209,10 @@ _ID_CHUNK = 1000
 #: Subjects per query for `reaching` (R254). A query already sent runs to its end in the store (the
 #: HTTP command API has no cancel), so this bounds how much work a cancelled caller leaves running.
 _REACH_CHUNK = 500
+
+#: Subjects per query for `links_of` (ADR-133 Amendment 13), as `_REACH_CHUNK`: a query already
+#: sent runs to its end in the store, so this bounds what a cancelled caller leaves running.
+_LINKS_CHUNK = 500
 
 #: The type of what a drawn item cites (ADR-143 decision 4): the one type its batched read asks.
 _DOCUMENT_TYPE = "Document"
@@ -1008,6 +1020,39 @@ class GraphArcadeDBAdapter:
             ends.update(await self._vertex_records(missing, tx=tx))
         return ends
 
+    async def node_revisions(self, node_id: NodeId, principal: Principal) -> NodeRevisions | None:
+        """0.7.6 item 5.15: the item by its current id, read through the access step, then each
+        revision a correction replaced, found by its `superseded_by` in the item's stored type and
+        read again through the access step (`get_node(..., include_superseded=True)`, which keeps
+        classification, handling code and the reader's datasets). A hidden revision sets `withheld`
+        and the walk goes on past it; its id is never returned. A cycle, which a store written only
+        by `supersede_node` never holds, ends the walk rather than looping."""
+        found = await self.get_nodes([node_id], principal)
+        if not found:
+            return None
+        current = found[0]
+        records = await self._vertex_records([current.id], tx=None)
+        stored_type = records[str(current.id)][1] if str(current.id) in records else current.type
+        newest_first: list[Node] = [current]
+        withheld = False
+        seen = {str(current.id)}
+        cursor = str(current.id)
+        while True:
+            rows = await self._client.sql(
+                render_superseded_by_sql(stored_type), params={"id": cursor}
+            )
+            earlier = next((str(r["id"]) for r in rows if r.get("id") is not None), None)
+            if earlier is None or earlier in seen:
+                break
+            seen.add(earlier)
+            read = await self.get_node(earlier, principal, include_superseded=True)
+            if read is None:
+                withheld = True
+            else:
+                newest_first.append(read)
+            cursor = earlier
+        return NodeRevisions(revisions=tuple(reversed(newest_first)), withheld=withheld)
+
     async def get_nodes(self, node_ids: Sequence[NodeId], principal: Principal) -> list[Node]:
         records: list[dict[str, Any]] = []
         chunks = _id_chunks(node_ids)
@@ -1371,6 +1416,55 @@ class GraphArcadeDBAdapter:
         by_id = {n.id: n for n in named}
         return {s: by_id[t] for s, t in sorted(nearest.items()) if t in by_id}
 
+    async def links_of(
+        self,
+        node_ids: Sequence[NodeId],
+        principal: Principal,
+        *,
+        edge_types: Sequence[str] | None = None,
+    ) -> dict[NodeId, list[tuple[Edge, Node]]]:
+        """ADR-133 Amendment 13: each chunk of `_LINKS_CHUNK` ids is resolved to record ids through
+        each vertex type's unique `id` index (as `get_nodes` is), then read in one Gremlin query
+        with the record ids bound, never written into the text (`render_links_of_gremlin`): the
+        access step on the subject, the link and the far node. Every chunk's query is sent, one of
+        ids none of which exists included (`g.V().limit(0)`), so the round trips depend on how many
+        ids were asked, never on which of them the reader may see (rule 3). The chunks go one after
+        another, so a cancelled caller stops before the next. A row whose far node is the subject
+        (a link to itself) is left out, and a (subject, link) row seen twice is kept once."""
+        check_links_of(node_ids, edge_types)
+        chunks = _id_chunks(node_ids, size=_LINKS_CHUNK)
+        if not chunks:
+            return {}
+        types = await self._types_with_unique_id("vertex")
+        query = {
+            found: render_links_of_gremlin(
+                self._access, principal, edge_types=list(edge_types or []), any_record=found
+            )
+            for found in (True, False)
+        }
+        rows: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
+        for chunk in chunks:
+            asked = set(chunk)
+            rids = sorted(set(await self._record_ids(types, chunk)))
+            for row in await self._client.gremlin(
+                query[bool(rids)], params={LINKS_RECORDS_PARAM: rids} if rids else None
+            ):
+                subject, edge, far = str(row["u"]), row["e"], row["v"]
+                if subject in asked and str(far["id"]) != subject:
+                    rows.append((subject, edge, far))
+        documents = await self._cited_for(
+            [record for _, edge, far in rows for record in (edge, far)], principal
+        )
+        found: dict[NodeId, dict[tuple[str, str], tuple[Edge, Node]]] = {}
+        for subject, edge_record, far_record in rows:
+            edge = edge_from_element_map(edge_record, principal, documents)
+            node = node_from_element_map(far_record, principal, documents)
+            found.setdefault(subject, {})[(node.id, edge.id)] = (edge, node)
+        return {
+            subject: [pairs[key] for key in sorted(pairs)]
+            for subject, pairs in sorted(found.items())
+        }
+
     async def edges_among(
         self,
         node_ids: Sequence[str],
@@ -1548,6 +1642,121 @@ class GraphArcadeDBAdapter:
 
         found = await asyncio.gather(*(one(d) for d in asked))
         return dict(zip(asked, found, strict=True))
+
+    async def move_dataset_unit(
+        self, dataset_ids: Sequence[str], from_unit: str, to_unit: str, *, batch: int = 1000
+    ) -> DatasetUnitMove:
+        """`GraphPort.move_dataset_unit` (0.7.6 item 5.2): over every stored type with a unique
+        `id`, vertex then edge, the old unit's records in any of `dataset_ids` are read by SQL (no
+        access step: the Conduit's own write); those another dataset holds too are left and
+        counted, and the rest are rewritten by id in batches, each its own transaction, guarded on
+        the old unit so a rerun or a write meanwhile changes nothing twice. Each rewritten node is
+        recorded in the search index's outbox in its batch's transaction."""
+        moving = set(dataset_ids)
+        counts = {"vertex": 0, "edge": 0}
+        shared = 0
+        moved_nodes: list[tuple[str, dict[str, Any]]] = []
+        refs: set[str] = set()
+        for kind in ("vertex", "edge"):
+            for type_name in await self._types_with_unique_id(kind):
+                quoted = groovy_identifier(type_name)
+                rows = await self._client.sql(
+                    f"SELECT id, datasets, handling, properties.geometry_ref AS geometry_ref "
+                    f"FROM `{quoted}` WHERE owning_unit = :old "
+                    "AND datasets CONTAINSANY :datasets",
+                    params={"old": from_unit, "datasets": sorted(moving)},
+                )
+                own = [r for r in rows if set(r.get("datasets") or []) <= moving]
+                shared += len(rows) - len(own)
+                for start in range(0, len(own), max(1, batch)):
+                    chunk = own[start : start + max(1, batch)]
+                    # The unit is held twice, as a flat property (the access step's) and in the
+                    # `handling` map (what is read back): both are rewritten, the map by groups of
+                    # records holding the same handling, its `originator` kept.
+                    groups: dict[str, list[str]] = {}
+                    for row in chunk:
+                        held = {**(row.get("handling") or {}), "owning_unit": to_unit}
+                        groups.setdefault(json.dumps(held, sort_keys=True), []).append(
+                            str(row["id"])
+                        )
+                    tx = await self.begin_transaction()
+                    try:
+                        for handling, ids in groups.items():
+                            written = await self._client.sql(
+                                f"UPDATE `{quoted}` SET owning_unit = :new, handling = :handling "
+                                "WHERE id IN :ids AND owning_unit = :old",
+                                params={"new": to_unit, "old": from_unit, "ids": ids,
+                                        "handling": json.loads(handling)},
+                                session_id=tx,
+                            )  # fmt: skip
+                            counts[kind] += _updated_count(written)
+                        if kind == "vertex":
+                            await self._index_pending([str(r["id"]) for r in chunk], tx)
+                        await self.commit_transaction(tx)
+                    except BaseException:
+                        await self.rollback_transaction(tx)
+                        raise
+                    if kind == "vertex":
+                        for handling, ids in groups.items():
+                            moved_nodes += [(i, json.loads(handling)) for i in ids]
+                        refs.update(str(r["geometry_ref"]) for r in chunk if r.get("geometry_ref"))
+        return DatasetUnitMove(
+            nodes=counts["vertex"], edges=counts["edge"], shared=shared,
+            moved_nodes=tuple(moved_nodes), geometry_refs=tuple(sorted(refs)),
+        )  # fmt: skip
+
+    async def rename_unit(self, old: str, new: str, *, batch: int = 1000) -> UnitRename:
+        """`GraphPort.rename_unit` (0.7.6 item 5.3): over every stored type with a unique `id`,
+        vertex then edge, the records whose flat owning unit or originator is `old` are read by SQL
+        (no access step: the migration's own write) and rewritten by id in batches, each its own
+        transaction, the flat properties (the access step's) and the `handling` map (what is read
+        back) alike, grouped by the rewritten values; each write is guarded on what was read, so a
+        rerun changes nothing. Each rewritten node goes to the search index's outbox."""
+        counts = {"vertex": 0, "edge": 0}
+        step = max(1, batch)
+        for kind in ("vertex", "edge"):
+            for type_name in await self._types_with_unique_id(kind):
+                quoted = groovy_identifier(type_name)
+                rows = await self._client.sql(
+                    f"SELECT id, owning_unit, originator, handling FROM `{quoted}` "
+                    "WHERE owning_unit = :old OR originator = :old",
+                    params={"old": old},
+                )
+                for start in range(0, len(rows), step):
+                    chunk = rows[start : start + step]
+                    groups: dict[tuple[str, str, str, str, str], list[str]] = {}
+                    for row in chunk:
+                        owner, origin = str(row.get("owning_unit")), str(row.get("originator"))
+                        held = dict(row.get("handling") or {})
+                        for key in ("owning_unit", "originator"):
+                            if held.get(key) == old:
+                                held[key] = new
+                        key_of = (
+                            owner, origin, new if owner == old else owner,
+                            new if origin == old else origin, json.dumps(held, sort_keys=True),
+                        )  # fmt: skip
+                        groups.setdefault(key_of, []).append(str(row["id"]))
+                    tx = await self.begin_transaction()
+                    try:
+                        for (was_owner, was_origin, owner, origin, handling), ids in groups.items():
+                            written = await self._client.sql(
+                                f"UPDATE `{quoted}` SET owning_unit = :owner, "
+                                "originator = :origin, handling = :handling "
+                                "WHERE id IN :ids AND owning_unit = :was_owner "
+                                "AND originator = :was_origin",
+                                params={"owner": owner, "origin": origin, "ids": ids,
+                                        "handling": json.loads(handling), "was_owner": was_owner,
+                                        "was_origin": was_origin},
+                                session_id=tx,
+                            )  # fmt: skip
+                            counts[kind] += _updated_count(written)
+                        if kind == "vertex":
+                            await self._index_pending([str(r["id"]) for r in chunk], tx)
+                        await self.commit_transaction(tx)
+                    except BaseException:
+                        await self.rollback_transaction(tx)
+                        raise
+        return UnitRename(nodes=counts["vertex"], edges=counts["edge"])
 
     async def dataset_items_by_load(
         self, dataset_id: str, principal: Principal

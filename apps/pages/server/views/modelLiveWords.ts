@@ -11,6 +11,8 @@ import { LIST_KINDS } from "./modelPageWords.js";
 const listed = (items: readonly string[]): string => (items.length === 0 ? LIVE_WORDS.none : items.join(", "));
 
 export const LIVE_WORDS = {
+  /** 0.7.6 item 8.18: the banner's title when a proposal was added to the draft on the way here. */
+  addedTitle: "Success",
   link: "Make this draft live",
   heading: (version: number) => `Make version ${version} live`,
   versions: (draft: number, live: number | null) =>
@@ -42,7 +44,7 @@ export const LIVE_WORDS = {
   compositesHeading: "Composites that include this dataset",
   noComposites: "No composite you can read includes this dataset.",
   ownersLegend: "Who answers for this dataset",
-  ownersHint: "This is the dataset's first Make live. Name who answers for it: they become the Authors of its home case.",
+  ownersHint: "This is the dataset's first Make live. Name who answers for it: they become the Authors of the dataset's case.",
   me: (id: string) => `Me (${id})`,
   teamLabel: "A team, by its name (optional)",
   noOwner: "Name who answers for this dataset: tick yourself, or give a team.",

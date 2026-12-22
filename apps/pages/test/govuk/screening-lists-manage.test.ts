@@ -81,7 +81,8 @@ describe("Managing the screening lists on the GOV.UK tree (Scenario SL)", () => 
   it("SL13: importing a template list is one POST of exactly name, template and location (and mapping), then its first import; the banner names it", async () => {
     const w = await make();
     const list = placeOf((await w.get(PAGE)).text);
-    expect(list).toContain(`<a class="govuk-link" href="/studio/screening-lists?dataset=${DATASET}&amp;import=1">Import a list</a>`);
+    // 076 (p48): the import is v9's grey Add a screening list under the table.
+    expect(list).toMatch(new RegExp(`<a [^>]*href="/studio/screening-lists\\?dataset=${DATASET}&amp;import=1"[^>]*>\\s*Add a screening list\\s*</a>`));
     const first = placeOf((await w.get(`${PAGE}&import=1`)).text);
     expect([...first.matchAll(/name="template" type="radio" value="([^"]+)"/g)].map((m) => m[1])).toEqual(["ofac_sdn", "uk_sanctions_list", "ofsi_consolidated", "un_consolidated", "eu_consolidated", "opensanctions", "blank"]);
     expect(first).not.toContain('name="location"');

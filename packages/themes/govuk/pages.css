@@ -14,8 +14,11 @@
 /* The graph page: the inspector's folds and the timeline's heading are plain text, not a link-coloured fold (`graphPage.css`: the same rules
    for the `summary` itself). */
 .inspector details.inspector__part > summary .govuk-details__summary-text { color: var(--text-primary); text-decoration: none; }
+/* Admin > API reference: each area's summary is bold and in the body text colour with no underline, as the prototype draws it (the count after
+   it in normal weight); the fold's native triangle and GOV.UK's focus box are kept. */
+.app-api-group > summary .govuk-details__summary-text { color: var(--text-primary); text-decoration: none; }
 /* The timeline dock (the last UX round, 12 December 2026; `timelineDock.css`) in the prototype's own colours: the dates chosen in link blue,
-   the rest a pale blue, the span on a pale ground outlined in blue; the dimmed count on GOV.UK's yellow. The Speed radios in one row. */
+   the rest a pale blue, the span on a pale ground outlined in blue; the dimmed count on GOV.UK's yellow. */
 .timeline-dock .graph-timeline__bar { fill: #1d70b8; }
 .timeline-dock .timeline-dock__bar--off { fill: #a9c5e0; fill-opacity: 1; }
 .timeline-dock .timeline-dock__span { fill: #e8f1f8; fill-opacity: 1; stroke: #1d70b8; }
@@ -23,44 +26,38 @@
 .timeline-dock .timeline-dock__zoom-bar { fill: #5694ca; fill-opacity: 1; }
 .timeline-dock .timeline-dock__zoom-bar--off { fill: #b1b4b6; }
 .timeline-dock .timeline-dock__zoom-window { fill: #1d70b8; fill-opacity: 0.1; stroke: #0b0c0c; }
-.timeline-dock__speed .govuk-radios { display: flex; flex-wrap: nowrap; gap: 0 var(--sp-8); }
-.timeline-dock__speed .govuk-radios__item { margin: 0; }
-.timeline-dock__speed .govuk-form-group, .timeline-dock__speed .govuk-fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-8); margin: 0; }
-.timeline-dock__speed .govuk-fieldset__legend { float: none; margin: 0; font-size: 1rem; font-weight: 400; line-height: 1.25; }
 .timeline-dock__form .govuk-form-group, .timeline-dock__form .govuk-button, .timeline-dock__form .govuk-fieldset { margin: 0; }
 /* izi 002 (13 December 2026): the dock as the frozen prototype draws it (`.oftl`). One row of controls: Speed's word and its five choices on one
    line, the radios no taller than the buttons beside them; a white ground, not the pale raised one; the chart's and the strip's words 12px
    (ADR-155's label size; the theme's own scale would draw them 16px); the hint one line at 14px. */
 .timeline-dock { background: #ffffff; }
-.timeline-dock__play:not([hidden]), .timeline-dock__speed.govuk-fieldset { flex-wrap: nowrap; }
-.timeline-dock__speed.govuk-fieldset { align-items: center; gap: 0 var(--sp-8); margin: 0; padding: 0; }
-/* Speed (izi 003): the radios stay radios (REQ-006), drawn as one joined, segmented row like the graph toolbar's Communities, Ranking and Grid:
-   the input is invisible and covers its label (so a press, the arrow keys and the one tab stop are the radios' own), the chosen label filled. */
-.timeline-dock__speed .govuk-radios { display: inline-flex; flex-wrap: nowrap; gap: 0; margin: 0; }
-.timeline-dock__speed .govuk-radios__item { position: relative; float: none; display: block; min-height: 0; margin: 0; padding: 0; }
-.timeline-dock__speed .govuk-radios__input { position: absolute; z-index: 1; top: 0; left: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.timeline-dock__speed .govuk-radios__label { display: block; max-width: none; width: auto; margin: 0; padding: 6px 10px; min-height: 32px; box-sizing: border-box; font-size: 14px; line-height: 20px; background: #ffffff; color: #0b0c0c; border: 1px solid #0b0c0c; border-left-width: 0; cursor: pointer; white-space: nowrap; }
-.timeline-dock__speed .govuk-radios__item:first-child .govuk-radios__label { border-left-width: 1px; }
-.timeline-dock__speed .govuk-radios__label::before, .timeline-dock__speed .govuk-radios__label::after { display: none; }
-.timeline-dock__speed .govuk-radios__input:checked + .govuk-radios__label { background: #0b0c0c; color: #ffffff; }
-.timeline-dock__speed .govuk-radios__input:focus-visible + .govuk-radios__label { outline: 3px solid #ffdd00; outline-offset: 0; box-shadow: inset 0 0 0 2px #0b0c0c; position: relative; z-index: 2; }
-.timeline-dock__speed .govuk-fieldset__legend, .timeline-dock__speed legend { font-size: 14px; }
-.timeline-dock__speed .govuk-form-group, .timeline-dock__speed .govuk-fieldset { flex-wrap: nowrap; }
-.timeline-dock__speed .govuk-fieldset__legend { float: left; margin: 0 8px 0 0; }
-/* The dock's buttons and More at the controls' 14px (ADR-155), as the prototype's `.oftl .btn`, not the page's 19px. */
-.timeline-dock__controls .govuk-button, .timeline-dock__more > summary { font-size: 14px; line-height: 20px; padding: 6px 10px; min-height: 0; margin-bottom: 0; }
+.timeline-dock__play:not([hidden]) { flex-wrap: nowrap; }
+/* D-294 (hand-off 101 step 1): the strip drawn to v9's numbers (`.oftl .btn`, `.oftl-ctl label`, `.oftl-spd`, `.oftl-hint`, `.oftl-status`,
+   `.oftl-tabs`). Speed is v9's drop-down (`dockSpeed`; D-294 departs from REQ-006): "Speed" beside a select 64 by 29, a 2px ink edge; Play,
+   Select what is shown and More at 16px, 31px high, v9's light grey with its grey lower edge; the hint 15px in secondary grey; the status
+   15px; the row's rule and the chosen tab's edge v9's #b1b4b6; the fold's mark in line before "Timeline" ("▾ Timeline"). */
+.timeline-dock__speed .govuk-form-group { display: flex; flex-wrap: nowrap; align-items: center; gap: 0 var(--sp-8); margin: 0; }
+.timeline-dock__speed .govuk-label { margin: 0; font-size: 16px; line-height: 19px; font-weight: 400; color: #0b0c0c; }
+.timeline-dock .timeline-dock__speed .govuk-select { width: auto; min-width: 0; height: auto; margin: 0; padding: 3px 4px; font-size: 16px; line-height: 19px; color: #0b0c0c; background-color: #ffffff; border: 2px solid #0b0c0c; }
+.timeline-dock__controls .govuk-button, .timeline-dock__more > summary { font-size: 16px; line-height: 19px; padding: 6px 10px; min-height: 0; margin-bottom: 0; }
+.timeline-dock__controls .govuk-button.govuk-button--secondary:not(:focus) { border: 0; background: #f3f2f1; color: #0b0c0c; box-shadow: 0 2px 0 #929191; }
+.timeline-dock__controls .govuk-button.govuk-button--secondary:focus { border: 0; }
+.timeline-dock__bar { border-bottom-color: #b1b4b6; }
+.timeline-dock__tabs strong, .timeline-dock__tablist [role="tab"][aria-selected="true"] { border-color: #b1b4b6; }
+.timeline-dock .timeline-dock__status { font-size: 15px; line-height: 18px; }
+.timeline-dock__fold > summary::before { width: auto; margin-inline-end: calc(var(--sp-4) - var(--sp-12)); }
+/* D-296 (hand-off 101, 06:39; v9's `.oftl-tw`): with scripts on, the fold's opener is a real button, "Timeline", drawn as v9's: bold 17px
+   ink on no ground, the yellow focus outline. */
+.timeline-dock__opener { margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: 17px; font-weight: 700; color: #0b0c0c; cursor: pointer; }
+.timeline-dock__opener:focus { outline: 3px solid #ffdd00; outline-offset: 0; }
 /* Play's glyph, for the eye only (not in the button's name): the triangle, and the square while it plays. */
 .timeline-dock__play [data-action="play"]::before, .timeline-dock__play [data-action="map-play"]::before { content: "\25B6\00a0" / ""; position: static; display: inline; width: auto; height: auto; background: none; font-size: 0.85em; }
 .timeline-dock__play [data-action][aria-pressed="true"]::before { content: "\25A0\00a0" / ""; }
 .timeline-dock__count, .timeline-dock__date, .timeline-dock__zoom-word, .timeline-dock .graph-timeline__hour, .timeline-dock .graph-timeline__day { font-size: 12px; }
-.timeline-dock .timeline-dock__hint { font-size: 14px; line-height: 20px; }
-/* A floated legend is not the fieldset's drawn legend, so it takes its place in the flex row, before the radios. */
-.timeline-dock__speed.govuk-fieldset > .govuk-fieldset__legend { float: left; }
+.timeline-dock .timeline-dock__hint { font-size: 15px; line-height: 20px; color: #505a5f; }
 .timeline-dock__more > summary { color: #0b0c0c; background: #f3f2f1; box-shadow: 0 2px 0 #929191; }
 .timeline-dock__more > summary:focus { outline: 3px solid transparent; background: #ffdd00; box-shadow: 0 -2px #ffdd00, 0 4px #0b0c0c; }
 .timeline-dock__fold > summary:focus { outline: 3px solid #ffdd00; outline-offset: 0; }
-#graph-timeline-time #live-graph-speed .govuk-radios__item { margin: 0; float: none; }
-#graph-timeline-time #live-graph-speed .govuk-radios__label { font-size: var(--fs-14); white-space: nowrap; }
 @media (min-width: 1100px) {
   /* Both views side by side: the controls row across the whole width, then the bars beside the day-by-hour grid. */
   .graph-timeline > details > .govuk-details__text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-16); }
@@ -84,6 +81,19 @@ main[data-page="load-data"] :where(h2) { font-size: 1rem; line-height: 1.25; }
   main[data-page="dossiers"] #purpose-heading { font-size: 1.5rem; line-height: 1.25; }
 }
 
+/* Seat 2's 065 item 1 (p07 Your account; ADR-161): Your account as v9's `account.html` draws it at 1440 and 1024: the heading's foot 20px,
+   the rows' keys 30% of the column, the note on asking an administrator with v9's mid-grey bar and padding, section headings at 27px with
+   32px over and 14px under, and Your work indented 40px. `account-v9.spec.ts` AV1 to AV3 measure each. */
+main[data-page="account"] h1 { margin-bottom: 20px; }
+main[data-page="account"] .govuk-summary-list__key { box-sizing: border-box; width: 30%; }
+main[data-page="account"] .govuk-inset-text { padding: 12px 16px; border-left-color: #b1b4b6; }
+/* As specific as `plain.css`'s 30px top for a main h2 that follows something, and after it. */
+.govuk-template main[data-page="account"] h2:not(:first-child), main[data-page="account"] h2 { margin-top: 32px; margin-bottom: 14px; }
+@media (min-width: 40.0625em) {
+  main[data-page="account"] h2 { font-size: 1.6875rem; line-height: 1.1111111111; }
+}
+main[data-page="account"] .app-account-work { padding-left: 40px; }
+
 /* C-3360 item 4 (WCAG 1.4.10 Reflow): Connection strength's table of influencers was 551px wide at 390, so the page scrolled sideways. At
    phone width each influencer is a block: its name, then each fact under the column's own word (the cell's `data-label`), as GOV.UK's
    responsive tables are drawn. `heading-pages.spec.ts` HP4 measures the page's width. */
@@ -94,6 +104,22 @@ main[data-page="load-data"] :where(h2) { font-size: 1rem; line-height: 1.25; }
   .strength__table th, .strength__table td { border: 0; padding: 4px 0; overflow-wrap: anywhere; }
   .strength__table td[data-label]::before { content: attr(data-label) ": "; font-weight: 700; }
 }
+
+/* Seat 2's 065 item 1 (p08 Help; ADR-161): Help's landing as v9's `help.html` draws it at 1440 and 1024: the heading's foot 20px; the lede
+   at GOV.UK's lead size (v9's 22px is off the frame's C4 scale) 24px over the explainers; the explainers 30px apart, each under a 6px
+   black rule, 12px over its title and the title 4px over its words; section headings at 27px with 32px over and 14px under; the lists
+   indented 40px. `help-v9.spec.ts` HV1 to HV3 measure each. */
+main[data-page="help"] h1 { margin-bottom: 20px; }
+main[data-page="help"] h1 + p { margin-bottom: 0; }
+@media (min-width: 40.0625em) {
+  main[data-page="help"] h1 + p { font-size: 1.5rem; line-height: 1.25; }
+  main[data-page="help"] h2:not(.govuk-heading-m) { font-size: 1.6875rem; line-height: 1.1111111111; }
+}
+.govuk-template main[data-page="help"] ul.app-tiles { margin-top: 24px; column-gap: 30px; }
+main[data-page="help"] .app-tile { border-top-width: 6px; padding-top: 12px; }
+main[data-page="help"] .app-tile > section > h2 { margin-bottom: 4px; }
+.govuk-template main[data-page="help"] h2:not(:first-child):not(.govuk-heading-m), main[data-page="help"] h2:not(.govuk-heading-m) { margin-top: 32px; margin-bottom: 14px; }
+main[data-page="help"] h2:not(.govuk-heading-m) + ul { padding-left: 40px; }
 
 /* The drawing board's tool row (hand-off 004, sol 008; `primitives.css`, `.board-toolbar` and `.board-arrange`): GOV.UK's form group,
    fieldset, button and radios drawn tight, and the Arrange choice as one segmented row. Moved here from `primitives.css` at the merge of
@@ -108,8 +134,114 @@ main[data-page="load-data"] :where(h2) { font-size: 1rem; line-height: 1.25; }
 .app-segmented .govuk-radios__hint { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .board-toolbar .govuk-button { margin-bottom: 0; }
 
+/* Seat 2's 065 item 1 (p09; ADR-161): How this works as v9's `howitworks.html` draws it at 1440 and 1024: the heading's foot 20px over the
+   lede at GOV.UK's lead size (v9's 22px is off the frame's C4 scale); the contents numbered and indented 40px; each chapter under a 6px
+   black rule, 48px under what is above it and 8px over its grey caption, its title at 36px; the three things as three joined boxes with a
+   2px black edge, each number in a black disc; section headings at 27px with 32px over and 14px under; a table's caption kept for a
+   screen reader but not drawn (v9 draws none). `how-this-works-v9.spec.ts` HW1 to HW4 measure each. */
+main[data-page="how-this-works"] h1 { margin-bottom: 20px; }
+main[data-page="how-this-works"] .hiw-contents { padding-left: 40px; }
+main[data-page="how-this-works"] section[id] { margin-top: 48px; padding-top: 8px; border-top: 6px solid #0b0c0c; }
+main[data-page="how-this-works"] .hiw-caption { margin: 0 0 4px; color: #505a5f; }
+@media (min-width: 40.0625em) {
+  main[data-page="how-this-works"] h1 + p, main[data-page="how-this-works"] section[id] > h2 + p { font-size: 1.5rem; line-height: 1.25; }
+  main[data-page="how-this-works"] section[id] > h2 { font-size: 2.25rem; line-height: 1.1111111111; }
+  main[data-page="how-this-works"] section[id] h3 { font-size: 1.6875rem; line-height: 1.1111111111; }
+}
+.govuk-template main[data-page="how-this-works"] section[id] > h2:not(:first-child) { margin-top: 0; }
+main[data-page="how-this-works"] section[id] h3 { margin-top: 32px; margin-bottom: 14px; }
+main[data-page="how-this-works"] .hiw-gates { display: flex; flex-wrap: wrap; margin: 12px 0 24px; padding: 0; list-style: none; }
+main[data-page="how-this-works"] .hiw-gates > li { flex: 1; min-width: 220px; margin: 0 -2px 0 0; padding: 12px; border: 2px solid #0b0c0c; background: #ffffff; }
+main[data-page="how-this-works"] .hiw-gates h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 1.1875rem; }
+main[data-page="how-this-works"] .hiw-gates p { margin: 0; }
+main[data-page="how-this-works"] .hiw-gates__number { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: #0b0c0c; color: #ffffff; }
+main[data-page="how-this-works"] section[id] caption { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 /* The timeline page (izi 007, p28; `primitives.css`, `.app-timeline`): the player's buttons in their row, and the rail's hints and legends
    at the rail's size. Moved here from `primitives.css` for the same reason. */
 .app-timeline__player .govuk-button { margin: 0; }
 .app-timeline__rail .govuk-hint { font-size: 1rem; line-height: 1.25; margin-bottom: var(--sp-8); }
 .app-timeline__rail .govuk-fieldset__legend { font-size: 1rem; font-weight: 400; margin-bottom: var(--sp-8); }
+
+/* Seat 2's 065 item 2 (p19, p21; ADR-161): inside the Analyse panel (its frame is seat 1's), as v9's `graph.html` draws `#anl`: the tabs
+   as plain links on one grey rule, the current one bold and black on a 4px underline (v9's `.oftabs`; v9's underline is link blue, which
+   the frame's C2 refuses past 200px, so it is black, as the frame's own current place is); v9's notes on the pale
+   yellow band with a 6px yellow bar (`.note`); a found route's actions in one wrapping row of links (`.acts`), Save result and Add them to
+   the case posts drawn as links. `analyse-connected-v9.spec.ts` AC1 to AC3 measure each. */
+#analyse .analyse-panel__tabs { display: flex; flex-wrap: wrap; gap: 0; margin: 0 0 10px; padding: 0; border-bottom: 1px solid #b1b4b6; list-style: none; }
+#analyse .analyse-panel__tabs > li { margin: 0; padding: 6px 8px; border: 0; border-bottom: 4px solid transparent; background: transparent; }
+#analyse .analyse-panel__tabs > li:has([aria-selected="true"]), #analyse .analyse-panel__tabs > li:has([aria-current]) { border-bottom-color: #0b0c0c; }
+#analyse .analyse-panel__tabs > li :is(a, button, strong) { margin: 0; padding: 0; border: 0; background: none; font: inherit; color: #1d70b8; text-decoration: underline; }
+#analyse .analyse-panel__tabs > li :is([aria-selected="true"], [aria-current]) { color: #0b0c0c; font-weight: 700; text-decoration: none; }
+#analyse .analyse-panel__note { margin: 0 0 6px; padding: 10px 16px; border-left: 6px solid #ffdd00; background: #fff7bf; color: #0b0c0c; }
+#analyse .analyse-panel__acts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 8px 0; }
+#analyse .analyse-panel__acts form { display: inline; margin: 0; }
+#analyse .analyse-panel__act { margin: 0; padding: 0; border: 0; background: none; color: #1d70b8; font: inherit; text-decoration: underline; cursor: pointer; }
+#analyse .analyse-panel__act:focus { outline: 3px solid transparent; color: #0b0c0c; background-color: #ffdd00; box-shadow: 0 -2px #ffdd00, 0 4px #0b0c0c; text-decoration: none; }
+/* 090 (the owner's tracker review, fix 3; v9's `graph.html`): the Analyse panel's colours. The column that holds it is white, as v9's `.side`
+   (the panel frame's pale ground is the Studio's and Search's); the note's words are v9's secondary grey (`#anlb .note`); From and To are
+   v9's bold labels (`#anlb label`) over selects the panel's width (`#anlb select`). The tabs' 4px rule stays ink: the frame's C2 above. */
+.govuk-template .panel-frames__side:not([data-panel-mode="collapsed"]):has(#analyse) { background: var(--surface-sunken); }
+#analyse .analyse-panel__note { color: #505a5f; }
+#analyse-connected .govuk-form-group > .govuk-label { font-weight: 700; color: #0b0c0c; }
+#analyse-connected .govuk-select { width: 100%; min-width: 0; }
+
+/* The timeline's Speed and dates drop-downs (UX10d, hand-off 027; v9): compact, the label beside the select (`primitives.css`, `.app-timeline__speed`, `.app-timeline__dates`). */
+.app-timeline__speed .govuk-form-group { display: flex; align-items: center; gap: 0 var(--sp-8); margin: 0; }
+.app-timeline__speed .govuk-label { margin: 0; }
+.app-timeline__dates .govuk-form-group { margin-bottom: var(--sp-12); }
+.app-timeline__dates .govuk-select { width: 100%; min-width: 0; }
+
+/* The Pipeline editor's bar (p50, D-254): the name's error above its field on its own line, and no GOV.UK button, form or form group in the bar
+   carrying a margin of its own, so the bar is one tidy row (`primitives.css`, `.pipeline-editor-block__name`). */
+.pipeline-editor-block__name .govuk-error-message { flex-basis: 100%; margin: 0; }
+.pipeline-editor-block__bar .govuk-button { margin-bottom: 0; }
+.pipeline-editor-block__bar form, .pipeline-editor-block__bar .govuk-form-group { margin: 0; }
+
+/* The dataset map, drawn to draft v9.1 (hand-off 080; the owner's D-263; `datasetmap-v91.html`): v9.1's own GOV.UK colours (its muted text
+   #505a5f, its borders #b1b4b6, its pale blue #e8f1f8, its faded line #d9dadb, its buttons' lower edge #929191), over the layout in
+   `primitives.css`, which takes the tokens; the blue is the token's (`--brass`, GOV.UK's link colour under this brand). A group's summary is
+   the library's details, drawn as v9.1's grey heading bar, so its GOV.UK text rule is adjusted here. */
+details.dataset-map-group > summary .govuk-details__summary-text { color: #0b0c0c; text-decoration: none; }
+details.dataset-map-group { border-color: #505a5f; }
+.dataset-map-col__head span, .dataset-map-group__count, .dataset-map-group__more, .dataset-map-drawing__kind, .dataset-map-stage__head span,
+.dataset-map-stage__more, .dataset-map-run__intro, .dataset-map-run__more td, a.dataset-map-drawing__box--unmapped { color: #505a5f; }
+a.dataset-map-drawing__box, .dataset-map-stage, .dataset-map-drawing__scroll, .dataset-map-panel, .dataset-map-run__table th, .dataset-map-run__table td { border-color: #b1b4b6; }
+a.dataset-map-drawing__box--pipeline { border-color: #0b0c0c; }
+.dataset-map-wires path { stroke: #505a5f; }
+.dataset-map-wires path.dataset-map-drawing__line--faded { stroke: #d9dadb; }
+.dataset-map-tools__choice, .dataset-map-tools__fold { border-bottom-color: #929191; }
+.dataset-map-tools__choice[aria-current="true"] { background: #0b0c0c; color: #ffffff; border-bottom-color: #0b0c0c; }
+a.dataset-map-drawing__box--pipeline.dataset-map-drawing__box--chosen, .dataset-map-run__row--chosen td { background: #e8f1f8; }
+.dataset-map-run__stage th { border-bottom-color: #0b0c0c; }
+.dataset-map-run__table .govuk-table__header, .dataset-map-run__table .govuk-table__cell { padding: 8px 10px 8px 0; font-size: 15px; }
+.dataset-map-run__stage .govuk-table__header { padding: 0; }
+.dataset-map-panel h3.govuk-heading-s { font-size: 19px; margin: 0 0 6px; }
+.dataset-map-unmapped .govuk-details__summary-text, .dataset-map-tables .govuk-details__summary-text { font-size: 16px; }
+a.dataset-map-drawing__box--unmapped:link, a.dataset-map-drawing__box--unmapped:visited { color: #505a5f; }
+/* A group's summary is v9.1's heading bar: its fold mark, its name and its count spread across it, in the body colour; GOV.UK's own triangle
+   (its `::before`, drawn by borders) is replaced by v9.1's mark, and its link colour and underline are not used. */
+details.dataset-map-group > summary.govuk-details__summary { display: flex; justify-content: space-between; align-items: center; width: auto; margin: 0; padding: 7px 10px; color: #0b0c0c; background: #f3f2f1; }
+details.dataset-map-group > summary.govuk-details__summary::before { display: none; }
+details.dataset-map-group > summary.govuk-details__summary > .govuk-details__summary-text { display: contents; }
+details.dataset-map-group > .govuk-details__text { padding: 0 0 2px; border: 0; margin: 0; }
+.dataset-map-run h2.govuk-heading-m { font-size: 24px; line-height: 1.25; margin: 0 0 6px; }
+.dataset-map-unmapped .govuk-details__summary-text, .dataset-map-tables .govuk-details__summary-text { text-decoration: none; }
+details.dataset-map-group[open] > summary.govuk-details__summary::before { display: none; }
+
+/* Seat 2's 065 item 1 (p03 Welcome; ADR-161): the Welcome after a first sign-in (`/start`) as v9's `errors.html#welcome` draws it at 1440
+   and 1024. The intro is a 10px blue bar on the left of the light grey band (GOV.UK's inset look; the shared design files may not draw a
+   one-sided edge, so it lives in the theme), its first line 6px over the next; "Three things to start with" at 27px with the way home
+   level beside it; the three steps 20px apart on the grey band under a 5px black rule; v9's gaps. v9's 21px intro line and step titles
+   are not drawn: the frame's C4 allows 16px or a GOV.UK heading size, and they stay 19px. `welcome-v9.spec.ts` WV1 to WV4 measure each. */
+main[data-page="welcome-start"] h1 { margin-bottom: 16px; }
+main[data-page="welcome-start"] .welcome-intro { margin: 0 0 18px; padding: 12px 18px; border: 0; border-left: 10px solid #1d70b8; background: #f3f2f1; }
+main[data-page="welcome-start"] .welcome-intro .welcome-intro__purpose { margin: 0 0 6px; }
+main[data-page="welcome-start"] .welcome-start { gap: 20px; }
+main[data-page="welcome-start"] .welcome-start__home .govuk-button { margin: 0; }
+@media (min-width: 40.0625em) {
+  main[data-page="welcome-start"] .welcome-start__heading { font-size: 1.6875rem; line-height: 1.1111111111; }
+}
+main[data-page="welcome-start"] .welcome-steps { gap: 20px; }
+main[data-page="welcome-start"] .welcome-step { padding: 14px 16px; border: 0; border-top: 5px solid #0b0c0c; background: #f3f2f1; }
+main[data-page="welcome-start"] .welcome-reopen { margin-top: 14px; }

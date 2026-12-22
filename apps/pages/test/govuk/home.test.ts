@@ -22,6 +22,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import type { Express } from "express";
+import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type * as Real from "@ospreyflow/glass-shared";
@@ -141,7 +142,8 @@ describe("the GOV.UK Home", () => {
       ["Admin", "/admin"],
     ]);
     expect(cards[0]?.facts).toEqual(["2 cases open to you"]);
-    expect(textOf(mainOf(res.text))).toContain("Signed in as Alex Example, with clearance OFFICIAL.");
+    // v9 (adviser 045 item 3): who is signed in is the account page's, not Home's.
+    expect(textOf(mainOf(res.text))).not.toContain("Signed in as");
   });
 
   it("HO2: access control: a 403 on a figure's read leaves that figure out, and the rest is drawn", async () => {
@@ -160,7 +162,7 @@ describe("the GOV.UK Home", () => {
     expect(res.status).toBe(200);
     expect(cardsOf(res.text)).toEqual([]);
     expect(textOf(mainOf(res.text))).toContain(HOME_WORDS.noPlace);
-    expect(textOf(mainOf(res.text))).toContain("Signed in as Alex Example");
+    expect(textOf(mainOf(res.text))).toContain("Recent: Ferry routes · Quay watch");
     expect(w.conduit.calls).not.toContain("GET /v1/investigations/c-quay-0001/alert-queue");
   });
 
@@ -183,10 +185,12 @@ describe("the GOV.UK Home", () => {
     expect(res.text).not.toContain("boom");
   });
 
-  it("HO6: the recent cases are links to each case's graph (R54), newest first as the shared summary orders them, with no id in the visible text", async () => {
+  it("HO6: the recent cases, v9's one Recent line, are links to each case's graph (R54), newest first as the shared summary orders them, with no id in the visible text", async () => {
     const w = await world(["investigate"]);
     const main = mainOf((await home(w)).text);
-    const rows = [...main.matchAll(/<th scope="row"[^>]*>\s*<a href="([^"]*)">([\s\S]*?)<\/a>\s*<\/th>/g)].map((m) => [m[1], textOf(m[2] as string)]);
+    const line = /<p[^>]*data-part="recent"[^>]*>([\s\S]*?)<\/p>/.exec(main)?.[1] ?? "";
+    expect(main).not.toMatch(/<table/);
+    const rows = [...line.matchAll(/<a href="([^"]*)">([\s\S]*?)<\/a>/g)].map((m) => [m[1], textOf(m[2] as string)]);
     expect(rows).toEqual([
       ["/cases/graph?case=c-ferry-0002", "Ferry routes"],
       ["/cases/graph?case=c-quay-0001", "Quay watch"],
@@ -212,13 +216,88 @@ describe("the GOV.UK Home", () => {
     expect([...counts.values()].every((n) => n <= 2)).toBe(true);
   });
 
-  it("HO9: every card's way in is a plain link; the page needs no script and holds no control of its own", async () => {
+  it("HO9: every card's way in is a plain link; the page needs no script, and its one form is the frame's search, a GET", async () => {
     const w = await world(["investigate", "manage_people"]);
     const main = mainOf((await home(w)).text);
-    expect(main).not.toMatch(/<script|<form|<button|\son[a-z]+=/i);
+    expect(main).not.toMatch(/<script|\son[a-z]+=/i);
+    expect([...main.matchAll(/<form\b[^>]*>/g)].map((m) => m[0])).toEqual([expect.stringMatching(/method="get" action="\/cases" role="search"/)]);
+    expect([...main.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => textOf(m[1] as string))).toEqual(["Search"]);
     const cards = cardsOf(`<main>${main}</main>`);
     expect(cards.length).toBe(2);
     expect(cards.every((c) => c.href !== undefined)).toBe(true);
+  });
+});
+
+/** Home's `<main>` and its frame's row (the context bar), as a person's browser reads them. */
+const domOf = (html: string): Document => new JSDOM(html).window.document;
+const words = (el: Element | null | undefined): string => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
+const ALL_PLACES = ["investigate", "read_alert_queue", "triage_alerts", "edit_pipelines", "read_held_rows", "administer_system"];
+
+describe("Home as the frozen v9 prototype draws it (adviser 045 item 3, search first)", () => {
+  it("HV1: the heading and its lead, then one search box with Search, in the page: a GET to the case list with the words, the frame's own search", async () => {
+    const d = domOf((await home(await world(["investigate"]))).text);
+    const main = d.querySelector("main") as Element;
+    expect(words(main.querySelector("h1"))).toBe(HOME_WORDS.heading);
+    expect(words(main.querySelector("h1 + p"))).toBe(HOME_WORDS.leadSearch + " " + HOME_WORDS.leadRest);
+    const searches = Array.from(d.querySelectorAll("[role=search]"));
+    expect(searches.length).toBe(1);
+    const form = searches[0] as HTMLFormElement;
+    expect(main.contains(form)).toBe(true);
+    expect(form.hasAttribute("data-frame-search")).toBe(true);
+    expect([form.getAttribute("method"), form.getAttribute("action"), form.getAttribute("aria-label")]).toEqual(["get", "/cases", HOME_WORDS.searchLandmark]);
+    const box = form.querySelector("input[name=q]:not([type=hidden])") as HTMLInputElement;
+    expect(words(d.querySelector("label[for='" + box.id + "']"))).toBe(HOME_WORDS.searchLabel);
+    expect(box.getAttribute("placeholder")).toBe(HOME_WORDS.searchPlaceholder);
+    // The line under the box is shown, and is the box's description.
+    const hint = d.getElementById(box.getAttribute("aria-describedby") ?? "");
+    expect(words(hint)).toBe(HOME_WORDS.searchHint);
+    expect(hint?.classList.contains("govuk-visually-hidden")).toBe(false);
+    expect(Array.from(form.querySelectorAll("button")).map((b) => [words(b), b.getAttribute("type")])).toEqual([["Search", "submit"]]);
+  });
+
+  it("HV2: on Home the row under the navigation holds no Search (v9 draws the page's own instead), and no Ask AI is offered (Ask needs a case)", async () => {
+    const d = domOf((await home(await world(["investigate"]))).text);
+    const row = d.querySelector(".app-context-bar") as Element;
+    expect(row).not.toBeNull();
+    expect(row.querySelector("form, input:not([type=hidden])")).toBeNull();
+    expect(Array.from(d.querySelectorAll("a, button")).filter((a) => /Ask AI/.test(words(a)))).toEqual([]);
+    // Every other page keeps the row's Search: the cases list, here, as the person.
+    const w = await world(["investigate"]);
+    const cases = domOf((await request(w.app).get("/cases").set("Cookie", w.cookie)).text);
+    expect(cases.querySelector(".app-context-bar [role=search]")).not.toBeNull();
+  });
+
+  it("HV3: the cards in v9's order, Rules and alerts second, each one way on (its \"How ...\" link, or Rules and alerts' guide), with v9's words", async () => {
+    const d = domOf((await home(await world(ALL_PLACES))).text);
+    const cards = Array.from(d.querySelectorAll("main section[aria-labelledby^='tile-']")).filter((s) => words(s.querySelector("h2")) !== HOME_WORDS.needsYou);
+    expect(cards.map((s) => words(s.querySelector("h2 a")))).toEqual(["Analyse networks", "Rules and alerts", "Load data", "Admin"]);
+    expect(cards.map((s) => words(s.querySelector("[data-part='text']")))).toEqual([
+      "Work a case on the graph, map and timeline.",
+      "Work the alerts that rules and watches raise, in one queue.",
+      "Declare the domain model and sources, and build pipelines.",
+      "People, roles, units and datasets.",
+    ]);
+    expect(cards.map((s) => Array.from(s.querySelectorAll("[data-part='how'] a, [data-part='guide'] a")).map(words))).toEqual([
+      ["How cases and data work"],
+      ["Read the user guide's chapter on alerts (PDF)"],
+      ["How data reaches a dataset"],
+      ["How access works"],
+    ]);
+    expect(words(cards[3]?.querySelector("[data-part='label']"))).toBe("administrators only");
+    // Four to a row, as v9 draws them.
+    expect(d.querySelector("main .app-tiles")?.classList.contains("app-tiles--quarters")).toBe(true);
+  });
+
+  it("HV4: access control: a persona's cards are only the places their rights open; one holding Rules and alerts alone sees no Load data or Admin card", async () => {
+    const d = domOf((await home(await world(["read_alert_queue", "triage_alerts"]))).text);
+    const names = Array.from(d.querySelectorAll("main section[aria-labelledby^='tile-'] h2")).map(words).filter((n) => n !== HOME_WORDS.needsYou);
+    expect(names).toEqual(["Analyse networks", "Rules and alerts"]);
+    expect(d.querySelector("main a[href='/admin'], main a[href^='/studio']")).toBeNull();
+  });
+
+  it("HV5: none of what v9 leaves out of Home: no purpose paragraph, no identity line, no Welcome line, no Recent cases table", async () => {
+    const main = words(domOf((await home(await world(["investigate"]))).text).querySelector("main"));
+    expect(main).not.toMatch(/stitch intelligence|Signed in as|New here\?|Recent cases/);
   });
 });
 

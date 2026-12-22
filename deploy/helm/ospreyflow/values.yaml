@@ -29,6 +29,8 @@ environment: {}
 
 # Configuration files, mounted from one ConfigMap.
 files: {}
+# Files that are not text, base64, in the same ConfigMap's `binaryData` (ArcadeDB's MCP mask).
+binaryFiles: {}
 
 workloads: []
 jobs: []

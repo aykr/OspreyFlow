@@ -5,7 +5,7 @@
 //  - the dock on the pale raised ground, not the prototype's white                                                       -> TS2
 //  - the chart's count scale, dates or the strip's word drawn above 12 px (ADR-155's label size)                         -> TS3
 //  - the hint under the strip wrapping to two lines at 1440, or any label of the dock clipped by the strip it labels      -> TS4
-//  - Play, the Speed choices, More and the two tabs not each reached, in order, by the keyboard alone (rule 13)           -> TS5
+//  - Play, the Speed drop-down, More and the two tabs not each reached, in order, by the keyboard alone (rule 13)           -> TS5
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -112,9 +112,10 @@ for (const [w, h] of [[1440, 900], [1024, 768]] as const) {
     await open(page, w, h, async () => {
       const row = await box(page.locator("#graph-timeline .timeline-dock__bar"));
       expect(row.height, "the tabs' and controls' row").toBeLessThanOrEqual(56);
-      const legend = await box(page.locator("#live-graph-speed legend"));
-      const first = await box(page.locator("#live-graph-speed .govuk-radios__item").first());
-      expect(Math.abs(legend.y + legend.height / 2 - (first.y + first.height / 2)), "Speed's word on its choices' line").toBeLessThanOrEqual(first.height / 2);
+      // D-294 (hand-off 101): Speed is v9's drop-down, its word beside it.
+      const label = await box(page.locator("#live-graph-speed label"));
+      const first = await box(page.locator("#live-graph-speed select"));
+      expect(Math.abs(label.y + label.height / 2 - (first.y + first.height / 2)), "Speed's word on its drop-down's line").toBeLessThanOrEqual(first.height / 2);
       const play = await box(page.getByRole("button", { name: "Play", exact: true }));
       const more = await box(page.locator("#graph-timeline-more > summary"));
       expect(Math.abs(play.y + play.height / 2 - (more.y + more.height / 2)), "Play and More on one line").toBeLessThanOrEqual(8);
@@ -148,7 +149,7 @@ test("TS4 at 1440: the hint is one line, and the strip's word is not covered by 
 
 test("TS5: the keyboard reaches both tabs, Play, each Speed choice and More, in that order", async ({ page }) => {
   await open(page, 1440, 900, async () => {
-    await page.locator("#graph-timeline-fold > summary").focus();
+    await page.locator("#graph-timeline").getByRole("button", { name: "Timeline", exact: true }).focus(); // D-296: the fold's opener
     const seen: string[] = [];
     for (let i = 0; i < 12; i++) {
       await page.keyboard.press("Tab");
@@ -162,24 +163,19 @@ test("TS5: the keyboard reaches both tabs, Play, each Speed choice and More, in 
   });
 });
 
-test("TS7 at 1440: Speed is one joined row of five labels (the radios hidden, the chosen one filled), the row 40 px at most, and it works as radios by the keyboard", async ({ page }) => {
+test("TS7 at 1440: Speed is v9's drop-down of five (D-294, hand-off 101; REQ-006's radios set aside), one tab stop, chosen by the keyboard", async ({ page }) => {
   await open(page, 1440, 900, async () => {
-    const items = page.locator("#live-graph-speed .govuk-radios__item");
-    await expect(items).toHaveCount(5);
-    const first = await box(items.first());
-    const last = await box(items.last());
-    expect(first.height, "the row's height").toBeLessThanOrEqual(40);
-    expect(last.x + last.width - first.x, "five joined labels, not spread").toBeLessThanOrEqual(5 * 60);
-    expect(await page.locator("#live-graph-speed input:checked + label").evaluate((el) => getComputedStyle(el).backgroundColor), "the chosen one filled").toBe("rgb(11, 12, 12)");
-    expect(await page.locator("#live-graph-speed input").first().evaluate((el) => getComputedStyle(el).opacity), "the radio itself hidden").toBe("0");
-    // One tab stop, arrows move: from Play, Tab lands on the chosen radio (1x), ArrowRight chooses 2x, and the next Tab leaves the group.
+    const speed = page.locator("#live-graph-speed select");
+    await expect(speed.locator("option")).toHaveCount(5);
+    expect((await box(speed)).height, "one line").toBeLessThanOrEqual(33);
+    // One tab stop: from Play, Tab lands on the drop-down (1×), ArrowDown chooses 2×, and the next Tab leaves it.
     await page.getByRole("button", { name: "Play", exact: true }).focus();
     await page.keyboard.press("Tab");
-    await expect(page.getByRole("radio", { name: /^1×/ })).toBeFocused();
-    await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("radio", { name: /^2×/ })).toBeChecked();
-    await expect(page.getByRole("radio", { name: /^2×/ })).toBeFocused();
-    expect(await page.locator("#live-graph-speed input:focus + label").evaluate((el) => getComputedStyle(el).outlineStyle), "a focus ring").not.toBe("none");
+    await expect(speed).toBeFocused();
+    await expect(speed).toHaveValue("1");
+    await page.keyboard.press("ArrowDown");
+    await expect(speed).toHaveValue("2");
+    expect(await speed.evaluate((el) => getComputedStyle(el).outlineStyle), "a focus ring").not.toBe("none");
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => (document.activeElement as HTMLElement).closest("#live-graph-speed") === null), "one tab stop").toBe(true);
   });

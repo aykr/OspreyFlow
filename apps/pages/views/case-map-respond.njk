@@ -9,6 +9,7 @@
     hidden, shown by the map module once there is a map, and with scripts off the pane says so (`noscript`). -#}
 {% from "ui/checkboxes.njk" import checkboxes %}
 {% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% set rp = view.parts.respond %}
 {% set kt = tabsWords.keysTable %}
 <div class="case-map-pane" id="case-map-pane-layers" data-pane="layers"{% if view.tabs.open != "layers" %} hidden{% endif %}>
@@ -30,7 +31,8 @@
 <div class="case-map-pane" id="case-map-pane-keys" data-pane="keys"{% if view.tabs.open != "keys" %} hidden{% endif %}>
 <h2 id="case-map-keys-heading">{{ tabsWords.headings.keys }}</h2>
 {% set krows = [] %}{% for r in kt.rows %}{% set krows = (krows.push([{ text: r.to }, { text: r.mouse }, { text: r.keyboard }]), krows) %}{% endfor %}
-<div id="case-map-keys-table">{{ table({ caption: kt.caption, head: [{ text: kt.headers.to }, { text: kt.headers.mouse }, { text: kt.headers.keyboard }], rows: krows, firstCellIsHeader: true }) }}</div>
+<div id="case-map-keys-table">{% call listTableFrame(none, { keep: "case-map-keys" }) %}{{ table({ framed: true, caption: kt.caption, head: [{ text: kt.headers.to }, { text: kt.headers.mouse }, { text: kt.headers.keyboard }], rows: krows, firstCellIsHeader: true }) }}{% endcall %}</div>
+<p id="case-map-keys-say">{{ tabsWords.keysSay }}</p>
 <noscript><p>{{ tabsWords.needsScript }}</p></noscript>
 <section class="case-map-respond__key" id="case-map-key" aria-labelledby="case-map-key-heading" hidden>
 <h3 id="case-map-key-heading">{{ rp.words.legendHeading }}</h3>

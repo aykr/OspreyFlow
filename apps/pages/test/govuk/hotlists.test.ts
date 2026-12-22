@@ -29,7 +29,7 @@ import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { testClock } from "../support/clock.js";
 import { goldenConduit, goldenReaders } from "../support/goldenConduit.js";
-import type { GoldenConduit } from "../support/goldenConduit.js";
+import type { Beside, GoldenConduit } from "../support/goldenConduit.js";
 import { request, signIn } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
@@ -69,11 +69,26 @@ afterEach(async () => {
   expect(misses, "asked of the golden Conduit and answered by no golden").toEqual([]);
 });
 
+/** RR1-F4: the person's rights and their level, as the shell's reads answer them (no golden records them): an Analyst's rights at the
+ * Editor level, so the page offers what such a reader is offered (a hotlist's add and its audience are the case's Editor's). */
+const SHELL: Beside = (method, path) =>
+  method !== "GET"
+    ? undefined
+    : path === "/v1/me/rights"
+      ? { status: 200, body: { rights: ["investigate", "keep_watches", "read_alert_queue", "triage_alerts"] } }
+      : path === "/v1/investigations"
+        ? { status: 200, body: [{ id: CASE, name: "Watching", level: "editor" }] }
+        : undefined;
+
 async function visit(reader = "watch-owner"): Promise<Visit> {
-  const conduit = await goldenConduit(ROUTE, Object.fromEntries(goldenReaders([ROUTE]).map((r) => [r, bearer()])));
+  const conduit = await goldenConduit(ROUTE, Object.fromEntries(goldenReaders([ROUTE]).map((r) => [r, bearer()])), { shell: SHELL });
   goldens.push(conduit);
   const app = appFor(conduit, conduit.tokens[reader] as string);
   const signed = await signIn(app);
+  // The sign-in's own Home render is not the page's: with the case list answered (RR1-F4), Home reads the case's own figures, which no
+  // golden of this route holds; neither its calls nor its misses are the page's.
+  conduit.calls.splice(0);
+  conduit.misses.splice(0);
   return {
     conduit,
     csrf: signed.csrf,

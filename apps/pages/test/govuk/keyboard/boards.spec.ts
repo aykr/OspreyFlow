@@ -12,6 +12,7 @@ import { PROVED_IN_BOARDS_SPEC } from "./boardActionsProved.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 // Told apart by the element, not its words: the case bar's words box and the new-board name are both "input: " (0.7.5 batch 8).
 import { patternTabOrder as tabOrder } from "../patternsServer.js";
+import { withResizeStops } from "../resizeStops.js";
 import type { Assets } from "../helpServer.js";
 import { BOARD_TAB_ORDER, CONFIRM_TAB_ORDER, DRAWS, DRAW_BOARD_TAB_ORDER, DRAW_LIST_TAB_ORDER, withZoomStops, EMPTY_PATH, LIST_TAB_ORDER, QUAY_PATH, VIEW_WORLD, openBoards, withBoards, openTables } from "../boardsServer.js";
 
@@ -25,7 +26,8 @@ test.beforeEach(async ({ context }) => {
 
 /** Tab, from wherever the page starts, until the target holds the focus: by the keyboard alone, never by a script's focus. */
 async function tabTo(page: Page, target: Locator): Promise<void> {
-  for (let i = 0; i < 40; i += 1) {
+  // 071: 120, not 40: the case's own stops, the tables' frames and their resize handles (D-239) come before the board's writes now.
+  for (let i = 0; i < 120; i += 1) {
     await page.keyboard.press("Tab");
     if (await target.evaluate((element) => element === document.activeElement)) return;
   }
@@ -47,13 +49,20 @@ async function chooseRadio(page: Page, group: string, choice: string): Promise<v
   throw new Error(`the arrow key never reached ${choice} in ${group}`);
 }
 
+// 071 (D-239): with scripts on, the list's table puts a resize handle on each column, a stop each, right after its frame.
+const LIST_COLUMNS = ["Sketch", "Who can see it", "Drawn items", "Made"];
+const LOADED_COLUMNS = ["Item", "Type", "Marking"];
+const withItemHandles = (order: string[]): string[] =>
+  withResizeStops(withResizeStops(order, "div: Drawn items on this sketch", ["Item", "Type", "Marking", "Grading", "Watched"]), "div: Loaded items on this sketch", LOADED_COLUMNS);
+const withListHandles = (order: string[]): string[] => withResizeStops(order, "div: Sketches in this case", LIST_COLUMNS);
+
 test.describe("the boards page with scripts", () => {
   test("BK1: Tab reaches the skip link, the sign-out, each board's link and the ways back, in the page's order; the table adds no stop", async ({ page }) => {
     await withBoards(assets, async (base) => {
       await openBoards(page, base);
-      await expect(page.getByRole("heading", { level: 2, name: "Whiteboards in this case", exact: true })).toBeVisible();
-      await expect(page.getByRole("table", { name: "Whiteboards in this case" }).getByRole("row")).toHaveCount(3);
-      expect(await tabOrder(page)).toEqual(LIST_TAB_ORDER);
+      await expect(page.getByRole("heading", { level: 2, name: "Sketches in this case", exact: true })).toBeVisible();
+      await expect(page.getByRole("table", { name: "Sketches in this case" }).getByRole("row")).toHaveCount(3);
+      expect(await tabOrder(page)).toEqual(withListHandles(LIST_TAB_ORDER));
     });
   });
 
@@ -69,13 +78,13 @@ test.describe("the boards page with scripts", () => {
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/boards\\?case=k-harbour&board=k-quay$`));
       await expect(page.getByRole("heading", { level: 2, name: "Quay sketch", exact: true })).toBeVisible();
       // The board's picture (GG4e1; scenario BD54) is one image above the tables: no stop of its own, and no action to reach.
-      await expect(page.getByRole("img", { name: "A picture of the board; the same items and links are in the tables below" })).toBeVisible();
+      await expect(page.getByRole("img", { name: "A picture of the sketch; the same items and links are in the tables below" })).toBeVisible();
       // The tables are folded under the picture: its stops are the summary alone until it is opened.
-      expect(await tabOrder(page)).toEqual(withZoomStops(BOARD_TAB_ORDER));
+      expect(await tabOrder(page)).toEqual(withItemHandles(withZoomStops(BOARD_TAB_ORDER)));
       await openTables(page);
-      await expect(page.getByRole("table", { name: "Links on this board" }).getByRole("rowheader")).toHaveText(["Boards at night"]);
+      await expect(page.getByRole("table", { name: "Links on this sketch" }).getByRole("rowheader")).toHaveText(["Boards at night"]);
       registerCovered("BOARD_ACTIONS", "open-a-board-from-the-boards-list-by-keyboard");
-      await page.getByRole("link", { name: "Back to this case's boards" }).focus();
+      await page.getByRole("link", { name: "Back to this case's sketches" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/boards\\?case=k-harbour$`));
       registerCovered("BOARD_ACTIONS", "go-back-to-the-boards-by-keyboard");
@@ -86,9 +95,9 @@ test.describe("the boards page with scripts", () => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("About this case");
       await expect(page.locator("[data-case-caption]")).toHaveText("Harbour watch");
       // And from the case's page, its link to its boards brings the reader back to them.
-      await page.getByRole("link", { name: "Whiteboards in this case" }).focus();
+      await page.getByRole("link", { name: "Sketches in this case" }).focus();
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { level: 2, name: "Whiteboards in this case", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2, name: "Sketches in this case", exact: true })).toBeVisible();
     });
   });
 
@@ -98,18 +107,18 @@ test.describe("the boards page with scripts", () => {
       await openTables(page);
       await expect(page.getByRole("banner")).toHaveCount(1);
       await expect(page.getByRole("main")).toHaveCount(1);
-      const drawn = page.getByRole("table", { name: "Drawn items on this board" });
+      const drawn = page.getByRole("table", { name: "Drawn items on this sketch" });
       // Since GG4f1, whether each is watched.
       await expect(drawn.getByRole("columnheader")).toHaveText(["Item", "Type", "Marking", "Grading", "Watched"]);
       await openTables(page);
-      await expect(page.getByRole("table", { name: "Links on this board" }).getByRole("columnheader")).toHaveText(["Link", "Type", "From", "To", "Drawn or loaded", "Marking", "Grading"]);
+      await expect(page.getByRole("table", { name: "Links on this sketch" }).getByRole("columnheader")).toHaveText(["Link", "Type", "From", "To", "Drawn or loaded", "Marking", "Grading"]);
       await expect(drawn.getByRole("rowheader")).toHaveText([/^Tall man\s*Drawn, not loaded$/]);
-      const loaded = page.getByRole("table", { name: "Loaded items on this board" });
+      const loaded = page.getByRole("table", { name: "Loaded items on this sketch" });
       await expect(loaded.getByRole("rowheader")).toHaveText([/^Evening Tide\s*A dataset this case reads: a live reference, not editable here$/]);
       await page.getByRole("link", { name: "Back to Home" }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/$`));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your cases");
     });
   });
 
@@ -117,19 +126,19 @@ test.describe("the boards page with scripts", () => {
   test("BK4: a board is made by keyboard: a wrong name is said, its link goes to the field, and Enter makes the board", async ({ page }) => {
     await withBoards(assets, async (base) => {
       await openBoards(page, base);
-      expect(await tabOrder(page)).toEqual(DRAW_LIST_TAB_ORDER);
+      expect(await tabOrder(page)).toEqual(withListHandles(DRAW_LIST_TAB_ORDER));
       await openBoards(page, base);
-      await tabTo(page, page.getByRole("button", { name: "Make the board" }));
+      await tabTo(page, page.getByRole("button", { name: "Make the sketch" }));
       await page.keyboard.press("Enter");
       await expect(page.getByRole("alert")).toContainText("There is a problem");
-      await tabTo(page, page.getByRole("link", { name: "Enter a board name of 1 to 200 characters" }));
+      await tabTo(page, page.getByRole("link", { name: "Enter a sketch name of 1 to 200 characters" }));
       await page.keyboard.press("Enter");
       // A link to a field's own id puts the focus on the field, with no script.
-      const field = page.getByRole("textbox", { name: "Board name" });
+      const field = page.getByRole("textbox", { name: "Sketch name" });
       await expect(field).toBeFocused();
       await page.keyboard.type("Supply routes");
       await page.keyboard.press("Tab");
-      await expect(page.getByRole("button", { name: "Make the board" })).toBeFocused();
+      await expect(page.getByRole("button", { name: "Make the sketch" })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/boards\\?case=k-harbour&board=b-made-1$`));
       await expect(page.getByRole("heading", { level: 2, name: "Supply routes", exact: true })).toBeVisible();
@@ -138,22 +147,22 @@ test.describe("the boards page with scripts", () => {
   });
 
   // 0.7.5 batch 3, REQ-071: starting a board from a saved view went with the views (FC1; C-0154, Q1 (a)): with a view in the case, the
-  // form offers none, and the stop after the name is Make the board.
-  test("BK4b: with a saved view in the case, the form offers none: the stop after the board's name is Make the board, and the board starts blank", async ({ page }) => {
+  // form offers none, and the stop after the name is Make the sketch.
+  test("BK4b: with a saved view in the case, the form offers none: the stop after the board's name is Make the sketch, and the board starts blank", async ({ page }) => {
     await withBoards(
       assets,
       async (base) => {
         await openBoards(page, base);
-        await tabTo(page, page.getByRole("textbox", { name: "Board name" }));
+        await tabTo(page, page.getByRole("textbox", { name: "Sketch name" }));
         await page.keyboard.type("From the berths");
         await expect(page.getByRole("radio")).toHaveCount(0);
         await page.keyboard.press("Tab");
-        await expect(page.getByRole("button", { name: "Make the board" })).toBeFocused();
+        await expect(page.getByRole("button", { name: "Make the sketch" })).toBeFocused();
         await page.keyboard.press("Enter");
         await expect(page).toHaveURL(new RegExp(`^${base}/cases/boards\\?case=k-harbour&board=b-made-1$`));
         await expect(page.getByRole("heading", { level: 2, name: "From the berths", exact: true })).toBeVisible();
         await openTables(page);
-        await expect(page.getByRole("table", { name: "Loaded items on this board" })).toHaveCount(0);
+        await expect(page.getByRole("table", { name: "Loaded items on this sketch" })).toHaveCount(0);
       },
       DRAWS,
       VIEW_WORLD(),
@@ -175,18 +184,18 @@ test.describe("the boards page with scripts", () => {
     }, DRAWS);
   });
 
-  test("BK6: a board is deleted by keyboard: its link asks first, Enter on Delete board deletes it, and the boards say so", async ({ page }) => {
+  test("BK6: a board is deleted by keyboard: its link asks first, Enter on Delete sketch deletes it, and the boards say so", async ({ page }) => {
     await withBoards(assets, async (base) => {
       await openBoards(page, base, EMPTY_PATH);
-      await tabTo(page, page.getByRole("link", { name: "Delete this board" }));
+      await tabTo(page, page.getByRole("link", { name: "Delete this sketch" }));
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Delete this board?");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Delete this sketch?");
       expect(await tabOrder(page)).toEqual(CONFIRM_TAB_ORDER);
       await openBoards(page, base, `${EMPTY_PATH}&delete=confirm`);
-      await tabTo(page, page.getByRole("button", { name: "Delete board" }));
+      await tabTo(page, page.getByRole("button", { name: "Delete sketch" }));
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/boards\\?case=k-harbour$`));
-      await expect(page.getByRole("alert")).toContainText("The board was deleted. What was drawn on it stays in the case.");
+      await expect(page.getByRole("alert")).toContainText("The sketch was deleted. What was drawn on it stays in the case.");
       await expect(page.getByRole("link", { name: "Empty start" })).toHaveCount(0);
     }, DRAWS);
   });
@@ -198,8 +207,8 @@ test.describe("the boards page with scripts", () => {
       await openBoards(page, base, QUAY_PATH);
       await tabTo(page, page.locator("#board-add"));
       await page.keyboard.press("Enter");
-      // 0.7.5 group 4 (B5): the choice and the form open beside the board, in the Your board panel, under a second-level heading.
-      await expect(page.locator("#board-add-panel").getByRole("heading", { level: 2 })).toHaveText("Add an item to this board");
+      // 0.7.5 group 4 (B5): the choice and the form open beside the board, in the Your sketch panel, under a second-level heading.
+      await expect(page.locator("#board-add-panel").getByRole("heading", { level: 2 })).toHaveText("Add an item to this sketch");
       await tabTo(page, page.getByRole("link", { name: "Person" }));
       await page.keyboard.press("Enter");
       await expect(page.locator("#board-add-panel").getByRole("heading", { level: 2 })).toHaveText("New Person");
@@ -209,8 +218,10 @@ test.describe("the boards page with scripts", () => {
       await expect(page.getByRole("textbox", { name: "Family name" })).toBeFocused();
       await page.keyboard.type("Ashdown");
       await page.keyboard.press("Tab");
-      await expect(page.getByRole("radio", { name: "OFFICIAL" })).toBeFocused();
-      await page.keyboard.press("Space");
+      // 071: the marking is the drop-down (UX21 M8): its empty first choice, then the arrow key to the lowest, OFFICIAL.
+      await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toHaveValue("OFFICIAL");
       for (const [part, grade] of [["Source", "B"], ["Intelligence", "2"], ["Handling", "1"]] as const) {
         await page.keyboard.press("Tab");
         await expect(page.getByRole("group", { name: part, exact: true }).getByRole("radio").first()).toBeFocused();
@@ -220,19 +231,19 @@ test.describe("the boards page with scripts", () => {
       await expect(page.getByRole("textbox", { name: "Source note" })).toBeFocused();
       await page.keyboard.type("Gate log, 4 November");
       await page.keyboard.press("Tab");
-      await expect(page.getByRole("button", { name: "Add to board" })).toBeFocused();
+      await expect(page.getByRole("button", { name: "Add to sketch" })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/boards\\?case=k-harbour&board=k-quay$`));
-      await expect(page.getByRole("alert")).toContainText("J. Ashdown added to the board, with a watch for it.");
+      await expect(page.getByRole("alert")).toContainText("J. Ashdown added to the sketch, with a watch for it.");
       await openTables(page);
-      await expect(page.getByRole("table", { name: "Drawn items on this board" }).getByRole("rowheader")).toHaveText([/^Tall man/, /^J\. Ashdown/]);
+      await expect(page.getByRole("table", { name: "Drawn items on this sketch" }).getByRole("rowheader")).toHaveText([/^Tall man/, /^J\. Ashdown/]);
     }, DRAWS);
   });
 
   test("BK8: a link is drawn by keyboard: Draw a link, its type and its two ends chosen by typing, Enter, and the links table holds it", async ({ page }) => {
     await withBoards(assets, async (base) => {
       await openBoards(page, base, QUAY_PATH);
-      await tabTo(page, page.getByRole("link", { name: "Draw a link" }));
+      await tabTo(page, page.getByRole("button", { name: "Draw a link", exact: true }));
       await page.keyboard.press("Enter");
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Draw a link");
       // The type and the two ends are short choices, so radios (0.7.5, REQ-006): Tab to each group, the arrow key to the choice.
@@ -249,7 +260,10 @@ test.describe("the boards page with scripts", () => {
       await page.keyboard.press("Tab");
       await page.keyboard.type("Owns it");
       await page.keyboard.press("Tab");
-      await page.keyboard.press("Space");
+      // 071: the marking is the drop-down (UX21 M8): its empty first choice, then the arrow key to the lowest, OFFICIAL.
+      await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toHaveValue("OFFICIAL");
       for (const [part, grade] of [["Source", "C"], ["Intelligence", "3"], ["Handling", "1"]] as const) {
         await page.keyboard.press("Tab");
         await chooseRadio(page, part, grade);
@@ -260,7 +274,7 @@ test.describe("the boards page with scripts", () => {
       await page.keyboard.press("Enter");
       await expect(page.getByRole("alert")).toContainText("Owns it drawn.");
       await openTables(page);
-      await expect(page.getByRole("table", { name: "Links on this board" }).getByRole("rowheader")).toHaveText(["Boards at night", "Owns it"]);
+      await expect(page.getByRole("table", { name: "Links on this sketch" }).getByRole("rowheader")).toHaveText(["Boards at night", "Owns it"]);
     }, DRAWS);
   });
 
@@ -269,7 +283,7 @@ test.describe("the boards page with scripts", () => {
     await withBoards(assets, async (base) => {
       await openBoards(page, base, QUAY_PATH);
       await openTables(page);
-      await tabTo(page, page.getByRole("link", { name: "Same as…" }));
+      await tabTo(page, page.getByRole("button", { name: "Same as…", exact: true }));
       await page.keyboard.press("Enter");
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Two items that are the same");
       await tabTo(page, page.getByRole("group", { name: "First item", exact: true }).getByRole("radio").first());
@@ -286,7 +300,7 @@ test.describe("the boards page with scripts", () => {
   test("BK15: a link of a new kind is drawn by keyboard: its name and why typed, its ends by the arrow keys, Enter, and the board says it", async ({ page }) => {
     await withBoards(assets, async (base) => {
       await openBoards(page, base, QUAY_PATH);
-      await tabTo(page, page.getByRole("link", { name: "Draw a link" }));
+      await tabTo(page, page.getByRole("button", { name: "Draw a link", exact: true }));
       await page.keyboard.press("Enter");
       await tabTo(page, page.getByRole("textbox", { name: "Or a new kind of link" }));
       await page.keyboard.type("MET_AT_NIGHT");
@@ -300,7 +314,10 @@ test.describe("the boards page with scripts", () => {
       await page.keyboard.press("Tab");
       await page.keyboard.type("Met at night");
       await page.keyboard.press("Tab");
-      await page.keyboard.press("Space");
+      // 071: the marking is the drop-down (UX21 M8): its empty first choice, then the arrow key to the lowest, OFFICIAL.
+      await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toHaveValue("OFFICIAL");
       for (const [part, grade] of [["Source", "C"], ["Intelligence", "3"], ["Handling", "1"]] as const) {
         await page.keyboard.press("Tab");
         await chooseRadio(page, part, grade);
@@ -326,6 +343,19 @@ test.describe("the boards page with scripts", () => {
     }, DRAWS);
   });
 
+  test("BK18: an item already in the case is found and placed by keyboard: the box typed, Enter, Tab to its Place on the sketch, Enter (D-322)", async ({ page }) => {
+    await withBoards(assets, async (base) => {
+      await openBoards(page, base, QUAY_PATH);
+      await tabTo(page, page.getByRole("textbox", { name: "Find an item already in this case" }));
+      await page.keyboard.type("Mann");
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("textbox", { name: "Find an item already in this case" })).toHaveValue("Mann");
+      await tabTo(page, page.getByRole("button", { name: "Place on the sketch Mann, Tom" }));
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("alert")).toContainText("Mann added to the board.");
+    }, DRAWS);
+  });
+
   test("BK17: evidence is attached by keyboard: what it shows typed, its marking and grade by the arrow keys, the file at its field", async ({ page }) => {
     await withBoards(assets, async (base) => {
       await openBoards(page, base, "/cases/boards?case=k-harbour&board=k-quay&evidence=k-mann");
@@ -333,7 +363,10 @@ test.describe("the boards page with scripts", () => {
       await tabTo(page, page.getByRole("textbox", { name: "What it shows" }));
       await page.keyboard.type("The cell door forced");
       await page.keyboard.press("Tab");
-      await chooseRadio(page, "Handling marking", "OFFICIAL");
+      // 071: the marking is the drop-down (UX21 M8): its empty first choice, then the arrow key to the lowest, OFFICIAL.
+      await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toHaveValue("OFFICIAL");
       for (const [part, grade] of [["Source", "C"], ["Intelligence", "3"], ["Handling", "1"]] as const) {
         await page.keyboard.press("Tab");
         await chooseRadio(page, part, grade);
@@ -363,7 +396,7 @@ test.describe("the boards page with scripts", () => {
       await page.keyboard.press("Enter");
       await expect(page.getByRole("alert")).toContainText("Tall man, limping changed.");
       await openTables(page);
-      await expect(page.getByRole("table", { name: "Drawn items on this board" }).getByRole("rowheader")).toHaveText([/^Tall man, limping/]);
+      await expect(page.getByRole("table", { name: "Drawn items on this sketch" }).getByRole("rowheader")).toHaveText([/^Tall man, limping/]);
     }, DRAWS);
   });
 
@@ -378,7 +411,7 @@ test.describe("the boards page with scripts", () => {
       await page.keyboard.press("Enter");
       await expect(page.getByRole("alert")).toContainText("Tall man withdrawn, with 1 link drawn to it (Boards at night). It is kept in the audit.");
       await openTables(page);
-      await expect(page.getByRole("table", { name: "Drawn items on this board" })).toHaveCount(0);
+      await expect(page.getByRole("table", { name: "Drawn items on this sketch" })).toHaveCount(0);
     }, DRAWS);
   });
 
@@ -396,7 +429,7 @@ test.describe("the boards page with scripts", () => {
       await expect(page).toHaveURL(new RegExp(`^${base}/cases/boards\\?case=k-harbour&board=k-quay$`));
       await expect(page.getByRole("alert")).toContainText("Kept: Tall man is Tom Mann. Nothing is merged.");
       await openTables(page);
-      await expect(page.getByText("No drawn item on this board looks like an item already in the case's data.")).toBeVisible();
+      await expect(page.getByText("No drawn item on this sketch looks like an item already in the case's data.")).toBeVisible();
     }, DRAWS);
   });
 
@@ -409,8 +442,10 @@ test.describe("the boards page with scripts", () => {
       await tabTo(page, page.getByRole("link", { name: "Picture Tall man" }));
       await page.keyboard.press("Enter");
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("A picture of Tall man");
-      await tabTo(page, page.getByRole("radio", { name: "OFFICIAL" }).first());
-      await page.keyboard.press("Space");
+      // 071: the marking is the drop-down (UX21 M8): its empty first choice, then the arrow key to the lowest, OFFICIAL.
+      await tabTo(page, page.getByRole("combobox", { name: "Handling marking" }).first());
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByRole("combobox", { name: "Handling marking" }).first()).toHaveValue("OFFICIAL");
       await page.keyboard.press("Tab");
       await expect(page.getByRole("textbox", { name: "Source note" })).toBeFocused();
       await page.keyboard.type("Taken at the quay");

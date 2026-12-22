@@ -293,6 +293,10 @@ export interface CasesConduitOptions {
   views_no_answer?: boolean;
   me_answer?: Canned;
   me_no_answer?: boolean;
+  /** Hand-off 050: a case's History entries beyond its settings changes (case steps, dossiers, data), as `GET …/case-history` sends them. */
+  case_history_extra?: Record<string, { at: string; by: string; by_name: string | null; kind: "case_step" | "dossier" | "data" | "case"; what: string; restore_step?: string | null; dossier_id?: string | null; version?: number | null; never_undone?: boolean }[]>;
+  /** D-208 (hand-off 051): the display names `GET /v1/units/display-names` answers, by unit key; a key not here answers as itself. */
+  unit_names?: Record<string, string>;
   /** An answer for any write of a view that passes the gates (a save, a share, a delete), in place of the store's own. */
   write_answer?: Canned;
   datasets?: UnitDataset[];
@@ -681,6 +685,14 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
       return canned(options.datasets_answer, options.datasets_no_answer, () => send(200, offeredTo(reader).map(datasetOf)));
     }
     // `GET /v1/me`: the reader's own principal.
+    // D-208: `unit_display_names_route`, only the keys asked, each by its display name (none: left out, read as itself).
+    if (path === "/v1/units/display-names") {
+      if (method !== "GET") return send(405, { detail: "Method Not Allowed" });
+      if (bearerOf() === undefined) return;
+      const asked = new URL(req.url ?? "", "http://x").searchParams.getAll("unit");
+      const names = options.unit_names ?? {};
+      return send(200, { names: Object.fromEntries(asked.filter((k) => names[k] !== undefined).map((k) => [k, names[k]])) });
+    }
     if (path === "/v1/me") {
       if (method !== "GET") return send(405, { detail: "Method Not Allowed" });
       const reader = bearerOf();
@@ -938,7 +950,7 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
       const level = found ? levelOf(reader, found) : undefined;
       if (!found || found.owning_unit !== reader.unit || level === undefined) return send(404, NOT_FOUND_CASE);
       if (level !== "author") return send(403, { detail: "author access is needed on this case" });
-      if (found.home_of !== undefined) return send(409, { detail: { error: "home_case_kept", message: "this is its dataset's home case, whose Authors are the dataset's owners: they change in Admin › Datasets" } });
+      if (found.home_of !== undefined) return send(409, { detail: { error: "home_case_kept", message: "this is the case for its dataset, whose Authors are the dataset's owners: they change in Admin › Datasets" } });
       const account = decodeURIComponent(handRoute[2] as string);
       const person = (options.people ?? []).find((p) => p.id === account);
       if (person === undefined || !person.enabled || person.unit !== found.owning_unit || !person.works_cases) {
@@ -953,6 +965,32 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
         reader.levels = kept;
         send(200, { author: account, before });
       });
+    }
+    // Hand-off 050: the case's History (`case_history.CaseHistoryService.read`, `GET …/case-history`): at the case's Viewer level, behind its
+    // gate; its settings changes worded as the store words them (`CASE_WORDS`; a hand-over naming its person), the test's other entries,
+    // newest first, and each kind counted.
+    const caseHistory = /^\/v1\/investigations\/([^/]+)\/case-history$/.exec(path);
+    if (caseHistory) {
+      if (method !== "GET") return send(405, { detail: "Method Not Allowed" });
+      const reader = bearerOf();
+      if (reader === undefined) return;
+      const found = cases.find((c) => c.id === caseHistory[1]);
+      const level = found ? levelOf(reader, found) : undefined;
+      if (!found || found.owning_unit !== reader.unit || level === undefined) return send(404, NOT_FOUND_CASE);
+      const known = { ...(found.access?.names ?? {}), ...(found.access?.directory ?? {}) };
+      const words: Record<string, string> = { create: "Created the case", rename: "Renamed the case", domains: "Changed the case's kinds of data", pole: "Changed the case's kinds of data", remove: "Removed the case", grant: "Changed who can open the case", revoke: "Changed who can open the case" };
+      const entry = (at: string, by: string, what: string) => ({ at, by, by_name: known[by] ?? null, kind: "case", what, restore_step: null, dossier_id: null, version: null, never_undone: false });
+      const entries = [
+        ...(found.access?.history ?? []).map((h) =>
+          h.action === "hand_over" || h.action === "change_author"
+            ? entry(h.changed_at, h.changed_by, `${h.action === "hand_over" ? "Handed the case to" : "Made the Author"} ${known[h.subject] ?? "another person"}`)
+            : entry(h.changed_at, h.changed_by, words[h.action] ?? "Changed the case"),
+        ),
+        ...(options.case_history_extra?.[found.id] ?? []).map((e) => ({ restore_step: null, dossier_id: null, version: null, never_undone: false, ...e })),
+      ].sort((a, b) => b.at.localeCompare(a.at));
+      const counts: Record<string, number> = { case_step: 0, dossier: 0, data: 0, case: 0 };
+      for (const e of entries) counts[e.kind] = (counts[e.kind] ?? 0) + 1;
+      return send(200, { entries, counts });
     }
     // The settings page's reads (slice GR1f1; R90), in the real routes' order: router, bearer, the right (a change of datasets alone,
     // before the case's gate), the case's gate, then the answer.
@@ -981,7 +1019,7 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
         }
         // The home case first, before anything is written.
         if (found.home_of !== undefined && !(ids.length === 1 && ids[0] === found.home_of)) {
-          return send(409, { detail: { error: "home_case_kept", message: "this is its dataset's home case, which holds the dataset's reports, alerts and promotion reviews, so it keeps reading its dataset while the dataset exists" } });
+          return send(409, { detail: { error: "home_case_kept", message: "this is the case for its dataset, which holds the dataset's reports, alerts and promotion reviews, so it keeps reading its dataset while the dataset exists" } });
         }
         const one = [...new Set(ids as string[])];
         const chosen = one.length === 1 ? datasets.find((d) => d.id === one[0] && d.owning_unit === reader.unit && (d.kind ?? "source") !== "drawn" && d.kind !== "analyst_layer") : undefined;
@@ -1137,13 +1175,37 @@ export async function casesConduit(options: CasesConduitOptions): Promise<CasesC
         return send(422, { detail: { error: "q_refused", detail: "q is named once, 1 to 200 characters." } });
       }
       const wanted = words.toLowerCase();
-      return canned(options.list_answer, options.list_no_answer, () =>
+      // D-202 (hand-off 042; `services/api/app.py` `_page_asked`, `_case_level_asked`): `page` (1 to 1,000,000) and `page_size` (1 to
+      // 200, else 422 `page_refused`, never clamped), and `level=author` (else 422 `level_refused`); naming any asks for a page,
+      // `InvestigationListPage`, cut and counted from the reader's own list (the real store counts in its own WHERE: rule 3).
+      const query = new URLSearchParams(url.split("?")[1] ?? "");
+      const pages = query.getAll("page");
+      const sizes = query.getAll("page_size");
+      const levels = query.getAll("level");
+      const wholeIn = (given: string[], fallback: number, most: number): number | undefined =>
+        given.length === 0 ? fallback : given.length === 1 && /^[0-9]+$/.test(given[0] as string) && Number(given[0]) >= 1 && Number(given[0]) <= most ? Number(given[0]) : undefined;
+      const page = wholeIn(pages, 1, 1_000_000);
+      const pageSize = wholeIn(sizes, 100, 200);
+      if (page === undefined || pageSize === undefined) return send(422, { detail: { error: "page_refused", detail: "page is a whole number from 1 to 1,000,000, and page_size a whole number from 1 to 200, each named at most once." } });
+      if (levels.length > 0 && !(levels.length === 1 && levels[0] === "author")) return send(422, { detail: { error: "level_refused", detail: "level is author, named once, or not named." } });
+      const listed = cases.filter((c) => levelOf(reader, c) !== undefined).filter((c) => wanted === "" || c.name.toLowerCase().includes(wanted));
+      const authored = listed.filter((c) => levelOf(reader, c) === "author");
+      const paged = pages.length + sizes.length + levels.length > 0;
+      const shown = levels.length > 0 ? authored : listed;
+      // A planted list (a test's own rows, `list_answer` 200 with a list) is answered to a page's ask as the route pages it: those rows,
+      // the first page of them, counted. Any other planted answer is sent as it is.
+      const plantedRows = options.list_answer?.status === 200 && Array.isArray(options.list_answer.body) ? (options.list_answer.body as Record<string, unknown>[]) : undefined;
+      const plantedShown = plantedRows === undefined ? [] : levels.length > 0 ? plantedRows.filter((r) => r["level"] === "author") : plantedRows;
+      const planted: Canned | undefined =
+        plantedRows !== undefined && paged
+          ? { status: 200, body: { items: plantedShown.slice((page - 1) * pageSize, page * pageSize), total: plantedShown.length, page, page_size: pageSize, listed: plantedRows.length, authored: plantedRows.filter((r) => r["level"] === "author").length } }
+          : options.list_answer;
+      return canned(planted, options.list_no_answer, () =>
         send(
           200,
-          cases
-            .filter((c) => levelOf(reader, c) !== undefined)
-            .filter((c) => wanted === "" || c.name.toLowerCase().includes(wanted))
-            .map((c) => listingOf(c, reader)),
+          paged
+            ? { items: shown.slice((page - 1) * pageSize, page * pageSize).map((c) => listingOf(c, reader)), total: shown.length, page, page_size: pageSize, listed: listed.length, authored: authored.length }
+            : listed.map((c) => listingOf(c, reader)),
         ),
       );
     }

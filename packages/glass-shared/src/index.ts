@@ -47,7 +47,7 @@
 //                             `help/roles`, which reads a record the workspace holds)
 //   marking/highestMarking   the marking order's `highestMarking` and `screenMarking`, out of the React strip's file (slice F2)
 //   export/withheldSentence, export/api, alerts/api, alerts/names, alerts/closingReasons, patterns/api,
-//   models/modelDeadline, reports/api, caseHttp, dashboards, trendsApi, packText
+//   models/modelDeadline, reports/api, caseHttp, trendsApi, packText
 //                             the Conduit clients of the export, the alert queue and rules, the patterns and the reports,
 //                             and the words they and the print document share (PL4 slice D3a: each calls `fetch` and takes
 //                             the bearer token as an argument; `WITHHELD_SENTENCE` came out of the status bar's React file)
@@ -83,7 +83,7 @@
 //                             twice, so the index gives it apart: the case's address `caseUrl` is `caseOpenUrl` (the report
 //                             clients keep `caseUrl`)
 //   canvas/nodeGestures, forceLayout, removeNodes, edgeSelection, settledAnchor, nodeDrag, nodeHitArea,
-//   chunkedTextureRefresh, provenancePatterns, singleFlight, focusAnnouncement, linkLabel, zoomBands, edgeTypeMenu,
+//   chunkedTextureRefresh, singleFlight, focusAnnouncement, linkLabel, zoomBands, edgeTypeMenu,
 //   expansionGate, expansionPreview, expansionOutcome, layoutModes, cameraMoves, communityLinks, linkHover,
 //   linksAmong, capSentence, communities, valueIcons; color/nodeVisual; ontology/schema
 //                             the canvas's and the graph's plain logic (the gestures, the force and arranged layouts,
@@ -177,7 +177,6 @@ export * from "./patterns/api";
 export * from "./patterns/store";
 export * from "./reports/api";
 export * from "./reports/caseHttp";
-export * from "./reports/dashboards";
 export * from "./reports/trendsApi";
 export * from "./reports/packText";
 export * from "./dossier/models";
@@ -413,7 +412,6 @@ export * from "./canvas/settledAnchor";
 export * from "./canvas/nodeDrag";
 export * from "./canvas/nodeHitArea";
 export * from "./canvas/chunkedTextureRefresh";
-export * from "./canvas/provenancePatterns";
 export * from "./canvas/singleFlight";
 export * from "./canvas/focusAnnouncement";
 export * from "./canvas/linkLabel";

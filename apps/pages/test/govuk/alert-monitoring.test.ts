@@ -270,32 +270,46 @@ function structureProblems(html: string): string[] {
 const figuresOnPage = (html: string): Record<string, string[][]> =>
   Object.fromEntries(tablesOf(html).map((t) => [t.caption, t.rows.map((r) => [r.head, ...r.cells])]));
 
+/** A page of one of the report's tables, as the route sends it (D-204, hand-off 043: `ReportTable`). */
+interface RouteTable {
+  id: string;
+  rows: { label: string; typology: string; counts: number[] }[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+/** What the route sends the page (D-204: `ReportFiguresPage`, each table a page of it). */
 interface Route {
-  alerts_total: number;
-  monitoring: {
-    raised_by_rule: { week_start: string; label: string; typology?: string; count: number }[];
-    closed_by_outcome: { week_start: string; label: string; count: number }[];
-    time_to_close: { label: string; value: number }[];
-    hotlist_matches: { week_start: string; count: number }[];
-    open_by_source: { label: string; typology: string; age: string; count: number }[];
-  };
+  raised: number;
+  open: number;
+  hotlist_matches: number;
+  tables: RouteTable[];
   held: { held: number; released: number; rejected: number } | null;
 }
 
+/** The page's own ask of the route (D-204): a page of each table, 100 rows. */
+const PAGED = "page_size=100";
+
 /** What the route sends this reader, asked of the fixture directly with the reader's own bearer (never through the page). */
-async function routeSays(conduit: { url: string; calls: Seen[] }, token: string, caseId: string, weeks = 12): Promise<Route> {
-  const response = await fetch(`${conduit.url}/v1/investigations/${caseId}/reports?weeks=${weeks}`, { headers: { Authorization: `Bearer ${token}` } });
+async function routeSays(conduit: { url: string; calls: Seen[] }, token: string, caseId: string, weeks = 12, rule?: string): Promise<Route> {
+  const ruled = rule === undefined ? "" : `&rule=${encodeURIComponent(rule)}`;
+  const response = await fetch(`${conduit.url}/v1/investigations/${caseId}/reports?weeks=${weeks}&${PAGED}${ruled}`, { headers: { Authorization: `Bearer ${token}` } });
   conduit.calls.pop();
   if (response.status !== 200) throw new Error(`the fixture answered ${response.status}`);
   return (await response.json()) as Route;
 }
 
-/** The weeks the route sent, each with the sum of its rows: the table's rows, in order. */
+/** One table of the route's answer, by its id. */
+const tableOf = (route: Route, id: string): RouteTable => route.tables.find((t) => t.id === id) as RouteTable;
+
+/** The weeks the route sent, each with its count: the table's rows, in order. */
 function weeklyFrom(route: Route): [string, number][] {
-  const weeks = new Map<string, number>();
-  for (const w of route.monitoring.raised_by_rule) weeks.set(w.week_start, (weeks.get(w.week_start) ?? 0) + w.count);
-  return [...weeks].sort(([a], [b]) => a.localeCompare(b));
+  return tableOf(route, "week").rows.map((r) => [r.label, r.counts[0] as number]);
 }
+
+/** The rule table's typology rows, summed: the route's typology alerts raised (what `alerts_total` counts on the whole read). */
+const typologyRaised = (route: Route): number => tableOf(route, "rule").rows.filter((r) => r.label === "typology").reduce((n, r) => n + (r.counts[0] as number), 0);
 
 const DAYS = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
 const day = (iso: string): string => DAYS.format(new Date(iso));
@@ -337,10 +351,10 @@ describe("the alert monitoring figures (the govuk tree)", () => {
       ["Rapid movement", "0", "0", "2", "0"],
       ["Structuring", "0", "0", "2", "0"],
     ]);
-    expect(route.monitoring.open_by_source).toEqual([
-      { label: "hotlists", typology: "", age: "7 to 30 days", count: 1 },
-      { label: "typology", typology: "rapid_movement", age: "7 to 30 days", count: 2 },
-      { label: "typology", typology: "structuring", age: "7 to 30 days", count: 2 },
+    expect(tableOf(route, "open").rows).toEqual([
+      { label: "hotlists", typology: "", counts: [0, 0, 1, 0] },
+      { label: "typology", typology: "rapid_movement", counts: [0, 0, 2, 0] },
+      { label: "typology", typology: "structuring", counts: [0, 0, 2, 0] },
     ]);
     expect(tables["Alerts raised each week"]).toEqual(weeklyFrom(route).map(([week, n]) => [day(week), String(n)]));
     expect(tables["Alerts raised by rule"]).toEqual([
@@ -352,13 +366,13 @@ describe("the alert monitoring figures (the govuk tree)", () => {
       ["False positive", "2"],
       ["True match", "1"],
     ]);
-    expect(tables["Alerts closed by time taken"]).toEqual(route.monitoring.time_to_close.map((c) => [c.label.charAt(0).toUpperCase() + c.label.slice(1), String(c.value)]));
+    expect(tables["Alerts closed by time taken"]).toEqual(tableOf(route, "time").rows.map((c) => [c.label.charAt(0).toUpperCase() + c.label.slice(1), String(c.counts[0])]));
     const text = words(res.text);
     expect(text).toContain("Counted for you: an alert concerning anything you cannot see is in no figure here.");
     expect(text).toContain(`${OFFICIAL_TOTAL} alerts raised in the last 12 weeks`);
     expect(text).toContain("1 match");
     expect(text).toContain("5 alerts open");
-    expect(headingsOf(res.text)).toEqual(["Figures", "Alerts", "Newest", "Raised each week", "Raised by rule", "Closed by outcome", "Time to close", "Hotlist matches", "Team view", "POLE summary", "Held rows"]);
+    expect(headingsOf(res.text)).toEqual(["Reports", "Figures", "Alerts", "Newest", "Raised each week", "Raised by rule", "Closed by outcome", "Time to close", "Hotlist matches", "Team view", "POLE summary", "Held rows"]);
   });
 
   it("AM1: the period is the week of a link, and a value that is not a period is the default", async () => {
@@ -370,9 +384,9 @@ describe("the alert monitoring figures (the govuk tree)", () => {
     const junk = await v.get(`/reports?case=${CASE}&weeks=abc`);
     expect(words(junk.text)).toContain("in the last 12 weeks");
     expect(reportCalls(v.conduit)).toEqual([
-      `GET /v1/investigations/${CASE}/reports?weeks=4`,
-      `GET /v1/investigations/${CASE}/reports?weeks=12`,
-      `GET /v1/investigations/${CASE}/reports?weeks=12`,
+      `GET /v1/investigations/${CASE}/reports?weeks=4&${PAGED}`,
+      `GET /v1/investigations/${CASE}/reports?weeks=12&${PAGED}`,
+      `GET /v1/investigations/${CASE}/reports?weeks=12&${PAGED}`,
     ]);
   });
 
@@ -451,7 +465,7 @@ describe("the alert monitoring figures (the govuk tree)", () => {
   it("AM4: a report past its bound is said in words with its numbers and the way out, and draws no figure (rule 2)", async () => {
     // The `past-the-bound` world: more alerts in the period than the route's bound for the secret reader, fewer for the official one.
     const v = await goldenVisit("secret-editor");
-    const refused = goldenOf("report-route", "past-the-bound", "secret-editor", "weeks=12");
+    const refused = goldenOf("report-route", "past-the-bound", "secret-editor", "weeks=12&page_size=100");
     expect(refused.status).toBe(409);
     const { would_be: wouldBe, cap } = refused.body as { would_be: number; cap: number };
     const res = await v.get(`/reports?case=${BUSY_CASE}`);
@@ -482,7 +496,7 @@ describe("the alert monitoring figures (the govuk tree)", () => {
     // The customers' bound does not move with the period (the route counts every verifying document the reader can see, with no date):
     // the `customers-past-the-bound` world's goldens are the route's own 409 for each period, so a link to a shorter period would answer the same.
     const asEditor = await goldenVisitOn(v.conduit, "official-editor");
-    const over = goldenOf("report-route", "customers-past-the-bound", "official-editor", "weeks=12");
+    const over = goldenOf("report-route", "customers-past-the-bound", "official-editor", "weeks=12&page_size=100");
     expect(over.status).toBe(409);
     const { would_be: wouldBe, cap } = over.body as { would_be: number; cap: number };
     for (const query of [`case=${CUSTOMERS_CASE}`, `case=${CUSTOMERS_CASE}&weeks=4`]) {
@@ -532,8 +546,8 @@ describe("the alert monitoring figures (the govuk tree)", () => {
     // alert was raised (`reports.py` `_monitoring_figures`, `_panel_figures`): so `raised_by_rule` is empty here while the rest is not.
     const v = await goldenVisit("official-editor");
     const route = await routeSays(v.conduit, v.token, CLOSED_NOT_RAISED);
-    expect(route.monitoring.raised_by_rule, "the world holds a period with nothing raised in it").toEqual([]);
-    expect(route.monitoring.closed_by_outcome.length).toBeGreaterThan(0);
+    expect(route.raised, "the world holds a period with nothing raised in it").toBe(0);
+    expect(tableOf(route, "outcome").total).toBeGreaterThan(0);
     const html = (await v.get(`/reports?case=${CLOSED_NOT_RAISED}`)).text;
     const text = words(html);
     expect(text).toContain("0 alerts raised in the last 12 weeks");
@@ -572,11 +586,9 @@ describe("the alert monitoring figures (the govuk tree)", () => {
   it("AM1: draws the open alerts the route sent, as the count in words and a captioned table of source and age, before the rest", async () => {
     const v = await goldenVisit("official-editor");
     const route = await routeSays(v.conduit, v.token, OPEN_BY_AGE, 52);
-    expect(route.monitoring.open_by_source.map((c) => `${c.label}:${c.typology}:${c.age}:${c.count}`)).toEqual([
-      "monitors::7 to 30 days:1",
-      "monitors::over 30 days:2",
-      "typology:structuring:1 to 7 days:1",
-      "typology:structuring:under a day:1",
+    expect(tableOf(route, "open").rows.map((c) => `${c.label}:${c.typology}:${c.counts.join(",")}`)).toEqual([
+      "monitors::0,0,1,2",
+      "typology:structuring:1,1,0,0",
     ]);
     const html = (await v.get(`/reports?case=${OPEN_BY_AGE}&weeks=52`)).text;
     expect(words(html)).toContain("5 alerts open");
@@ -587,13 +599,13 @@ describe("the alert monitoring figures (the govuk tree)", () => {
     expect(openProblems(html)).toEqual([]);
     expect(structureProblems(html)).toEqual([]);
     // Its heading comes first, as the board's does, and the page is no more a chart than the team view is.
-    expect(headingsOf(html).slice(0, 2)).toEqual(["Figures", "Alerts"]);
+    expect(headingsOf(html).slice(0, 3)).toEqual(["Reports", "Figures", "Alerts"]);
     expect(scriptsOffProblems(html)).toEqual([]);
   });
 
   it("AM1: with no alert open the page says 0 alerts open and draws no table of nothing", async () => {
     const v = await goldenVisit("official-editor");
-    expect((await routeSays(v.conduit, v.token, NONE_OPEN)).monitoring.open_by_source).toEqual([]);
+    expect(tableOf(await routeSays(v.conduit, v.token, NONE_OPEN), "open").rows).toEqual([]);
     const html = (await v.get(`/reports?case=${NONE_OPEN}`)).text;
     expect(words(html)).toContain("0 alerts open");
     expect(Object.keys(figuresOnPage(html))).not.toContain("Open alerts by source and age");
@@ -604,8 +616,8 @@ describe("the alert monitoring figures (the govuk tree)", () => {
     // The real route counts the open alerts over every alert the reader may see, not those raised in the period (`_panel_figures`).
     const v = await goldenVisit("official-editor");
     const route = await routeSays(v.conduit, v.token, OPEN_NOT_RAISED);
-    expect(route.monitoring.raised_by_rule, "the world holds a period with nothing raised in it").toEqual([]);
-    expect(route.monitoring.open_by_source.length, "and open alerts in it").toBeGreaterThan(0);
+    expect(route.raised, "the world holds a period with nothing raised in it").toBe(0);
+    expect(tableOf(route, "open").total, "and open alerts in it").toBeGreaterThan(0);
     const html = (await v.get(`/reports?case=${OPEN_NOT_RAISED}`)).text;
     expect(words(html)).toContain("No alerts were raised in this period.");
     expect(words(html)).toContain("3 alerts open");
@@ -635,9 +647,7 @@ describe("the alert monitoring figures (the govuk tree)", () => {
     // Distinct, non-zero figures in every column, so a page that swapped two columns or put another figure under one is red (round 6, rule 15).
     const v = await goldenVisit("official-editor");
     const asReader = await v.get(`/reports?case=${TEAM_CASE}`);
-    expect((await routeSays(v.conduit, v.token, TEAM_CASE)).monitoring).toMatchObject({
-      team: [{ label: "typology", typology: "structuring", unassigned: 3, mine: 2, older_than_week: 6, closed: 1, not_of_interest: 1 }],
-    });
+    expect(tableOf(await routeSays(v.conduit, v.token, TEAM_CASE), "team").rows).toEqual([{ label: "typology", typology: "structuring", counts: [3, 2, 6, 1, 1] }]);
     const team = tablesOf(asReader.text).find((t) => t.caption === "Team view by rule");
     expect(team?.heads).toEqual(["Rule", "Unassigned", "Mine", "Older than 7 days", "Closed as not of interest"]);
     expect(team?.rows).toEqual([expect.objectContaining({ head: "Structuring", cells: ["3", "2", "6", "100% of 1"] })]);
@@ -659,7 +669,7 @@ describe("the alert monitoring figures (the govuk tree)", () => {
     // The real route's `alerts_total` counts typology alerts only: here it is 0 while three alerts were raised.
     const v = await goldenVisit("official-editor");
     const route = await routeSays(v.conduit, v.token, OTHER_KINDS);
-    expect(route.alerts_total).toBe(0);
+    expect(typologyRaised(route)).toBe(0);
     const html = (await v.get(`/reports?case=${OTHER_KINDS}`)).text;
     const text = words(html);
     expect(text).toContain("3 alerts raised in the last 12 weeks");
@@ -686,7 +696,7 @@ describe("the alert monitoring figures (the govuk tree)", () => {
     const sum = week.reduce((n, row) => n + Number((row[1] as string).replace(/,/g, "")), 0);
     expect(words(html)).toContain(`${sum} alerts raised in the last 12 weeks`);
     // The route's own `alerts_total` is the typology alerts alone, so it is one less than that here (the hotlist alert).
-    expect((await routeSays(v.conduit, v.token, CASE)).alerts_total).toBe(sum - 1);
+    expect(typologyRaised(await routeSays(v.conduit, v.token, CASE))).toBe(sum - 1);
   });
 
   it("AM6: a missing case, no case and a non-viewer are the one page, the same status and the same words; a reader without read_reports is told the right (R25)", async () => {
@@ -815,13 +825,13 @@ describe("the alert monitoring figures (the govuk tree)", () => {
       "/ Home",
       // The frame's place link for this reader (HM2), before the sign-out.
       ...GLASS_PLACE_HREFS.map((href, i) => `${href} ${(GLASS_PLACE_STOPS[i] as string).replace(/^a: /, "")}`),
-      // The frame's Search (FE1, R96: in the service navigation row, before the account): outside a case, Search your cases.
-      "/cases Search",
-      "button Search",
       "/account Your account",
       "button Sign out",
       // R223 (P2): Where you are names the case, so its place is a link to the place's first page.
       "/cases Analyse networks",
+      // The frame's Search, in the row under the navigation since v9 (adviser 045 item 2): this reader holds no investigate (R121), so
+      // it is Search your cases; its box is no link or button.
+      "button Search",
       // Pattern 3 (uxf 004): the case's own tabs, above the page: this reader holds read_reports alone, so only Reports (marked, still a link).
       `/reports?case=${CASE} Reports`,
       // The case's Reports tab row, Figures current (owner, 14:55: Reports is the case's, not Rules and alerts'); its tabs those this
@@ -858,7 +868,7 @@ describe("the alert monitoring figures (the govuk tree)", () => {
   it("AM9: asks the Conduit for one route and nothing else, as the person, and is in the route list and the page list as the GOV.UK tree's", async () => {
     const v = await goldenVisit("official-editor");
     await v.get(`/reports?case=${CASE}`);
-    expect(reportCalls(v.conduit)).toEqual([`GET /v1/investigations/${CASE}/reports?weeks=12`]);
+    expect(reportCalls(v.conduit)).toEqual([`GET /v1/investigations/${CASE}/reports?weeks=12&${PAGED}`]);
     // GR3c: and the person's rights, once, for the Reports places and the download link; GR3d: and the queue's rows, once, for the
     // newest alerts; nothing else.
     expect(v.conduit.calls.map((c) => c.path)).toEqual([
@@ -893,11 +903,11 @@ describe("the golden Conduit answers only what the route answered, and anything 
 
   it("the golden Conduit answers a golden's request with the route's own status and body, and records it", async () => {
     const v = await goldenVisit("official-editor");
-    const answered = await ask(v.conduit, `/v1/investigations/${CASE}/reports?weeks=12`, v.token);
-    const golden = goldenOf("report-route", "main", "official-editor", "weeks=12");
+    const answered = await ask(v.conduit, `/v1/investigations/${CASE}/reports?weeks=12&${PAGED}`, v.token);
+    const golden = goldenOf("report-route", "main", "official-editor", "weeks=12&page_size=100");
     expect(answered.status).toBe(golden.status);
     expect(await answered.json()).toEqual(golden.body);
-    expect(reportCalls(v.conduit)).toEqual([`GET /v1/investigations/${CASE}/reports?weeks=12`]);
+    expect(reportCalls(v.conduit)).toEqual([`GET /v1/investigations/${CASE}/reports?weeks=12&${PAGED}`]);
   });
 
   it("the golden Conduit refuses no bearer and an unknown bearer as the Conduit does: 401, recorded", async () => {
@@ -943,9 +953,9 @@ describe("the golden Conduit answers only what the route answered, and anything 
   });
 
   it("the golden Conduit's goldens are the route's: each says it was written by the route's command, for its own route", () => {
-    const golden = goldenOf("report-route", "main", "official-editor", "weeks=12");
+    const golden = goldenOf("report-route", "main", "official-editor", "weeks=12&page_size=100");
     expect(golden.writtenBy).toBe("python -m scripts.page_goldens --write report-route");
-    expect(() => goldenOf("report-route", "main", "official-editor", "weeks=26")).toThrow(/no golden/);
+    expect(() => goldenOf("report-route", "main", "official-editor", "weeks=26&page_size=100")).toThrow(/no golden/);
   });
 });
 
@@ -956,8 +966,8 @@ describe("the golden Conduit answers only what the route answered, and anything 
 // drawn by the page or named as left out in spec/08 (`test_govuk_alert_monitoring_scenario.py` holds this list and that paragraph in step).
 // The list of cases is made from the generated type's own field list, so a field added to the model is a case with no one writing it.
 
-/** The fields of `ReportFigures` that the page does not draw, by name (a nested one as `Interface.field`): spec/08, scenario AM, "Fields of the report the page leaves out". */
-const LEFT_OUT = ["alerts_total", "alerts_by_week", "open_by_age", "outcomes", "drawing"];
+/** The fields of `ReportFiguresPage` (D-204: what the page is sent, each table a page of it) that the page does not draw, by name (a nested one as `Interface.field`): spec/08, scenario AM, "Fields of the report the page leaves out". */
+const LEFT_OUT = ["alerts_total", "drawing"];
 
 interface Field {
   name: string;
@@ -966,7 +976,7 @@ interface Field {
   type: string;
 }
 
-const GENERATED = readFileSync(join(PAGES_DIR, "..", "..", "packages", "schemas", "generated", "ReportFigures.ts"), "utf8");
+const GENERATED = readFileSync(join(PAGES_DIR, "..", "..", "packages", "schemas", "generated", "ReportFiguresPage.ts"), "utf8");
 const ALIASES = new Map([...GENERATED.matchAll(/^export type (\w+) = (.+);$/gm)].map((m) => [m[1] as string, m[2] as string]));
 const spelt = (type: string): string =>
   type
@@ -990,7 +1000,7 @@ function childOf(type: string): { iface: string; list: boolean } | undefined {
   return found && INTERFACES.has(found[1] as string) ? { iface: found[1] as string, list: found[2] !== undefined } : undefined;
 }
 
-const keyOf = (iface: string, field: string): string => (iface === "ReportFigures" ? field : `${iface}.${field}`);
+const keyOf = (iface: string, field: string): string => (iface === "ReportFiguresPage" ? field : `${iface}.${field}`);
 
 interface Spot {
   iface: string;
@@ -1000,11 +1010,11 @@ interface Spot {
 }
 
 /** Every field the page reads, by walking the generated type: the fields it leaves out are not walked into. */
-function spotsOf(iface = "ReportFigures", at: string[] = []): Spot[] {
+function spotsOf(iface = "ReportFiguresPage", at: string[] = []): Spot[] {
   return fieldsOf(iface).flatMap((field): Spot[] => {
     const child = childOf(field.type);
     const here: Spot = { iface, field, at };
-    return child && !(iface === "ReportFigures" && LEFT_OUT.includes(field.name)) ? [here, ...spotsOf(child.iface, [...at, field.name, ...(child.list ? ["*"] : [])])] : [here];
+    return child && !(iface === "ReportFiguresPage" && LEFT_OUT.includes(field.name)) ? [here, ...spotsOf(child.iface, [...at, field.name, ...(child.list ? ["*"] : [])])] : [here];
   });
 }
 
@@ -1017,13 +1027,15 @@ function holdersAt(root: unknown, at: string[]): Record<string, unknown>[] {
 }
 
 const clone = (body: unknown): unknown => JSON.parse(JSON.stringify(body));
-const pathOf = (spot: Spot): string => ["ReportFigures", ...spot.at, spot.field.name].join(".").replace(/^ReportFigures\./, "");
+const pathOf = (spot: Spot): string => ["ReportFiguresPage", ...spot.at, spot.field.name].join(".").replace(/^ReportFiguresPage\./, "");
 
 /** A value to put in a field of the sample so that, if the page draws it, the page changes: another figure, another word, another date,
  *  one more row of a list, another object of the type. (The route fills fields the hand-written fixture sent empty, the left-out
  *  `alerts_by_week`, `outcomes` and `pole` among them, so a list or an object must be changeable too: GR3b2.) */
 function another(value: unknown, field: Field): unknown {
   if (typeof value === "number") return value + 7;
+  // A row's figures (`ReportTableRow.counts`, D-204): each another figure.
+  if (Array.isArray(value) && field.type === "number[]") return value.map((n) => (n as number) + 7);
   if (Array.isArray(value) && childOf(field.type)) return [...value, ...(made(field.type) as unknown[])];
   if (isObject(value) && childOf(field.type)) return made(field.type);
   if (typeof value !== "string") return undefined;
@@ -1054,13 +1066,15 @@ describe("the figures the page reads are the figures the route always sends (the
   const unreadable = "The figures could not be read just now. Nothing has changed. Try again in a few minutes.";
 
   /** One visit, the route's own answer for it, and a way to have the page draw any body in place of it. */
-  async function sample(): Promise<{ body: Record<string, unknown>; page: (body: unknown) => Promise<{ status: number; html: string }> }> {
-    // The `cards` world (GR3c): `main`'s alerts and held rows, and both cards, so every field the route can send is in the sample.
+  async function sample(rule?: string): Promise<{ body: Record<string, unknown>; page: (body: unknown) => Promise<{ status: number; html: string }> }> {
+    // The `cards` world (GR3c): `main`'s alerts and held rows, and both cards, so every field the route can send is in the sample; under a
+    // rule (D-204: the route chooses it), for the fields of the route's `rule`, which is `null` for every rule.
     const v = await goldenVisit("official-editor");
-    const body = (await routeSays(v.conduit, v.token, CARDS)) as unknown as Record<string, unknown>;
+    const body = (await routeSays(v.conduit, v.token, CARDS, 12, rule)) as unknown as Record<string, unknown>;
+    const asked = rule === undefined ? "" : `&rule=${encodeURIComponent(rule)}`;
     const page = async (sent: unknown): Promise<{ status: number; html: string }> => {
       v.conduit.next = { status: 200, body: JSON.stringify(sent) };
-      const res = await v.get(`/reports?case=${CARDS}`);
+      const res = await v.get(`/reports?case=${CARDS}${asked}`);
       return { status: res.status, html: sameFor(res.text, v.csrf) };
     };
     return { body, page };
@@ -1070,11 +1084,11 @@ describe("the figures the page reads are the figures the route always sends (the
 
   it("AM7: the list of fields is the generated type's own, and walks into every list and object the page reads", () => {
     expect(spots.length).toBeGreaterThan(30);
-    expect(fieldsOf("ReportFigures").map((f) => f.name)).toEqual(expect.arrayContaining(["period_weeks", "monitoring", "held"]));
+    expect(fieldsOf("ReportFiguresPage").map((f) => f.name)).toEqual(expect.arrayContaining(["period_weeks", "tables", "held"]));
     // Every name of the left-out list is a field of the generated type, so a field renamed in the model cannot leave a stale name here.
     for (const key of LEFT_OUT) expect(spots.some((s) => keyOf(s.iface, s.field.name) === key), key).toBe(true);
     // A field the page reads and the type marks optional is still required here: the route sends every field, a default included.
-    expect(fieldsOf("ReportFigures").find((f) => f.name === "monitoring")?.optional).toBe(true);
+    expect(fieldsOf("ReportFiguresPage").find((f) => f.name === "tables")?.optional).toBe(true);
   });
 
   for (const spot of spots) {
@@ -1083,7 +1097,7 @@ describe("the figures the page reads are the figures the route always sends (the
     // What the page reads, or the type itself requires, is required; what neither does is not (a page that refused it would be refusing figures it never draws).
     const required = !leftOut || !spot.field.optional;
     it(`AM7: a body with no ${pathOf(spot)} is ${required ? "not the figures: a page of words with 502 and no figure" : "still the figures: the page does not read it"}`, async () => {
-      const { body, page } = await sample();
+      const { body, page } = await sample(spot.at[0] === "rule" ? "typology:structuring" : undefined);
       const holders = holdersAt(body, spot.at).filter((h) => spot.field.name in h);
       expect(holders.length, `the route's answer for the sample holds no ${pathOf(spot)} to remove`).toBeGreaterThan(0);
       const without = clone(body);

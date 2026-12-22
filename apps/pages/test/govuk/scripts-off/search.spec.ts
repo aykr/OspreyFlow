@@ -3,12 +3,13 @@
 // script. `../keyboard/search.spec.ts` is the keyboard's walk with scripts on.
 import { expect, test } from "@playwright/test";
 
-import { buildScratchAssets, viaProxy } from "../helpServer.js";
+import { buildPackedAssets, buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
 import { FIRST_TAB_ORDER, RESULTS_TAB_ORDER, fieldTabOrder, openSearch, searches, withSearch } from "../searchServer.js";
 import { focusHeld, focusThenEnter } from "../focusThenEnter.js";
 
 let assets: Assets;
+let packed: Assets | undefined;
 test.beforeAll(async () => {
   assets = await buildScratchAssets();
 });
@@ -29,8 +30,8 @@ test.describe("the case search page with scripts switched off", () => {
       expect(searches(conduit)).toEqual(["POST /v1/investigations/k-harbour/search"]);
       expect(await fieldTabOrder(page)).toEqual(RESULTS_TAB_ORDER);
       await expect(page.getByRole("textbox", { name: "Search this case" })).toHaveValue("berth");
-      await focusThenEnter(page, page.getByRole("link", { name: "Next page" }));
-      await expect(page.getByText("Page 2")).toBeVisible();
+      await focusThenEnter(page, page.getByRole("navigation", { name: "Pages of results" }).getByRole("link", { name: "Next page" }));
+      await expect(page.getByText("Showing 21 to 23 of 23", { exact: true })).toBeVisible();
       await expect(page.getByRole("table").getByRole("rowheader")).toHaveText(["Berth operator 21", "Berth operator 22", "Berthold, Sam"]);
       // The governing prototype (6 December 2026): the navigation's Search holds the words; the filters beside the results keep them.
       await expect(page.getByRole("textbox", { name: "Search this case" })).toHaveValue("berth");
@@ -42,6 +43,33 @@ test.describe("the case search page with scripts switched off", () => {
       await focusThenEnter(page, page.getByRole("button", { name: "Filter" }));
       await expect(page.getByText("11 results", { exact: true })).toBeVisible();
       await expect(page).toHaveURL(/[?&]q=berth(&|$)/);
+    });
+  });
+
+  test("SF2 (hand-off 052): with no script nothing applies itself; Filter is shown, a stop, and sends a tick and Where from", async ({ page }) => {
+    // Served the pack's stylesheet (`plain.css`), as a deployment is: it is what would hide Filter.
+    await withSearch(packed ?? (packed = await buildPackedAssets()), async (base, conduit) => {
+      await openSearch(page, base, "/cases/search?case=k-harbour&q=berth");
+      const filter = page.getByRole("button", { name: "Filter", exact: true });
+      await expect(filter).toBeVisible();
+      // WCAG 3.2.2's words are for the script's behaviour: with scripts off they are not shown, and Filter applies.
+      await expect(page.getByText("The results update as you choose.", { exact: true })).toBeHidden();
+      expect(((await page.locator("[data-search-apply]").boundingBox())?.width ?? 0) > 20).toBe(true);
+      await page.getByRole("checkbox", { name: /^Organisations \(/ }).focus();
+      await page.keyboard.press("Space");
+      await page.getByRole("combobox", { name: "Where from" }).selectOption("dataset");
+      await expect(page).toHaveURL(`${base}/cases/search?case=k-harbour&q=berth`);
+      expect(searches(conduit)).toHaveLength(1);
+      // From Where from, Tab passes the closed More filters' summary and reaches Filter, in sight with the focus as without it.
+      await page.getByRole("combobox", { name: "Where from" }).focus();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(filter).toBeFocused();
+      expect(((await page.locator("[data-search-apply]").boundingBox())?.width ?? 0) > 20).toBe(true);
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(/[?&]type=Person(&|$)/);
+      await expect(page).toHaveURL(/[?&]where=dataset(&|$)/);
+      expect(searches(conduit)).toHaveLength(2);
     });
   });
 });

@@ -325,6 +325,16 @@ const wordsKept = (html: string): string | undefined => named(html, "q")[0]?.val
 const optionsOf = (html: string, name: string): { value: string; checked: boolean; label: string }[] =>
   named(html, name).map(({ value, checked, label }) => ({ value, checked, label }));
 
+/** A drop-down's choices (v9's Where from, hand-off 052): each option's value, whether it is selected, and its words. */
+const selectOf = (html: string, name: string): { value: string; checked: boolean; label: string }[] => {
+  const inner = new RegExp(`<select\\b[^>]*\\sname="${name}"[^>]*>([\\s\\S]*?)</select>`).exec(mainOf(withoutConnect(html)))?.[1] ?? "";
+  return [...inner.matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/g)].map((m) => ({
+    value: unescape(attr(m[1] as string, "value") ?? ""),
+    checked: /\sselected\b/.test(m[1] as string),
+    label: unescape(textOf(m[2] as string)),
+  }));
+};
+
 const linkTo = (html: string, text: string): string | undefined => {
   for (const m of mainOf(html).matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)) {
     if (unescape(textOf(m[2] as string)) === text) return unescape(attr(m[1] as string, "href") ?? "");
@@ -657,6 +667,7 @@ function censusBody(): Record<string, unknown> {
     filters: { datasets: [{ id: "ds-quay", name: "Quay ledger", count: 3 }], dates: { earliest: "2026-01-05", latest: "2026-03-01" } },
     page: 1,
     page_size: 20,
+    strictness: "none",
     more: false,
     results: [
       {
@@ -670,6 +681,7 @@ function censusBody(): Record<string, unknown> {
         marking: "OFFICIAL",
         on_graph: "no",
         held: false,
+        how_sure: null,
       },
     ],
   };
@@ -689,6 +701,7 @@ const OTHER: Record<string, Record<string, unknown>> = {
     filters: { datasets: [], dates: null },
     page: 2,
     page_size: 7,
+    strictness: "strict",
     more: true,
     results: [],
   },
@@ -703,6 +716,7 @@ const OTHER: Record<string, Record<string, unknown>> = {
     marking: "SECRET",
     on_graph: "added",
     held: true,
+    how_sure: 0.5,
   },
   SearchMatch: { band: "name_exact", why: "Exact name", field: "Registration" },
   PassagePart: { text: "Wharf", match: false },
@@ -797,8 +811,9 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
     expect(res.text).not.toContain("Second record");
     // The prototype's summary line: the count in bold, the case and its datasets, and what the reader does not see.
     expect(mainText(res.text)).toContain("5 results for “kestrel” in");
-    expect(mainText(res.text)).toContain("You see only what your clearance and codes allow; nothing hints at the rest.");
-    expect(mainText(res.text)).toContain("The matches are dated from 2026-01-05 to 2026-03-01.");
+    // D-213, D-214 (hand-off 052): markings are dormant in 0.7.6, so the line says unit and role; v9 has no dated line.
+    expect(mainText(res.text)).toContain("You see only what your unit and role allow; nothing hints at the rest.");
+    expect(mainText(res.text)).not.toContain("The matches are dated");
     expect(sentTo(w.conduit)).toEqual({ query: "kestrel", group: null, filters: {}, page: 1, page_size: PAGE_SIZE });
     expect(PAGE_SIZE).toBe(20);
     // The form offers what the route offers: its groups and its datasets, in its order, with its counts.
@@ -810,7 +825,7 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
       { value: "Organisation", checked: true, label: "Organisations (1)" },
       { value: "Person", checked: true, label: "People (1)" },
     ]);
-    expect(optionsOf(res.text, "where").map((o) => [o.value, o.checked, o.label])).toEqual([
+    expect(selectOf(res.text, "where").map((o) => [o.value, o.checked, o.label])).toEqual([
       ["everything", true, "Everything"],
       ["dataset", false, "The dataset only"],
       ["added", false, "Added in this case only"],
@@ -869,7 +884,8 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
     expect((sentTo(w.conduit) as { page: number }).page).toBe(2);
     expect(labelsOf(second.text)).toEqual(MANY.slice(20).map((h) => h.records[0]?.properties["name"]));
     expect(pagerProblems(second.text, 2, false)).toEqual([]);
-    expect(mainText(second.text)).toContain("Page 2");
+    // D-204 (hand-off 052): the library's pagination and its line, in place of "Page 2".
+    expect(mainText(second.text)).toContain("Showing 21 to 23 of 23");
     const previous = new URL(linkTo(second.text, "Previous page") as string, "https://osprey.test");
     expect([previous.pathname, previous.searchParams.get("page"), previous.searchParams.get("q")]).toEqual([PATH, "1", "berth"]);
     // The form starts a new search at the first page.
@@ -1126,7 +1142,7 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
         tried += 1;
       }
     }
-    expect(tried).toBe(46);
+    expect(tried).toBe(48); // S.2 (74e3a46da): SearchPageResponse.strictness and SearchResult.how_sure
     const wrong: [string, string, unknown][] = [
       ["SearchPageResponse", "source", "cache"],
       ["SearchPageResponse", "total", -1],
@@ -1183,7 +1199,7 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
     // The words are the frame's Search's since the governing prototype (6 December 2026): the page's own fields are its filters.
     expect(fieldsOf(withoutConnect(res.text)).filter((f) => f.type !== "hidden").map((f) => f.name || f.tag)).toEqual([
       "type", "type", "type", "type", "type",
-      "where", "where", "where",
+      "where",
       "dataset", "dataset",
       ...DATE_FIELDS,
       "button",
@@ -1255,7 +1271,7 @@ describe("the case's search panel on the GOV.UK tree (scenario SP)", () => {
           ["a dataset's name left out", real.replace(">Gate camera log</td>", "></td>")],
           // The words the page keeps (its filters' form), not the frame's box above the main landmark.
           // The filters' own form (cowork 019, p24: How are these connected?'s form, which keeps the words too, now stands above it).
-          ["the words lost", real.replace(/(class="search-filters">[\s\S]*?)value="kestrel"/, '$1value=""')],
+          ["the words lost", real.replace(/(class="search-filters"[^>]*>[\s\S]*?)value="kestrel"/, '$1value=""')],
         ],
         (html) => resultsProblems(html, "kestrel", ROWS_OF_FIVE),
       );
@@ -1490,12 +1506,12 @@ describe("Search's two tabs and results under a heading for each type (0.7.5 gro
     expect(groupsOf([row("Person", "a"), row("Vehicle", "b"), row("Person", "c")]).map((g) => g.type)).toEqual(["Person", "Vehicle", "Person"]);
   });
 
-  it("SG2: two tabs, In this case (current) and Across your cases, which is the cases page's search of names for the same words", async () => {
+  it("SG2: two tabs, In this case (current) and Everything you can open (v9), which is the cases page's search of names for the same words", async () => {
     const w = await world();
     const res = await getAs(w, pageOf("c-harbour", { q: "kestrel" }));
     const nav = /<nav[^>]*data-search-tabs[^>]*>([\s\S]*?)<\/nav>/.exec(res.text)?.[1] ?? "";
     expect(nav).toContain('<strong aria-current="page">In this case</strong>');
-    expect(nav).toContain('<a href="/cases?q=kestrel">Across your cases</a>');
+    expect(nav).toContain('<a href="/cases?q=kestrel">Everything you can open</a>');
   });
 
   it("SG3: the grouping is red where it should be: a type run that is joined, split or reordered is found (rule 15)", async () => {
@@ -1560,8 +1576,8 @@ describe("Search results rebuilt to the prototype (0.7.5 group 8)", () => {
     const side = /<div class="search-layout__side">([\s\S]*?)<\/div>\s*<div class="search-layout__results">/.exec(res.text)?.[1] ?? "";
     expect(side).toContain("Show");
     expect(side).toContain("Where from");
-    // uxf 016: the filters are the pattern's fold (`details.app-filters`, open from the first line, so they stay beside the results); More filters is the details inside it.
-    expect(/<details class="app-filters"[^>]*\sopen/.test(side)).toBe(true);
+    // Hand-off 052 (v9): no fold round the filters (uxf 016's `details.app-filters` is gone); More filters is the one details.
+    expect(side).not.toContain("app-filters");
     const more = /<details class="govuk-details"[^>]*>([\s\S]*?)<\/details>/.exec(side)?.[1] ?? "";
     expect(more).toContain("More filters");
     expect(more).toContain('name="from-day"');
@@ -1574,7 +1590,7 @@ describe("Search results rebuilt to the prototype (0.7.5 group 8)", () => {
     expect(labelsOf(narrowed.text)).toEqual(["Wing C"]);
     // The line counts what the ticked types hold, from the route's own counts: Locations (3), of which Where from added keeps one.
     expect(mainText(narrowed.text)).toContain("1 result for “wing”");
-    expect(optionsOf(narrowed.text, "where").filter((o) => o.checked).map((o) => o.value)).toEqual(["added"]);
+    expect(selectOf(narrowed.text, "where").filter((o) => o.checked).map((o) => o.value)).toEqual(["added"]);
     // A value Where from does not have is the page of a path nothing serves.
     expect((await getAs(w, pageOf("c-harbour", { q: "wing", where: "everywhere" }))).status).toBe(404);
   });
@@ -1582,10 +1598,11 @@ describe("Search results rebuilt to the prototype (0.7.5 group 8)", () => {
   it("SR5: the summary line is the prototype's, with the case's name, its datasets and what the reader does not see; an empty search says where else to look", async () => {
     const w = await placesWorld();
     const res = await getAs(w, pageOf("c-harbour", { q: "wing" }));
-    expect(mainText(res.text)).toContain("4 results for “wing” in Case harbour, from Quay ledger and what has been added in this case. You see only what your clearance and codes allow; nothing hints at the rest.");
-    expect(/<p class="app-measure" data-search-summary><b>4 results<\/b>/.test(res.text)).toBe(true);
+    expect(mainText(res.text)).toContain("4 results for “wing” in Case harbour, from Quay ledger and what has been added in this case. You see only what your unit and role allow; nothing hints at the rest.");
+    // Hand-off 052: across the page, as v9, not held to the reading measure.
+    expect(/<p data-search-summary><b>4 results<\/b>/.test(res.text)).toBe(true);
     const none = await getAs(w, pageOf("c-harbour", { q: "zzzz" }));
-    expect(mainText(none.text)).toContain("No results for “zzzz” in this case. Check the spelling, try part of a name or number, or look across your cases. You see only what your clearance and codes allow.");
+    expect(mainText(none.text)).toContain("No results for “zzzz” in this case. Check the spelling, try part of a name or number, or look across your cases. You see only what your unit and role allow.");
   });
 
   it("SR6: the name is a link to the item, on the case's graph", async () => {

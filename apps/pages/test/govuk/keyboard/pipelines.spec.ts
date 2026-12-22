@@ -22,11 +22,12 @@ test.beforeEach(async ({ context }) => {
 const STEPS = ["a: Step 1 Gate log Source", "a: Step 2 Officer list Source", "a: Step 3 Visits with officers Join", "a: Step 4 Load"];
 // The frame (FRM1): the Load data place (HM2, named by its task since H1), linked since STUDIO1 serves /studio. The link to the
 // workspace's Studio went with D5 (no page hands off to the React workspace).
-const TOP = ["a: Skip to main content", "a: Home", "a: Load data", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out", ];
+const TOP = ["a: Skip to main content", "a: Home", "a: Load data", "a: Your account", "button: Sign out"];
 const END = ["a: All datasets", "a: Back to Home", ...FOOTER_TAB_STOPS];
 
 /** The shared zoom control (ADR-155 decision 6) the drawing leads with, by its spoken names. */
-const ZOOM_STOPS = ["button: Zoom out", "button: Zoom in", "button: Fit to view", "button: Full screen"];
+// The first stop says why it does nothing: the drawing opens at its smallest size (the shared zoom control names its disabled state).
+const ZOOM_STOPS = ["button: Zoom out (already at the smallest size)", "button: Zoom in", "button: Fit to view", "button: Full screen"];
 
 test.describe("the Pipelines page with scripts", () => {
   test("PPK2: the unit's datasets, a dataset's pipelines, a pipeline, every one of its steps and the ways back are reached by Tab and worked by Enter", async ({ page }) => {
@@ -35,7 +36,7 @@ test.describe("the Pipelines page with scripts", () => {
       await page.goto(`${s.base}/session/sign-in`);
       await page.goto(`${s.base}/studio/pipelines`);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Pipelines");
-      expect(await tabOrder(page)).toEqual([...TOP, `a: ${DATASET_NAME}`, "a: Back to Home", ...FOOTER_TAB_STOPS]);
+      expect(await tabOrder(page)).toEqual([...TOP, "input: ", "button: Search", `a: ${DATASET_NAME}`, "a: Back to Home", ...FOOTER_TAB_STOPS]);
       await page.getByRole("link", { name: DATASET_NAME }).focus();
       await page.keyboard.press("Enter");
       // izi 052: the editor opens on the first pipeline's steps (the prototype's), and the table is its "All pipelines" link, `&view=list`.
@@ -44,7 +45,7 @@ test.describe("the Pipelines page with scripts", () => {
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`/studio/pipelines\\?dataset=${DATASET}&view=list$`));
       await expect(page.getByRole("table", { name: `Pipelines loading ${DATASET_NAME}` })).toBeVisible();
-      expect(await tabOrder(page)).toEqual([...TOP, ...editorFrameStops(true), "a: See the dataset map", `div: Pipelines loading ${DATASET_NAME}`, "a: Visits", ...END]);
+      expect(await tabOrder(page)).toEqual([...TOP, ...editorFrameStops(true), "a: See the dataset map", `div: Pipelines loading ${DATASET_NAME}`, ...["Pipeline", "Status", "Version"].map((name) => "span: Resize column " + name), "a: Visits", ...END]); // hand-off 059: a resize handle on each column's header
       await page.getByRole("link", { name: "Visits", exact: true }).focus();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Visits");

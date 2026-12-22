@@ -85,30 +85,39 @@ describe("the front door", () => {
     expect(res.text).toMatch(/<a [^>]*href="https:\/\/status\.example\.test\/"[^>]*>Service status<\/a>/);
   });
 
-  it("H4c (cowork 019, p03): signed in, the Welcome greets the person by name and role, offers three things to start with for that role, and a way home", async () => {
-    const withMe = (roles: string[]): Recording => {
+  it("H4c (cowork 019, p03; RR1-F4, D-228): signed in, the Welcome greets the person by name and role, offers three things to start with that their rights open, and a way home", async () => {
+    const ANALYST = ["create_case", "work_cases", "investigate", "edit_graph", "record_assessment", "ask_model", "read_reports", "submit_data"];
+    const ENGINEER = ["create_case", "work_cases", "investigate", "run_analysis", "edit_pipelines", "run_pipelines", "merge_submitted", "read_reports"];
+    const withMe = (roles: string[], rights: string[]): Recording => {
       const home = recording("home");
-      return { ...home, answers: home.answers.map((a) => (a.request === "GET /v1/me" ? { ...a, body: { ...(a.body as object), roles } } : a)) };
+      return {
+        ...home,
+        answers: home.answers.map((a) =>
+          a.request === "GET /v1/me" ? { ...a, body: { ...(a.body as object), roles } } : a.request === "GET /v1/me/rights" ? { ...a, body: { rights } } : a,
+        ),
+      };
     };
-    const analyst = await openPage("/welcome", { recording: withMe(["analyst"]) });
+    const analyst = await openPage("/welcome", { recording: withMe(["analyst"], ANALYST) });
     expect(analyst.status).toBe(200);
     const main = mainText(analyst.html);
     expect(main).toMatch(/^Welcome Hello .+\. You're signed in as an Analyst, with clearance OFFICIAL\./);
     expect(main).toContain("Three things to start with");
     expect(main).not.toContain("Sign in to use this service.");
     const doc = new JSDOM(analyst.html).window.document;
-    expect(Array.from(doc.querySelectorAll("main ul.app-tiles--thirds > li h3")).map((h) => (h.textContent ?? "").trim())).toEqual([
-      "Open a case or start one",
-      "Find how things connect",
-      "Test a hypothesis",
-    ]);
+    const cases = ["Open a case or start one", "Find how things connect", "Test a hypothesis"];
+    const tiles = (html: string): string[] => Array.from(new JSDOM(html).window.document.querySelectorAll("main ul.app-tiles--thirds > li h3")).map((h) => (h.textContent ?? "").trim());
+    expect(tiles(analyst.html)).toEqual(cases);
     expect(doc.querySelector("main a.govuk-button")?.getAttribute("href")).toBe("/");
     await checkPage(analyst);
-    const engineer = mainText((await openPage("/welcome", { recording: withMe(["data_engineer"]) })).html);
-    expect(engineer).toContain("You're signed in as a Data engineer");
+    const engineer = mainText((await openPage("/welcome", { recording: withMe(["data_engineer"], ENGINEER) })).html);
+    expect(engineer).toContain("You're signed in as a Data Engineer");
     expect(engineer).toContain("Load data into a dataset");
-    // A person with no role the Welcome knows is greeted, told how to get one, and offered nothing to start with.
-    const none = mainText((await openPage("/welcome", { recording: withMe([]) })).html);
+    // RR1-F4: the steps are the rights', never the role's: a custom role holding an analyst's rights is offered the cases' steps, and an
+    // analyst holding a data engineer's rights the data's.
+    expect(tiles((await openPage("/welcome", { recording: withMe(["role:field-team"], ANALYST) })).html)).toEqual(cases);
+    expect(mainText((await openPage("/welcome", { recording: withMe(["analyst"], ENGINEER) })).html)).toContain("Load data into a dataset");
+    // Rights that open nothing it starts from: greeted, told how to get a role, and offered nothing to start with.
+    const none = mainText((await openPage("/welcome", { recording: withMe([], []) })).html);
     expect(none).not.toContain("Three things to start with");
     expect(none).toContain("Ask an administrator to give you a role.");
   });

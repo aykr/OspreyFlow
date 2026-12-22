@@ -27,6 +27,7 @@ are never here: every workload reads them from one Kubernetes Secret the install
 
 from __future__ import annotations
 
+import base64
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -49,7 +50,6 @@ REPLICAS: dict[str, int] = {
     "pages": 2,
     "api": 2,
     "report-sync": 2,
-    "superset": 2,
     "worker": 3,
     "proxy": 2,
     "keycloak": 2,
@@ -67,7 +67,6 @@ STATEFUL = frozenset({"keycloak", "arcadedb", "clickhouse", "clickhouse-keeper",
 PORTS: dict[str, list[int]] = {
     "pages": [pages_service.PAGES_PORT],
     "api": [8000],
-    "superset": [8088],
     "laurium": [8000],
     "keycloak": [8080, 9000, 7800],
     "arcadedb": [2480, 2434],
@@ -341,13 +340,17 @@ def _owned(api_image: str, service: str) -> str:
 
 def _arcadedb_java_opts(replicas: int) -> str:
     servers = ",".join(f"arcadedb-{n}.arcadedb-headless:2434:2480" for n in range(replicas))
+    from harness.render import ARCADEDB_CLUSTER_TOKEN_FILE, ARCADEDB_ROOT_PASSWORD_FILE
+
+    # S-01: the root password and the cluster token from the Secret's files (`secretFiles`), never
+    # `-D` values, which `bin/server.sh` puts on the java process's command line.
     return (
-        "-Darcadedb.server.rootPassword=$(OSPREY_ARCADEDB_PASSWORD) "
+        f"-Darcadedb.server.rootPasswordPath={ARCADEDB_ROOT_PASSWORD_FILE} "
         "-Darcadedb.gremlin.engine=groovy "
         "-Darcadedb.ha.enabled=true "
         "-Darcadedb.server.name=$(POD_NAME) "
         f"-Darcadedb.ha.serverList={servers} "
-        "-Darcadedb.ha.clusterToken=$(OSPREY_ARCADEDB_CLUSTER_TOKEN)"
+        f"-Darcadedb.ha.clusterTokenPath={ARCADEDB_CLUSTER_TOKEN_FILE}"
     )
 
 
@@ -488,6 +491,8 @@ def render_cluster(
     changes 05 §3b's counts (the `cloud-platform` profile's development namespace runs one of
     each, ADR-148 decision 5); a cluster passes none."""
     from harness.render import (
+        ARCADEDB_MCP_MASK,
+        COMPOSE_SECRETS,
         GATEWAY_DB_PASSWORD,
         GATEWAY_MASTER,
         GATEWAY_SALT,
@@ -496,6 +501,7 @@ def render_cluster(
         _render_versions_lock,
         compose_services,
         connection_secret_variables,
+        empty_jar,
         keyless_model_key_variables,
         model_key_variables,
         render_litellm_config,
@@ -521,6 +527,10 @@ def render_cluster(
         "keeper.xml": keeper_config(counts["clickhouse-keeper"]),
         **{_theme_key(path): content for path, content in theme.items()},
     }
+    # 0.7.6 item 5.13: what a store mounts that is not text, in the same ConfigMap as `binaryData`
+    # (a ConfigMap's `data` is text): ArcadeDB's MCP mask, the compose stanza's `./` mount of it
+    # translated like any other file (`harness.render.ARCADEDB_MCP_JAR` has why).
+    binary_files = {ARCADEDB_MCP_MASK: base64.b64encode(empty_jar()).decode("ascii")}
     pin = _Pins(resolver)
     api_image = next(entry.image for entry in images if entry.service == "api")
     managed = {"postgres", "valkey"}
@@ -551,6 +561,13 @@ def render_cluster(
             workload["env"] = env
         if "env_file" in service:
             workload["envFrom"] = True
+        # S-01: a compose secret (made from a `deployment.env` variable) as that key of the Secret,
+        # mounted as a file where compose puts it.
+        if service.get("secrets"):
+            workload["secretFiles"] = [
+                {"key": COMPOSE_SECRETS[secret], "mountPath": f"/run/secrets/{secret}"}
+                for secret in service["secrets"]
+            ]
         if (probe := _probe(service.get("healthcheck"))) is not None:
             workload["probe"] = probe
         elif name in READY_WITHOUT_HEALTHCHECK:
@@ -638,7 +655,10 @@ def render_cluster(
     values = {
         "secrets": {
             "name": SECRET_NAME,
-            "keys": sorted(translate.secret_keys | {"OSPREY_ARCADEDB_CLUSTER_TOKEN"}),
+            "keys": sorted(
+                translate.secret_keys
+                | {f["key"] for w in workloads for f in w.get("secretFiles", [])}
+            ),
             "defaults": dict(sorted(translate.secret_defaults.items())),
         },
         "storage": {
@@ -649,6 +669,7 @@ def render_cluster(
         "imagePullSecrets": [],
         "environment": environment,
         "files": files,
+        "binaryFiles": binary_files,
         "workloads": workloads,
         "jobs": jobs,
     }
@@ -734,12 +755,16 @@ def _cluster_changes(workload: dict[str, Any]) -> None:
     if workload.get("kind") == "StatefulSet":
         workload.setdefault("env", []).insert(0, {"name": "POD_NAME", "field": "metadata.name"})
     if name == "arcadedb":
+        from harness.render import ARCADEDB_CLUSTER_TOKEN_FILE
+
         env = [e for e in workload["env"] if e["name"] != "JAVA_OPTS"]
-        for key in ("OSPREY_ARCADEDB_PASSWORD", "OSPREY_ARCADEDB_CLUSTER_TOKEN"):
-            if all(e["name"] != key for e in env):
-                env.insert(1, {"name": key, "secret": key})
         env.append({"name": "JAVA_OPTS", "value": _arcadedb_java_opts(workload["replicas"])})
         workload["env"] = env
+        # S-01: the cluster token as a file beside the root password's.
+        workload["secretFiles"] = [
+            *workload.get("secretFiles", []),
+            {"key": "OSPREY_ARCADEDB_CLUSTER_TOKEN", "mountPath": ARCADEDB_CLUSTER_TOKEN_FILE},
+        ]
     if name == "clickhouse":
         workload["env"].insert(
             1, {"name": "POD_ADDRESS", "value": "$(POD_NAME).clickhouse-headless"}

@@ -7,6 +7,8 @@
  */
 
 /** The governance form as drawn and posted: every field as text, so what was posted is drawn back as it was. */
+import type { MarkingChoice } from "./markingChoiceWords.js";
+
 export interface GovernanceForm {
   classification: string;
   handling_code: string;
@@ -112,10 +114,11 @@ export function missingOf(form: GovernanceForm, { codeRequired = true }: { codeR
   return out;
 }
 
-/** The scheme's classifications a reader may be offered: those at or below their clearance, and the one the source keeps (the route judges). */
-export function offeredMarkings(levels: readonly string[], clearance: string | null, keep: string | null): string[] {
-  const at = clearance === null ? -1 : levels.indexOf(clearance);
-  return levels.filter((l, i) => i <= at || l === keep);
+/** UX21 M8 (ADR-157 decision 7): a form's marking choices, `GET /v1/markings`' (the list's markings not retired, at or below the reader's
+ * clearance, lowest first, by label), and the one the source or draft keeps now, by its code, first, where the list does not offer it
+ * (retired, or above the reader): keeping it sends it unchanged, which the route does not judge again. Nothing else is added. */
+export function keptChoices(offered: readonly MarkingChoice[], keep: string | null): MarkingChoice[] {
+  return keep === null || keep === "" || offered.some((c) => c.code === keep) ? [...offered] : [{ code: keep, label: keep }, ...offered];
 }
 
 export const GOVERNANCE_WORDS = {
@@ -153,9 +156,13 @@ export const GOVERNANCE_WORDS = {
   saveNote:
     "Saving is a new version of the source, recorded in the audit trail. Every deployed pipeline that reads it will need attention until it is deployed again; every draft reading it takes the change at once and must be tested again.",
   save: "Save the governance",
+  /** Hand-off 088: v9's button on Markings and handling codes. */
+  saveMarking: "Save",
   cancel: "Cancel",
   defaultMarking: "Default marking",
   noDefaultOption: "No default marking",
+  /** v8's label for the markings leaf's marking (loaddata.html), on the shared drop-down (UX21 M8). */
+  markingFor: (name: string) => `Marking for items from ${name}`,
   saveDefault: "Save the default marking",
   stillToGive: (missing: string[]) => `Still to give: ${missing.join(", ")}.`,
   saved: (version: number, flagged: string[]) =>

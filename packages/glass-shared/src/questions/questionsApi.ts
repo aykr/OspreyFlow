@@ -11,13 +11,15 @@ export type { GraphCitation, SearchCitation };
 
 /** What a question reads from (ADR-098 Amendments 7 and 9): *Selected items*, *Everything on the
  * graph*, or *Whole case* (the case's search, with the question's own words). */
-export type ReadFrom = "selection" | "graph" | "case";
+export type ReadFrom = "selection" | "graph" | "case" | "help";
 
 export type { ReadSummary, UnusableEngine, WillRead };
 
 export interface Citation {
   document_id: string;
   title: string | null;
+  /** D-207: the classification of what it stands for, as the reader reads it when the answer is sent; null when given none. */
+  classification?: string | null;
 }
 
 /** `services/api/questions.py`'s `QuestionAnswer`. */

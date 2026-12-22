@@ -35,6 +35,7 @@ import asyncpg
 from pydantic import TypeAdapter
 
 from conduit_common.identity import new_id
+from schemas.admin import PausedRuleNotice, PrivateRuleToPause
 from schemas.domain import (
     Principal,
     TypologyParams,
@@ -72,6 +73,9 @@ CREATE INDEX IF NOT EXISTS typology_rules_investigation_idx ON typology_rules (i
 ALTER TABLE typology_rules ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;
 -- ADR-146 Amendment 6 decision 12: a pattern or template rule just for its author.
 ALTER TABLE typology_rules ADD COLUMN IF NOT EXISTS just_me BOOLEAN NOT NULL DEFAULT false;
+-- 0.7.6 item 5.23 (ADR-146 Amendment 10): who paused a private rule, and when (status 'paused').
+ALTER TABLE typology_rules ADD COLUMN IF NOT EXISTS paused_by TEXT;
+ALTER TABLE typology_rules ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS typology_rule_versions (
     rule_id TEXT NOT NULL,
     version INTEGER NOT NULL,
@@ -252,6 +256,23 @@ def private_rule_sql(alias: str = "") -> str:
 
 
 _PRIVATE = private_rule_sql()
+_PRIVATE_R = private_rule_sql("r")
+
+
+def paused_words(name: str) -> str:
+    """The owner's *Needs you* line (D-176: fixed words; the name is the owner's own rule's)."""
+    return (
+        f'An administrator paused your rule "{name}". It does not run until you resume it, '
+        "or an administrator does."
+    )
+
+
+def _to_pause(row: asyncpg.Record) -> PrivateRuleToPause:
+    return PrivateRuleToPause(
+        rule_id=row["id"], investigation_id=row["investigation_id"],
+        case_name=row["case_name"] or row["investigation_id"], owner_id=row["owner_id"],
+        status=row["status"], paused_at=row["paused_at"],
+    )  # fmt: skip
 
 
 def owner_clause(principal: Principal, position: int) -> tuple[str, list[object]]:
@@ -572,7 +593,8 @@ class TypologyRuleStore:
             version = await self._next_version(conn, rule_id)
             row = await conn.fetchrow(
                 "UPDATE typology_rules SET status = 'retired', retired_at = $3, version = $4 "
-                f"WHERE id = $1 AND investigation_id = $2 AND status IN ('active', 'draft'){reach} "
+                "WHERE id = $1 AND investigation_id = $2 "
+                f"AND status IN ('active', 'draft', 'paused'){reach} "
                 f"RETURNING {_COLUMNS}, version",
                 rule_id,
                 investigation_id,
@@ -944,7 +966,13 @@ class TypologyRuleStore:
                 budget_ms=draft.budget_ms,
             )  # fmt: skip
             await self._apply(conn, rule, spec, draft.version, dataset=rule.dataset_id)
-            await conn.execute("UPDATE typology_rules SET status = 'active' WHERE id = $1", rule.id)
+            # ADR-146 Amendment 10: a paused rule's draft made live stays paused; only a resume
+            # (its owner's, or an administrator's of its case's unit) makes it run again.
+            await conn.execute(
+                "UPDATE typology_rules SET status = CASE WHEN status = 'paused' THEN status "
+                "ELSE 'active' END WHERE id = $1",
+                rule.id,
+            )
         return await self._read(rule.id)
 
     async def rule_files(self, rule_id: str, version: int) -> RuleFiles | None:
@@ -970,7 +998,7 @@ class TypologyRuleStore:
         version = await cls._next_version(conn, rule_id)
         row = await conn.fetchrow(
             "UPDATE typology_rules SET status = 'retired', retired_at = $2, version = $3 "
-            "WHERE id = $1 AND status IN ('active', 'draft') "
+            "WHERE id = $1 AND status IN ('active', 'draft', 'paused') "
             f"RETURNING {_COLUMNS}, version, just_me",
             rule_id, at, version,
         )  # fmt: skip
@@ -979,6 +1007,100 @@ class TypologyRuleStore:
                 conn, rule_id, version, "retire", _as_input(_row_to_rule(row)), by, at,
                 status="applied",
             )  # fmt: skip
+
+    # --- the pause (0.7.6 item 5.23; D-176; ADR-146 Amendment 10) ------------------------------
+    #
+    # An administrator pauses a private rule of a case of their own unit: decided here, in each
+    # query, by the case's unit among `principal.units` and the rule's privacy (rule 3). A rule of
+    # another unit, a shared rule, a retired one and one that does not exist are one answer: not
+    # found. What is returned to the administrator is the case and the owner, never the rule.
+
+    async def private_rules_to_pause(self, principal: Principal) -> list[PrivateRuleToPause]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT r.id, r.investigation_id, i.name AS case_name, r.owner_id, r.status, "
+                "r.paused_at FROM typology_rules r "
+                "JOIN investigations i ON i.id = r.investigation_id "
+                f"WHERE {_PRIVATE_R} AND r.status IN ('active', 'paused') "
+                "AND i.owning_unit = ANY($1::text[]) ORDER BY i.name, r.investigation_id, r.id",
+                principal.units,
+            )
+        return [_to_pause(row) for row in rows]
+
+    async def pause(self, rule_id: str, principal: Principal) -> PrivateRuleToPause:
+        """Paused by an administrator of its case's unit (the caller holds `administer_system`).
+        `RuleChangeRefused` for one already paused, which they may see; not found otherwise."""
+        return await self._pause_or_resume(rule_id, principal, "active", "paused")
+
+    async def resume_as_administrator(
+        self, rule_id: str, principal: Principal
+    ) -> PrivateRuleToPause:
+        return await self._pause_or_resume(rule_id, principal, "paused", "active")
+
+    async def _pause_or_resume(
+        self, rule_id: str, principal: Principal, was: str, now_is: str
+    ) -> PrivateRuleToPause:
+        at = datetime.now(UTC)
+        pausing = now_is == "paused"
+        async with self._pool.acquire() as conn, conn.transaction():
+            row = await conn.fetchrow(
+                "UPDATE typology_rules r SET status = $3, paused_by = $4, paused_at = $5 "
+                "FROM investigations i WHERE r.id = $1 AND i.id = r.investigation_id "
+                f"AND {_PRIVATE_R} AND r.status = $2 AND i.owning_unit = ANY($6::text[]) "
+                "RETURNING r.id, r.investigation_id, i.name AS case_name, r.owner_id, r.status, "
+                "r.paused_at",
+                rule_id, was, now_is, principal.id if pausing else None, at if pausing else None,
+                principal.units,
+            )  # fmt: skip
+            if row is not None:
+                return _to_pause(row)
+            # Within the same reach: one already in the state asked is said so; nothing else is.
+            there = await conn.fetchval(
+                "SELECT 1 FROM typology_rules r JOIN investigations i ON i.id = r.investigation_id "
+                f"WHERE r.id = $1 AND {_PRIVATE_R} AND r.status = $2 "
+                "AND i.owning_unit = ANY($3::text[])",
+                rule_id, now_is, principal.units,
+            )  # fmt: skip
+        if there:
+            raise RuleChangeRefused(
+                "this rule is already paused" if pausing else "this rule is not paused"
+            )
+        raise TypologyRuleNotFoundError(rule_id)
+
+    async def resume_as_owner(
+        self, rule_id: str, investigation_id: str, principal: Principal
+    ) -> TypologyRule:
+        """The owner resumes their own paused rule (`get_to_write` first: another person's private
+        rule is not there for them, R208 (3))."""
+        rule = await self.get_to_write(rule_id, investigation_id, principal)
+        if rule.status != "paused":
+            raise RuleChangeRefused("this rule is not paused")
+        async with self._pool.acquire() as conn:
+            done = await conn.fetchval(
+                "UPDATE typology_rules SET status = 'active', paused_by = NULL, paused_at = NULL "
+                "WHERE id = $1 AND investigation_id = $2 AND owner_id = $3 AND status = 'paused' "
+                "RETURNING id",
+                rule_id, investigation_id, principal.id,
+            )  # fmt: skip
+        if done is None:
+            raise TypologyRuleNotFoundError(rule_id)
+        return await self._read(rule_id)
+
+    async def paused_for_owner(self, principal: Principal) -> list[PausedRuleNotice]:
+        """*Needs you*: the reader's own paused rules, read by owner in the query, newest first."""
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT id, investigation_id, name, paused_at FROM typology_rules "
+                "WHERE owner_id = $1 AND status = 'paused' ORDER BY paused_at DESC, id",
+                principal.id,
+            )
+        return [
+            PausedRuleNotice(
+                rule_id=r["id"], investigation_id=r["investigation_id"], paused_at=r["paused_at"],
+                words=paused_words(r["name"]),
+            )
+            for r in rows
+        ]  # fmt: skip
 
     @staticmethod
     async def _next_version(conn: asyncpg.Connection, rule_id: str) -> int:
@@ -1020,6 +1142,39 @@ class TypologyRuleStore:
             )
         return [_row_to_rule(r) for r in rows]
 
+    async def list_offered_for_cases(
+        self, case_ids: Sequence[str], principal: Principal
+    ) -> list[TypologyRule]:
+        """0.7.6 item 5.12 (ADR-140 Amendment 26 (e)): the rules a pipeline's *Checks on load* step
+        offers, newest first, every status: those of `case_ids`, the cases reading the dataset that
+        the engineer may open (the route asks the case store), and every whole-deployment rule.
+        Rule 3 in the query: a case not named is not read, and another person's private rule is
+        read as one that does not exist (`owner_clause`)."""
+        owned, mine = owner_clause(principal, 2)
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {_READ} FROM typology_rules "
+                f"WHERE (investigation_id = ANY($1::text[]) OR {_DEPLOYMENT_WIDE}){owned} "
+                "ORDER BY created_at DESC",
+                list(case_ids),
+                *mine,
+            )
+        return [_row_to_rule(r) for r in rows]
+
+    async def list_active_for_cases(self, case_ids: Sequence[str]) -> list[TypologyRule]:
+        """0.7.6 item 5.12 (ADR-140 Amendment 26 (b)): the active rules of `case_ids` and every
+        whole-deployment rule, for Verify's dry run, `case_ids` being the cases reading the dataset
+        that the verifier may open. The evaluator's population read, as `list_active_for_case`:
+        each rule judges as its own deployer; never exposed through a route."""
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {_READ} FROM typology_rules "
+                f"WHERE (investigation_id = ANY($1::text[]) OR {_DEPLOYMENT_WIDE}) "
+                "AND status = 'active' ORDER BY created_at",
+                list(case_ids),
+            )
+        return [_row_to_rule(r) for r in rows]
+
     async def list_active_for_dataset(
         self, dataset_id: str, datasets: CasesReading
     ) -> list[TypologyRule]:
@@ -1040,20 +1195,40 @@ class TypologyRuleStore:
             )
         return [_row_to_rule(r) for r in rows]
 
-    async def rule_cases(self, rule_ids: Sequence[str]) -> dict[str, str | None]:
+    async def rule_cases(
+        self, rule_ids: Sequence[str], *, reader: Principal | None = None
+    ) -> dict[str, str | None]:
         """Each rule's case, by id, for withholding a held row's rule from a reviewer who may not
         open it (ADR-140 Amendment 26, draft, ruling (c)): `None` for a whole-deployment rule. An id
-        it cannot read is left out, and its caller then withholds (fail closed). Not
-        principal-scoped; it answers no route on its own."""
+        it cannot read is left out, and its caller then withholds (fail closed). With `reader`
+        (0.7.6 item 5.23, R208), another person's private rule is not read either (`owner_clause`,
+        in the query), so a row it held names no rule to them."""
         if not rule_ids:
             return {}
+        owned, mine = owner_clause(reader, 2) if reader is not None else ("", [])
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"SELECT id, investigation_id, ({_DEPLOYMENT_WIDE}) AS whole "
-                "FROM typology_rules WHERE id = ANY($1::text[])",
+                f"FROM typology_rules WHERE id = ANY($1::text[]){owned}",
                 sorted(set(rule_ids)),
+                *mine,
             )
         return {r["id"]: None if r["whole"] else r["investigation_id"] for r in rows}
+
+    async def told_rule_ids(self, rule_ids: Sequence[str], reader: Principal) -> set[str]:
+        """0.7.6 item 5.23 (R208): which of these rules `reader` may be told of, by name or count,
+        in a load's report: the shared ones and their own private ones (`owner_clause`, in the
+        query). The evaluator still runs every rule it read; this says only what it may name."""
+        if not rule_ids:
+            return set()
+        owned, mine = owner_clause(reader, 2)
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT id FROM typology_rules WHERE id = ANY($1::text[]){owned}",
+                sorted(set(rule_ids)),
+                *mine,
+            )
+        return {r["id"] for r in rows}
 
     async def list_active_of_typology(self, typology: str) -> list[TypologyRule]:
         """Every active rule of one typology, in every case — a screening list's re-screening

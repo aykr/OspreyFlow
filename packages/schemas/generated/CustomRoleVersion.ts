@@ -45,6 +45,7 @@ export type Right =
   | "merge_submitted"
   | "write_sql_transforms"
   | "read_store_commands"
+  | "edit_matching_rules"
   | "read_reports"
   | "read_report_feed"
   | "read_data_feeds"
@@ -58,6 +59,7 @@ export type Right =
   | "read_audit"
   | "read_export_ledger"
   | "manage_models"
+  | "watch_ask"
   | "add_site_plans";
 export type Rights = Right[];
 export type ChangedBy = string;

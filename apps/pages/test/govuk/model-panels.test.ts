@@ -87,25 +87,24 @@ const region = (html: string, name: string): Element | undefined =>
 const puts = (w: World) => w.conduit.calls.filter((c) => c.method === "PUT" && c.path === `/v1/datasets/${DATASET}/model/draft`);
 
 describe("the Model step as one view in three panels (batch 1, slice 15; the design's §5.1 and M1)", () => {
-  it("MP1: three panels, each a region named by its heading, in the order starting point, types, reference lists", async () => {
+  it("MP1: three boxes, each a region named by its heading, in the order entity types, link types, reference lists (the owner, 071: two separate boxes, as v9 draws them; 074: Built on is a row above them)", async () => {
     const w = await make();
     const html = (await w.get(PATH)).text;
     const panels = doc(html).querySelector(".studio-model-panels");
     expect(panels).not.toBeNull();
     const names = Array.from(panels?.querySelectorAll(":scope > section") ?? []).map((s) => textOf(s.querySelector("h2")?.innerHTML ?? ""));
-    expect(names).toEqual(["Starting point", "Entity and link types", "Reference lists"]);
+    expect(names).toEqual(["Entity types", "Link types", "Reference lists"]);
     for (const name of names) expect(region(html, name)).toBeDefined();
   });
 
   it("MP2: the core is said always on, never a choice; each pack a tick box, the draft's pinned pack ticked and its version said", async () => {
     const w = await make();
-    const start = region((await w.get(PATH)).text, "Starting point");
-    expect(textOf(start?.innerHTML ?? "")).toContain("The core model, always on");
-    const boxes = Array.from(start?.querySelectorAll<HTMLInputElement>("input[type='checkbox'][name='packs']") ?? []);
+    const start = doc((await w.get(PATH)).text).querySelector("form.studio-model-built-on");
+    expect(textOf(start?.innerHTML ?? "")).toContain("Core, always on");
+    const boxes = Array.from(start?.querySelectorAll<HTMLInputElement>("input[type='checkbox'][name='packs']") ?? []).filter((b) => b.value !== "core");
     expect(boxes.map((b) => [b.value, b.checked])).toEqual([["fibo", false], ["niem", true], ["stix", false]]);
     const niem = boxes.find((b) => b.value === "niem");
-    const hint = start?.querySelector(`#${niem?.getAttribute("aria-describedby")?.split(" ")[0] ?? "none"}`);
-    expect(textOf(hint?.innerHTML ?? "")).toBe("Pinned at version 1");
+    expect(niem?.checked).toBe(true);
     expect(start?.querySelector("button")?.textContent?.trim()).toBe("Save the starting point");
   });
 
@@ -138,33 +137,38 @@ describe("the Model step as one view in three panels (batch 1, slice 15; the des
 
   it("MP5: types under their class; a pack's types only when the pack is in the model; the draft's own new types marked in words", async () => {
     const w = await make();
-    const types = region((await w.get(PATH)).text, "Entity and link types");
+    const html5 = (await w.get(PATH)).text;
+    const types = region(html5, "Entity types");
+    const linkBox = region(html5, "Link types");
     const columns = Object.fromEntries(
       Array.from(types?.querySelectorAll(".studio-model-class") ?? []).map((c) => [textOf(c.querySelector("h3")?.innerHTML ?? ""), Array.from(c.querySelectorAll("li")).map((li) => textOf(li.innerHTML))]),
     );
     expect(columns).toEqual({
       Person: ["Person"],
-      Object: ["Vehicle", "Vessel (new in draft)"],
-      Location: ["Berth", "Location"],
+      // Hand-off 079: the type the draft adds has its Remove, for the draft's holder (`model-remove-type.test.ts`).
+      Object: ["Vehicle", "Vessel (new in draft) Remove Vessel"],
+      // 080: a live type of the draft's own (Berth) has its Remove too, which retires it; a core type (Location) never.
+      Location: ["Berth Remove Berth", "Location"],
       Event: ["Incident", "Offence"],
       Organisation: [],
     });
     // FIBO's Account is not drawn: FIBO is not in the draft. NIEM's link type is; SAME_AS, a system link, is not.
     expect(textOf(types?.querySelector(".studio-model-classes")?.innerHTML ?? "")).not.toContain("Account");
     // The link types are a table with the entity types each runs From and To (Amendment 29: link types with From and To).
-    expect(textOf(types?.querySelector(".studio-model-links")?.innerHTML ?? "")).toBe(
-      "Link types Link type From To CHARGED_WITH Person Offence MOORED_AT (new in draft) Vessel Berth VISITED Person Location",
+    expect(types?.querySelector(".studio-model-links")).toBeNull();
+    expect(textOf(linkBox?.querySelector(".studio-model-links")?.innerHTML ?? "")).toBe(
+      "Link types Link type From To Remove CHARGED_WITH Person Offence MOORED_AT (new in draft) Vessel Berth Remove MOORED_AT VISITED Person Location",
     );
     // With no draft, the live version's types, none new.
     const noDraft = await make(ME, null);
-    const liveTypes = region((await noDraft.get(PATH)).text, "Entity and link types");
+    const liveTypes = region((await noDraft.get(PATH)).text, "Entity types");
     expect(textOf(liveTypes?.innerHTML ?? "")).not.toContain("new in draft");
     expect(textOf(liveTypes?.innerHTML ?? "")).toContain("Berth");
   });
 
   it("MP6: an ontology read that failed is said in the types panel, never drawn as no types", async () => {
     const w = await make(ME, draft(), "fails");
-    const types = region((await w.get(PATH)).text, "Entity and link types");
+    const types = region((await w.get(PATH)).text, "Entity types");
     expect(textOf(types?.innerHTML ?? "")).toContain("The types could not be read. Try again in a few minutes.");
     expect(types?.querySelectorAll(".studio-model-class")).toHaveLength(0);
   });
@@ -186,9 +190,9 @@ describe("the Model step as one view in three panels (batch 1, slice 15; the des
 
   it("MP8: someone not the draft's holder sees the starting point in words, with no tick box", async () => {
     const w = await make("bob-2");
-    const start = region((await w.get(PATH)).text, "Starting point");
-    expect(start?.querySelectorAll("input[type='checkbox']")).toHaveLength(0);
-    expect(Array.from(start?.querySelectorAll("li") ?? []).map((li) => textOf(li.innerHTML))).toEqual(["The core model, always on", "Crime case analysis (NIEM), version 1"]);
+    const d = doc((await w.get(PATH)).text);
+    expect(d.querySelectorAll("form.studio-model-built-on, .studio-model-built-on input[type='checkbox']")).toHaveLength(0);
+    expect(textOf(d.querySelector("p.studio-model-built-on")?.innerHTML ?? "")).toBe("Built on: POLE core + Crime case analysis (NIEM)");
   });
 
   it("MP9: See the impact and Make live, and the versions, are reached from the view", async () => {
@@ -221,24 +225,23 @@ describe("the Domain model page, to the prototype's screen (0.7.5, the owner's b
     expect(heads.filter((t) => t.startsWith("Domain model"))).toHaveLength(1);
     expect(Array.from(d.querySelectorAll("main h1")).map((h) => textOf(h.innerHTML))).toEqual(heads.filter((t) => t.startsWith("Domain model for ")));
     expect(Array.from(d.querySelectorAll(".studio-model-tags .govuk-tag")).map((t) => textOf(t.innerHTML))).toEqual(["Live: version 1", "Draft open: version 2"]);
-    expect(textOf(d.querySelector("nav[aria-label='Where you are'], [aria-label='Where you are']")?.innerHTML ?? "")).toMatch(/Load data.*Domain model$/);
+    expect(textOf(d.querySelector(".app-context-bar__where")?.innerHTML ?? "")).toMatch(/Load data.*Domain model$/);
     const bare = await make(ME, null);
     expect(Array.from(doc((await bare.get(PATH)).text).querySelectorAll(".studio-model-tags .govuk-tag")).map((t) => textOf(t.innerHTML))).toEqual(["Live: version 1", "No draft open"]);
   });
 
-  it("DM2: the actions are buttons at the top: See the impact, Make live, Discard draft, Show YAML; and the three boxes then Versions follow", async () => {
+  it("DM2: the actions are buttons at the top: See the impact, Make live, Discard draft, Show YAML; and the four boxes then Versions follow", async () => {
     const w = await make();
-    const d = doc((await w.get(PATH)).text);
+    const html8 = (await w.get(PATH)).text;
+    const d = doc(html8);
     const actions = d.querySelector(".studio-model-actions");
     expect(Array.from(actions?.querySelectorAll("a[role='button'], button, summary") ?? []).map((e) => textOf(e.innerHTML))).toEqual(["See the impact", "Make live", "Discard draft", "Show YAML"]);
-    expect(Array.from(d.querySelectorAll("section.studio-model-box > h2")).map((h) => textOf(h.innerHTML))).toEqual(["Starting point", "Entity and link types", "Reference lists", "Versions"]);
-    // The three ways to add, as buttons in the types box, each to its form on the page.
-    expect(Array.from(d.querySelectorAll(".studio-model-adds a")).map((a) => [textOf(a.innerHTML), a.getAttribute("href")])).toEqual([
-      ["Add an entity type", "#entity-add-heading"],
-      ["Add a property or identifier", "#identifiers"],
-      ["Add a link type", "#link-add-heading"],
-    ]);
-    for (const id of ["entity-add-heading", "identifiers", "link-add-heading"]) expect(d.getElementById(id), id).not.toBeNull();
+    expect(Array.from(d.querySelectorAll("section.studio-model-box > h2")).map((h) => textOf(h.innerHTML))).toEqual(["Entity types", "Link types", "Reference lists", "Versions"]);
+    // izi 074 (p44): no anchor buttons; the entity box has v9's line and its full form folded under "Add an entity type", the link box v9's line.
+    expect(d.querySelectorAll(".studio-model-adds")).toHaveLength(0);
+    const own = (name: string) => Array.from(region(doc(html8).body.innerHTML, name)?.querySelectorAll("form, details > summary") ?? []).map((e) => (e.tagName === "FORM" ? "form" : textOf(e.innerHTML)));
+    expect(own("Entity types")).toEqual(["form", "Add an entity type", "form"]);
+    expect(own("Link types")).toEqual(["form"]);
   });
 
   it("DM3: no person's id is a word of the page: the reader is you, anyone else another person", async () => {

@@ -211,20 +211,34 @@ class ModelRoutes:
         self,
         case_datasets: Sequence[str] | None = None,
         held: Mapping[str, Dataset] | None = None,
+        *,
+        ready: Callable[[str], bool],
     ) -> list[OfferedEngine]:
         """What an analyst may choose (ADR-135 decision 5): the local engine, where the deployment
         has a local model, and each enabled engine that has a key, with its contract mark. Given a
         case's datasets (ADR-136 decision 3), an engine the case's data may not reach is listed
-        unavailable, with the reason in words; the local engine is always available."""
+        unavailable, with the reason in words; the local engine is always available.
+
+        D-157 (ADR-135 Amendment 20): the local engine is offered for Ask only when its Ask model is
+        `ready` (downloaded whole and answering, `model_ready`); otherwise Ask is neither among its
+        roles nor among those it is the default for. Every caller says how readiness is read."""
         out: list[OfferedEngine] = []
-        local_roles = [r for r in SHOWN_ROLES if self.locals.get(r)]
+        ask_model = self.locals.get(ASK)
+        ask_waits = bool(ask_model) and not ready(str(ask_model))
+        local_roles = [
+            r for r in SHOWN_ROLES if self.locals.get(r) and not (r == ASK and ask_waits)
+        ]
         if local_roles:
             out.append(
                 OfferedEngine(
                     name=LOCAL,
                     label=LOCAL_LABEL,
                     roles=local_roles,
-                    default_for=[r for r in SHOWN_ROLES if self.default_for(r) == LOCAL],
+                    default_for=[
+                        r
+                        for r in SHOWN_ROLES
+                        if self.default_for(r) == LOCAL and not (r == ASK and ask_waits)
+                    ],
                 )
             )
         for engine in self.engines.values():
@@ -248,6 +262,14 @@ class ModelRoutes:
                     )
                 )
         return out
+
+    def none_ready(self, offered: Sequence[OfferedEngine], ready: Callable[[str], bool]) -> bool:
+        """D-157: no engine of `offered` may answer Ask, and that is because the deployment's own
+        Ask model is not ready (not because it has none, or the case's data may go nowhere else)."""
+        ask_model = self.locals.get(ASK)
+        if not ask_model or ready(str(ask_model)):
+            return False
+        return not any(o.available and ASK in o.roles for o in offered)
 
     def case_refusal(
         self, engine: Engine, case_datasets: Sequence[str], held: Mapping[str, Dataset]

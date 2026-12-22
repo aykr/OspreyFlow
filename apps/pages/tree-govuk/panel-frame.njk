@@ -10,11 +10,12 @@
       {% endcall %}
       {% block scripts %}<script type="module" src="{{ asset('modules/panel-frame.ts') }}" nonce="{{ cspNonce }}"></script>{% endblock %}
 
-    `frame` is `{ side: { name, panels: [{ id, title }] }, timeline?: { title }, details?: boolean, flow?: boolean }`. With `flow`
+    `frame` is `{ side: { name, title?, panels: [{ id, title }], open? }, timeline?: { title }, details?: boolean, flow?: boolean }`. With `flow`
     (slice PL8c, the live graph) the frame is as tall as what the page draws in it and the page scrolls, the side column held in view. A `part` is `main`, a
     panel's id, or `timeline`. The timeline region and the Details place are drawn only when the page passes them. A panel's
     id is one of the workspace's four (`layout/panelOrder.ts`): they are drawn in that order, whatever order the page passes
-    them in, and any other id fails the render, so a panel is never left out in silence.
+    them in, and any other id fails the render, so a panel is never left out in silence. `side.open` (073): the ids the module opens in a
+    new browser beside the Inspector (`data-default-open`); a fold this browser keeps stands.
 
     What is written here is the whole page with scripts off: every panel open, at its default size and in its default order,
     and NO CONTROL (the owner's ruling of 24 November 2026). `modules/panel-frame.ts` makes the controls; the markup gives it
@@ -34,8 +35,8 @@
 {{ caller("main") }}
 </div>
 </div>
-<div class="panel-frames__side" data-panel-frame="side" role="region" aria-label="{{ sideName | capitalize }}"
-  data-label-title="{{ sideName | capitalize }}" data-name-width="Width"
+<div class="panel-frames__side" data-panel-frame="side" role="region" aria-label="{{ sideName | capitalize }}"{% if frame.side.open %} data-default-open="{{ frame.side.open | join(' ') }}"{% endif %}
+  data-label-title="{{ frame.side.title or (sideName | capitalize) }}" data-name-width="Width"
   data-label-arrange="Arrange" data-name-arrange="Arrange the column"
   data-label-full="Full width" data-name-full="Open the {{ sideName }} to the full width"
   data-label-normal="Normal width" data-name-normal="Return the {{ sideName }} to its normal width"

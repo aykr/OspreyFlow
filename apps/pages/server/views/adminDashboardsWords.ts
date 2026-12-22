@@ -42,6 +42,8 @@ export const ADMIN_DASHBOARDS_WORDS = {
   registerTitle: "Admin: Register a dashboard",
   name: "Name",
   clearance: "Reads at clearance",
+  // 0.7.6 item 5.11 (the v8 prototype): the clearances offered stop at the registrar's own, and the unit is one of their own, chosen.
+  clearanceHint: "Not above your own clearance.",
   unit: "Unit",
   applicationId: "Application id (its app registration in Entra ID)",
   register: "Register",
@@ -49,7 +51,7 @@ export const ADMIN_DASHBOARDS_WORDS = {
   nameMissing: "Give the dashboard a name",
   nameLong: "A dashboard's name is 60 characters or fewer",
   clearanceMissing: "Choose the clearance it reads at",
-  unitMissing: "Give the unit it reads for",
+  unitMissing: "Choose the unit it reads for",
   applicationMissing: "Give its application id",
   // The secret, shown once (A-O-A9 (a))
   registeredTitle: "Admin: Dashboard registered",
@@ -57,6 +59,7 @@ export const ADMIN_DASHBOARDS_WORDS = {
   secretKept:
     "It is not kept anywhere here, and it is never shown again. If it is lost, remove this dashboard and register it again: that makes a new secret.",
   back: "Back to Dashboard identities",
+  chooseCasesNow: "Now choose its cases",
   // Removing
   removeTitle: (id: string): string => `Admin: Remove ${id}`,
   removeSays: (id: string): string =>
@@ -70,7 +73,9 @@ export const ADMIN_DASHBOARDS_WORDS = {
   errorTitle: "There is a problem",
   unreadable: "The dashboard identities could not be read just now. Try again in a few minutes.",
   kindUnread: "How this deployment signs in could not be read just now, so the form is not drawn. Try again in a few minutes.",
+  meUnread: "Your clearance and units could not be read just now, so the form is not drawn. Try again in a few minutes.",
   schemeUnread: "The deployment's clearances could not be read just now, so the form is not drawn. Try again in a few minutes.",
+  noClearance: "There is no clearance you can give a dashboard: yours is not on this deployment's markings list. An administrator can check it in Admin › Markings and grading.",
   notDone: "That could not be done just now. Nothing was changed. Try again in a few minutes.",
 } as const;
 

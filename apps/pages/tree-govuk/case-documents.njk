@@ -4,6 +4,7 @@
 {% extends "layout.njk" %}
 {% from "ui/table.njk" import table %}
 {% from "ui/emptyState.njk" import emptyState %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block content %}
 {% if view.kind == "list" %}
 <h1>{{ words.heading }}</h1>
@@ -13,7 +14,7 @@
 {% set rows = [] %}{% for r in view.rows %}
 {% set named %}<a href="{{ r.href }}">{{ r.name }}</a>{% endset %}
 {% set rows = (rows.push([{ html: named }, { text: r.kind }, { text: r.marking }, { text: r.by }, { text: r.added }]), rows) %}{% endfor %}
-{{ table({ caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% else %}
 {{ emptyState({ text: words.empty }) }}
 {% endif %}

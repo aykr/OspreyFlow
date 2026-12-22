@@ -36,9 +36,18 @@ test.describe("the report canvas with scripts switched off", () => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Weekend calls");
 
       const blocks = page.locator("main section.report-block h2");
-      await page.getByLabel("The kind, by its name").fill("CALLED");
-      await send(page, "Add the block");
+      // v9's empty canvas and its palette (hand-off 071 item 3; 090): Add CALLED is a link to v9's question for CALLED, on the page.
+      await expect(page.locator("#report-canvas")).toHaveText("Drag a kind of item or event here to start.");
+      await expect(page.locator("dialog")).toHaveCount(3);
+      await page.getByRole("link", { name: "Add CALLED" }).press("Enter");
+      await expect(page.getByRole("heading", { name: "How should CALLED show?" })).toBeVisible();
+      await page.locator('.report-chooser input[name="view"][value="count"]').check();
+      await send(page, "Put it on the canvas");
       await expect(page.getByText("The block is on the report.")).toBeVisible();
+      // A dossier's Add is its own form: it lands at once.
+      await send(page, "Add Dossier d-open");
+      await expect(blocks).toHaveText(["CALLED: a count", "Dossier d-open"]);
+      await send(page, "Remove Dossier d-open");
       await page.getByLabel("The kind, by its name").fill("CALLED");
       await page.locator('form:has(#kind) input[name="view"][value="over_time"]').check();
       await send(page, "Add the block");
@@ -68,6 +77,7 @@ test.describe("the report canvas with scripts switched off", () => {
       await page.getByRole("link", { name: "View Calls around the throw-overs" }).press("Enter");
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Calls around the throw-overs");
       await expect(page.locator('main form[action*="/reports/canvas"]')).toHaveCount(0);
+      await expect(page.locator("[aria-label='What you can put on the canvas']")).toHaveCount(0);
     }, "olu");
   });
 });

@@ -44,16 +44,17 @@ import type { Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import { safeReturnTo } from "./loginState.js";
 import type { PageModule } from "./pages.js";
-import { ALERT_MONITORING_WORDS, CSV_HEADER, csvName, limitView, monitoringView, periodOf, readLimit, readReport } from "./views/alertMonitoringWords.js";
+import { ALERT_MONITORING_WORDS, CSV_HEADER, TABLE_IDS, csvName, limitView, monitoringView, pageParam, periodOf, readLimit, readReport } from "./views/alertMonitoringWords.js";
 import type { MonitoringView, Place } from "./views/alertMonitoringWords.js";
 import { refusalWords } from "./views/studioWords.js";
-import { RIGHT_HELP, placesFor, rightsOf } from "./views/reportsNav.js";
+import { RIGHT_HELP, createOffer, placesFor, rightsOf } from "./views/reportsNav.js";
 import { pageOpens } from "./navSections.js";
 import { RIGHT_NEEDED_WORDS, rightNeeded, rightRequired } from "./views/rightNeededWords.js";
 import { identifier } from "./plainName.js";
 import { queueRows } from "./views/alertQueueWords.js";
 import { newestRowsOf } from "./views/alertMonitoringWords.js";
 import { opensOnReports } from "./views/casesWords.js";
+import { LIST_PAGE_SIZE, pageAsked } from "./views/listPages.js";
 import type { Newest } from "./views/alertMonitoringWords.js";
 
 const MAX_ID_CHARS = 200;
@@ -108,7 +109,9 @@ function draw(res: Response, status: number, caseId: string, view: MonitoringVie
   res.status(status).render("alert-monitoring", { title: ALERT_MONITORING_WORDS.title, page: "alert-monitoring", words: ALERT_MONITORING_WORDS, caseId, view });
 }
 
-const placesOf = (req: Request, rights: ReadonlySet<string> | undefined, caseId: string): Place => placesFor(servedPaths(req), rights, caseId, "figures");
+// Hand-off 088 item 3: the Reports frame's Create a new report, for one who may make a report (`reportsNav.ts`'s `createOffer`).
+const placesOf = async (req: Request, conduit: Conduit, rights: ReadonlySet<string> | undefined, caseId: string): Promise<Place> =>
+  placesFor(servedPaths(req), rights, caseId, "figures", await createOffer(conduit, caseId));
 
 /** The paths of the pages this service serves for its tree (`app.ts`), which decide the Reports places drawn. */
 const servedPaths = (req: Request): ReadonlySet<string> => (req.app.locals["pagePaths"] as ReadonlySet<string> | undefined) ?? new Set();
@@ -179,6 +182,17 @@ async function alertMonitoringGet(req: Request, res: Response): Promise<void> {
     return;
   }
   const weeks = periodOf(one(req.query["weeks"]));
+  // D-204 (hand-off 043): each table's page, by its own parameter (`rule_page=3`); one that is not a whole number from 1 is the page for a
+  // case that cannot be opened, with nothing asked (as 042's lists answer it). A page past a table's last is the Conduit's to answer: its
+  // last page. The rule filter is the Conduit's too, among the reader's own rows (`rule`), so every table and figure is cut and counted
+  // there, as the reader (rule 3).
+  const pages: Record<string, number> = {};
+  for (const table of TABLE_IDS) {
+    const page = pageAsked(req.query[pageParam(table)]);
+    if (page === undefined) return notFound(res);
+    if (page > 1) pages[pageParam(table)] = page;
+  }
+  const rule = one(req.query["rule"]);
   let reply: Reply;
   let conduit: Conduit;
   try {
@@ -187,7 +201,7 @@ async function alertMonitoringGet(req: Request, res: Response): Promise<void> {
       await sendCsv(res, settings, conduit, asked, weeks);
       return;
     }
-    reply = await conduit({ path: v1("investigations", asked, "reports"), query: { weeks } });
+    reply = await conduit({ path: v1("investigations", asked, "reports"), query: { weeks, page_size: LIST_PAGE_SIZE, ...(rule ? { rule } : {}), ...pages } });
   } catch (error) {
     // The provider would not renew the token and the session is ended: the app answers with the sign-in redirect (`app.ts`).
     if (error instanceof SessionEnded) throw error;
@@ -208,8 +222,7 @@ async function alertMonitoringGet(req: Request, res: Response): Promise<void> {
     const newest = await newestFor(conduit, asked);
     draw(res, 200, asked, monitoringView(report, asked, {
       download: rights?.has("read_report_feed") === true,
-      places: placesOf(req, rights, asked),
-      rule: one(req.query["rule"]),
+      places: await placesOf(req, conduit, rights, asked),
       from: identifier(req.query["from"]) ?? null,
       newest,
       opensAlerts: rights !== undefined && pageOpens(rights, "/alerts") === true,
@@ -222,7 +235,7 @@ async function alertMonitoringGet(req: Request, res: Response): Promise<void> {
       unreadable(res);
       return;
     }
-    draw(res, 409, asked, limitView(limit, asked, weeks, placesOf(req, await rightsFor(conduit), asked)));
+    draw(res, 409, asked, limitView(limit, asked, weeks, await placesOf(req, conduit, await rightsFor(conduit), asked)));
     return;
   }
   if (reply.status === 401) {

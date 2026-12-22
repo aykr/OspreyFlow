@@ -14,8 +14,9 @@
  * anti-forgery token as the form's first part; then, before any byte of the file is read, the person's rights are read
  * (`GET /v1/me/rights`) and a reader without `add_site_plans` is refused; the file is held under the page's own 50 MB cap for a plan (ADR-010
  * Amendment 3); then the server half sends one multipart post to `POST /v1/investigations/{case}/sites`, with `label`, `marking`, `page`
- * and `image`, and answers a `303` to step 4 for a plan placed from its own coordinates, else step 3. The marking (ADR-010 Amendment 2, slice SE9j) is one of the deployment's classifications, read from
- * `GET /v1/handling-scheme` and chosen by the person; the Conduit judges it against their clearance and the case's ceiling.
+ * and `image`, and answers a `303` to step 4 for a plan placed from its own coordinates, else step 3. The marking (ADR-010 Amendment 2, slice SE9j) is the shared drop-down
+ * (UX21 M8; ADR-157 decision 7): `GET /v1/markings`' choices, by label, sending the code, nothing chosen for the person; the Conduit
+ * judges it against the list, their clearance and the case's ceiling.
  *
  * Every call goes as the person (`conduit.ts`), and the Conduit authorises each (rules 3 and 4): a site behind the case's level and
  * `investigate`; a change behind `add_site_plans` (the grid, `edit_graph`) and the Editor level. The forms are offered only when the
@@ -24,6 +25,8 @@
  *
  * It is the GOV.UK tree's alone.
  */
+import { MARKING_CHOICE_WORDS, MARKINGS_PATH, markingChoicesOf } from "./views/markingChoiceWords.js";
+import type { MarkingChoice } from "./views/markingChoiceWords.js";
 import type { Request, Response } from "express";
 
 import { SessionEnded } from "./accessToken.js";
@@ -133,7 +136,6 @@ async function mayEdit(conduit: Conduit): Promise<boolean> {
   return (await rightsHeld(conduit)).includes("add_site_plans");
 }
 
-/** The deployment's classifications, lowest first, for the upload's marking (ADR-010 Amendment 2); `undefined` if they cannot be read. */
 /** Whether the person holds the Editor level (or Author) on the case, from their own case list (batch 7, batch 6's review W3). */
 async function isEditorOf(conduit: Conduit, caseId: string): Promise<boolean> {
   const listed = await ask(conduit, { path: v1("investigations") });
@@ -141,10 +143,11 @@ async function isEditorOf(conduit: Conduit, caseId: string): Promise<boolean> {
   return (listed.json as Record<string, unknown>[]).some((row) => row["id"] === caseId && (row["level"] === "editor" || row["level"] === "author"));
 }
 
-async function markingsOf(conduit: Conduit): Promise<string[] | undefined> {
-  const reply = await ask(conduit, { path: v1("handling-scheme") });
-  const list = reply.status === 200 ? (reply.json as Record<string, unknown> | undefined)?.["classification"] : undefined;
-  return Array.isArray(list) && list.length > 0 && list.every((m) => typeof m === "string" && m !== "") ? (list as string[]) : undefined;
+/** The markings the person may give a site (UX21 M8; ADR-157 decision 7): `GET /v1/markings`' choices, read strictly (the shared
+ * reader); `undefined` if they cannot be read, never the handling scheme's list. */
+async function markingsOf(conduit: Conduit): Promise<MarkingChoice[] | undefined> {
+  const reply = await ask(conduit, { path: MARKINGS_PATH });
+  return reply.status === 200 ? markingChoicesOf(reply.json) : undefined;
 }
 
 function failedPage(res: Response, caseId: string, status: number, words: string = SITE_WORDS.changeFailed): void {
@@ -201,6 +204,8 @@ async function drawAdd(res: Response, conduit: Conduit, caseId: string, over: { 
   if (!(await isEditorOf(conduit, caseId))) return drawNaming(res, caseId, step, { refused: { happened: SITE_ADD_WORDS.needsEditor, todo: SITE_ADD_WORDS.needsEditorTodo } }, 403);
   const markings = await markingsOf(conduit);
   if (markings === undefined) return drawNaming(res, caseId, step, { markingsFailed: true }, over.status ?? 200);
+  // None the person may use: said in the drop-down's words, and no form.
+  if (markings.length === 0) return drawNaming(res, caseId, step, { markingsNone: true }, over.status ?? 200);
   // B2 FE8: steps 1 and 2 of Add a site. A name or marking that is not right goes back to step 1, whichever step sent it.
   const typed = over.typed;
   const problem = typed === undefined ? undefined : namingProblem(typed, markings);
@@ -420,6 +425,8 @@ async function uploadPost(req: Request, res: Response): Promise<void> {
       return await drawAdd(res, conduit, at, { status: reply.status, step: 2, typed, field: "image", problem: detail });
     }
     if (reply.status === 422 && refused === "not_a_marking") return await drawAdd(res, conduit, at, { status: 422, typed, field: "marking", problem: ADD_WORDS.noMarking });
+    // UX21 M8: a marking retired since the form was drawn, said at the drop-down.
+    if (reply.status === 422 && refused === "marking_retired") return await drawAdd(res, conduit, at, { status: 422, typed, field: "marking", problem: MARKING_CHOICE_WORDS.retired });
     if (reply.status === 409 && typeof refused === "string" && refused.startsWith("above_")) return failedPage(res, at, 409, SITE_WORDS.markingTooHigh);
     if (reply.status === 422 && refused === "above_the_deployments_highest_marking") return failedPage(res, at, 422, SITE_WORDS.markingAboveDeployment);
     if (reply.status === 422) return failedPage(res, at, 422, SITE_WORDS.onlyPicture);

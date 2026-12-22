@@ -41,8 +41,11 @@ function SEED(): PublishSeed {
 }
 
 const open: World[] = [];
+const PUBLISH_RIGHTS = [...ALL_RIGHTS, "verify_pipelines", "schedule_pipelines"];
 async function make(over: Parameters<typeof person>[0] = {}, seed: PublishSeed = SEED()): Promise<World> {
-  const w = await world(person({ pipelines: PIPELINES, ...over }), [], { tree: "govuk" });
+  // D-229 (hand-off 053): an action is drawn only to a holder of its rights, so this page's person holds every right it asks for
+  // (Test, then load needs Verify pipelines; the schedule, Schedule pipelines). A test of a missing right says which it removes.
+  const w = await world(person({ pipelines: PIPELINES, rights: PUBLISH_RIGHTS, ...over }), [], { tree: "govuk" });
   seedPublish(w.me, seed);
   open.push(w);
   return w;
@@ -114,8 +117,8 @@ describe("Publish on the GOV.UK tree (Scenario PB)", () => {
   });
 
   it("PB-S3b (sol2 006): a Test the Conduit refuses stops the load: the run is never sent, and the refusal is said", async () => {
-    // The default person holds no `verify_pipelines`: the Test is refused, as the real route refuses it.
-    const w = await make();
+    // A person without `verify_pipelines`: the Test is refused, as the real route refuses it (the page draws no button for them: D-229).
+    const w = await make({ rights: PUBLISH_RIGHTS.filter((r) => r !== "verify_pipelines") });
     const refused = await act(w, "r2", "test-load");
     expect(refused.status).toBeGreaterThanOrEqual(400);
     expect(w.conduit.calls.filter((c) => c.method === "POST" && /\/ingest\/recipes\/r2\/run$/.test(c.path))).toEqual([]);
@@ -262,27 +265,26 @@ describe("Publish on the GOV.UK tree (Scenario PB)", () => {
   });
 
   it("PB8: the draft is read as the person; each action is posted whatever the page guesses; another unit's pipeline and none are one sentence", async () => {
-    const noPublish = await make({ rights: ALL_RIGHTS.filter((r) => r !== "publish_pipelines") });
+    const noPublish = await make({ rights: PUBLISH_RIGHTS.filter((r) => r !== "publish_pipelines") });
     const draftPage = await noPublish.get(page("r1"));
-    expect(placeOf(draftPage.text)).toMatch(
-      /<button type="submit" class="govuk-button" name="action" value="deploy" disabled aria-describedby="why-deploy">Deploy as v3<\/button>\s*<p id="why-deploy" class="govuk-hint" data-why-not>You need Publish pipelines\. Ask an administrator to give it to you\.<\/p>/,
-    );
-    expect(placeOf(draftPage.text)).toMatch(/value="deploy-run" disabled aria-describedby="why-deploy-run">Deploy and run now<\/button>/);
+    // D-229 (hand-off 053): Deploy and Deploy and run are left out without Publish pipelines; no disabled button, no reason.
+    expect(placeOf(draftPage.text)).not.toMatch(/value="deploy(-run)?"/);
+    expect(placeOf(draftPage.text)).not.toContain("data-why-not");
     const forged = await act(noPublish, "r1", "deploy");
     expect(writes(noPublish)).toHaveLength(1);
     expect(forged.status).toBe(403);
     expect(textOf(placeOf(forged.text))).toBe("Deploying this pipeline is not available to you: it needs rights you do not hold, or the dataset is not one of yours.");
     expect(forged.text).not.toContain("Missing right");
-    // Without the right to run: Deploy and run now and Run now are disabled; Deploy is not.
-    const noRun = await make({ rights: ALL_RIGHTS.filter((r) => r !== "run_pipelines") });
-    expect(placeOf((await noRun.get(page("r1"))).text)).toMatch(/value="deploy-run" disabled aria-describedby="why-deploy-run">Deploy and run now<\/button>\s*<p id="why-deploy-run" class="govuk-hint" data-why-not>You need Run pipelines\./);
+    // Without the right to run: Deploy and run now and Test, then load are left out (D-229); Deploy is drawn.
+    const noRun = await make({ rights: PUBLISH_RIGHTS.filter((r) => r !== "run_pipelines") });
+    expect(placeOf((await noRun.get(page("r1"))).text)).not.toContain('value="deploy-run"');
     expect(placeOf((await noRun.get(page("r1"))).text)).toMatch(/<button type="submit" class="govuk-button" name="action" value="deploy">Deploy as v3<\/button>/);
-    expect(placeOf((await noRun.get(page("r2"))).text)).toMatch(/value="test-load" disabled aria-describedby="why-test-load">Test, then load<\/button>/);
+    expect(placeOf((await noRun.get(page("r2"))).text)).not.toContain('value="test-load"');
     const forgedRun = await act(noRun, "r2", "run");
     expect(writes(noRun)).toHaveLength(1);
     expect(forgedRun.status).toBe(403);
     // Without the right to edit pipelines the draft is not read: one sentence, and nothing of it.
-    const noEdit = await make({ rights: ALL_RIGHTS.filter((r) => r !== "edit_pipelines") });
+    const noEdit = await make({ rights: PUBLISH_RIGHTS.filter((r) => r !== "edit_pipelines") });
     const unread = await noEdit.get(page("r1"));
     expect(unread.status).toBe(403);
     expect(textOf(placeOf(unread.text))).toBe(REFUSED);

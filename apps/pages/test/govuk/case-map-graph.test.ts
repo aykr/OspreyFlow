@@ -20,6 +20,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { Express } from "express";
+import { JSDOM } from "jsdom";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { buildAssets, drawingAllowed, DRAWING_MODULES } from "../../scripts/assets.mjs";
@@ -142,6 +143,14 @@ describe("the graph over the case map (scenario MP)", () => {
     expect(links).toHaveLength(10);
     expect(links.every((l) => Number.isInteger(l.from) && Number.isInteger(l.to))).toBe(true);
     expect(JSON.stringify(dataOf(res.text))).not.toMatch(/g-depot|g-l-|g-person/);
+  });
+
+  it("081 (row MP131): the summary line counts the links the map draws and, where the table lists more, says of how many: 10 of 11 links", async () => {
+    const w = await world();
+    const res = await page(w);
+    const summary = new JSDOM(res.text).window.document.querySelector("#case-map-summary")?.textContent ?? "";
+    expect(summary).toMatch(/ · 10 of 11 links( |$)/);
+    expect(summary).toBe(CASE_MAP_WORDS.summary(Number(/^(\d+) places/.exec(summary)?.[1]), 10, undefined, 11).replace(/ · [\d,]+ events?$/, ""));
   });
 
   it("MP83: (batch 7) the map module may import MapLibre alone; the allow-list still reads a scoped import's first two segments", async () => {

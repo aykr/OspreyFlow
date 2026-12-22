@@ -1,0 +1,33 @@
+{#- askChecklist (UX foundations 1.8.0, 0.7.6 F6, item 3.11; the frozen v8 prototype's `ask.html` `checkList()`, "Safeguards on this answer"):
+    the safeguards checklist under an answer, a fold (`details`) closed until opened. Its summary is the name and the counts, each with its
+    mark and its word ("✓ 12 met · ! 2 flagged · – 3 not for this answer"; a count of none is left out). Inside, each safeguard the caller
+    passes, flagged first, then met, then not for this answer (the caller's order within each): its state as a mark (hidden from a screen
+    reader) and in words ("Flagged", "Met", "Not for this answer"), its number and name, the caller's note and an About link to the guide;
+    then the line on what Flagged means and, when given, How to read this list.
+    Parameters: id; safeguards [{ code ("AS-12"), name ("Material is data"), state ("met", "flagged" or "na"), note (the caller's words for
+    this answer), about (the guide's address for it; optional) }]; guide (How to read this list's address; optional).
+    **The shape F9 feeds.** Until the safeguards register (F9) lands, the caller passes `code`, `name` and `about` from its own list; from
+    then on from the register, with `state` and `note` worked out by the page from the answer. The pattern draws only the safeguards passed,
+    and nothing when none is (an answer kept before the checklist has none). A state is never colour alone: its words are always there. -#}
+{% from "ui/details.njk" import details %}
+{% macro askChecklist(p) -%}
+{%- if p.safeguards and p.safeguards.length -%}
+{%- set MARK = { flagged: "!", met: "✓", na: "–" } -%}
+{%- set WORD = { flagged: "Flagged", met: "Met", na: "Not for this answer" } -%}
+{%- set COUNT = { flagged: "flagged", met: "met", na: "not for this answer" } -%}
+{%- set sorted = [] -%}
+{%- for state in ["flagged", "met", "na"] %}{% for s in p.safeguards %}{% if s.state == state %}{% set sorted = (sorted.push(s), sorted) %}{% endif %}{% endfor %}{% endfor -%}
+{%- set counts = [] -%}
+{%- for state in ["met", "flagged", "na"] %}{% set n = [] %}{% for s in p.safeguards %}{% if s.state == state %}{% set n = (n.push(s), n) %}{% endif %}{% endfor %}{% if n.length %}{% set counts = (counts.push(MARK[state] + " " + n.length + " " + COUNT[state]), counts) %}{% endif %}{% endfor -%}
+{%- set summary %}Safeguards on this answer <span class="app-ask-checklist__counts">{{ counts | join(" · ") }}</span>{% endset -%}
+{%- set body %}<ul class="app-ask-checklist__list">
+{% for s in sorted %}<li class="app-ask-checklist__item app-ask-checklist__item--{{ s.state }}" data-ask-safeguard="{{ s.code }}">
+<span class="app-ask-checklist__state" data-ask-safeguard-state><span aria-hidden="true">{{ MARK[s.state] }}</span> {{ WORD[s.state] }}</span>
+<span class="app-ask-checklist__name" data-ask-safeguard-name>{{ s.code }} {{ s.name }}</span>
+<span class="app-ask-checklist__note" data-ask-safeguard-note>{{ s.note }}{% if s.about %} <a class="govuk-link" href="{{ s.about }}">About<span class="govuk-visually-hidden"> {{ s.code }} {{ s.name }}</span></a>{% endif %}</span>
+</li>
+{% endfor %}</ul>
+<p class="govuk-body-s" data-ask-checklist-foot><b>Flagged</b> means the safeguard worked and found something for you to check. It does not mean the answer is wrong.{% if p.guide %} <a class="govuk-link" href="{{ p.guide }}">How to read this list</a>{% endif %}</p>{% endset -%}
+{{ details({ summaryHtml: summary, html: body, id: p.id, attributes: { "data-ask-checklist": "" } }) }}
+{%- endif -%}
+{%- endmacro %}

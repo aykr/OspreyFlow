@@ -12,9 +12,11 @@
 {% from "ui/errorSummary.njk" import errorSummary %}
 {% from "ui/notification.njk" import notification %}
 {% from "ui/radios.njk" import radios %}
+{% from "clearanceChoice.njk" import clearanceChoice %}
 {% from "ui/table.njk" import table %}
 {% from "ui/textField.njk" import textField %}
 {% from "ui/warning.njk" import warning %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% macro summaryOf(errors) %}{% set list = [] %}{% for e in errors %}{% set list = (list.push({ text: e.words, href: none if e.field == "form" else "#" + e.field }), list) %}{% endfor %}{{ errorSummary({ title: words.errorTitle, errors: list }) }}{% endmacro %}
 {% block section %}
 {% if view.kind == "table" %}
@@ -22,7 +24,7 @@
 {% endif %}<p>{{ words.intro }}</p>
 {% if view.rows | length %}{% set head = [] %}{% for c in words.columns %}{% set head = (head.push({ text: c }), head) %}{% endfor %}
 {% set rows = [] %}{% for d in view.rows %}{% set accountCell %}<span data-raw><code>{{ d.accountId }}</code></span>{% endset %}{% set removeCell %}{% if d.cases %}<a href="{{ d.cases.href }}">{{ d.cases.words }}</a>{% endif %}{% if d.cases and d.remove %} {% endif %}{% if d.remove %}<a href="{{ d.remove.href }}">{{ d.remove.words }}</a>{% endif %}{% endset %}{% set readCell %}{% if d.casesRead %}{% for c in d.casesRead %}{{ c }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}{{ d.casesWords }}{% endif %}{% endset %}{% set rows = (rows.push([{ text: d.clientId }, { html: accountCell }, { text: d.readsAt }, { html: readCell }, { text: d.figures }, { html: removeCell }]), rows) %}{% endfor %}
-{{ table({ caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% else %}{{ emptyState({ text: words.noDashboards }) }}
 {% endif %}{{ button({ text: words.registerLink, href: view.newHref }) }}
 {% elif view.kind == "cases" %}
@@ -44,9 +46,9 @@
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="action" value="register">
 {{ textField({ name: "name", label: words.name, value: view.name, error: view.errorOn.name, autocomplete: "off", attributes: { maxlength: "60" } }) }}
-{% set items = [] %}{% for l in view.levels %}{% set items = (items.push({ value: l.value, text: l.value, checked: l.checked }), items) %}{% endfor %}
-{{ radios({ name: "clearance", legend: words.clearance, items: items, error: view.errorOn.clearance }) }}
-{{ textField({ name: "unit", label: words.unit, value: view.unit, error: view.errorOn.unit, autocomplete: "off" }) }}
+{{ clearanceChoice({ legend: words.clearance, hint: words.clearanceHint, levels: view.levels, error: view.errorOn.clearance }) }}
+{% set items = [] %}{% for u in view.units %}{% set items = (items.push({ value: u.value, text: u.text or u.value, checked: u.checked }), items) %}{% endfor %}
+{{ radios({ name: "unit", legend: words.unit, items: items, error: view.errorOn.unit }) }}
 {% if view.entra %}{{ textField({ name: "application_id", label: words.applicationId, value: view.applicationId, error: view.errorOn.application_id, autocomplete: "off" }) }}
 {% endif %}{{ button({ text: words.register }) }}
 </form>
@@ -55,6 +57,7 @@
 {% set secretHtml %}<p>{{ view.words }}</p><p data-raw><code>{{ view.secret }}</code></p>{% endset %}
 {{ notification({ html: secretHtml, kind: "success" }) }}
 <p>{{ words.secretKept }}</p>
+{{ button({ text: words.chooseCasesNow, href: view.casesHref }) }}
 <p><a href="{{ listHref }}">{{ words.back }}</a></p>
 {% elif view.kind == "remove" %}
 {% if view.errors | length %}{{ summaryOf(view.errors) }}

@@ -6,10 +6,13 @@
  *   GET   /admin?section=datasets&dataset=<id>       a dataset's own page: its egress and its promotion policy, who can approve, and
  *                                                    its Authors by name (slice AD3i)
  *   GET   /admin?section=datasets&dataset=<id>&owners=1   *Change owner…*: React's one field, account ids (slice AD3i)
+ *   GET   /admin?section=datasets&dataset=<id>&move=1     *Move to another unit* (0.7.6 item 5.2): the unit, from the organisation's list
  *   POST  /admin?section=datasets                    action=egress: one `PUT …/{id}/egress`; action=promotion-policy: one `PUT …/promotion-policy`;
  *                                                    action=owners (slice AD3i): one `PUT …/{id}/owners` with exactly `{"people"}`;
  *                                                    action=dry-run (slice AD3j): one `POST …/cases/{case}/{merge|delete}/dry-run`,
- *                                                    answered by its own result page; action=delete-layer: one `POST …/cases/{case}/delete`
+ *                                                    answered by its own result page; action=delete-layer: one `POST …/cases/{case}/delete`;
+ *                                                    action=move (5.2): one `POST …/{id}/move`, `{"unit"}` for its preview, then
+ *                                                    `{"unit", "confirmed": true}` from the preview's own form
  *
  * The linked cases (slice AD3j; ADR-143 Amendment 2 decisions 1 and 2, Amendment 5): the dataset's page reads `GET …/{id}/cases` after
  * its Authors and draws every case reading it, its state and its layer as counts, never its contents. A removed case read directly offers
@@ -36,10 +39,11 @@ import type { Request } from "express";
 import { ConduitUnreachable, v1 } from "../conduit.js";
 import type { Call, Conduit, Reply } from "../conduit.js";
 import { doneWhere, sizeWords } from "@ospreyflow/glass-shared";
-import { ADMIN_DATASETS_WORDS as W, EGRESS, POLICY, accountsOf, authorName, authorsOf, casesOf, datasetsOf, deletedOf, dryRunOf, sentence } from "../views/adminDatasetsWords.js";
+import { ADMIN_DATASETS_WORDS as W, EGRESS, POLICY, accountsOf, authorName, authorsOf, casesOf, datasetMovePreviewOf, datasetMovedOf, datasetsOf, deletedOf, dryRunOf, moveRefusalOf, sentence } from "../views/adminDatasetsWords.js";
 import type { AdminDataset, Authors, LinkedCase } from "../views/adminDatasetsWords.js";
 import { refusalWords } from "../views/studioWords.js";
 import { placeNamesOnThePages } from "../views/adminWords.js";
+import { unitNamesFor } from "../unitNames.js";
 import { ask, refused } from "./section.js";
 import type { Access, AdminSection, SectionOutcome } from "./section.js";
 
@@ -54,7 +58,9 @@ export const DATASETS_HREF = "/admin?section=datasets";
 export const datasetHref = (id: string): string => `${DATASETS_HREF}&dataset=${encodeURIComponent(id)}`;
 /** A dataset's id as the query and the form carry it: what the store makes (`new_id()`), never a space or a slash. */
 export const DATASET_ID = /^[A-Za-z0-9._:-]{1,128}$/;
-const QUERY_KEYS = new Set(["section", "dataset", "owners"]);
+const QUERY_KEYS = new Set(["section", "dataset", "owners", "move"]);
+/** The rights the move's routes declare: `POST …/{id}/move` (Manage the organisation) and `GET …/{id}/move/units` (and Manage people). */
+const MOVE_NEEDS = ["manage_organisation", "manage_people"] as const;
 
 type Errors = { field: string; words: string }[];
 
@@ -84,7 +90,10 @@ export async function listFor(conduit: Conduit): Promise<SectionOutcome | { data
   if (reply.status === 401) return ended();
   if (refused(reply)) return { kind: "not-found" };
   const datasets = reply.status === 200 ? datasetsOf(reply.json) : undefined;
-  return datasets === undefined ? unreadable() : { datasets };
+  if (datasets === undefined) return unreadable();
+  // D-208: each dataset's unit by its display name, one read for the units the list names.
+  const units = await unitNamesFor(conduit, datasets.map((d) => d.unit));
+  return { datasets: datasets.map((d) => ({ ...d, unitShown: units.shown(d.unit) })) };
 }
 
 /** The Conduit's "no such dataset" for a dataset its own list holds: the unit's refusal (SE4c), said in words. */
@@ -93,7 +102,7 @@ export const isNoSuchDataset = (reply: Reply): boolean =>
 
 /** The page for another unit's dataset: the refusal in words, no form, no Author (the owner's answer to A-O-A4). */
 export function otherUnitPage(dataset: AdminDataset, wrote: boolean): SectionOutcome {
-  const words = W.otherUnit(dataset.name, dataset.unit);
+  const words = W.otherUnit(dataset.name, dataset.unitShown ?? dataset.unit);
   return page(403, W.datasetTitle(dataset.name), { kind: "refused", words, changed: wrote ? W.nothingChanged : null }, true);
 }
 
@@ -104,7 +113,7 @@ function tableView(datasets: AdminDataset[]): SectionOutcome {
     href: datasetHref(d.id),
     name: d.name,
     kind: W.kind(d.kind),
-    unit: d.unit,
+    unit: d.unitShown ?? d.unit,
     marking: d.marking ?? W.deploymentHighest,
     egress: d.egress,
     policy: d.kind === "composite" ? W.compositePolicy : (POLICY.find((p) => p.value === d.policy)?.label ?? ""),
@@ -171,7 +180,10 @@ function datasetPage(req: Request, status: number, dataset: AdminDataset, author
     kind: "dataset",
     said,
     id: dataset.id,
-    facts: W.facts(W.kind(dataset.kind), dataset.unit, dataset.marking ?? W.deploymentHighest),
+    facts: W.facts(W.kind(dataset.kind), dataset.unitShown ?? dataset.unit, dataset.marking ?? W.deploymentHighest),
+    // 5.2: the move. RR-1 F4 (D-225, D-228): offered only to a person whose rights open its routes (`page.ts`'s `mayDo`): the move
+    // itself asks Manage the organisation, and choosing the unit (`GET …/{id}/move/units`) Manage people too. The Conduit decides.
+    move: { href: `${datasetHref(dataset.id)}&move=1`, words: W.moveLink(dataset.name), needs: MOVE_NEEDS },
     egress: { legend: W.egressLegend(dataset.name), options: EGRESS.map((o) => ({ ...o, checked: o.value === egress })) },
     policy:
       dataset.kind === "composite"
@@ -336,6 +348,93 @@ async function ownersPost(req: Request, conduit: Conduit, body: Record<string, u
   return notDone();
 }
 
+// ------------------------------------------------------------------------------------------------ the move to another unit (0.7.6 item 5.2)
+
+/** The move's own page: the unit chosen from the organisation's list (R89: never typed), or the preview to confirm. */
+function movePage(status: number, dataset: AdminDataset, units: string[] | undefined, chosen: string, errors: Errors, check?: { words: string; unit: string }, shown: (unit: string) => string = (unit) => unit): SectionOutcome {
+  const others = (units ?? []).filter((u) => u !== dataset.unit);
+  const view = {
+    kind: "move",
+    id: dataset.id,
+    legend: W.moveLegend(dataset.name, dataset.unitShown ?? dataset.unit),
+    // D-208: each unit by its display name; the radio sends the key.
+    units: units === undefined ? null : others.map((u) => ({ value: u, label: shown(u), checked: u === chosen })),
+    unread: units === undefined ? W.moveUnitsUnread : others.length === 0 ? W.moveNoOther : null,
+    check: check ?? null,
+    cancelHref: datasetHref(dataset.id),
+    errors,
+    errorOn: Object.fromEntries(errors.map((e) => [e.field, e.words])),
+  };
+  return page(status, W.moveTitle(dataset.name), view, true);
+}
+
+/** `GET …/{id}/move/units`, as the person: the units the dataset may move to, by name, in the list's order; `undefined` when
+ * they are not read (a refusal among them: the route needs Manage the organisation and Manage people). */
+async function unitsFor(conduit: Conduit, id: string): Promise<SectionOutcome | { units: string[] | undefined }> {
+  const reply = await ask(conduit, v1("admin", "datasets", id, "move", "units"));
+  if (reply?.status === 401) return ended();
+  if (reply?.status !== 200) return { units: undefined };
+  const names = (reply.json as { units?: unknown } | null)?.units;
+  return { units: Array.isArray(names) && names.every((n): n is string => typeof n === "string") ? names : undefined };
+}
+
+/** The list first, as the person (a dataset it does not hold is the page of a path nothing serves), then the units. */
+async function moveGet(conduit: Conduit, id: string): Promise<SectionOutcome> {
+  const read = await listFor(conduit);
+  if (stops(read)) return read;
+  const dataset = read.datasets.find((d) => d.id === id);
+  if (!dataset) return { kind: "not-found" };
+  const units = await unitsFor(conduit, dataset.id);
+  if (stops(units)) return units;
+  const names = await unitNamesFor(conduit, units.units ?? []);
+  return movePage(200, dataset, units.units, "", [], undefined, (u) => names.shown(u));
+}
+
+/**
+ * One `POST …/{id}/move` with exactly `DatasetMoveInput`: `{"unit"}` first, which the Conduit answers with the preview (409
+ * `move_needs_confirming`) and changes nothing; then, from that preview's own form, `{"unit", "confirmed": true}`. Every other refusal
+ * is said in the Conduit's words on the move's page; a move made is said with its counts.
+ */
+async function movePost(conduit: Conduit, body: Record<string, unknown>): Promise<SectionOutcome> {
+  const id = body["dataset"];
+  if (typeof id !== "string" || !DATASET_ID.test(id)) return { kind: "not-found" };
+  const read = await listFor(conduit);
+  if (stops(read)) return read.kind === "page" ? notDone() : read;
+  const dataset = read.datasets.find((d) => d.id === id);
+  if (!dataset) return { kind: "not-found" };
+  const unit = typeof body["unit"] === "string" ? body["unit"] : "";
+  const again = async (status: number, errors: Errors, check?: { words: string; unit: string }): Promise<SectionOutcome> => {
+    const units = await unitsFor(conduit, dataset.id);
+    if (stops(units)) return units;
+    const names = await unitNamesFor(conduit, units.units ?? []);
+    return movePage(status, dataset, units.units, unit, errors, check, (u) => names.shown(u));
+  };
+  if (unit === "") return again(422, [{ field: "unit", words: W.moveMissing }]);
+  const confirmed = body["confirmed"] === "1";
+  const reply = await write(conduit, { method: "POST", path: v1("admin", "datasets", dataset.id, "move"), json: confirmed ? { unit, confirmed: true } : { unit } });
+  if (reply === undefined) return notDone();
+  if (reply.status === 401) return ended();
+  if (reply.status === 200) {
+    const moved = datasetMovedOf(reply.json);
+    if (moved === undefined) return notDone();
+    const named = await unitNamesFor(conduit, [moved.unitBefore, moved.unitAfter]);
+    return page(200, W.moveTitle(dataset.name), { kind: "moved", said: W.moved(dataset.name, { ...moved, unitBefore: named.shown(moved.unitBefore), unitAfter: named.shown(moved.unitAfter) }) }, true);
+  }
+  const preview = datasetMovePreviewOf(reply.status, reply.json);
+  if (preview !== undefined) {
+    const named = await unitNamesFor(conduit, [preview.unitBefore, preview.unitAfter]);
+    // D-208: the check's words by display name; the form's hidden `unit` stays the key.
+    return again(409, [], { words: W.moveCheck(dataset.name, { ...preview, unitBefore: named.shown(preview.unitBefore), unitAfter: named.shown(preview.unitAfter) }), unit });
+  }
+  const detail = (reply.json as { detail?: unknown } | null)?.detail;
+  if (reply.status === 403 && typeof detail === "object" && detail !== null && (detail as { right?: unknown }).right === "manage_organisation") {
+    return again(403, [{ field: "unit", words: W.moveNeedsRight }]);
+  }
+  if (reply.status === 403 || reply.status === 404) return { kind: "not-found" };
+  const words = reply.status === 409 || reply.status === 422 ? moveRefusalOf(reply.json) : undefined;
+  return words === undefined ? notDone() : again(reply.status, [{ field: "unit", words }]);
+}
+
 // ------------------------------------------------------------------------------------------------ a removed case's layer (slice AD3j)
 
 /** A refusal the Conduit made in words (`LayerActionRefused`: `{"error", "detail"}`), as a sentence; `undefined` for any other answer. */
@@ -437,10 +536,13 @@ async function datasetsGet(req: Request, access: Access): Promise<SectionOutcome
   if (keys.some((k) => !QUERY_KEYS.has(k)) || keys.some((k) => typeof req.query[k] !== "string")) return { kind: "not-found" };
   const id = req.query["dataset"] as string | undefined;
   const owners = req.query["owners"] as string | undefined;
+  const move = req.query["move"] as string | undefined;
   if (id !== undefined && !DATASET_ID.test(id)) return { kind: "not-found" };
   if (owners !== undefined && (id === undefined || owners !== "1")) return { kind: "not-found" };
+  if (move !== undefined && (id === undefined || move !== "1" || owners !== undefined)) return { kind: "not-found" };
   if ("failed" in access) return unreadable(access.failed);
   if (id !== undefined && owners === "1") return ownersGet(access.conduit, id);
+  if (id !== undefined && move === "1") return moveGet(access.conduit, id);
   if (id !== undefined) return datasetGet(req, access.conduit, id);
   const read = await listFor(access.conduit);
   return stops(read) ? read : tableView(read.datasets);
@@ -450,9 +552,10 @@ async function datasetsPost(req: Request, access: Access): Promise<SectionOutcom
   if (Object.keys(req.query).some((k) => k !== "section")) return { kind: "not-found" };
   const body = (typeof req.body === "object" && req.body !== null ? req.body : {}) as Record<string, unknown>;
   const action = body["action"];
-  if (action !== "egress" && action !== "promotion-policy" && action !== "owners" && action !== "dry-run" && action !== "delete-layer") return { kind: "not-found" };
+  if (action !== "egress" && action !== "promotion-policy" && action !== "owners" && action !== "dry-run" && action !== "delete-layer" && action !== "move") return { kind: "not-found" };
   if ("failed" in access) return notDone(access.failed);
   if (action === "owners") return ownersPost(req, access.conduit, body);
+  if (action === "move") return movePost(access.conduit, body);
   if (action === "dry-run") return dryRunPost(req, access.conduit, body);
   if (action === "delete-layer") return deletePost(req, access.conduit, body);
   return settingPost(req, access.conduit, body, action);

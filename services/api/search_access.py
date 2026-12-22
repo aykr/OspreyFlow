@@ -30,31 +30,39 @@ def index_access_filter(scheme: HandlingScheme, principal: Principal) -> dict[st
     1. **classification:** no higher than the principal's clearance. An unknown clearance clears
        nothing.
     2. **handling code:** a code the scheme defines and does not restrict; or a restricted code the
-       principal may receive, on a record its unit owns or originated. A code the scheme does not
-       define matches neither, so it is never visible.
+       principal may receive, on a record one of its units owns or originated. A code the scheme
+       does not define matches neither, so it is never visible.
     3. **datasets:** one of the case's. An empty case sees nothing.
-    4. **a text's unit:** a node's document passes; a Document's text passes only for the unit that
-       holds it.
+    4. **a text's unit:** a node's document passes; a Document's text passes only for the units that
+       hold it (any of the reader's).
     """
     if principal.datasets is None:
         raise ValueError(
             "a search is always read for a case: a principal with no case limit is the Conduit's "
             "own background work"
         )
-    if principal.clearance in scheme.classification:
-        rank = scheme.classification.index(principal.clearance)
-        allowed = scheme.classification[: rank + 1]
+    clearance = scheme.fold(principal.clearance)
+    if clearance in scheme.classification:
+        allowed = scheme.classification[: scheme.rank(clearance) + 1]
     else:
         allowed = []
+    # With markings off every stored classification is the one label (038, D-253): a cleared reader
+    # reads any, so the clause asks only that the item carry one.
+    classified: dict[str, Any] = (
+        {"exists": {"field": "handling_classification"}}
+        if scheme.single is not None and allowed
+        else {"terms": {"handling_classification": allowed}}
+    )
     unrestricted = [code for code in scheme.handling_codes if not is_restricted(code, scheme)]
     receivable = sorted(
         code for code in set(principal.receivable_handling_codes) if is_restricted(code, scheme)
     )
-    unit = principal.org_unit
+    # R92 (ADR-145 Amendment 26): every unit of the reader's, by the one helper.
+    units = principal.units
     return {
         "bool": {
             "filter": [
-                _part("classification", filter=[{"terms": {"handling_classification": allowed}}]),
+                _part("classification", filter=[classified]),
                 _part(
                     "handling_code",
                     should=[
@@ -66,8 +74,8 @@ def index_access_filter(scheme: HandlingScheme, principal: Principal) -> dict[st
                                     {
                                         "bool": {
                                             "should": [
-                                                {"term": {"owning_unit": unit}},
-                                                {"term": {"originator": unit}},
+                                                {"terms": {"owning_unit": units}},
+                                                {"terms": {"originator": units}},
                                             ],
                                             "minimum_should_match": 1,
                                         }
@@ -89,7 +97,7 @@ def index_access_filter(scheme: HandlingScheme, principal: Principal) -> dict[st
                             "bool": {
                                 "filter": [
                                     {"term": {"kind": "text"}},
-                                    {"term": {"text_owning_unit": unit}},
+                                    {"terms": {"text_owning_unit": units}},
                                 ]
                             }
                         },

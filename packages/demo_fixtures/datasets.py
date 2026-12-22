@@ -32,6 +32,22 @@ ENRON = SeedDataset(
     source="enron-corpus",
     case_name="Enron corpus (real data, this machine only)",
 )
+#: 0.7.6 hand-off 009: probable-match examples (`probable_matches.py`). The large dataset is read by
+#: two cases and is over the training floor; the small one stays on the default weights.
+PROBABLE_MATCHES = SeedDataset(
+    id="probable-matches",
+    name="Probable matches (synthetic demo)",
+    source="pm-prison-records",
+    case_name="Probable matches (synthetic demo)",
+)
+PROBABLE_MATCHES_SMALL = SeedDataset(
+    id="probable-matches-small",
+    name="Probable matches, small (synthetic demo)",
+    source="pm-small",
+    case_name="Probable matches, small dataset (synthetic demo)",
+)
+#: The second case reading the large dataset: the property seizures' own review.
+PROBABLE_MATCHES_SECOND_CASE = "Property seizures review (synthetic demo)"
 FIXTURE_CORP = SeedDataset(
     id="fixture-corp",
     name="Fixture Corp",

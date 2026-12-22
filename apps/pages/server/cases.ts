@@ -3,7 +3,9 @@
  * of the GOV.UK tree (slices GR1a, GR1e, GR1b, GR1d, GR1f1 and GR1f3; ADR-152 decisions 1, 4, 5, 6, 7 and 12; ADR-099 Amendment 12 item 6; ADR-126; ADR-144; FUNCTIONS row
  * `cases-and-views`, its first four parts; scenario CS):
  *
- *   GET  /cases              the cases the reader holds a level on (`GET /v1/investigations`), as a table, then the person's rights
+ *   GET  /cases[?page=<n>]   the cases the reader holds a level on, a page of 100 at a time (`GET /v1/investigations?page=`, D-202: the
+ *                            Conduit cuts the page and counts the total as the reader; `q` and `show` kept on every page's link), as a
+ *                            table with "Showing 1 to 100 of N" and the GOV.UK pagination, then the person's rights
  *                            (`GET /v1/me/rights`): *New case* when they hold `create_case`
  *   GET  /cases?case=<id>    one case: `GET /v1/investigations/{id}`, then its brief, then its history, then the list (for the reader's
  *                            level and its datasets), then `GET /v1/me/rights` (the Ownership page's link, slice GG4h). FC1 (the
@@ -80,8 +82,14 @@ import { ConduitUnreachable, conduitFor, v1 } from "./conduit.js";
 import type { Call, Conduit, Reply } from "./conduit.js";
 import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
+import { unitNamesFor } from "./unitNames.js";
+import { readCaseHistory } from "./caseHistoryAll.js";
+import type { HistorySection } from "./caseHistoryAll.js";
+import { CASE_HISTORY_WORDS, KINDS } from "./views/caseHistoryAllWords.js";
+import type { Kind } from "./views/caseHistoryAllWords.js";
 import { ADD_WORDS, addHref, levelAdds, mayAddFiles } from "./views/documentWords.js";
 import { casesTabs } from "./views/casesTabs.js";
+import { listPageOf, pageAsked, pageHref, pagerOf } from "./views/listPages.js";
 import {
   BLANK_DRAWING,
   BLANK_FIELDS,
@@ -108,7 +116,7 @@ import {
   newDrawingFields,
   newDrawingView,
 } from "./views/casesWords.js";
-import type { NewCaseFields, NewDrawingFields } from "./views/casesWords.js";
+import type { DatasetOption, NewCaseFields, NewDrawingFields } from "./views/casesWords.js";
 import { boardHref, boardsHref, madeBoardId } from "./views/boardsWords.js";
 import { PURPOSE_MAX, PURPOSE_WORDS, QUESTIONS_MAX, QUESTION_MAX, purposeEditHref, purposeViewOf, recordOf } from "./views/casePurposeWords.js";
 import type { PurposeView } from "./views/casePurposeWords.js";
@@ -126,6 +134,7 @@ import {
   nowReadsOf,
   refusalCode,
   renameHref,
+  datasetChangeHref,
   settingsHref,
   settingsView,
 } from "./views/caseSettingsWords.js";
@@ -203,6 +212,13 @@ async function conduitAs(req: Request, unreadable: (status?: number) => void): P
   }
 }
 
+/** D-208: the datasets offered, each with its unit by its display name (one read for the units they name); unread, the keys, as before.
+ * The unit is shown in each choice's hint only: the choice's value is the dataset's id. */
+async function unitsShownOn(conduit: Conduit, offered: DatasetOption[]): Promise<DatasetOption[]> {
+  const units = await unitNamesFor(conduit, offered.map((o) => o.unit));
+  return offered.map((o) => ({ ...o, unit: units.shown(o.unit) }));
+}
+
 /**
  * The New case form drawn with these fields, after reading the unit's datasets: blank, or again after the route refused the dataset
  * (`refused`, a 422). Datasets that cannot be read draw no form (`unreadable`): never a form that offers none.
@@ -215,7 +231,7 @@ async function drawForm(res: Response, conduit: Conduit, fields: NewCaseFields, 
   const offered = datasets.status === 200 ? datasetsOf(datasets.json) : undefined;
   if (offered === undefined) return unreadable();
   // Where you are ends with the page's own name (the final prototype: "Analyse networks › New case").
-  res.status(problem !== undefined ? 422 : 200).render("cases", context(title, newCaseView(offered, fields, problem), { whereHere: CASES_WORDS.newCase }));
+  res.status(problem !== undefined ? 422 : 200).render("cases", context(title, newCaseView(await unitsShownOn(conduit, offered), fields, problem), { whereHere: CASES_WORDS.newCase }));
 }
 
 async function newCaseGet(req: Request, res: Response): Promise<void> {
@@ -240,7 +256,7 @@ async function drawingForm(res: Response, conduit: Conduit, fields: NewDrawingFi
   if (datasets.status === 401) return ended(res, DRAWING_WORDS.title, datasets.json);
   const offered = datasets.status === 200 ? datasetsOf(datasets.json) : undefined;
   if (offered === undefined) return unreadable();
-  res.status(problem !== undefined ? 422 : 200).render("cases", context(title, newDrawingView(offered, fields, problem), { whereHere: DRAWING_WORDS.title }));
+  res.status(problem !== undefined ? 422 : 200).render("cases", context(title, newDrawingView(await unitsShownOn(conduit, offered), fields, problem), { whereHere: DRAWING_WORDS.title }));
 }
 
 async function drawingGet(req: Request, res: Response): Promise<void> {
@@ -426,7 +442,7 @@ interface SettingsOver {
 const CANNOT_MARK = "cannot-be-the-author";
 
 /** Which of the settings page's own pages is drawn: the page itself, or its page that changes the name or hands the case over (R90). */
-type SettingsEdit = "name" | "author" | "purpose" | undefined;
+type SettingsEdit = "name" | "author" | "purpose" | "dataset" | undefined;
 
 /**
  * A case's settings (slice GR1f1; R90): the case's read (its gate), the list (the reader's level), its datasets, its access (its unit and
@@ -436,7 +452,7 @@ type SettingsEdit = "name" | "author" | "purpose" | undefined;
  * nothing, and the Author is told so.
  */
 async function drawSettings(req: Request, res: Response, conduit: Conduit, caseId: string, over?: SettingsOver, edit?: SettingsEdit): Promise<void> {
-  const title = edit === "name" ? SETTINGS_WORDS.renameTitle : edit === "author" ? SETTINGS_WORDS.handTitle : edit === "purpose" ? PURPOSE_WORDS.editTitle : SETTINGS_WORDS.title;
+  const title = edit === "name" ? SETTINGS_WORDS.renameTitle : edit === "author" ? SETTINGS_WORDS.handTitle : edit === "purpose" ? PURPOSE_WORDS.editTitle : edit === "dataset" ? SETTINGS_WORDS.changeHeading : SETTINGS_WORDS.title;
   const unreadable = (): void => void res.status(502).render("cases", context(title, { kind: "unreadable-settings" }, { caseHref: caseGraphHref(caseId), wayBackReads: true }));
   const bodies = await readEach(
     res,
@@ -453,7 +469,10 @@ async function drawSettings(req: Request, res: Response, conduit: Conduit, caseI
   );
   if (bodies === undefined) return;
   const [investigation, list, datasets, access, history] = bodies;
-  const view = settingsView(caseId, investigation, list, datasets, access, history);
+  // D-208: the case's unit by its display name, read for that one key; unread, the key, as before.
+  const unitKey = typeof (access as { unit?: unknown } | null)?.unit === "string" ? (access as { unit: string }).unit : null;
+  const units = await unitNamesFor(conduit, [unitKey]);
+  const view = settingsView(caseId, investigation, list, datasets, access, history, (key) => units.shown(key));
   if (view === undefined) return unreadable();
   // Whether the Author's changes are offered: the rights, asked once the case's own reads are done. Rights that cannot be read offer nothing.
   const rights = await ask(conduit, { path: v1("me", "rights") });
@@ -492,8 +511,27 @@ async function drawSettings(req: Request, res: Response, conduit: Conduit, caseI
     }
   }
   if (edit === "purpose" && (purposeSection === undefined || purposeSection === "unreadable")) return purposeSection === undefined ? notFound(res) : unreadable();
+  // Hand-off 050 item 4 (v9's Case settings History; the owner's R96): the case's whole History, as its own page reads it
+  // (`readCaseHistory`, `GET …/case-history`), drawn here with its kind filters linking back to this page; "Restore to before this" offered
+  // to an Editor or Author, by the level the case list already gave. The route decides who sees what (rules 3 and 7).
+  let historySection: HistorySection | undefined;
+  if (edit === undefined) {
+    const listed = list as unknown;
+    const rowsOfList = Array.isArray(listed) ? listed : Array.isArray((listed as { items?: unknown } | null)?.items) ? (listed as { items: unknown[] }).items : [];
+    const row = rowsOfList.find((r) => typeof r === "object" && r !== null && (r as Record<string, unknown>)["id"] === caseId) as Record<string, unknown> | undefined;
+    const level = row?.["level"];
+    const asked = req.query["kind"];  // checked by the route: one of the four, on this page alone
+    const chosen = typeof asked === "string" && KINDS.some((k) => k === asked) ? (asked as Kind) : undefined;
+    historySection = await readCaseHistory(conduit, caseId, chosen, {
+      mayRestore: level === "editor" || level === "author",
+      hrefFor: (k) => `${settingsHref(caseId)}${k === undefined ? "" : `&kind=${k}`}#history`,
+    });
+    if (historySection.kind === "ended") return ended(res, title);
+  }
+  // Hand-off 052 (D-223): the change of what the case reads is its own step (`edit=dataset`), offered as the section was (the case's
+  // Author holding `work_cases`); the settings page itself reads no datasets.
   let change: { radios: ReturnType<typeof changeRadios> } | undefined;
-  if (mayChange && edit === undefined) {
+  if (mayChange && edit === "dataset") {
     const offered = await ask(conduit, { path: v1("datasets") });
     if (offered?.status === 401) return ended(res, title);
     const radios = offered?.status === 200 ? changeRadios(offered.json, over?.chosen === undefined ? view.readIds : [over.chosen]) : undefined;
@@ -517,9 +555,12 @@ async function drawSettings(req: Request, res: Response, conduit: Conduit, caseI
       mayChange,
       renameHref: renameHref(caseId),
       handOverHref: handOverHref(caseId),
+      datasetHref: datasetChangeHref(caseId),
       purposeWords: PURPOSE_WORDS,
       purposeSection,
       record,
+      history: historySection,
+      historyWords: CASE_HISTORY_WORDS,
       purposeEditHref: purposeEditHref(caseId),
       dossiersHref: dossiersHref(caseId),
       which: over?.which,
@@ -550,7 +591,7 @@ async function datasetsPost(req: Request, res: Response, body: Record<string, un
   const conduit = await conduitAs(req, writeFailed);
   if (conduit === undefined) return;
   // One dataset, as a radio sends it: none, an empty one or two are said, and nothing is sent.
-  if (typeof chosen !== "string" || chosen === "") return drawSettings(req, res, conduit, caseId, { status: 422, problem: { text: SETTINGS_WORDS.chooseOne, choice: true } });
+  if (typeof chosen !== "string" || chosen === "") return drawSettings(req, res, conduit, caseId, { status: 422, problem: { text: SETTINGS_WORDS.chooseOne, choice: true } }, "dataset");
   const reply = await ask(conduit, { method: "PUT", path: v1("investigations", caseId, "datasets"), json: changeBody(chosen) });
   if (reply === undefined || reply.status >= 500) return writeFailed();
   if (reply.status === 401) return ended(res, SETTINGS_WORDS.title);
@@ -562,8 +603,10 @@ async function datasetsPost(req: Request, res: Response, body: Record<string, un
   }
   if (reply.status === 404) return notFound(res);
   const code = refusalCode(reply.json);
-  const again = (status: number, text: string, choice: boolean): Promise<void> => drawSettings(req, res, conduit, caseId, { status, problem: { text, choice }, chosen });
-  if (reply.status === 403) return again(403, SETTINGS_WORDS.onlyAuthor, false);
+  // Hand-off 052: a refusal is said on the change's own step, the choice kept; a refusal of the right is said on the settings page, which
+  // offers that reader no step.
+  const again = (status: number, text: string, choice: boolean): Promise<void> => drawSettings(req, res, conduit, caseId, { status, problem: { text, choice }, chosen }, "dataset");
+  if (reply.status === 403) return drawSettings(req, res, conduit, caseId, { status: 403, problem: { text: SETTINGS_WORDS.onlyAuthor, choice: false }, chosen });
   if (reply.status === 409 && code === HOME_CASE_KEPT) return again(409, SETTINGS_WORDS.homeCase, false);
   if (reply.status === 422 && code === DATASET_REFUSED_CODE) return again(422, SETTINGS_WORDS.refusedDataset, true);
   return again(reply.status, SETTINGS_WORDS.nothingChanged, false);
@@ -736,6 +779,13 @@ async function casesPost(req: Request, res: Response): Promise<void> {
   notFound(res);
 }
 
+/** D-202: the two tabs' counts, the Conduit's own (`listed`, `authored`: counted in the store's query as the reader), read strictly. */
+function tabCountsOf(body: unknown): { listed: number; authored: number } | undefined {
+  const { listed, authored } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+  const count = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
+  return count(listed) && count(authored) ? { listed, authored } : undefined;
+}
+
 /** The longest `q` the Conduit's case list takes (`services/api/app.py`, `CASE_SEARCH_MAX`). */
 const CASE_SEARCH_MAX = 200;
 
@@ -758,6 +808,10 @@ async function casesGet(req: Request, res: Response): Promise<void> {
   // the route decided who sees which case; this only picks among the rows the reader was sent).
   const show = req.query["show"];
   if (show !== undefined && (show !== "author" || wanted !== undefined || asked !== undefined)) return notFound(res);
+  // D-202 (hand-off 042): `page`, named once, on the list alone, is which page of it; the Conduit cuts the page and counts the total as the
+  // reader (rule 3), and this page asks for it by number and cuts nothing. Anything else is a page that is not there, and nothing is asked.
+  const page = pageAsked(req.query["page"]);
+  if (page === undefined || (req.query["page"] !== undefined && (wanted !== undefined || asked !== undefined))) return notFound(res);
   // `new=1`, named once and alone, is the New case form; any other `new` is a page that is not there, and nothing is asked.
   if (asked !== undefined) {
     if (!(asked === "1" && wanted === undefined && settings === undefined && brief === undefined)) return notFound(res);
@@ -775,7 +829,11 @@ async function casesGet(req: Request, res: Response): Promise<void> {
   // `name` or `author`, its page that changes the name or hands the case over (R90). Any other `edit` is not there.
   if (settings !== undefined && (settings !== "1" || !oneCase)) return notFound(res);
   const edit = req.query["edit"];
-  if (edit !== undefined && (settings !== "1" || (edit !== "name" && edit !== "author" && edit !== "purpose"))) return notFound(res);
+  if (edit !== undefined && (settings !== "1" || (edit !== "name" && edit !== "author" && edit !== "purpose" && edit !== "dataset"))) return notFound(res);
+  // Hand-off 050 item 4: the History's filter (`kind`), on the settings page alone and with no `edit`; one of the four kinds, else not there.
+  const historyKind = req.query["kind"];
+  // The brief's attach page has a `kind` of its own (slice GR1g2: the kind of thing attached), which `caseBrief.ts` checks, so the History's check stands aside for it.
+  if (historyKind !== undefined && brief === undefined && (settings !== "1" || edit !== undefined || !KINDS.some((k) => k === historyKind))) return notFound(res);
   // `brief=1`, named once, within a case and beside no other page of it, is the brief's page (slice GR1g1): `caseBrief.ts` checks the rest
   // of its address (`change` or `remove`, a requirement's own page) and draws it. A `change` or `remove` without it is not there.
   if (brief !== undefined && (brief !== "1" || !oneCase || settings !== undefined)) return notFound(res);
@@ -787,29 +845,50 @@ async function casesGet(req: Request, res: Response): Promise<void> {
   if (conduit === undefined) return;
 
   if (!plain(wanted)) {
-    const list = await ask(conduit, { path: words === "" ? v1("investigations") : `${v1("investigations")}?q=${encodeURIComponent(words)}` });
+    // What the address keeps on every link between pages and tabs: the words, then the tab (D-202: every filter and `q` stays).
+    const kept: [string, string][] = [...(words === "" ? [] : [["q", words] as [string, string]]), ...(show === "author" ? [["show", "author"] as [string, string]] : [])];
+    const asked: [string, string][] = [...(words === "" ? [] : [["q", words] as [string, string]]), ...(show === "author" ? [["level", "author"] as [string, string]] : []), ["page", String(page)]];
+    const sent = new URLSearchParams(asked);
+    const list = await ask(conduit, { path: `${v1("investigations")}?${sent.toString()}` });
     if (list === undefined) return unreadable();
     if (list.status === 401) return ended(res, title, list.json);
-    if (list.status === 200 && listView(list.json) === undefined) return unreadable();
+    const paged = list.status === 200 ? listPageOf(list.json) : undefined;
+    const counts = list.status === 200 ? tabCountsOf(list.json) : undefined;
+    if (list.status === 200 && (paged === undefined || counts === undefined || listView(paged.items) === undefined)) return unreadable();
     // Asked once the list is read. Rights that cannot be read offer nothing, and the page says so.
     const rights = await ask(conduit, { path: v1("me", "rights") });
     if (rights?.status === 401) return ended(res, title, rights.json);
+    // Hand-off 051: the intro names the reader's unit by its display name (D-208): the reader's own unit, then its name, one read each.
+    const me = await ask(conduit, { path: v1("me") });
+    const ownUnit = me?.status === 200 && typeof (me.json as { org_unit?: unknown } | null)?.org_unit === "string" ? (me.json as { org_unit: string }).org_unit : null;
+    // A unit with no display name is said as "your unit": the list never shows a unit's key (CS1).
+    const named = ownUnit === null ? null : (await unitNamesFor(conduit, [ownUnit])).shown(ownUnit);
+    const unitShown = named === ownUnit ? null : named;
     // R121: a Reports viewer's case names open their reports; anyone else's, the graph (R54).
     const heldRights = rights?.status === 200 && Array.isArray((rights.json as { rights?: unknown } | null)?.rights) ? new Set((rights.json as { rights: string[] }).rights) : null;
-    const view = list.status === 200 ? listView(list.json, heldRights) : undefined;
-    if (view === undefined) return unreadable();
+    const listed = paged === undefined ? undefined : listView(paged.items, heldRights);
+    if (paged === undefined || counts === undefined || listed === undefined) return unreadable();
+    // The Author's tab with none of its own, among cases the reader can open: the tabs stay, and say so (as before paging).
+    const view = listed.kind === "empty" && show === "author" && counts.listed > 0 ? { kind: "table" as const, rows: [] } : listed;
+    // The line and the way between pages; a page past the last of a list that holds something is a page that is not there.
+    const pager = pagerOf(paged, paged.items.length, (n) => pageHref("/cases", kept, n), CASES_WORDS.pagesLabel);
+    if (pager === undefined) return notFound(res);
     const may = rights?.status === 200 ? mayMakeCases(rights.json) : undefined;
     // The review's M1 (R54): About this case, beside each case, only for a holder of `investigate`, which its page's brief needs (its
     // refusal is the 404 page: CS7). Without it, or with rights that cannot be read, no Details column, and the list says why.
     const about = rights?.status === 200 ? investigates(rights.json) : undefined;
     // REQ-064 (slice C3): the case this person last opened is marked in words, the list keeping the Conduit's order.
     const last = req.session.lastCaseId;
-    const { view: shownView, tabs } = casesTabs(view, show === "author", words);
-    res.render("cases", context(title, shownView, { ...(tabs ? { tabs } : {}), offerNewCase: may === true, rightsUnread: may === undefined, offerAbout: about === true, aboutSays: about === false ? CASES_WORDS.aboutNeedsRight : about === undefined ? CASES_WORDS.aboutUnread : undefined, lastHref: last === undefined ? undefined : caseOpenHref(last, heldRights), ...(opensOnReports(heldRights) ? { words: { ...CASES_WORDS, lede: CASES_WORDS.ledeReports } } : {}), ...(words === "" || undefined === last ? {} : { searchTabs: { here: "/cases/search?case=" + encodeURIComponent(last) + "&q=" + encodeURIComponent(words) } }), ...(words === "" ? {} : { searchedSaid: CASES_WORDS.searched(view.kind === "table" ? view.rows.length : 0, words), contextQ: words }) }));
+    const { view: shownView, tabs } = casesTabs(view, show === "author", words, counts);
+    // Adviser 048 item 1: the frame's search outside a case searches your cases or the help; the guides the shell's help index finds for
+    // the words searched are drawn under the list (S.7's block, as Search results draws it). None for an unsearched list.
+    const find = res.app.locals["findHelp"] as ((words: string) => unknown[]) | undefined;
+    const helpGuides = words !== "" && find ? find(words) : [];
+    res.render("cases", context(title, shownView, { helpGuides, ...(tabs ? { tabs } : {}), ...(pager ? { pager } : {}), offerNewCase: may === true, rightsUnread: may === undefined, offerAbout: about === true, aboutSays: about === false ? CASES_WORDS.aboutNeedsRight : about === undefined ? CASES_WORDS.aboutUnread : undefined, lastHref: last === undefined ? undefined : caseOpenHref(last, heldRights), words: { ...CASES_WORDS, lede: opensOnReports(heldRights) ? CASES_WORDS.ledeReports : CASES_WORDS.ledeOf(unitShown) }, ...(words === "" || undefined === last ? {} : { searchTabs: { here: "/cases/search?case=" + encodeURIComponent(last) + "&q=" + encodeURIComponent(words) } }), ...(words === "" ? {} : { searchedSaid: CASES_WORDS.searched(counts.listed, words), contextQ: words }) }));
     return;
   }
 
-  if (settings === "1") return drawSettings(req, res, conduit, wanted, undefined, edit === "name" || edit === "author" || edit === "purpose" ? edit : undefined);
+  if (settings === "1") return drawSettings(req, res, conduit, wanted, undefined, edit === "name" || edit === "author" || edit === "purpose" || edit === "dataset" ? edit : undefined);
   await drawCase(req, res, conduit, wanted);
 }
 

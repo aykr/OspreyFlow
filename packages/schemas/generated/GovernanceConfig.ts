@@ -41,6 +41,10 @@ export type Marking = string | null;
  */
 export type SessionHours = number | null;
 /**
+ * Default: none (Admin, System says Not recorded). The party who implements and supports this installation, by name only: free text on one line, at most 200 characters, with no contact details and never a secret. Asked at install (`install.yaml`'s `governance.implementation_party`, or `--implementation-party`) and shown read-only in Admin, System; changed by editing it here and running `ospreyflow apply`, never in the page.
+ */
+export type ImplementationParty = string | null;
+/**
  * Default: config/real_data_exceptions.yaml. A path to the gitignored list, never its contents.
  */
 export type RealDataExceptions = string;
@@ -67,6 +71,7 @@ export interface GovernanceConfig {
   organisation_provider?: OrganisationProvider | null;
   marking?: Marking;
   session_hours?: SessionHours;
+  implementation_party?: ImplementationParty;
   real_data_exceptions?: RealDataExceptions;
 }
 /**

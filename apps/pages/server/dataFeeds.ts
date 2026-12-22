@@ -25,7 +25,7 @@ import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
 import { identifier } from "./plainName.js";
 import { DATA_FEEDS_WORDS, feedRows, readFeeds } from "./views/dataFeedsWords.js";
-import { RIGHT_HELP, placesFor, rightsOf } from "./views/reportsNav.js";
+import { RIGHT_HELP, createOffer, placesFor, rightsOf } from "./views/reportsNav.js";
 import { RIGHT_NEEDED_WORDS, rightNeeded, rightRequired } from "./views/rightNeededWords.js";
 
 interface Settings {
@@ -82,7 +82,7 @@ async function dataFeedsGet(req: Request, res: Response): Promise<void> {
     return unreadable(res);
   }
   const served = (req.app.locals["pagePaths"] as ReadonlySet<string> | undefined) ?? new Set<string>();
-  const places = placesFor(served, await rightsFor(conduit), asked, "feeds");
+  const places = placesFor(served, await rightsFor(conduit), asked, "feeds", await createOffer(conduit, asked));
   res.status(200).render("data-feeds", { title: DATA_FEEDS_WORDS.title, page: "data-feeds", words: DATA_FEEDS_WORDS, view: { rows: feedRows(feeds), places, loadHref: "/studio" } });
 }
 

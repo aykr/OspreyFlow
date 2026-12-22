@@ -1,7 +1,7 @@
 {
   "params": {
     "classes": "sample-canvas",
-    "words": { "group": "Zoom", "out": "Zoom out", "in": "Zoom in", "fit": "Fit to view", "full": "Full screen", "exit": "Exit full screen", "exitEsc": "Exit full screen (Esc)", "showSide": "Show side column", "hideSide": "Hide side column" }
+    "words": { "group": "Zoom", "out": "Zoom out", "in": "Zoom in", "fit": "Fit to view", "full": "Full screen", "exit": "Exit full screen", "exitEsc": "Exit full screen (Esc)", "showSide": "Show side column", "hideSide": "Hide side column", "keysPan": "Arrow keys move the view.", "keysAlt": "Alt and an arrow key move the view." }
   },
   "shows": ["100%"]
 }

@@ -16,6 +16,7 @@
 {% from "ui/table.njk" import table %}
 {% from "ui/textField.njk" import textField %}
 {% from "ui/warning.njk" import warning %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% block section %}
 {% if said %}{{ notification({ text: said, kind: "success" }) }}
 {% endif %}{% if noAuthor %}{{ warning({ text: noAuthor.sentence }) }}
@@ -33,7 +34,7 @@
 {{ choose({ name: "person", id: "join-" + loop.index, label: signInWords.joinTo, items: items }) }}
 {{ button({ text: signInWords.join, kind: "secondary" }) }}
 </form>{% endset %}{% set rows = (rows.push([{ text: a.name }, { text: a.lastRefused }, { text: a.attempts }, { html: joinCell }]), rows) %}{% endfor %}
-{{ table({ caption: signInWords.arrivals, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: signInWords.arrivals, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 </section>
 {% endif %}{% if signIn and signIn.guests %}<section aria-labelledby="guests">
 <h2 id="guests">{{ signInWords.guests }}</h2>
@@ -71,8 +72,8 @@
 <div class="app-people__list">
 {% if view.kind == "table" %}<p>{{ words.sorted }}</p>
 {% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
-{% set rows = [] %}{% for person in view.rows %}{% set nameCell %}{% if person.id %}<a href="/admin?section=people&amp;person={{ person.id | urlencode }}">{{ person.name }}</a>{% else %}{{ person.name }}{% endif %}{% endset %}{% set rolesCell %}<ul>{% for role in person.roles %}<li>{{ role }}</li>{% endfor %}</ul>{% endset %}{% set stateCell %}<ul class="app-plain-list">{% for state in person.state %}<li>{% if loop.first %}{{ tag({ text: state, kind: "good" if state == words.statuses.active else ("info" if state == words.statuses.invited else "bad") }) }}{% else %}{{ state }}{% endif %}</li>{% endfor %}</ul>{% endset %}{% set unitCell %}{{ person.unit }}{% if person.unitSource %} {{ tag({ text: person.unitSource, kind: "neutral" }) }}{% endif %}{% endset %}{% set clearanceCell %}{{ person.clearance }}{% if person.clearanceSource %} {{ tag({ text: person.clearanceSource, kind: "neutral" }) }}{% endif %}{% endset %}{% set rows = (rows.push([{ html: nameCell }, { text: person.username }, { html: unitCell }, { html: rolesCell }, { html: clearanceCell }, { html: stateCell }]), rows) %}{% endfor %}
-{{ table({ caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% set rows = [] %}{% for person in view.rows %}{% set nameCell %}{% if person.id %}<a href="/admin?section=people&amp;person={{ person.id | urlencode }}">{{ person.name }}</a>{% else %}{{ person.name }}{% endif %}{% endset %}{% set rolesCell %}<ul>{% for role in person.roles %}<li>{{ role }}</li>{% endfor %}</ul>{% endset %}{% set stateCell %}<ul class="app-plain-list">{% for state in person.state %}<li>{% if loop.first %}{{ tag({ text: state, kind: "good" if state == words.statuses.active else ("info" if state == words.statuses.invited else "bad") }) }}{% else %}{{ state }}{% endif %}</li>{% endfor %}</ul>{% endset %}{% set unitCell %}{{ person.unit }}{% if person.unitSource %} {{ tag({ text: person.unitSource, kind: "neutral" }) }}{% endif %}{% endset %}{% set clearanceCell %}{{ person.clearance }}{% if person.clearanceSource %} {{ tag({ text: person.clearanceSource, kind: "neutral" }) }}{% endif %}{% endset %}{% set rows = (rows.push([{ html: nameCell }, { text: person.username }, { html: unitCell }, { html: rolesCell }, { html: clearanceCell }, { html: stateCell }, { text: person.lastSignedIn }]), rows) %}{% endfor %}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% elif filters.asked %}{{ emptyState({ text: words.noneMatch }) }}
 {% else %}{{ emptyState({ text: words.empty }) }}
 {% endif %}</div>

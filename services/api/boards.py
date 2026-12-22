@@ -80,6 +80,7 @@ from schemas.domain import (
     Edge,
     EdgeTypeDef,
     EdgeWrite,
+    ExpandRequest,
     Grading,
     Handling,
     Node,
@@ -157,6 +158,18 @@ class ItemNotFound(Exception):
     """No drawn item by that id in the case that the reader may see."""
 
 
+#: UX-15: the most neighbours one *Expand* places.
+EXPAND_LIMIT = 50
+
+
+class TooManyToPlace(Exception):
+    """UX-15: an *Expand* would place more than `EXPAND_LIMIT` items; nothing is placed (rule 2)."""
+
+    def __init__(self, found: int) -> None:
+        super().__init__(found)
+        self.found = found
+
+
 @dataclass(frozen=True)
 class Into:
     """Where a case's drawing is written, and the ceiling on it."""
@@ -208,6 +221,17 @@ class Boards:
     #: board is built without one (the unit tests); the app always gives one.
     submissions: SubmissionStore | None = None
 
+    def __post_init__(self) -> None:
+        # 0.2 (c2): two in-memory stand-ins read the submission rows' handlings as Postgres does.
+        from .board_store import InMemoryBoardItemStore
+        from .submissions import InMemorySubmissionStore
+
+        if isinstance(self.items, InMemoryBoardItemStore) and isinstance(
+            self.submissions, InMemorySubmissionStore
+        ):
+            held = self.submissions.handlings
+            self.items.handlings_of = held.get
+
     async def _register(
         self, item: BoardItem, watch: DrawnWatch | None, handling: Handling, principal: Principal
     ) -> None:
@@ -252,7 +276,13 @@ class Boards:
     ) -> dict[str, tuple[BoardItem, str]]:
         """`readable_items` with each element's `content_token`, as this reader read it: what a
         verifier saw, which *Verify* holds to (the FS1 recheck 2, M-4)."""
-        live = [i for i in await self.items.in_case(case_id) if i.withdrawn_at is None]
+        # 0.2 (c2): the registry read as the reader (the submission rows' handlings), then each
+        # element through the graph as them below.
+        live = [
+            i
+            for i in await self.items.in_case_for(case_id, principal, self.scheme)
+            if i.withdrawn_at is None
+        ]
         nodes = [i.element_id for i in live if i.kind == "node"]
         edges = [i.element_id for i in live if i.kind != "node"]
         seen: dict[str, Node | Edge] = {
@@ -302,10 +332,11 @@ class Boards:
         return self.scheme.classification[-1]
 
     def _strictest(self, markings: Sequence[str]) -> str:
-        ranked = [m for m in markings if m in self.scheme.classification]
+        # With markings off every stored marking reads as the one label (038, D-253).
+        ranked = [m for m in map(self.scheme.fold, markings) if m in self.scheme.classification]
         if not ranked:
             return self._top()
-        return min(ranked, key=self.scheme.classification.index)
+        return min(ranked, key=self.scheme.rank)
 
     async def ceiling(self, case_id: str) -> str:
         """Amendment 2 decision 3: nothing in a case's layer above its dataset's highest allowed
@@ -333,6 +364,30 @@ class Boards:
             return Into(chosen[0].id, ceiling, chosen[0].id, drawn_dataset=True)
         layer = (await analyst_writes_into())[0]
         return Into(layer, ceiling, chosen[0].id if chosen else None, drawn_dataset=False)
+
+    def check_chosen(self, marking: str | None) -> None:
+        """UX21 M8 (ADR-157 decision 7): a marking the form newly chose is one the list offers, not
+        a retired one (a marking an item already holds, or one derived from items, is not asked
+        here, so an item holding a retired marking is still edited). Nothing to ask where the form
+        chose none. Off the list, above the ceiling or the clearance: `check_marking`, asked next.
+        Only once both have passed is it noted as used (`note_chosen`)."""
+        if marking is None:
+            return
+        if marking in self.scheme.classification and not self.scheme.offers(marking):
+            raise DrawingRefused(
+                "marking_retired",
+                f"{marking} is retired: no new item is given it. Choose another marking",
+                status=422,
+            )
+
+    @staticmethod
+    def note_chosen(marking: str | None) -> None:
+        """A marking the form newly chose, past every refusal of it (`check_chosen`, then
+        `check_marking`): used from the follower's next refresh (ADR-157 decision 5). A refused
+        marking is never noted."""
+        from services.api.markings import note_used
+
+        note_used([marking])
 
     def check_marking(self, marking: str, ceiling: str, principal: Principal) -> None:
         """Every write site's first question, asked before anything is kept. The deployment's own
@@ -503,7 +558,9 @@ class Boards:
 
     async def wire(self, board: StoredCaseView, principal: Principal) -> Board:
         live = [
-            i for i in await self.items.on_board(board.case_id, board.id) if i.withdrawn_at is None
+            i
+            for i in await self.items.on_board_for(board.case_id, board.id, principal, self.scheme)
+            if i.withdrawn_at is None
         ]
         drawn_nodes = [i.element_id for i in live if i.kind == "node"]
         seen = await self.graph.get_nodes(drawn_nodes, principal) if drawn_nodes else []
@@ -549,7 +606,9 @@ class Boards:
     async def open(self, board: StoredCaseView, principal: Principal) -> BoardOpened:
         """The board now, as `principal` may see it: its live drawn items and its references."""
         live = [
-            i for i in await self.items.on_board(board.case_id, board.id) if i.withdrawn_at is None
+            i
+            for i in await self.items.on_board_for(board.case_id, board.id, principal, self.scheme)
+            if i.withdrawn_at is None
         ]
         drawn_nodes = [i.element_id for i in live if i.kind == "node"]
         wanted = list(dict.fromkeys([*(board.node_ids or []), *drawn_nodes]))
@@ -565,7 +624,8 @@ class Boards:
         if board.created_by == principal.id and board.node_ids:
             placed = set(board.node_ids)
             missing = len({
-                i.element_id for i in await self.items.in_case(board.case_id)
+                i.element_id
+                for i in await self.items.in_case_for(board.case_id, principal, self.scheme)
                 if i.element_id in placed and i.withdrawn_at is not None
             })  # fmt: skip
         if self.cap_breach is not None:
@@ -608,7 +668,8 @@ class Boards:
             asserted_by=principal.id,
             board_id=board.id,
             case_id=board.case_id,
-            label=given.label,
+            # UX13 (D-047): a label is optional; none, or a blank one, is the type's name.
+            label=(given.label or "").strip() or given.type,
             grading=given.grading,
             source_note=given.source_note,
             source_document=given.source_document,
@@ -685,6 +746,7 @@ class Boards:
         except Exception as invalid:
             raise DrawingRefused("not_a_property", str(invalid), status=422) from invalid
         # The ceiling first: a refused drawing makes nothing, not even the case's layer.
+        self.check_chosen(given.marking)
         self.check_marking(given.marking, await self.ceiling(board.case_id), principal)
         if floor is not None and not self.scheme.clears(given.marking, floor.classification):
             raise DrawingRefused(
@@ -693,6 +755,7 @@ class Boards:
                 f"marked {floor.classification} or above",
                 status=422,
             )
+        self.note_chosen(given.marking)
         await self._source_document_check(given.source_document, principal)
         into = await self.into(board.case_id)
         item_id = new_id()
@@ -740,7 +803,9 @@ class Boards:
         a link refused for any of these writes nothing at all."""
         if given.source == given.target:
             raise DrawingRefused("same_item", "a link joins two different items", status=422)
+        self.check_chosen(given.marking)
         self.check_marking(given.marking, await self.ceiling(board.case_id), principal)
+        self.note_chosen(given.marking)
         await self._source_document_check(given.source_document, principal)
 
     async def link(
@@ -997,6 +1062,7 @@ class Boards:
         await self._not_while_verified(case_id, item)
         drawn = element.provenance.drawn
         assert drawn is not None
+        self.check_chosen(given.marking)
         marking = given.marking or element.handling.classification
         order = self.scheme.classification
         if marking not in order:
@@ -1018,6 +1084,7 @@ class Boards:
                 "withdraw it and draw it again",
             )
         self.check_marking(marking, await self.ceiling(case_id), principal)
+        self.note_chosen(given.marking)
         await self._source_document_check(given.source_document, principal)
         new_drawn = drawn.model_copy(
             update={
@@ -1182,10 +1249,8 @@ class Boards:
     async def suggestions(self, board: StoredCaseView, principal: Principal) -> MatchSuggestions:
         """*Looks like a loaded item* (decision 6): for each drawn node on the board, loaded nodes
         of its type the reader may see, by an identifier equal or a name alike. `inferred`."""
-        live = [
-            i for i in await self.items.on_board(board.case_id, board.id)
-            if i.kind == "node" and i.withdrawn_at is None
-        ]  # fmt: skip
+        shown = await self.items.on_board_for(board.case_id, board.id, principal, self.scheme)
+        live = [i for i in shown if i.kind == "node" and i.withdrawn_at is None]
         drawn_nodes = await self.graph.get_nodes([i.element_id for i in live], principal)
         return await self.alike(drawn_nodes, principal, principal)
 
@@ -1325,19 +1390,47 @@ class Boards:
                 raise ItemNotFound(given.edge_id)
             wanted = list(dict.fromkeys([edges[0].source, edges[0].target]))
             missing_as = given.edge_id
+        elif given.node_ids is not None:
+            wanted = list(dict.fromkeys(given.node_ids))
+            missing_as = ""
         else:
             assert given.node_id is not None
             wanted = [given.node_id]
             missing_as = given.node_id
         seen = {n.id for n in await self.graph.get_nodes(wanted, principal)}
-        if any(node_id not in seen for node_id in wanted):
-            raise ItemNotFound(missing_as)
+        unseen = [node_id for node_id in wanted if node_id not in seen]
+        if unseen:
+            raise ItemNotFound(missing_as or unseen[0])
         held = set(board.node_ids or []) | {
             i.element_id
             for i in await self.items.on_board(board.case_id, board.id)
             if i.kind == "node" and i.withdrawn_at is None
         }
         added = [node_id for node_id in wanted if node_id not in held]
+        if added:
+            await self.views.update_board(board.case_id, board.id, principal.id, add_node_ids=added)
+        return added
+
+    async def expand(
+        self, board: StoredCaseView, node_id: NodeId, principal: Principal
+    ) -> list[NodeId]:
+        """UX-15 (16 December; hand-off 014): *Expand* an item on this board, placed or drawn on it:
+        its neighbours one link away, read as the principal through the graph (rule 3: one they may
+        not see is not read, so never placed, named or counted), placed as live references. Past
+        `EXPAND_LIMIT` nothing is placed and the refusal says so (rule 2). An item not on the board
+        is a missing one. The data is untouched (rule 6)."""
+        held = set(board.node_ids or []) | {
+            i.element_id
+            for i in await self.items.on_board(board.case_id, board.id)
+            if i.kind == "node" and i.withdrawn_at is None
+        }
+        if node_id not in held or not await self.graph.get_nodes([node_id], principal):
+            raise ItemNotFound(node_id)
+        around = await self.graph.expand(ExpandRequest(node_ids=[node_id], depth=1), principal)
+        near = [n.id for n in around.nodes if n.id != node_id]
+        if len(near) > EXPAND_LIMIT:
+            raise TooManyToPlace(len(near))
+        added = [n for n in dict.fromkeys(near) if n not in held]
         if added:
             await self.views.update_board(board.case_id, board.id, principal.id, add_node_ids=added)
         return added
@@ -1376,7 +1469,10 @@ class Boards:
         media_kind, content_type = kind
         if not await self.graph.get_nodes([node_id], principal):
             raise ItemNotFound(node_id)
+        # UX21 M8 (ADR-157 decision 7): a retired marking refused as an off-list one is.
+        self.check_chosen(marking)
         self.check_marking(marking, await self.ceiling(board.case_id), principal)
+        self.note_chosen(marking)
         into = await self.into(board.case_id)
         ref = reference_for(data, content_type)
         # The layer's own id, as a picture's: never the same element as the same file elsewhere.
@@ -1503,11 +1599,13 @@ class Boards:
                 f"a link from this path is marked {floor.classification} or higher, as its path is",
                 status=422,
             )
+        self.check_chosen(given.marking)
         self.check_marking(given.marking, await self.ceiling(board.case_id), principal)
         handling = without_legal_basis(
             merge_handling(floor, self._handling(given.marking, principal), self.scheme)
         )
         self.check_marking(handling.classification, await self.ceiling(board.case_id), principal)
+        self.note_chosen(given.marking)
         names = " → ".join(display_name(nodes[n]) for n in path.nodes)
         now = datetime.now(UTC)
         said = (
@@ -1750,7 +1848,10 @@ class Boards:
             )  # fmt: skip
         subject = await self._picture_subject(board, node_id, principal)
         await self._no_verified_picture(board.case_id, subject, principal)
+        # UX21 M8 (ADR-157 decision 7): a retired marking refused as an off-list one is.
+        self.check_chosen(marking)
         self.check_marking(marking, await self.ceiling(board.case_id), principal)
+        self.note_chosen(marking)
         into = await self.into(board.case_id)
         ref = reference_for(data, content_type)
         # The Document's id is the layer's own, so it is never the same element as a copy of
@@ -1819,10 +1920,12 @@ class Boards:
             raise DrawingRefused(
                 "not_a_marking", f"{given.marking} is not a marking of this deployment", status=422
             )
+        self.check_chosen(given.marking)
         marking = merge_handling(
             self._handling(given.marking, principal), found[0].handling, self.scheme
         ).classification
         self.check_marking(marking, await self.ceiling(board.case_id), principal)
+        self.note_chosen(given.marking)
         into = await self.into(board.case_id)
         if before_write is not None:
             await before_write(marking)
@@ -1831,10 +1934,8 @@ class Boards:
     async def pictures(self, board: StoredCaseView, principal: Principal) -> dict[str, str]:
         """Each drawn node's picture on the board the reader may see: the newest shown `DEPICTS`
         from an image Document, read through the reader's principal."""
-        live = [
-            i for i in await self.items.on_board(board.case_id, board.id)
-            if i.kind == "picture" and i.withdrawn_at is None
-        ]  # fmt: skip
+        shown = await self.items.on_board_for(board.case_id, board.id, principal, self.scheme)
+        live = [i for i in shown if i.kind == "picture" and i.withdrawn_at is None]
         if not live:
             return {}
         links = await self.graph.get_edges([i.element_id for i in live], principal)
@@ -1872,10 +1973,14 @@ class Boards:
     async def watches(self, case_id: str, principal: Principal) -> list[Any]:
         """The case's drawn-item watches the reader may see: a watch on an item they may not see
         is withheld whole (Amendment 2 decision 8; rule 3)."""
-        held = await self.items.active_watches(case_id)
+        held = await self.items.active_watches_for(case_id, principal, self.scheme)
         if not held:
             return []
-        nodes = {i.element_id for i in await self.items.in_case(case_id) if i.kind == "node"}
+        nodes = {
+            i.element_id
+            for i in await self.items.in_case_for(case_id, principal, self.scheme)
+            if i.kind == "node"
+        }
         node_ids = [w.element_id for w in held if w.element_id in nodes]
         edge_ids = [w.element_id for w in held if w.element_id not in nodes]
         seen = (

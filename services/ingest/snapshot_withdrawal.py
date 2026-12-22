@@ -32,9 +32,10 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from schemas.domain import Handling
 from schemas.ingest import Recipe
 
-from .engine import row_group_keys
+from .engine import distinct_markings, row_group_keys
 
 
 class DroppedRow(Protocol):
@@ -51,6 +52,11 @@ class DroppedRow(Protocol):
 
     @property
     def withdrawn_before(self) -> bool: ...
+
+    @property
+    def markings(self) -> Sequence[Handling]:
+        """The markings the row may have been written at: its load's run's (0.7.6 item 8.12)."""
+        ...
 
 
 class WithdrawalLedger(Protocol):
@@ -71,6 +77,9 @@ class Withdrawal:
     rows_unrecorded: int = 0
     #: Dropped keys an earlier snapshot withdrew, whose row came back (`withdrawn_before`).
     rows_back_again: int = 0
+    #: 0.7.6 item 8.12 (rule 3): the markings of the rows withdrawn (`row_keys`), each once. The
+    #: run's counts count them, so they join the run's own markings before any count is shown.
+    markings: list[Handling] = field(default_factory=list)
 
     @property
     def rows_left_in_place(self) -> int:
@@ -119,4 +128,5 @@ async def plan_withdrawal(
         event_ids=list(dict.fromkeys(e for d in recorded for e in d.event_ids or ())),
         rows_unrecorded=len(dropped) - len(recorded) - len(back_again),
         rows_back_again=len(back_again),
+        markings=distinct_markings(*(d.markings for d in recorded)),
     )

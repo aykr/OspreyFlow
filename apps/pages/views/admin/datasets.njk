@@ -15,6 +15,7 @@
 {% from "ui/tag.njk" import tag %}
 {% from "ui/textField.njk" import textField %}
 {% from "ui/warning.njk" import warning %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% macro summaryOf(errors) %}{% set list = [] %}{% for e in errors %}{% set list = (list.push({ text: e.words, href: none if e.field == "form" else "#" + e.field }), list) %}{% endfor %}{{ errorSummary({ title: words.errorTitle, errors: list }) }}{% endmacro %}
 {% macro choices(options) %}{% set items = [] %}{% for o in options %}{% set items = (items.push({ value: o.value, text: o.label, checked: o.checked }), items) %}{% endfor %}{{ caller(items) }}{% endmacro %}
 {% block section %}
@@ -22,13 +23,15 @@
 <p>{{ words.intro }}</p>
 {% if view.rows | length %}{% set head = [] %}{% for c in words.columns %}{% set head = (head.push({ text: c }), head) %}{% endfor %}
 {% set rows = [] %}{% for d in view.rows %}{% set nameCell %}<a href="{{ d.href }}">{{ d.name }}</a>{% endset %}{% set rows = (rows.push([{ html: nameCell }, { text: d.kind }, { text: d.unit }, { text: d.marking }, { text: d.egress }, { text: d.policy }]), rows) %}{% endfor %}
-{{ table({ caption: words.caption, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: words.caption, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% else %}<p>{{ words.noDatasets }}</p>
 {% endif %}
 {% elif view.kind == "dataset" %}
 {% if view.said %}{{ notification({ text: view.said, kind: "success" }) }}
 {% endif %}{% if view.errors | length %}{{ summaryOf(view.errors) }}
 {% endif %}<p>{{ view.facts }}</p>
+{% if mayDo(view.move.needs) %}<p><a href="{{ view.move.href }}">{{ view.move.words }}</a></p>
+{% endif %}
 <h2>{{ words.egress }}</h2>
 <form method="post" action="{{ action }}">
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
@@ -66,7 +69,7 @@
 <input type="hidden" name="which" value="{{ d.which }}">
 {{ button({ text: d.words, kind: "secondary" }) }}
 </form>{% endfor %}{% if c.says %}{{ c.says }}{% endif %}{% endset %}{% set rows = (rows.push([{ html: nameCell }, { html: stateCell }, { text: c.items }, { text: c.links }, { text: c.size }, { html: dryCell }]), rows) %}{% endfor %}
-{{ table({ caption: view.cases.caption, head: head, rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame() %}{{ table({ framed: true, caption: view.cases.caption, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% else %}<p>{{ words.noCases }}</p>
 {% endif %}<p>{{ words.dryNote }}</p>
 {% else %}<p>{{ view.cases.words }}</p>
@@ -95,6 +98,31 @@
 {{ button({ text: words.saveOwners }) }}
 </form>
 <p><a href="{{ view.cancelHref }}">{{ words.cancel }}</a></p>
+{% elif view.kind == "move" %}
+{% if view.errors | length %}{{ summaryOf(view.errors) }}
+{% endif %}{% if view.check %}<h2>{{ words.moveCheckTitle }}</h2>
+<p>{{ view.check.words }}</p>
+<form method="post" action="{{ action }}">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="move">
+<input type="hidden" name="dataset" value="{{ view.id }}">
+<input type="hidden" name="unit" value="{{ view.check.unit }}">
+<input type="hidden" name="confirmed" value="1">
+{{ button({ text: words.moveConfirm, kind: "warning" }) }}
+</form>
+{% elif view.unread %}<p>{{ view.unread }}</p>
+{% else %}<form method="post" action="{{ action }}">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="move">
+<input type="hidden" name="dataset" value="{{ view.id }}">
+<p>{{ words.moveNote }}</p>
+{% call(items) choices(view.units) %}{{ radios({ name: "unit", legend: view.legend, items: items, error: view.errorOn.unit }) }}{% endcall %}
+{{ button({ text: words.moveContinue }) }}
+</form>
+{% endif %}<p><a href="{{ view.cancelHref }}">{{ words.cancel }}</a></p>
+{% elif view.kind == "moved" %}
+<p role="status">{{ view.said }}</p>
+<p><a href="{{ datasetsHref }}">{{ words.backToDatasets }}</a></p>
 {% elif view.kind == "refused" %}
 <p role="alert">{{ view.words }}{% if view.changed %} {{ view.changed }}{% endif %}</p>
 <p><a href="{{ datasetsHref }}">{{ words.backToDatasets }}</a></p>

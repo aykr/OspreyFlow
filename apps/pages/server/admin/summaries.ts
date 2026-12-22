@@ -6,6 +6,7 @@
  */
 import type { Conduit } from "../conduit.js";
 import { v1 } from "../conduit.js";
+import { ADMIN_API_REFERENCE_WORDS, routesOf } from "../views/adminApiReferenceWords.js";
 import { ask } from "./section.js";
 
 type Body = unknown;
@@ -71,6 +72,20 @@ const LINES: Record<string, { path: string[]; query?: Record<string, string | nu
       if (!isList(b) || !b.every(isObj)) return undefined;
       const paused = (b as Record<string, unknown>[]).filter((s) => s["paused"] === true).length;
       return plural(b.length, "schedule") + (paused > 0 ? ` · ${paused} paused` : "");
+    },
+  }],
+  // 0.7.6 item WM-1 (D-186): the release the map is of, or that this build has none.
+  "system-map": [{ path: ["admin", "system-map"], line: (b) => (isObj(b) && b["shipped"] === true && typeof b["release"] === "string" ? `Map of release ${b["release"].replace(/^v/, "")}` : isObj(b) && b["shipped"] === false ? "No map in this build" : undefined) }],
+  // 0.7.6 item API-1 (D-186): the routes of the document, counted from it and never written in.
+  "api-reference": [{ path: ["admin", "api-reference"], line: (b) => { const r = routesOf(b); return r === undefined ? undefined : ADMIN_API_REFERENCE_WORDS.countLine(r.length); } }],
+  // 0.7.6 item 4.1: the watches, the one read of Ask safeguards that is not audited, so the index writes no audit row a view.
+  "ask-safeguards": [{
+    path: ["admin", "ask-watch", "watches"],
+    line: (b) => {
+      if (!isObj(b) || !isList(b["watches"]) || !b["watches"].every(isObj)) return undefined;
+      const all = b["watches"] as Record<string, unknown>[];
+      const on = all.filter((w) => w["active"] === true).length;
+      return on === 0 ? "No watch on" : `${on} of ${plural(all.length, "watch", "watches")} on`;
     },
   }],
   audit: [{ path: ["admin", "audit"], query: { offset: 0, limit: 50 }, line: (b) => (isObj(b) && typeof b["total"] === "number" ? `${plural(b["total"], "entry", "entries")} you may read` : undefined) }],

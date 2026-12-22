@@ -59,17 +59,14 @@ from datetime import UTC, datetime
 from services.api.alerts import AlertStore
 from services.api.analytics_store import open_analytics
 from services.api.audit import AuditWriter
-from services.api.cache import invalidate_every_cache
-from services.api.change_stream import ChangeStreamWriter
 from services.api.config import DEFAULT_ANALYTICS_DB_PATH, PostgresConfig, ValkeyConfig
-from services.api.evaluation import forget_monitor_signatures
 from services.api.held_rows import HeldRowStore
 from services.api.history import InvestigationHistoryStore
+from services.api.load_revert_wiring import revert_deps
 from services.api.recipe_runs import RecipeRunStore
 from services.api.working_set.service import WorkingSetService
 from services.api.working_set.store import WorkingSetStorage
 from services.api.working_set.wiring import open_working_set_record
-from services.api.working_set_revert import WorkingSetReverter
 from services.ingest.load_revert import (
     Refusal,
     RevertDeps,
@@ -227,40 +224,23 @@ def build_revert_deps(
     working_store: WorkingSetStorage,
 ) -> RevertDeps:
     """The revert's collaborators over stores already opened (ADR-127 Amendment 23: one
-    construction, shared by this script and by the Prison Intelligence seed's reset, never copied).
-    It opens nothing. From outside the Conduit, as `strip_change_provenance` reaches the working
-    sets: the store given (Q4: its record before its Valkey cache, opened by the caller through
+    construction, shared by this script, by the Prison Intelligence seed's reset, and by the 0.7.6
+    branch's Undo route, never copied: `services/api/load_revert_wiring.py`). It opens nothing.
+    From outside the Conduit, as `strip_change_provenance` reaches the working sets: the store
+    given (Q4: its record before its Valkey cache, opened by the caller through
     `open_working_set_record`), the removal published on each case's channel, the stored history,
     and the kept results, which are keys in the same Valkey."""
-    working_sets = WorkingSetReverter(
-        WorkingSetService(graph, working_store, scheme, valkey=valkey),
-        valkey,
-        history,
-    )
-    return RevertDeps(
-        ledger=ledger,
+    return revert_deps(
         graph=graph,
         analytics=analytics,
+        ledger=ledger,
         held_rows=held_rows,
         alerts=alerts,
         audit=audit,
-        working_sets=working_sets,
-        invalidate_caches=lambda: _after_a_revert(valkey),
-        links_changed=lambda edge_ids, case: _links_changed(valkey, edge_ids, case),
+        history=history,
+        valkey=valkey,
+        working_sets=WorkingSetService(graph, working_store, scheme, valkey=valkey),
     )
-
-
-async def _after_a_revert(valkey: Valkey) -> None:
-    """The kept results cleared, and every watch's last match signature forgotten, so a match
-    the revert took away alerts again when a later load brings it back (R28, 3 December 2026)."""
-    await invalidate_every_cache(valkey)
-    await forget_monitor_signatures(valkey)
-
-
-async def _links_changed(valkey: Valkey, edge_ids: list[str], case: str | None) -> None:
-    """ADR-110 Amendment 16: the links a revert put back, on the change stream as a load's change
-    to them (`"ingest"`, the source a load's own writes carry), for the record's case."""
-    await ChangeStreamWriter(valkey).publish("ingest", edge_ids=edge_ids, investigation_id=case)
 
 
 #: Where the stores are: set inside the deployment's network (its `deployment.env`), never on the

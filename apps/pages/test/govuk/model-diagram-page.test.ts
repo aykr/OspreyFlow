@@ -8,6 +8,7 @@
  *  - Inspect not marking the changed types (and only them), or marking when nothing changed                  -> DP4
  *  - the diagram drawn from a types read that failed, as if the model were empty                             -> DP5
  *  - link types without their From and To                                                                    -> DP6
+ *  - a link to itself drawn as a loop, the types with no link not one labelled group, a line over a box (UX05) -> DP7
  */
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
@@ -170,13 +171,60 @@ describe("the Domain model page's diagram", () => {
     expect(res.text).not.toContain("model-diagram");
   });
 
+  it("DP7 (UX-3, 0.7.6 UX05): a link to itself is a named row in its type's box, no loop; the types with no link are one labelled group; the boxes are drawn over the lines", async () => {
+    const w = await make(null, {
+      version: 1, packs: {}, type_packs: {},
+      entity_types: [
+        { name: "Person", pole_class: "person", channel: "indigo", shape: "circle", identifiers: [], properties: [] },
+        { name: "Location", pole_class: "location", channel: "ochre", shape: "pin", identifiers: [], properties: [] },
+        { name: "Alert", pole_class: "event", channel: "plum", shape: "square", identifiers: [], properties: [] },
+        { name: "SimCard", pole_class: "object", channel: "jade", shape: "triangle", identifiers: [], properties: [] },
+      ],
+      edge_types: [
+        { name: "VISITED", from: ["Person"], to: ["Location"], directed: true, temporal: false, system: false, basis: "direct" },
+        { name: "KNOWS", from: ["Person"], to: ["Person"], directed: true, temporal: false, system: false, basis: "direct" },
+      ],
+    });
+    for (const at of [PATH, `${PATH}&organise=1`]) {
+      const html = (await w.get(at)).text;
+      const d = doc(html);
+      const svg = d.querySelector("svg.model-diagram") as Element;
+      // No loop: no path is a link, and the link to itself is a row, its name in words, inside Person's box.
+      expect(svg.querySelectorAll("path.model-diagram__link")).toHaveLength(0);
+      const rows = Array.from(svg.querySelectorAll(".model-diagram__self"));
+      expect(rows.map((r) => (r.querySelector("text")?.textContent ?? "").trim())).toEqual(["KNOWS"]);
+      const person = Array.from(svg.querySelectorAll(".model-diagram__node")).find((g) => (g.querySelector("text")?.textContent ?? "").trim() === "Person");
+      const box = person?.querySelector("rect.model-diagram__box");
+      const [bx, by, bw, bh] = ["x", "y", "width", "height"].map((a) => Number(box?.getAttribute(a)));
+      const rx = Number(rows[0]?.querySelector("text")?.getAttribute("x"));
+      const ry = Number(rows[0]?.querySelector("text")?.getAttribute("y"));
+      expect(rx > (bx as number) && rx < (bx as number) + (bw as number) && ry > (by as number) + 34 && ry <= (by as number) + (bh as number), "the row is in the box, under the name").toBe(true);
+      // The group: its heading, and the types with no link in it (Alert, SimCard, and the live version's own Berth), nothing else.
+      const group = svg.querySelector(".model-diagram__group");
+      expect(textOf(group?.querySelector("text")?.innerHTML ?? "")).toBe("Not linked to anything yet");
+      const frame = group?.querySelector("rect");
+      const gy = Number(frame?.getAttribute("y"));
+      const inGroup = Array.from(svg.querySelectorAll(".model-diagram__node")).filter((g) => Number(g.querySelector("rect.model-diagram__box")?.getAttribute("y")) > gy);
+      expect(inGroup.map((g) => (g.querySelector("text")?.textContent ?? "").trim()).sort()).toEqual(["Alert", "Berth", "SimCard"]);
+      // Every box after every line in the drawing (the box hides a line under it, so no line runs across a row or a name).
+      const order = Array.from(svg.querySelectorAll(".model-diagram__link, .model-diagram__node"));
+      const lastLine = order.map((el) => el.classList.contains("model-diagram__link")).lastIndexOf(true);
+      const firstNode = order.findIndex((el) => el.classList.contains("model-diagram__node"));
+      expect(lastLine).toBeLessThan(firstNode);
+      // The hint line says what the rows are, once; the list still names the link to itself.
+      expect(textOf(section(html)?.querySelector(".app-hint")?.innerHTML ?? "")).toContain("A type's links to itself are listed in its box.");
+      expect(textOf(d.querySelector(".studio-model-diagram__list")?.innerHTML ?? "")).toContain("KNOWS (a link from the type to itself)");
+    }
+  });
+
   it("DP6: the link types are a table with the entity types each runs From and To; the model's own with theirs", async () => {
     const w = await make();
     const rows = Array.from(doc((await w.get(PATH)).text).querySelectorAll(".studio-model-links tbody tr")).map((tr) => Array.from(tr.children).map((c) => textOf(c.innerHTML)));
+    // Hand-off 079: the draft's holder has a fourth column, Remove on the link type the draft adds (`model-remove-type.test.ts`).
     expect(rows).toEqual([
-      ["CHARGED_WITH", "Person", "Offence"],
-      ["MOORED_AT (new in draft)", "Vessel", "Berth"],
-      ["VISITED", "Person", "Location"],
+      ["CHARGED_WITH", "Person", "Offence", ""],
+      ["MOORED_AT (new in draft)", "Vessel", "Berth", "Remove MOORED_AT"],
+      ["VISITED", "Person", "Location", ""],
     ]);
   });
 });

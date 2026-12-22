@@ -48,17 +48,18 @@ test("B8S1: Draw your graph is there with scripts off and opens the case's white
   );
 });
 
-test("B8S2: Hide these 2 sections with scripts off draws the page with none of the sections, and the way back", async ({ page }) => {
+test("B8S2: with scripts off the page opens with none of the sections (UX09a, v9); Show draws them, and Hide takes them away again", async ({ page }) => {
   await withLive(
     assets,
     async ({ base }) => {
       await openLive(page, base, GRAPH);
+      await expect(page.locator("#graph-below-matrix")).toHaveCount(0);
+      await page.getByRole("button", { name: /^Show 2 more sections: Matrix view, Match strictness/ }).click();
+      await expect(page).toHaveURL(/below=shown/);
       await expect(page.locator("#graph-below-matrix")).toBeVisible();
       await page.getByRole("button", { name: "Hide these 2 sections" }).click();
-      await expect(page).toHaveURL(/below=hidden/);
+      await expect(page).not.toHaveURL(/below=/);
       await expect(page.locator("#graph-below-matrix")).toHaveCount(0);
-      await page.getByRole("button", { name: "Show the sections under the graph" }).click();
-      await expect(page.locator("#graph-below-matrix")).toBeVisible();
     },
     { histogram: HISTOGRAM },
   );
@@ -82,7 +83,7 @@ test("B8S3: with scripts off the timeline opens, takes typed dates and chosen ce
       await page.getByLabel("From", { exact: true }).fill("2026-03-02");
       await page.getByLabel("To", { exact: true }).fill("2026-03-06");
       await page.getByRole("button", { name: "Show these dates on the graph" }).click();
-      await expect(page.locator("#graph-timeline-shown")).toHaveText("Shown: 2 to 6 March 2026. Clear");
+      await expect(page.locator("#graph-timeline-shown")).toHaveText("Shown: 2 to 6 March 2026."); // 090: the one Clear is the Shown line's (v9)
       await page.getByRole("link", { name: "By day and hour" }).click();
       await page.locator("#graph-timeline-more > summary").click();
       await page.getByRole("link", { name: "Choose days and hours" }).click();

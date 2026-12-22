@@ -263,6 +263,9 @@ class BoardGradedItems:
             if element is None or drawn is None:
                 unread.append(registered.item_id)
                 continue
+            if drawn.grading is None:
+                # UX13 (D-171): drawn without a grade; nothing to map, so it is passed by.
+                continue
             items.append(GradedItem(element, drawn.grading, drawn.original_grading))
         named = {i.element_id for i in live}
         for kind, element_id in held:
@@ -273,6 +276,8 @@ class BoardGradedItems:
             if element is None or drawn is None:
                 # Not read back: refused whole, as an unread registry item is (named by its id).
                 unread.append(f"copy {element_id}")
+                continue
+            if drawn.grading is None:
                 continue
             items.append(GradedItem(element, drawn.grading, drawn.original_grading))
         return Inventory(items=items, unread=unread)

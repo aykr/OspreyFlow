@@ -43,6 +43,8 @@ from typing import Any, cast
 
 import httpx
 
+from ports.graph import GraphStoreBusy as PortGraphStoreBusy
+
 _log = logging.getLogger(__name__)
 
 
@@ -62,6 +64,32 @@ class ArcadeDBError(Exception):
         super().__init__(message)
         self.status_code = status_code
         self.exception_class = exception_class
+
+
+#: 005 B5-7: ArcadeDB 26.11.1's query admission gate, when full, refuses a query before running it:
+#: 503 with this `exception` (measured, `queryMaxConcurrent=1`, `queryQueueMaxSize=0`). Only this is
+#: retried, as nothing of the query ran; any other 503 is the server's own failure.
+ADMISSION_EXCEPTION = "com.arcadedb.exception.QueryAdmissionException"
+#: How many times a query is sent while the gate is full, in all, and the waits between them (each
+#: doubled, from the first): about 3 s at the most, never unbounded.
+ADMISSION_TRIES = 5
+ADMISSION_FIRST_WAIT = 0.2
+GRAPH_STORE_BUSY_WORDS = "The graph store is busy; try again"
+
+
+class GraphStoreBusy(ArcadeDBError, PortGraphStoreBusy):
+    """The graph store's query admission gate stayed full through every try (005 B5-7): said in
+    words, a 503 to the caller, nothing of the query run."""
+
+
+def _admission_refused(resp: httpx.Response) -> bool:
+    if resp.status_code != 503:
+        return False
+    try:
+        body = resp.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("exception") == ADMISSION_EXCEPTION
 
 
 class CommitNotApplied(ArcadeDBError):
@@ -720,6 +748,19 @@ class ArcadeDBClient:
         resp = await self._post(
             f"/api/v1/command/{self._config.database}", json=body, headers=headers, **extra
         )
+        # 005 B5-7: the admission gate full is retried, a bounded number of times with backoff.
+        wait = ADMISSION_FIRST_WAIT
+        for _ in range(ADMISSION_TRIES - 1):
+            if not _admission_refused(resp):
+                break
+            await asyncio.sleep(wait)
+            wait *= 2
+            resp = await self._post(
+                f"/api/v1/command/{self._config.database}", json=body, headers=headers, **extra
+            )
+        if _admission_refused(resp):
+            raise GraphStoreBusy(GRAPH_STORE_BUSY_WORDS, status_code=503,
+                                 exception_class=ADMISSION_EXCEPTION)  # fmt: skip
         self._raise_for_error(resp)
         answer = resp.json()
         if answer.get("truncated"):
@@ -771,9 +812,28 @@ def _gremlin_value(value: Any) -> Any:
     return value
 
 
+def _gremlin_element(value: Any) -> Any:
+    """An element as ArcadeDB 26.11.1 sends `elementMap()`, the record itself (`T.id` as `@rid`,
+    `T.label` as `@type`, at any depth: a projection's value, an edge's `IN`/`OUT`), as the element
+    map 26.10.1 sent: `label` from `@type`, and `id` the `id` property where there is one, else the
+    record id, as a later entry won there. A map with no `@rid` and `@type` (a stored property, a
+    projection) is kept as it is, its values read the same way (0.7.6 item 5.13)."""
+    if isinstance(value, list):
+        return [_gremlin_element(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    out = {k: _gremlin_element(v) for k, v in value.items()}
+    if "@rid" in out and "@type" in out:
+        rid, label = out.pop("@rid"), out.pop("@type")
+        out.pop("@cat", None)
+        out = {"id": rid, "label": label, **out}
+    return out
+
+
 def _gremlin_row(row: Any) -> Any:
-    """ArcadeDB 26 wraps a map result in `{"result": [entries]}`; 25.5.1 returned the map itself.
-    A scalar (`{"result": 6}`) is left as it is."""
+    """ArcadeDB 26.10.1 wraps a map result in `{"result": [entries]}`; 25.5.1 returned the map
+    itself, and 26.11.1 returns an element as its record (`_gremlin_element`). A scalar
+    (`{"result": 6}`) is left as it is."""
     if isinstance(row, dict) and row.keys() == {"result"} and _is_entries(row["result"]):
         return _gremlin_value(row["result"])
-    return row
+    return _gremlin_element(row)

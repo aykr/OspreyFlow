@@ -2,17 +2,18 @@
     bar, `views/context-bar.njk`: FRAME_SKETCH_v3, layer 5). Its data is `caseBar` (`server/caseBar.ts`): drawn only on a case page's
     own render, never on a refusal.
 
-    The case's search was the bar's first part until FE1 (the owner's R96), which put it in the service navigation row
-    (`views/nav-search.njk`). The bar holds "Ask AI about this case", a secondary
-    button-styled link to the case's Ask page (or the page's own Ask address) carrying the AI mark; About this case, the case's own page
-    (R54), marked as the current page there. The form is the page's search landmark.
+    Since 0.7.6 (the frozen v9 prototype; adviser hand-off 045 item 2) the row reads as v9's: the crumbs and About this case on the left
+    (`context-bar.njk`), then the frame's Search (`views/frame-search.njk`), then this: "Ask AI about this case" (no Ask safeguards guide beside
+    it: 0.7.6 F4 drew one, which v9's row does not; adviser hand-off 051 item 4 took it out, and the Ask page's composer links "How Ask AI is
+    kept safe" to the guide), a secondary button-styled link to the case's Ask page (or the page's own Ask address)
+    carrying the AI mark.
     The sentence that answers are suggested by AI is not in the bar (the owner's answer of 5 December 2026, 12:21, point 2): it is the Ask
     panel's own where the panel is open on the page (the graph's, `tree-govuk/graph-ask.njk`), and the Ask link's description
     (`aria-describedby="ask-ai-said"`) is that sentence; elsewhere the frame says it at the start of the main landmark, for a screen reader alone.
-    On the search page the page's own form is the case's search, with its filters and the words already in its box, so no box is drawn
-    here: Ask and About this case alone. The words are `server/views/caseBarWords.ts`'s. -#}
-{% from "ui/aiMark.njk" import aiMark %}
+    The words are `server/views/caseBarWords.ts`'s. -#}
+{#- Ask is the library's `searchAskBar` (UX foundations 1.6.0, D-112: Search and Ask AI, one shared part). -#}
+{% from "ui/searchAskBar.njk" import searchAskBar %}
 <div class="app-context-bar__case" data-case-bar>
-{% if caseBar.askOffered !== false %}{{ aiMark({ words: caseBar.words.ask, href: caseBar.askHref, attributes: { "aria-describedby": "ask-ai-said" } }) }}{% endif %}
-{% if caseBar.aboutOffered %}<a class="app-case-bar__about" href="{{ caseBar.aboutHref }}"{% if caseBar.aboutHere %} aria-current="page"{% endif %}>{{ caseBar.words.about }}</a>{% elif caseBar.aboutSays %}<span class="app-case-bar__about">{{ caseBar.aboutSays }}</span>{% endif %}
+{#- 0.7.6 P1 (item 7.7): on the Ask page itself the button is the current page, said (`aria-current`), as v9 draws it; no case tab is. -#}
+{% if caseBar.askOffered !== false %}{{ searchAskBar({ ask: { words: caseBar.words.ask, href: caseBar.askHref, describedBy: "ask-ai-said", current: caseBar.askHere } }) }}{% endif %}
 </div>

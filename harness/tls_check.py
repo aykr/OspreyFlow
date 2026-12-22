@@ -232,15 +232,11 @@ def check(
 
 
 def names_of(config: OspreyConfig) -> list[str]:
-    """The names the deployment answers at (`harness.site.sites`): the host, `id.`, and `bi.` when
-    the dashboards are on."""
+    """The names the deployment answers at (`harness.site.sites`): the host and `id.`."""
     from harness.site import sites
 
     names = sites(config)
-    found = [names.host, names.identity_host]
-    if config.reporting.superset:
-        found.append(names.dashboards_host)
-    return found
+    return [names.host, names.identity_host]
 
 
 def check_deployment(config: OspreyConfig, *, now: dt.datetime | None = None) -> Report:

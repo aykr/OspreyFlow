@@ -42,13 +42,13 @@ describe("Your account", () => {
   });
 
   it("AC3 (REQ-043): what an administrator changes, and how to ask: the deployment's help when named, whom to ask when not", async () => {
+    // v9's one sentence under the list (adviser 045 item 3), with the deployment's help as its link when it names one.
     const withHelp = await openPage("/account", { recording: "account", app: { frame: { phase: "none", accountHelp: HELP } } });
-    expect(withHelp.text).toContain("Your clearance, unit, handling codes and roles are set by an administrator.");
+    expect(withHelp.text).toContain("To change your unit, clearance, codes or roles, ask an administrator. Who are the administrators?");
     expect(withHelp.html).toContain(`<a href="${HELP}"`);
-    expect(withHelp.text).toContain("To ask for a change: Help with your account");
     const without = await openPage("/account", { recording: "account" });
     expect(without.html).not.toContain(HELP);
-    expect(without.text).toContain("To ask for a change, ask the person who looks after accounts on this service.");
+    expect(without.text).toContain("To change your unit, clearance, codes or roles, ask an administrator.");
   });
 
   it("AC4: reached from any page by the frame's Your account (here from Help), with scripts off", async () => {

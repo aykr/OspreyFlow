@@ -44,9 +44,13 @@ RUN cd /models \
  && sha256sum -c --strict /tmp/models.sha256 \
  && test "$(find . -type f | wc -l)" -eq "$(wc -l < /tmp/models.sha256)" \
  && rm /tmp/models.sha256
+# The files that were checked stay the files that are loaded (pen test 027, P-03): `/models` is root's,
+# readable by every user and writable by none of the others, so the service's own user (below) cannot
+# replace a model a later load would run. Only `/srv` is the service's.
+RUN chown -R root:root /models && chmod -R a+rX,go-w /models
 
 COPY services/ner/app.py ./app.py
-RUN useradd --create-home --uid 10001 ner && chown -R ner /models /srv
+RUN useradd --create-home --uid 10001 ner && chown -R ner /srv
 USER 10001:10001
 EXPOSE 8000
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]

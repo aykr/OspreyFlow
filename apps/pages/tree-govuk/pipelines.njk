@@ -44,6 +44,11 @@
 {% endif %}
 {% if block %}{% set ed = pv.editor %}{% include "studio/pipeline-editor-summary.njk" %}<a href="#pipeline-drawing" class="govuk-skip-link" data-module="govuk-skip-link">{{ ew.skipToDrawing }}</a>
 {% include "studio/pipeline-editor-block.njk" %}
+{% include "studio/pipeline-mode-nav.njk" %}
+{#- UX06 (v9 draws none of this under the editor; seat 2's proposal): the steps' grid, what the pipeline makes, Test and deploy, what the save gate refuses
+    and the forms are the scripts-off and keyboard way (rule 13), kept whole under ONE details. Drawn open, so with scripts off nothing is hidden;
+    `modules/pipeline-canvas.ts` closes it when it runs, as the tree's other disclosures that a script tidies, and keeps it open while a person has it open. -#}
+<details class="govuk-details pipeline-editor__forms" id="pipeline-forms" open{% if ed.focus == "map" or ed.focus == "said" or ed.map %} data-attention{% endif %}><summary class="govuk-details__summary"><span class="govuk-details__summary-text">{{ ew.formsFold }}</span></summary><div class="govuk-details__text">
 {% else %}{% include "studio/pipeline-canvas.njk" %}{% endif %}
 {% set drawing = pv.pipeline.drawing %}
 {% if drawing %}
@@ -68,7 +73,8 @@
 {% include "studio/pipeline-drawer.njk" %}
 {% if pv.definition %}{% include "studio/pipeline-definition.njk" %}{% endif %}
 {% if pv.editor %}{% include "studio/pipeline-editor.njk" %}{% endif %}
-<p><a href="{{ listHref }}">{{ pw.allPipelines }}</a></p>
+{% if block %}</div></details>
+{% endif %}<p><a href="{{ listHref }}">{{ pw.allPipelines }}</a></p>
 {% else %}
 <h1>{{ pw.heading }}</h1>
 {{ pipelineTabs() }}

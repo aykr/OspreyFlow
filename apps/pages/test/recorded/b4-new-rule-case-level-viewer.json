@@ -1,0 +1,12 @@
+{
+  "about": "0.7.6 item 8.27 (walkthrough step 8.2): a person who holds author_rules and is a Viewer of the case; the Conduit's own level denial, said as the level needed. Synthetic.",
+  "answers": [
+    {
+      "request": "GET /v1/investigations/case-b4/rules/datasets",
+      "status": 403,
+      "body": {
+        "detail": "author access is needed on this case; this account has viewer"
+      }
+    }
+  ]
+}

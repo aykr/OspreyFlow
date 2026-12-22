@@ -29,7 +29,7 @@ import type { Page } from "@playwright/test";
 import { GAPS_ENTITY_TYPES, GAPS_LINK_KINDS, GAPS_SNAPSHOT } from "./graphGapsWorld.js";
 import { buildPackedAssets, viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
-import { edgeOf, nodeOf, openLive, withLive } from "./liveGraphServer.js";
+import { edgeOf, nodeOf, openKey, openLive, withLive } from "./liveGraphServer.js";
 
 /** `modules/graph/index.ts`'s NODE_SIZE (the frame budget's size), written here: that module needs a browser to load. */
 const NODE_SIZE = 2;
@@ -122,6 +122,7 @@ for (const width of [1280, 1440]) {
         assets,
         async (server) => {
           await openLive(page, server.base);
+          await openKey(page); // UX09b (v9): the legend opens folded, a Key button; opened first, by keyboard.
           await expect(page.locator(READY)).toHaveCount(1);
           const legend = page.locator("#live-graph-legend");
           await expect(legend.locator("#live-graph-legend-types li")).toHaveCount(GAPS_LINK_KINDS);
@@ -231,7 +232,7 @@ for (const width of [1280, 1440]) {
           await canvas.focus();
           await expect(canvas).toHaveAttribute("data-selected", "1");
           const bar = page.locator(".live-graph__toolbar");
-          // The row: Draw your graph, Layout, Communities, Ranking, Labels, Icons and Tools (P3, once More), every one on one line. A line
+          // The row (083 step 5, v9): Draw your graph, Layout, Strictness, Tools and Analyse, every one on one line. A line
           // is the controls whose middles lie within 12px of one another (P3: the 12px bins split one line when a middle fell either side
           // of a bin's edge, Draw your graph's 32px against the others' 34px).
           const mids: number[] = [];
@@ -258,12 +259,13 @@ for (const width of [1280, 1440]) {
           }
           // Opened, More lies over the canvas and moves nothing: the canvas's top is where it was.
           expect((await box(page, "#graph")).y).toBe(canvasTop);
-          // ADR-155: Grid is on the row now, not under Tools.
-          const grid = bar.locator('button[data-action="grid"]');
-          await expect(more.locator('button[data-action="grid"]')).toHaveCount(0);
+          // 083 step 5 (v9): Grid is under Tools with the rest of the display group, never on the row; chosen there, it acts and Tools closes.
+          const grid = more.locator('button[data-action="grid"]');
+          await expect(grid).toHaveCount(1);
           await expect(grid).toHaveAttribute("aria-pressed", "false");
           await grid.click();
           await expect(grid).toHaveAttribute("aria-pressed", "true");
+          await expect(more).not.toHaveAttribute("open", "");
         },
         { ...WORLD, level: "editor" },
       );
@@ -295,13 +297,14 @@ for (const width of [1280, 1440]) {
           await openLive(page, server.base);
           await expect(page.locator(READY)).toHaveCount(1);
           const more = page.locator(".live-graph__toolbar details.live-graph__more");
-          // ADR-155: Grid is on the row, so a Viewer's Tools holds no control of the canvas (Clear the graph, Show links and Export are an
-          // Editor's or need a right); P3 (R225): it also holds the graph's pages, so with this reader's investigate it stays.
+          // 083 step 5 (v9): Tools holds the display group, which every reader of the graph is offered, so it is drawn for a Viewer too; the
+          // Editor's controls (Clear the graph, Show links among the view, Export) are not offered to them. P3 (R225): it holds the pages too.
           await expect(more).toBeVisible();
           await more.locator("summary").click();
-          const offered = await more.locator(".live-graph__more-items > button").evaluateAll((tools) => tools.filter((t) => !(t as HTMLElement).hidden).map((t) => t.textContent));
-          expect(offered).toEqual([]);
-          await expect(page.locator('.live-graph__toolbar button[data-action="grid"]')).toBeVisible();
+          const offered = await more.locator(".live-graph__more-items > button").evaluateAll((tools) => tools.filter((t) => !(t as HTMLElement).hidden).map((t) => (t.textContent ?? "").trim()));
+          expect(offered.slice(0, 3)).toEqual(["Communities", "Ranking", "Grid"]);
+          for (const editors of ["Clear the graph", "Show links among the view"]) expect(offered).not.toContain(editors);
+          await expect(more.locator('button[data-action="grid"]')).toBeVisible();
         },
         WORLD,
       );
@@ -381,6 +384,7 @@ for (const width of [1280, 1440]) {
         assets,
         async (server) => {
           await openLive(page, server.base);
+          await openKey(page); // UX09b (v9): the legend opens folded, a Key button; opened first, by keyboard.
           await expect(page.locator(READY)).toHaveCount(1);
           await page.getByRole("application", { name: "The case's live graph" }).focus();
           await expect(page.locator("#live-graph-selection")).toBeVisible();
@@ -443,6 +447,9 @@ for (const width of [1280, 1440]) {
             return names.map((n) => style.getPropertyValue(`--ch-${n}`).trim());
           }, kinds.map(([, c]) => c));
           await page.locator("#live-graph-legend").evaluate((el) => ((el as HTMLElement).style.visibility = "hidden"));
+          // 0.7.6 (hand-off 088): the canvas now also carries the Key button, Find on the graph, the Where to start corner and the zoom control
+          // (UX09b, UX09e, v9); their pixels were counted as the circle's. Hidden with the legend, so only the items' own pixels are counted.
+          await page.locator(".live-graph__corner, .live-graph__zoom, .live-graph__find-open, .live-graph__key-button").evaluateAll((els) => els.forEach((el) => ((el as HTMLElement).style.visibility = "hidden")));
           await page.waitForTimeout(200);
           const stage = await box(page, "#graph");
           const shot = await page.screenshot({ clip: { x: stage.x + 8, y: stage.y + 8, width: stage.width - 16, height: stage.height - 16 } });

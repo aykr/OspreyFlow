@@ -43,7 +43,7 @@
 {% endif %}{% if view.ruleFromPattern %}<p><a href="{{ view.ruleFromPattern }}">{{ words.ruleFromPattern }}</a></p>
 {% endif %}
 <h2>{{ words.tableTitle }}</h2>
-{% if view.watches.length == 0 %}{{ emptyState({ text: words.noWatches, next: { text: words.watchTitle, href: "#pattern" } if view.patterns.length > 0 else none }) }}
+{% if view.watches.length == 0 %}{{ emptyState({ text: words.noWatches, next: { text: words.watchTitle, href: "#pattern" } if (view.mayWatch and view.patterns.length > 0) else none }) }}
 {% else %}
 {% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for w in view.watches %}
@@ -64,7 +64,8 @@
 {% set rows = (rows.push([{ text: w.name }, { text: w.runs }, { html: stateCell }, { html: scheduleCell }]), rows) %}{% endfor %}
 {% call listTableFrame() %}{{ table({ caption: words.caption, captionHidden: true, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% endif %}
-<h2>{{ words.watchTitle }}</h2>
+{#- RR1-F4 (D-225): saving a pattern as a rule is drawn only to the case's Editor holding keep_watches (`view.mayWatch`). -#}
+{% if view.mayWatch %}<h2>{{ words.watchTitle }}</h2>
 {% if view.patterns.length == 0 %}{{ emptyState({ text: words.noPatterns, next: { text: words.builder, href: view.builder } if view.builder else none }) }}
 {% else %}<form method="post" action="{{ view.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
@@ -73,10 +74,12 @@
 {{ radios({ name: "pattern", legend: words.pattern, hint: words.choose, items: patterns, error: errors.pattern }) }}
 {{ button({ text: words.watch }) }}
 </form>
-{% endif %}
+{% endif %}{% endif %}
 {% else %}
-<h2>{{ words.newHotlist }}</h2>
-{% if not view.audienceEditable %}<p>{{ words.audienceFixed }}</p>
+{#- RR1-F4 (D-225): adding a value is the case's Editor's (`view.mayKeep`); checking one, `investigate`'s at any level (`view.mayCheck`).
+    A reader offered neither is drawn no form; one offered the check alone, the value, how to match it and where to look, and Check. -#}
+{% if view.mayKeep or view.mayCheck %}<h2>{{ words.newHotlist if view.mayKeep else words.checkHotlist }}</h2>
+{% if view.mayKeep and not view.audienceEditable %}<p>{{ words.audienceFixed }}</p>
 {% endif %}<form method="post" action="{{ view.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 {{ textField({ name: "identifier", label: words.identifier, hint: words.identifierHint, value: view.typed.identifier, error: errors.identifier, autocomplete: "off", attributes: { maxlength: "200", spellcheck: "false" } }) }}
@@ -84,20 +87,22 @@
 {{ radios({ name: "match", legend: words.matchLegend, items: matches }) }}
 {% if view.lookIn %}{% set kinds = [] %}{% for c in view.lookIn.items %}{% set kinds = (kinds.push({ value: c.value, text: c.label, checked: c.checked, selected: c.checked }), kinds) %}{% endfor %}
 {% if view.lookIn.asSelect %}{{ select({ name: "look_in", label: words.lookIn, items: kinds }) }}{% else %}{{ radios({ name: "look_in", legend: words.lookIn, items: kinds }) }}{% endif %}
-{% endif %}{{ dateInput({ id: "review", namePrefix: "review", legend: words.reviewDate, hint: words.reviewHint, day: view.typed.day, month: view.typed.month, year: view.typed.year, error: errors.date }) }}
-{% if view.audienceEditable %}{% set fresh = [] %}{% for c in view.newAudience %}{% set fresh = (fresh.push({ value: c.value, text: c.label, checked: c.checked }), fresh) %}{% endfor %}
+{% endif %}{% if view.mayKeep %}{{ dateInput({ id: "review", namePrefix: "review", legend: words.reviewDate, hint: words.reviewHint, day: view.typed.day, month: view.typed.month, year: view.typed.year, error: errors.date }) }}
+{% endif %}{% if view.mayKeep and view.audienceEditable %}{% set fresh = [] %}{% for c in view.newAudience %}{% set fresh = (fresh.push({ value: c.value, text: c.label, checked: c.checked }), fresh) %}{% endfor %}
 {{ segmentedChoice({ name: "audience", id: "new-audience", legend: words.audienceLegend, items: fresh }) }}
-{% endif %}{{ button({ text: words.check, kind: "secondary", name: "action", value: "check" }) }}
+{% endif %}{% if view.mayCheck %}{{ button({ text: words.check, kind: "secondary", name: "action", value: "check" }) }}
+{% endif %}
 {% if view.checked %}{% set seeHtml %}<ul>{% for v in view.checked.values %}<li>{{ v }}</li>{% endfor %}</ul>{% endset %}{% set checkedHtml %}<p role="status">{{ view.checked.says }}</p>{% if view.checked.values.length > 0 %}{{ details({ summary: words.seeThem, html: (("<p>" + view.checked.firstOf + "</p>") if view.checked.firstOf else "") + seeHtml }) }}{% endif %}{% endset %}{{ inset({ html: checkedHtml }) }}
-{% endif %}{{ button({ text: words.keep, name: "action", value: "hotlist" }) }}
-</form>
-{% if view.hotlists.length == 0 %}{{ emptyState({ text: words.noHotlists, next: { text: words.newHotlist, href: "#identifier" } }) }}
+{% endif %}{% if view.mayKeep %}{{ button({ text: words.keep, name: "action", value: "hotlist" }) }}
+{% endif %}</form>
+{% endif %}
+{% if view.hotlists.length == 0 %}{{ emptyState({ text: words.noHotlists, next: { text: words.newHotlist, href: "#identifier" } if view.mayKeep else none }) }}
 {% else %}
 {% set head = [] %}{% for column in words.hotlistColumns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for h in view.hotlists %}
 {% set nameCell %}<span id="hotlist-{{ h.id }}">{{ h.identifier }}{% if h.justAdded %} {{ tag({ text: words.justAdded, kind: "good" }) }}{% endif %}</span>{% endset %}
 {% set choices = [] %}{% for c in h.choices %}{% set choices = (choices.push({ value: c.value, text: c.label, checked: c.checked }), choices) %}{% endfor %}
-{% set reachCell %}{{ h.reach }}{% if view.audienceEditable %}<form method="post" action="{{ view.action }}" novalidate>
+{% set reachCell %}{{ h.reach }}{% if view.audienceEditable and view.mayKeep %}<form method="post" action="{{ view.action }}" novalidate>
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 <input type="hidden" name="action" value="audience">
 <input type="hidden" name="hotlist" value="{{ h.id }}">

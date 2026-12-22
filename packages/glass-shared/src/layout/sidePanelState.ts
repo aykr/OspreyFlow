@@ -1,8 +1,8 @@
 // The right panel's mode, shared (ADR-115 E4): the panel's own buttons and the canvas toolbar's
-// *Details* toggle change the same thing. At a viewport of 1200px or wider it starts docked and open;
+// *Details* toggle change the same thing. At a viewport of 1024px or wider it starts docked and open (079 step 4, v9);
 // below, it starts closed and opens as an overlay (DESIGN.md v0.3 §5a). Kept for the page only.
 export type SidePanelMode = "normal" | "collapsed" | "full";
-export const DOCK_BREAKPOINT = 1200;
+export const DOCK_BREAKPOINT = 1024;
 
 const listeners = new Set<() => void>();
 let mode: SidePanelMode | null = null;

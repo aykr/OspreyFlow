@@ -47,8 +47,8 @@ const reportsHref = (id: string): string => `/reports?case=${id}`;
 const graphHref = (id: string): string => `/cases/graph?case=${id}`;
 /** Every link in the main landmark, as its address. */
 const hrefsIn = (html: string): string[] => Array.from(doc(html).querySelectorAll("main a")).map((a) => a.getAttribute("href") ?? "");
-/** Home's recent cases: each row's link. */
-const recentOf = (html: string): [string, string][] => Array.from(doc(html).querySelectorAll("main th[scope='row'] a")).map((a) => [words(a), a.getAttribute("href") ?? ""]);
+/** Home's recent cases: each link in v9's one Recent line (adviser 045 item 3; it was a table's rows before). */
+const recentOf = (html: string): [string, string][] => Array.from(doc(html).querySelectorAll("main [data-part='recent'] a")).map((a) => [words(a), a.getAttribute("href") ?? ""]);
 
 describe("a Reports viewer's case opens on its reports (R121)", () => {
   it("RV1: Home's recent cases open each case's reports for a Reports viewer, and its graph for a holder of investigate", async () => {
@@ -92,7 +92,8 @@ describe("a Reports viewer's case opens on its reports (R121)", () => {
     expect(hrefsIn(again.text)).toContain(reportsHref("c-quay"));
     // A holder of investigate, who may read reports too: names open the graph (R54).
     const holder = await openPage("/cases", { recording: world(HOLDER_RIGHTS) });
-    expect(Array.from(doc(holder.html).querySelectorAll("main tbody th a")).map((a) => a.getAttribute("href"))).toEqual([graphHref("c-quay"), graphHref("c-ferry")]);
+    // The name's link (About this case beside it is its own link, 0.7.6 item 7.1).
+    expect(Array.from(doc(holder.html).querySelectorAll("main tbody th a:not(.app-case-about)")).map((a) => a.getAttribute("href"))).toEqual([graphHref("c-quay"), graphHref("c-ferry")]);
   });
 
   it("RV4: on a case page a Reports viewer can open, no view's tab, no Ask, no case search, and no More tools page they would be refused", async () => {

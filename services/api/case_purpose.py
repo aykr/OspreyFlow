@@ -382,17 +382,23 @@ class InMemoryCasePurposes:
 class CasePurposeStore:
     """Postgres. One row per case; a change locks that row for its length."""
 
-    def __init__(self, pool: asyncpg.Pool) -> None:
+    def __init__(self, pool: asyncpg.Pool, *, owns_pool: bool = True) -> None:
         self._pool = pool
+        self._owns_pool = owns_pool
 
     @classmethod
-    async def connect(cls, dsn: str) -> CasePurposeStore:
+    async def connect(cls, dsn: str, *, pool: asyncpg.Pool | None = None) -> CasePurposeStore:
         """Makes the table; migrates nothing (the FS5 review, M3: `migrate_briefs` is FE11's)."""
-        pool = await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=5)
+        # 027 (INT's batch 1): a Conduit lends its audit pool, as the canvas layouts and the release
+        # ledger do (B5-1): P.B, P.C and 8.13's stores took one Conduit to 238 of
+        # CONDUIT_POOL_CEILING (240), 242 with Entra ID. A command run on its own opens its own.
+        owns = pool is None
+        if pool is None:
+            pool = await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=5)
         async with pool.acquire() as conn, conn.transaction():
             await conn.execute("SELECT pg_advisory_xact_lock(97097)")
             await conn.execute(_BOOTSTRAP_SQL)
-        return cls(pool)
+        return cls(pool, owns_pool=owns)
 
     async def migrate_briefs(self) -> int:
         """Each brief of a case with no purpose yet becomes its purpose; how many were made. Run by
@@ -405,7 +411,8 @@ class CasePurposeStore:
             return await _migrate_briefs(conn)
 
     async def close(self) -> None:
-        await self._pool.close()
+        if self._owns_pool:
+            await self._pool.close()
 
     async def get(self, investigation_id: str) -> StoredPurpose:
         async with self._pool.acquire() as conn:

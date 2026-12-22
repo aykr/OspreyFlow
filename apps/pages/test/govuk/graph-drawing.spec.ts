@@ -19,7 +19,7 @@ import { packStylesheet } from "../../../../packages/themes/govuk/pack.mjs";
 import { viaProxy } from "./helpServer.js";
 import type { Assets } from "./helpServer.js";
 import { GAPS_ENTITY_TYPES } from "./graphGapsWorld.js";
-import { READY, edgeOf, nodeOf, openLive, withLive } from "./liveGraphServer.js";
+import { READY, edgeOf, nodeOf, openKey, openLive, withLive } from "./liveGraphServer.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -47,6 +47,8 @@ async function open(page: Page, width: number, body: () => Promise<void>, snapsh
     async ({ base }) => {
       await openLive(page, base);
       await expect(page.locator(READY)).toHaveCount(1);
+      // UX09b (v9): the legend opens folded, a Key button; these cases read it, so it is opened first, by keyboard.
+      await openKey(page);
       await page.waitForTimeout(900);
       await body();
     },
@@ -138,7 +140,7 @@ test("GD2 at 1440: 'Icons by value' is behind a closed disclosure, and the legen
   });
 });
 
-test("GD3 at 1440: links are drawn at 1.4 in the secondary ink; the chosen item's links at 2.4 in black and each says its kind; no other link has a word", async ({ page }) => {
+test("GD3 at 1440: links are drawn at 1.4 in the graph's link grey (083 step 6, v9); the chosen item's links at 2.4 in black and each says its kind; no other link has a word", async ({ page }) => {
   await open(page, 1440, async () => {
     const canvas = canvasOf(page);
     await expect(canvas).toHaveAttribute("data-links-labelled", "0");
@@ -149,7 +151,10 @@ test("GD3 at 1440: links are drawn at 1.4 in the secondary ink; the chosen item'
     expect(degree, "the chosen item's links").toBeGreaterThan(0);
     await expect(canvas).toHaveAttribute("data-links-labelled", String(degree));
     await expect(canvas).toHaveAttribute("data-link-weights", "1.4,2.4");
-    expect(await canvas.getAttribute("data-link-colours")).toBe(`${await token(page, "--text-secondary")},${await token(page, "--text-primary")}`);
+    // 083 step 6 (v9's graph.html): the brand's --graph-link (the govuk brand's #6f777b, 4.6:1 on the canvas), not the secondary ink.
+    const grey = await token(page, "--graph-link");
+    expect(grey).toBe("#6f777b");
+    expect(await canvas.getAttribute("data-link-colours")).toBe(`${grey},${await token(page, "--text-primary")}`);
     await page.keyboard.press("Escape");
   });
 });

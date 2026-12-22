@@ -85,7 +85,7 @@ describe("the boards pages' words (REQ-054, REQ-055, REQ-056, REQ-042)", { timeo
   it("W1 (REQ-054): who can see a board is its own column and its own line, in words, apart from its name", async () => {
     const list = await open(LIST);
     const table = doc(list.html).querySelector("main table");
-    expect(Array.from(table?.querySelectorAll("thead th") ?? []).map(text)).toEqual(["Board", "Who can see it", "Drawn items", "Made"]);
+    expect(Array.from(table?.querySelectorAll("thead th") ?? []).map(text)).toEqual(["Sketch", "Who can see it", "Drawn items", "Made"]);
     expect(Array.from(table?.querySelectorAll("tbody tr") ?? []).map((r) => [text(r.querySelector("th")), text(r.querySelectorAll("td")[0])])).toEqual([
       ["Quay sketch", "Visible only to you"],
       ["Night shift", "Visible to everyone in the case"],
@@ -105,11 +105,11 @@ describe("the boards pages' words (REQ-054, REQ-055, REQ-056, REQ-042)", { timeo
     const page = doc(board.html);
     const heading = Array.from(page.querySelectorAll("main h2")).find((h) => text(h) === "Suggested matches in the case's data");
     expect(heading).toBeDefined();
-    expect(board.text).toContain("Each is a suggestion, not a match: a drawn item on this board that may be the same as an item loaded into this case's data from its sources. Nothing changes until you decide.");
+    expect(board.text).toContain("Each is a suggestion, not a match: a drawn item on this sketch that may be the same as an item loaded into this case's data from its sources. Nothing changes until you decide.");
     expect(board.text).toContain("Tall man may be the same as Ted Tallis, an item in the case's data (a name alike, 80%)");
     await checkPage(board);
     const none = await open(boardPath("b-quay"));
-    expect(none.text).toContain("No drawn item on this board looks like an item already in the case's data.");
+    expect(none.text).toContain("No drawn item on this sketch looks like an item already in the case's data.");
   });
 
   it("W3 (REQ-056): adding an item asks for the name the type takes, and a name left out is said on that field", async () => {
@@ -125,7 +125,7 @@ describe("the boards pages' words (REQ-054, REQ-055, REQ-056, REQ-042)", { timeo
       // The drawing form's every-page check (its grades as selects of six: REQ-006) is slice B4's, with its own red.
     }
     const form = await open(`${boardPath("b-quay")}&add=item&type=Person`);
-    const wrong = await submit(form, { button: "Add to board" }, { label: "", "property.family_name": "Tallis", marking: "OFFICIAL", "grade.source": "B", "grade.intelligence": "2", "grade.handling": "1", source_note: "Seen at the gate" });
+    const wrong = await submit(form, { button: "Add to sketch" }, { label: "", "property.family_name": "Tallis", marking: "OFFICIAL", "grade.source": "B", "grade.intelligence": "2", "grade.handling": "1", source_note: "Seen at the gate" });
     expect(wrong.status).toBe(422);
     const page = doc(wrong.html);
     expect(Array.from(page.querySelectorAll(".govuk-error-summary a")).map((a) => [a.getAttribute("href"), text(a)])).toEqual([["#item-label", "Enter the person's name, in 1 to 200 characters"]]);
@@ -139,11 +139,11 @@ describe("the boards pages' words (REQ-054, REQ-055, REQ-056, REQ-042)", { timeo
       "Need another type? The types come from this case's dataset model, which a Data Engineer looks after. Ask a Data Engineer on your team to add the type you need. Until then, choose the nearest type and say what it is in its name and source note.",
     );
     await checkPage(choose);
-    expect(Array.from(doc(choose.html).querySelectorAll("main a")).find((a) => text(a) === "Who the Data Engineer is, in Help")?.getAttribute("href")).toBe("/help#help-roles");
+    expect(Array.from(doc(choose.html).querySelectorAll("main a")).find((a) => text(a) === "Who the Data Engineer is, in Help")?.getAttribute("href")).toBe("/help/roles#help-roles");
     // The kit follows the link to its page (a browser then scrolls to the part named): Help, which names the role and what it is for.
     const help = await follow(choose, "Who the Data Engineer is, in Help");
     expect(help.status).toBe(200);
-    expect(help.url).toBe("/help");
+    expect(help.url).toBe("/help/roles");
     expect(help.text).toContain("Data Engineer");
     expect(doc(help.html).getElementById("help-roles")).not.toBeNull();
   });

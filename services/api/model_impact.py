@@ -103,6 +103,18 @@ def _writes(recipe: StudioRecipeDraft) -> set[str]:
     return {*(e.type for e in template.entities), *(e.type for e in template.edges)}
 
 
+def writers_of(
+    recipes: Sequence[StudioRecipeDraft], names: frozenset[str]
+) -> dict[str, list[str]]:
+    """Of `names`, each type a pipeline of `recipes` writes, with the labels of those that do
+    (hand-off 079: what a removal from the draft is checked against)."""
+    found: dict[str, set[str]] = {}
+    for recipe in recipes:
+        for name in _writes(recipe) & names:
+            found.setdefault(name, set()).add(recipe.label)
+    return {name: sorted(labels) for name, labels in found.items()}
+
+
 def affected_pipelines(
     recipes: Sequence[StudioRecipeDraft], changed: Sequence[str]
 ) -> list[ImpactedPipeline]:

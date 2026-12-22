@@ -1,6 +1,6 @@
 // AUTO-GENERATED — do not edit by hand.
 // Source: packages/schemas/domain.py, analytics.py, ingest.py, profile.py, model.py and compute.py, via generate_ts.py
-export type ReadFrom = "selection" | "graph" | "case";
+export type ReadFrom = "selection" | "graph" | "case" | "help";
 export type Documents = number;
 export type DocumentsWithoutText = number;
 export type Items = number;

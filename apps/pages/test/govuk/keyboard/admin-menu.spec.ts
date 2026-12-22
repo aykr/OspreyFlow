@@ -1,5 +1,5 @@
 // Admin › Menu by keyboard alone, with scripts (0.7.5 lane B2, FC13; R101; `CLAUDE.md` rule 13): reached from the side navigation by
-// Enter; a custom role's level chosen by the arrow keys and saved by Enter, said once; and a place moved down by Enter, said once. The
+// Enter; a custom role's level chosen by typing (8.29) and saved by Enter, said once; and a place moved down by Enter, said once. The
 // Conduit is recorded with the routes' own shapes (`services/api/admin_menu.py`); every request after sign-in is recorded. Synthetic.
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -9,6 +9,7 @@ import type { Recording } from "../../kit/page.js";
 import { startQueueService } from "../alertQueueServer.js";
 import { buildScratchAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
+import { chooseByTyping } from "../chooseByTyping.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -62,7 +63,7 @@ async function tabTo(page: Page, stop: string): Promise<string[]> {
   throw new Error(`Tab never reached ${stop}; it passed ${JSON.stringify(passed)}`);
 }
 
-test("AMK1: Menu from the Admin index's card by Enter; Board for Lead analyst set to Work by the arrow keys and saved by Enter; Load data moved down by Enter", async ({ page }) => {
+test("AMK1: Menu from the Admin index's card by Enter; Board for Lead analyst set to Work by typing and saved by Enter; Load data moved down by Enter", async ({ page }) => {
   const token = "tok-admin-menu-keyboard";
   const conduit = await recordedConduit(RECORDED, token);
   const service = await startQueueService(assets, conduit.url, token);
@@ -80,8 +81,7 @@ test("AMK1: Menu from the Admin index's card by Enter; Board for Lead analyst se
     // The custom role's choices, in the table's order; the built-in role has none.
     const before = await tabTo(page, "select: Board for Lead analyst");
     expect(before.filter((s) => s.startsWith("select: "))).toEqual(["select: Cases: graph, map, timeline for Lead analyst"]);
-    await page.keyboard.press("ArrowDown");
-    await expect(page.getByLabel("Board for Lead analyst")).toHaveValue("work");
+    await chooseByTyping(page, page.getByLabel("Board for Lead analyst"), "work");
     await tabTo(page, "button: Save the custom roles");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(`${service.base}/admin?section=menu`);

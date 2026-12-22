@@ -27,7 +27,7 @@ import type { Frame } from "./studio.js";
 import { SCREENING_WORDS, lastImport, readManaged, readSubscriptions, templateLabel } from "./views/screeningListsWords.js";
 import { MANAGE_WORDS } from "./views/screeningManageWords.js";
 import { manageGet, managePost } from "./screeningManage.js";
-import { refusalWords, whyNot } from "./views/studioWords.js";
+import { refusalWords, whyNot, type Why } from "./views/studioWords.js";
 import { LIST_KINDS } from "./views/modelPageWords.js";
 
 declare module "express-session" {
@@ -56,7 +56,7 @@ interface View {
   note: string | null;
   rows: Row[];
   manage: boolean;
-  why: string | null;
+  why: Why;
   sourcesHref: string;
   /** Import a list (for whoever's deployment read answered 200) and a dataset's own rows (slice IS5c2). */
   importHref: string;

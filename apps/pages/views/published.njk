@@ -9,34 +9,37 @@
 {% from "ui/button.njk" import button %}
 {% from "ui/emptyState.njk" import emptyState %}
 {% from "ui/errorSummary.njk" import errorSummary %}
+{% from "ui/notification.njk" import notification %}
 {% from "ui/problem.njk" import problem %}
-{% from "ui/sideNav.njk" import sideNav %}
+{% from "reports-parts.njk" import reportsFrame %}
 {% from "ui/table.njk" import table %}
+{% from "ui/listTable.njk" import listTableFrame %}
 {% from "ui/textarea.njk" import textarea %}
 {% block content %}
-{% call sideNav(view.places if view.kind == "list" else none) %}
+{#- The Reports frame (hand-off 088 item 3; v9 `reports.html`) over the list, which is headed by its h2 "Published". -#}
+{% set reportsHead = { caseName: framePlaces.where.caseName if (framePlaces and framePlaces.where) else none, csrf: csrfToken } %}
+{% call reportsFrame(view.places if view.kind == "list" else none, reportsHead) %}
 {% if view.kind == "list" %}
-{% if said %}
-<div role="alert" aria-labelledby="published-banner-title">
-<h2 id="published-banner-title">{{ words.bannerTitle }}</h2>
-<p>{{ said }}</p>
-</div>
+{% if said %}{{ notification({ kind: "success", title: words.bannerTitle, text: said }) }}
 {% endif %}
-<h1>{{ words.title }}</h1>
+<h2>{{ words.title }}</h2>
 <p>{{ words.lede }}</p>
 {% if view.rows.length > 0 %}
 {% set rows = [] %}
 {% for p in view.rows %}
 {% set dossierHtml %}<a href="{{ p.href }}">{{ p.title }}</a><br>
-<span>{{ p.detail }}</span>{% endset %}
+<span class="app-row-meta">{{ p.detail }}</span>{% endset %}
 {% set byHtml %}{{ p.by }}<br>
-<span>{{ p.day }}</span>{% endset %}
+<span class="app-row-meta">{{ p.day }}</span>{% endset %}
 {% set actionHtml %}{% if p.withdrawHref %}<a href="{{ p.withdrawHref }}">{{ words.withdraw }}<span class="visually-hidden"> {{ p.title }}</span></a>{% endif %}{% endset %}
 {% set rows = (rows.push([{ html: dossierHtml }, { text: p.conclusion }, { html: byHtml }, { html: actionHtml }]), rows) %}
 {% endfor %}
-<div id="published-table">{{ table({ head: [{ text: words.dossierHead }, { text: words.conclusionHead }, { text: words.publishedHead }, { text: words.actionHead }], rows: rows, firstCellIsHeader: true }) }}</div>
+{#- v9's Published tab (hand-off 086 p42): the list's frame (RT1), and the last heading drawn blank, as v9's, said to a screen reader. -#}
+<div id="published-table">{% call listTableFrame(words.title, { keep: "published-dossiers" }) %}{{ table({ framed: true, class: "app-published-list", head: [{ text: words.dossierHead }, { text: words.conclusionHead }, { text: words.publishedHead }, { text: words.actionHead, hidden: true }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% else %}
 {{ emptyState({ text: words.noPublished, next: { text: words.noPublishedNext, href: view.dossiersHref } }) }}
+{% endif %}
+{% if said %}<p class="app-row-meta">{{ words.withdrawnStay }}</p>
 {% endif %}
 {% elif view.kind == "publication" %}
 <p>{{ view.line }}</p>
@@ -56,7 +59,7 @@
 <span>{{ e.detail }}</span>{% endif %}{% endset %}
 {% set rows = (rows.push([{ html: itemHtml }, { text: e.comment }]), rows) %}
 {% endfor %}
-<div id="published-evidence-{{ s.side }}-table">{{ table({ head: [{ text: words.itemHead }, { text: words.commentHead }], rows: rows, firstCellIsHeader: true }) }}</div>
+<div id="published-evidence-{{ s.side }}-table">{% call listTableFrame(none, { keep: "published-evidence-" + s.side }) %}{{ table({ framed: true, head: [{ text: words.itemHead }, { text: words.commentHead }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
 {% else %}<p>{{ words.noEvidence }}</p>
 {% endif %}
 {% endfor %}
@@ -82,10 +85,10 @@
 {% endif %}
 {% if b.points.length %}
 {% set rows = [] %}{% for pt in b.points %}{% set rows = (rows.push([{ text: pt.label }, { text: pt.value, numeric: true }]), rows) %}{% endfor %}
-{{ table({ caption: b.title, head: [{ text: canvasWords.periodHead }, { text: canvasWords.countHead, numeric: true }], rows: rows, firstCellIsHeader: true }) }}
+{% call listTableFrame(none, { keep: "published-" + b.id + "-points" }) %}{{ table({ framed: true, caption: b.title, head: [{ text: canvasWords.periodHead }, { text: canvasWords.countHead, numeric: true }], rows: rows, firstCellIsHeader: true }) }}{% endcall %}
 {% endif %}
 {% if b.rows.length %}
-{{ table({ caption: b.title, rows: b.rows, firstCellIsHeader: true }) }}
+{% call listTableFrame(none, { keep: "published-" + b.id + "-rows" }) %}{{ table({ framed: true, caption: b.title, rows: b.rows, firstCellIsHeader: true }) }}{% endcall %}
 {% if b.cut %}<p>{{ b.cut }}</p>
 {% endif %}
 {% endif %}

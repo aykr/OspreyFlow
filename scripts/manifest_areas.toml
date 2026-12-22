@@ -91,11 +91,6 @@ generator = "packages/schemas/generate_ts.py"
 command = "npm run schemas:generate"
 
 [[generated]]
-paths = ["deploy/superset/osprey_theme.json"]
-generator = "scripts/superset_theme.py"
-command = "python -m scripts.superset_theme"
-
-[[generated]]
 paths = ["docs/pdf"]
 generator = ""
 note = "built by the document build, whose script is kept in the developer repository, not in this tree"
@@ -127,6 +122,13 @@ paths = [
   "apps/pages/glossary",
   "apps/pages/functions.d",
   "apps/pages/compute-tier1",
+  # ADR-160 decisions 3 and 4 (step 1a, f1-step1a): the area list (`areas.json`) and the area folders (`areas/<id>/`), each holding
+  # the app's own layout so the build reads it as it reads the app (`server/`, which tsc compiles with the app's own; the help
+  # topics each area's server data; the folder's README). The lanes that own an ADR-160 area review its files; this is the maintainer's
+  # view, by kind of file, as for `server/` and `views/` above. An area folder's own `modules/` would be the drawing modules' (below):
+  # none is tracked yet, and the areas check fails when one is added and no rule names it.
+  "apps/pages/areas.json",
+  "apps/pages/areas",
 ]
 
 [[area]]
@@ -206,13 +208,14 @@ paths = ["scripts", "harness", "cli"]
 
 # BUILDER ONLY (hand-off 035). `release_images` says `not determined` for an input of built output. A file the build never reads
 # is not an input: it is copied into the builder stage with its folder and not carried, so it is `builder only`. `why` is the
-# evidence, and `tests/test_maintainer_manifest.py` fails if it stops being true: `tsc` is given the .ts files of `server/` alone
-# (`apps/pages/tsconfig.build.json`), the browser assets are built from the files of `modules/` alone, and nothing under `server/` or `modules/`
-# imports from `test/` or `keyboard/`. FUNCTIONS.yaml, views, tree-govuk and the rest are read by the build, so they are not here.
+# evidence, and `tests/test_maintainer_manifest.py` fails if it stops being true: `tsc` is given the .ts files of `server/` and of each
+# area folder's `server/` alone (`apps/pages/tsconfig.build.json`'s two includes, ADR-160 decision 4), the
+# browser assets are built from the files of `modules/` alone, and nothing under `server/`, `modules/` or an area folder imports from
+# `test/` or `keyboard/`. FUNCTIONS.yaml, views, tree-govuk, the area folders and the rest are read by the build, so they are not here.
 [[builder_only]]
 image = "pages"
 paths = ["apps/pages/test", "apps/pages/keyboard", "apps/pages/README.md"]
-why = "the pages build compiles the .ts files of server/ and bundles those of modules/; no file of server/ or modules/ imports from test/ or keyboard/, and README.md is read by nothing"
+why = "the pages build compiles the .ts files of server/ and of each area folder's server/ and bundles those of modules/; no file of server/, modules/ or an area folder imports from test/ or keyboard/, and README.md is read by nothing"
 
 [[builder_only]]
 image = "pages"

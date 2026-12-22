@@ -64,6 +64,8 @@ interface RowView {
   caseName: string;
   addedBy: string;
   verifiedBy: string;
+  /** Hand-off 058 part 2: the item's evidence files, one to a line; empty, said "None". */
+  evidence: string[];
   box: { boxId: string; id: string; token: string; ticked: boolean } | null;
   note: string[];
   rejectHref: string | null;
@@ -83,7 +85,7 @@ interface View {
   groups: GroupView[];
   empty: string | null;
   reject: { heading: string; hint: string; itemId: string; typed: string } | null;
-  dry: { into: string; rows: { key: string; value: string }[]; note: string | null; from: string; items: { id: string; token: string }[]; mergeLabel: string } | null;
+  dry: { into: string; rows: { key: string; value: string }[]; note: string | null; refused: string[]; held: string[]; from: string; items: { id: string; token: string }[]; mergeLabel: string } | null;
   back: string;
   action: string;
 }
@@ -150,6 +152,7 @@ function groupsOf(rows: QueueRow[], datasetId: string, ticked: ReadonlySet<strin
           caseName: r.caseName,
           addedBy: r.addedByName,
           verifiedBy: W.verifiedBy(r.verifiedByName, r.verifiedComment),
+          evidence: r.evidence,
           box: choosable ? { boxId: `review-box-${g}-${i}`, id: r.itemId, token: r.content, ticked: ticked.has(r.itemId) } : null,
           note: [...(r.own ? [W.own] : []), ...(r.waitsFor !== null ? [W.waits(r.waitsFor)] : [])],
           rejectHref: choosable ? rejectHref(datasetId, r.itemId) : null,
@@ -309,7 +312,11 @@ async function mergePost(req: Request, res: Response, frame: Frame, dry: boolean
   const answer = reply !== undefined && reply.status === (dry ? 200 : 201) ? mergeAnswerOf(reply.json) : undefined;
   if (answer !== undefined && answer.dryRun === dry) {
     if (!dry) {
-      req.session.reviewSaid = { datasetId, lines: [W.merged(chosen.length, answer.datasetName, answer.loadId)] };
+      const unfit = answer.refused.length + answer.held.length;
+      const lines = [W.merged(chosen.length - unfit, answer.datasetName, answer.loadId)];
+      if (answer.refused.length > 0) lines.push(W.refusedAtMerge(answer.refused.length));
+      if (answer.held.length > 0) lines.push(W.heldAtMerge(answer.held.length));
+      req.session.reviewSaid = { datasetId, lines };
       res.redirect(303, listHref(datasetId));
       return;
     }
@@ -341,9 +348,12 @@ function drawDry(req: Request, res: Response, frame: Frame, a: MergeAnswer, from
         { key: W.pictures, value: String(a.pictures) },
       ],
       note: a.newTypes.length > 0 ? W.revertNote : null,
+      // 0.7.6 item 5.5 (b): drawn only when an item fails a check; otherwise the page is as it was.
+      refused: a.refused.map((u) => W.unfitLine(u.label, u.words)),
+      held: a.held.map((u) => W.unfitLine(u.label, u.words)),
       from,
       items: chosen,
-      mergeLabel: W.mergeButton(chosen.length),
+      mergeLabel: W.mergeButton(chosen.length - a.refused.length - a.held.length),
     },
   });
 }

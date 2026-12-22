@@ -11,6 +11,9 @@ import { ROLES, WITHHELD_RULE, givableCodes, givableLevels, withheldRights, with
 import { rightName } from "./helpWords.js";
 
 export const ADMIN_INVITE_WORDS = {
+  // R92 (0.7.6 item 5.1): a person may be in more than one unit; the unit above is their first.
+  alsoUnits: "Also in these units",
+  alsoUnitsHint: "A person in more than one unit sees the datasets and cases of each. The unit above is their first; tick any others.",
   // R89: the unit is chosen from the organisation's list.
   unitsUnread: "The organisation's units could not be read just now, so a person cannot be invited.",
   unitHint: "A person sees the datasets and cases of the unit they're in. Units are the list in Admin › Organisation and units.",
@@ -31,6 +34,8 @@ export const ADMIN_INVITE_WORDS = {
   clearance: "Clearance",
   unit: "Unit",
   codes: "Handling codes they may receive",
+  /** v8's hint under the handling codes (0.7.6 item 8.6). */
+  codesHint: "Items with a handling code are shown only to people who hold it.",
   noCodes: "You hold no handling code to give.",
   roles: "Roles",
   withheldRule: WITHHELD_RULE,
@@ -57,6 +62,7 @@ export const ADMIN_INVITE_WORDS = {
   meUnread: "Your own clearance and handling codes could not be read",
   schemeUnread: "This deployment's classifications and handling codes could not be read",
   schemeEmpty: "This deployment's handling scheme has no classification levels",
+  markingsUnread: "The clearances you may give could not be read",
   rolesUnread: "The roles this deployment offers could not be read",
   rightsUnread: "Your own rights could not be read",
   notDone: "That could not be done just now. Nothing has changed. Try again in a few minutes.",
@@ -77,10 +83,25 @@ export function inviterOf(body: unknown): { clearance: string; codes: string[] }
 }
 
 /** `GET /v1/handling-scheme`: its classifications, lowest first, and its handling codes, or `undefined`. */
-export function schemeOf(body: unknown): { levels: string[]; codes: string[] } | undefined {
+export function schemeOf(body: unknown): { levels: string[]; codes: string[]; codeNames: Record<string, string> } | undefined {
   if (!isObject(body) || !texts(body["classification"]) || !isObject(body["handling_codes"])) return undefined;
-  return { levels: body["classification"], codes: Object.keys(body["handling_codes"]) };
+  const handling = body["handling_codes"];
+  return { levels: body["classification"], codes: Object.keys(handling), codeNames: codeNamesOf(handling) };
 }
+
+/** 0.7.6 item 8.6, the handling-code glossary: each handling code as a person reads it, the scheme's own label and the code after it
+ * ("Lawful sharing permitted (P)"); the code alone where the scheme gives it no label. */
+export function codeNamesOf(handling: Record<string, unknown>): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const [code, entry] of Object.entries(handling)) {
+    const label = isObject(entry) && typeof entry["label"] === "string" ? entry["label"].trim() : "";
+    names[code] = label === "" || label === code ? code : `${label} (${code})`;
+  }
+  return names;
+}
+
+/** A code's name by the glossary, or the code itself. */
+export const codeName = (names: Record<string, string> | undefined, code: string): string => names?.[code] ?? code;
 
 /** `GET /v1/admin/roles`, as the offer reads it: each built-in role's rights and each custom role's. A catalogue that does not name
  * every role the form offers, each with its rights, is not read in full (as the React screen's `namesEveryRoleOffered`). */
@@ -112,14 +133,16 @@ export interface Answers {
   email: string;
   clearance: string;
   org_unit: string;
+  /** R92: the person's other units, ticked under "Also in these units". */
+  also_units?: string[];
   codes: string[];
   roles: string[];
 }
 
 export interface InviteFormView {
   youHold: string;
-  levels: { value: string; checked: boolean }[];
-  codes: { value: string; checked: boolean }[];
+  levels: { value: string; label: string; checked: boolean }[];
+  codes: { value: string; label: string; checked: boolean }[];
   roles: { value: string; label: string; checked: boolean; withheld: string | null }[];
   anyWithheld: boolean;
 }
@@ -127,12 +150,14 @@ export interface InviteFormView {
 /** The form, drawn from the four reads and the answers kept: the offer is the shared rule's alone. */
 export function inviteFormView(
   inviter: { clearance: string; codes: string[] },
-  scheme: { levels: string[]; codes: string[] },
+  scheme: { levels: string[]; labels?: Record<string, string>; codes: string[]; codeNames?: Record<string, string> },
   catalogue: { builtIn: Record<string, string[]>; custom: { id: string; rights: string[] }[] },
   giver: readonly string[],
   kept: Answers | undefined,
 ): InviteFormView | undefined {
-  const levels = givableLevels(scheme.levels, inviter);
+  // UX19 M6: with `labels`, `levels` is `GET /v1/markings`'s, already the giver's to give (not retired, at or below their own by the
+  // list's order): offered as it is. Without, the scheme's, cut at the giver's own by the shared rule.
+  const levels = scheme.labels === undefined ? givableLevels(scheme.levels, inviter) : scheme.levels;
   if (levels.length === 0) return undefined;
   const codes = givableCodes(scheme.codes, inviter);
   const ctx = { builtIn: catalogue.builtIn, custom: catalogue.custom, giver: new Set(giver) };
@@ -141,9 +166,9 @@ export function inviteFormView(
     return { value: role.id, label: role.label, checked: withheld.length === 0 && (kept?.roles.includes(role.id) ?? false), withheld: withheld.length ? withheldWords(role.label, withheld) : null };
   });
   return {
-    youHold: ADMIN_INVITE_WORDS.youHold(inviter.clearance, codes),
-    levels: levels.map((value) => ({ value, checked: kept?.clearance === value })),
-    codes: codes.map((value) => ({ value, checked: kept?.codes.includes(value) ?? false })),
+    youHold: ADMIN_INVITE_WORDS.youHold(inviter.clearance, codes.map((c) => codeName(scheme.codeNames, c))),
+    levels: levels.map((value) => ({ value, label: scheme.labels?.[value] ?? value, checked: kept?.clearance === value })),
+    codes: codes.map((value) => ({ value, label: codeName(scheme.codeNames, value), checked: kept?.codes.includes(value) ?? false })),
     roles,
     anyWithheld: roles.some((r) => r.withheld !== null),
   };

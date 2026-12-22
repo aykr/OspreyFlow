@@ -88,10 +88,10 @@ test.describe("Admin › Roles with scripts", () => {
     });
   });
 
-  test("AR12: New role by keyboard: the link by Enter, the name typed, a right ticked by Space, Save by Enter, said once", async ({ page }) => {
+  test("AR12: New role by keyboard: Make a new role (072) by Enter, the name typed, a right ticked by Space, Save by Enter, said once", async ({ page }) => {
     await withRoles(async (base) => {
       await openRoles(page, base);
-      await page.getByRole("link", { name: "New role", exact: true }).focus();
+      await page.getByRole("button", { name: "Make a new role", exact: true }).focus();
       await page.keyboard.press("Enter");
       await page.getByRole("textbox", { name: "Role name" }).focus();
       await page.keyboard.type("Readers");

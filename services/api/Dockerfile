@@ -162,6 +162,9 @@ RUN mkdir -p /run/osprey/appearance-settings && chown osprey:osprey /run/osprey/
 # image check on the test server, 12 November 2026: `ls: cannot access '/app/docs/pdf': Permission denied`).
 RUN mkdir -p /app/docs/pdf
 COPY --chmod=0444 docs/pdf/user-guide.pdf docs/pdf/developer-guide.pdf docs/pdf/administration-guide.pdf docs/pdf/manifest.json ./docs/pdf/
+# S.6 (ADR-098 Amendment 13): Ask reads these two guides, split by section, to answer how to use
+# OspreyFlow (`services/api/help_guides.py`, `DOCS`); `tests/services/api/test_ask_reads_help.py` holds this line.
+COPY --chmod=0444 docs/user-guide.md docs/administration-guide.md ./docs/
 
 USER 10001:10001
 EXPOSE 8000

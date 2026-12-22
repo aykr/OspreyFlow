@@ -13,6 +13,7 @@ export const THEMES_HREF = "/admin?section=themes";
 export const ADMIN_UNITS_WORDS = {
   title: "Organisation and units",
   unitCaption: "Units",
+  howItWorks: "How this works",
   organisationHeading: "Organisation",
   noOrganisation: "Not set",
   change: "Change",
@@ -59,10 +60,25 @@ export const ADMIN_UNITS_WORDS = {
   unreadable: "The organisation's units could not be read just now. Nothing is shown, and nothing has changed. Try again in a few minutes.",
   notDone: "That could not be done just now. Nothing has changed. Try again in a few minutes.",
   back: "Back to Admin",
+  // D-191: a unit's display name, beside the key that is stored and sent (proposed words).
+  key: "Key",
+  keyHint: "What is stored with each person, dataset and case. It does not change.",
+  displayName: "Display name",
+  displayNameHint: "What people read for this unit on every page. Leave it blank to show the key.",
+  noDisplayName: "None: the key is shown",
+  nameHeading: "Change the display name",
+  saveName: "Save the display name",
+  named: (key: string, shown: string): string => (shown === key ? `${key} shows its key.` : `${key} now shows as ${shown}.`),
+  displayTooLong: "A unit's display name must be 80 characters or fewer",
+  displayTaken: "Another unit is already called that",
+  onlyOrganisationNames: "Only someone with the right Manage the organisation can change a unit's display name. Ask an administrator who holds it.",
 } as const;
 
 export interface UnitRow {
   name: string;
+  /** D-191: what a person reads (the display name, else the key); `named` when the display name is the unit's own, not its key. */
+  shown: string;
+  named: boolean;
   /** Each count, or `null` for another unit's (the route counts the administrator's own unit alone). */
   people: number | null;
   datasets: number | null;
@@ -83,8 +99,9 @@ export function unitsView(body: unknown): UnitsView | undefined {
   if (!isObject(body) || !Array.isArray(body["units"]) || !Array.isArray(body["not_on_the_list"])) return undefined;
   const units: UnitRow[] = [];
   for (const row of body["units"] as unknown[]) {
-    if (!isObject(row) || typeof row["name"] !== "string" || !isCount(row["people"]) || !isCount(row["datasets"]) || !isCount(row["cases"])) return undefined;
-    units.push({ name: row["name"], people: row["people"], datasets: row["datasets"], cases: row["cases"], href: unitHref(row["name"]) });
+    if (!isObject(row) || typeof row["name"] !== "string" || typeof row["display_name"] !== "string" || !isCount(row["people"]) || !isCount(row["datasets"]) || !isCount(row["cases"])) return undefined;
+    const shown = row["display_name"].trim() === "" ? row["name"] : row["display_name"];
+    units.push({ name: row["name"], shown, named: shown !== row["name"], people: row["people"], datasets: row["datasets"], cases: row["cases"], href: unitHref(row["name"]) });
   }
   const notOnTheList: string[] = [];
   for (const row of body["not_on_the_list"] as unknown[]) {

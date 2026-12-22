@@ -61,9 +61,10 @@ def install_jar(jar: Path, tiles_root: Path, *, expected_sha256: str | None = No
     if _sha256(jar) != (expected_sha256 or JAR_SHA256):
         raise PlanetilerFetchError(f"{jar.name}: checksum does not match the pinned {VERSION}")
     target = tiles_root / JAR_RELATIVE
-    # The folders this makes, outermost first, so a copy that fails (a full disk) takes them away
-    # again with its `.part`: the tiles folder is left as it was (the review of 246b75b2a, S7).
-    made = [folder for folder in (tiles_root, target.parent) if not folder.exists()]
+    # The folders this makes (the tiles folder's missing parents too), so a copy that fails (a full
+    # disk) takes them away again with its `.part`: the tiles folder is left as it was (the review
+    # of 246b75b2a, S7; C-1923 N6).
+    made = pinned_download.folders_to_make(target.parent)
     staged = target.with_name(f".{target.name}.part")
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -71,11 +72,7 @@ def install_jar(jar: Path, tiles_root: Path, *, expected_sha256: str | None = No
         staged.replace(target)
     except BaseException:
         staged.unlink(missing_ok=True)
-        for folder in reversed(made):
-            try:
-                folder.rmdir()
-            except OSError:
-                pass
+        pinned_download.remove_made(made)
         raise
     return target
 

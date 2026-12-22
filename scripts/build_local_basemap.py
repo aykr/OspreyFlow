@@ -134,6 +134,9 @@ def download_extract(
 #: nor what was measured. Great Britain's figure is the measured one
 #: (`process/lanes/rules-b/v060-basemap/`).
 PLANETILER_HEAP = "2g"
+#: How long the preflight `java -version` is given: it answers at once where Java works, so one that
+#: has not answered by then is hung (a stub waiting on a prompt), and is said so (C-1923 N7).
+JAVA_CHECK_TIMEOUT_SECONDS = 30
 
 #: **The planetiler release the register pins** (PL11, the owner's word of 21 November 2026): its
 #: version and the SHA-256 of its jar, read from the release's own digest at
@@ -236,7 +239,13 @@ def run_planetiler(
             "missing tile output is a build failure, not a degraded basemap."
         )
     try:
-        subprocess_run(["java", "-version"], check=True)
+        subprocess_run(["java", "-version"], check=True, timeout=JAVA_CHECK_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as error:
+        raise PlanetilerNotAvailableError(
+            f"`java -version` did not answer within {JAVA_CHECK_TIMEOUT_SECONDS} seconds, so Java "
+            "is not usable here. Install Java 21 or later (a JDK, for example Temurin 21), check "
+            "that `java -version` answers in a terminal, and run this again."
+        ) from error
     except (FileNotFoundError, subprocess.CalledProcessError) as error:
         raise PlanetilerNotAvailableError(
             "Java is needed to run planetiler and none was found. Install Java 21 or later "

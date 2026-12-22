@@ -8,6 +8,8 @@
 # What a deployment writes into this folder — never committed (`tests/test_core_gitignore.py`).
 # The rendered deployment: `deployment.env` holds its generated passwords.
 /deploy/generated/
+# The developer stack's generated gateway key (`python -m scripts.dev_gateway_key`; K-05).
+/deploy/compose/.env
 # Backup sets (`ospreyflow backup`): every store and the identity file.
 /backups/
 # Local data.
@@ -32,3 +34,6 @@ node_modules/
 # macOS.
 .DS_Store
 
+
+# Playwright's own output (a run's last result and each failure's context): never committed (059)
+apps/pages/test-results/

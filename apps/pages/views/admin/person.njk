@@ -12,22 +12,37 @@
 {% from "ui/errorSummary.njk" import errorSummary %}
 {% from "ui/notification.njk" import notification %}
 {% from "ui/radios.njk" import radios %}
+{% from "clearanceChoice.njk" import clearanceChoice %}
 {% from "ui/summaryList.njk" import summaryList %}
 {% from "ui/tag.njk" import tag %}
 {% from "ui/textField.njk" import textField %}
 {% block section %}
 {% if view.kind == "person" %}
-{% if view.said %}{{ notification({ text: view.said, kind: "success" }) }}
+{% if view.move %}{% set moveHtml %}<p>{{ view.move.summary }}</p>
+<form method="post" action="{{ action }}">
+<input type="hidden" name="_csrf" value="{{ csrfToken }}">
+<input type="hidden" name="action" value="access">
+<input type="hidden" name="person" value="{{ view.person.id }}">
+<input type="hidden" name="move_confirmed" value="1">
+{% if view.move.answers %}<input type="hidden" name="clearance" value="{{ view.move.answers.clearance }}">
+<input type="hidden" name="org_unit" value="{{ view.move.answers.org_unit }}">
+{% for u in view.move.answers.also_units or [] %}<input type="hidden" name="also_units" value="{{ u }}">
+{% endfor %}{% for c in view.move.answers.codes or [] %}<input type="hidden" name="receivable_handling_codes" value="{{ c }}">
+{% endfor %}{% endif %}{{ button({ text: words.moveConfirm }) }}
+</form>
+<p><a href="{{ peopleHref }}&amp;person={{ view.person.id | urlencode }}">{{ words.moveCancel }}</a></p>{% endset %}
+{{ notification({ html: moveHtml, title: words.moveTitle }) }}
+{% endif %}{% if view.said %}{{ notification({ text: view.said, kind: "success" }) }}
 {% endif %}{% if view.errors | length %}{% set list = [] %}{% for e in view.errors %}{% set list = (list.push({ text: e.words, href: none if e.field == "form" else "#" + e.field }), list) %}{% endfor %}{{ errorSummary({ title: words.errorTitle, errors: list }) }}
 {% endif %}{% set tags = { "entra": words.tagDirectory, "administrator": words.tagSetHere, "default": words.tagDefault, "none": words.tagNotSet } %}
 {% set src = view.person.sources %}{% set offered = view.accessForm.fields if view.accessForm else [] %}
 {% set statusHtml %}{{ tag({ text: view.person.state | join(", "), kind: "good" if view.person.enabled else "bad" }) }}{% endset %}
-{% set rows = [{ key: words.factSignInName, value: view.person.username }] %}
-{% for f in [["clearance", words.factClearance, view.person.clearance or words.noValue], ["org_unit", words.factUnit, view.person.org_unit or words.noValue], ["handling_codes", words.factCodes, (view.person.codes | join(", ")) or words.noValue]] %}
+{% set rows = [{ key: words.factSignInName, value: view.person.username }] %}{% if view.person.email is defined %}{% set rows = (rows.push({ key: words.factEmail, value: view.person.email or words.noValue }), rows) %}{% endif %}
+{% for f in [["clearance", words.factClearance, view.person.clearance or words.noValue], ["org_unit", words.factUnit, ((view.unitsShown or view.person.units) | join(", ")) or words.noValue], ["handling_codes", words.factCodes, (view.codesShown | join(", ")) or words.noValue]] %}
 {% if f[0] != "handling_codes" or src.handling_codes %}{% set cell %}{{ f[2] }}{% if tags[src[f[0]]] %} {{ tag({ text: tags[src[f[0]]], kind: "neutral" }) }}{% endif %}{% endset %}
-{% set action = { href: words.signInAccessHref, text: words.whereFrom, hidden: f[1] } if src[f[0]] == "entra" else ({ href: "#access", text: words.change, hidden: f[1] } if f[0] in offered else none) %}
+{% set action = { href: words.signInAccessHref, text: words.whereFrom, hidden: f[1] } if src[f[0]] == "entra" else ({ href: "#access", text: words.change, hidden: f[1] } if f[0] in offered and not (singleMarking and f[0] == "clearance") else none) %}
 {% set rows = (rows.push({ key: f[1], html: cell, action: action }), rows) %}{% endif %}{% endfor %}
-{% set rows = (rows.push({ key: words.factStatus, html: statusHtml }), rows) %}{{ summaryList({ rows: rows }) }}
+{% set rows = (rows.push({ key: words.factStatus, html: statusHtml }), rows) %}{% if view.person.lastSignedIn is defined %}{% set rows = (rows.push({ key: words.factLastSignedIn, value: view.person.lastSignedIn }), rows) %}{% endif %}{{ summaryList({ rows: rows }) }}
 <h2>{{ words.roles }}</h2>
 <form data-working-area method="post" action="{{ action }}">
 <input type="hidden" name="_csrf" value="{{ csrfToken }}">
@@ -47,20 +62,26 @@
 <input type="hidden" name="person" value="{{ view.person.id }}">
 {% set err = view.errorOn if view.form == "access" else {} %}
 {% set directoryHint %}{{ words.fromDirectory }} <a href="{{ words.signInAccessHref }}">{{ words.fromDirectoryLink }}</a> {{ words.fromDirectoryTail }}{% endset %}
-{% if "clearance" in view.accessForm.fields %}{% set items = [] %}{% for l in view.accessForm.levels %}{% set items = (items.push({ value: l.value, text: l.value, checked: l.checked, disabled: l.disabled }), items) %}{% endfor %}
-{{ radios({ name: "clearance", legend: words.clearance, items: items, error: err.clearance, hintHtml: directoryHint if "clearance" in view.accessForm.held else none }) }}
+{% if "clearance" in view.accessForm.fields %}{% set clearanceHeld = "clearance" in view.accessForm.held %}
+{{ clearanceChoice({ legend: words.clearance, levels: view.accessForm.levels, held: clearanceHeld, error: err.clearance, hintHtml: directoryHint if clearanceHeld else none }) }}
 {% endif %}{% if "org_unit" in view.accessForm.fields %}{% if view.offList %}<p>{{ words.unitOffList(view.offList) }}</p>
-{% endif %}{% set unitHeld = "org_unit" in view.accessForm.held %}{% set units = [] %}{% for u in view.unitChoices %}{% set units = (units.push({ value: u.value, text: u.text, checked: u.checked, disabled: unitHeld }), units) %}{% endfor %}
+{% endif %}{% set unitHeld = "org_unit" in view.accessForm.held %}{% if mayDo("manage_organisation") %}{% set units = [] %}{% for u in view.unitChoices %}{% set units = (units.push({ value: u.value, text: u.text, checked: u.checked, disabled: unitHeld }), units) %}{% endfor %}
 {{ radios({ name: "org_unit", id: "org_unit", legend: words.unit, hint: none if unitHeld else words.unitHint, hintHtml: directoryHint if unitHeld else none, items: units, error: err.org_unit }) }}
-{% endif %}{% if "handling_codes" in view.accessForm.fields %}{% if view.accessForm.codes | length %}{% set items = [] %}{% for c in view.accessForm.codes %}{% set items = (items.push({ value: c.value, text: c.value, checked: c.checked, disabled: c.withheld or c.held, hint: words.keptCode(c.value) if (c.withheld and not c.held) else none }), items) %}{% endfor %}
-{% if "handling_codes" in view.accessForm.held %}<p>{{ directoryHint }}</p>{% endif %}{{ checkboxes({ name: "receivable_handling_codes", id: "codes", legend: words.codes, items: items, error: err.codes }) }}
+{% if not unitHeld and view.alsoChoices | length > 1 %}{{ checkboxes({ name: "also_units", id: "also_units", legend: words.alsoUnits, hint: words.alsoUnitsHint, items: view.alsoChoices }) }}
+{% endif %}{% else %}{#- Adviser 058 (D-225): changing a person's unit is a move, Manage the organisation's (the route's `_move_right`). Without it the
+    unit is shown, not offered, and the form sends the current unit unchanged, so the clearance-and-unit pair stays whole and nothing moves. -#}
+{% for u in view.unitChoices %}{% if u.checked %}<p><strong>{{ words.unit }}</strong> {{ u.text }}</p>
+<input type="hidden" name="org_unit" value="{{ u.value }}">
+{% endif %}{% endfor %}{% for a in view.alsoChoices or [] %}{% if a.checked %}<input type="hidden" name="also_units" value="{{ a.value }}">
+{% endif %}{% endfor %}{% endif %}{% endif %}{% if "handling_codes" in view.accessForm.fields %}{% if view.accessForm.codes | length %}{% set items = [] %}{% for c in view.accessForm.codes %}{% set items = (items.push({ value: c.value, text: c.label, checked: c.checked, disabled: c.withheld or c.held, hint: words.keptCode(c.label) if (c.withheld and not c.held) else none }), items) %}{% endfor %}
+{% if "handling_codes" in view.accessForm.held %}<p>{{ directoryHint }}</p>{% endif %}{{ checkboxes({ name: "receivable_handling_codes", id: "codes", legend: words.codes, hint: words.codesHint, items: items, error: err.codes }) }}
 {% else %}<h3>{{ words.codes }}</h3>
 <p>{{ words.noCodes }}</p>
 {% endif %}{% endif %}{% if view.accessForm.held | length < view.accessForm.fields | length %}{{ button({ text: words.saveAccess }) }}{% endif %}
 </form>
 {% endif %}<h2 id="reach">{{ words.reachHeading(view.person.name) }}</h2>
 {% if view.reach %}{{ summaryList({ rows: view.reach }) }}
-<p>{{ words.reachSays }}</p>
+<p>{{ words.reachSays }} <a href="/how-this-works#access">{{ words.howItWorks }}</a></p>
 {% elif view.reachNotYours %}<p>{{ words.reachNotYours(view.person.name) }}</p>
 {% else %}<p>{{ words.reachUnread }}</p>
 {% endif %}{#- Cowork 019 (p83), now in the prototype's two last sections: Sign-in (a new way in) and Account (stop or let them sign in, remove); the destructive one a warning button, each still opening its own asking page. -#}

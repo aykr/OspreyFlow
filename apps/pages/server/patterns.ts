@@ -67,6 +67,7 @@ import type { ForwardSettings } from "./config.js";
 import type { PageModule } from "./pages.js";
 import { askToSearch } from "./patternsAsk.js";
 import { caseHref } from "./views/casesWords.js";
+import { MATCH_MOST } from "./analyse.js";
 import { caseNameOf } from "./views/liveGraphWords.js";
 import { NOT_FOUND } from "./views/notFoundWords.js";
 import {
@@ -231,6 +232,16 @@ function draw(res: Response, frame: Frame, d: Drawn): void {
     if (size <= ADD_FORM_BUDGET) add = { ids };
     else tooLargeToAdd = true;
   }
+  // 028 slice b: Show on the graph, the run's items as the graph's Analyse panel takes them on Query (`match=`, at most `MATCH_MOST`), in
+  // the route's order; a read, offered whoever may run it. Past the bound it is said, never cut (rule 2). None found offers none.
+  let showOnGraph: string | undefined;
+  let tooManyToShow = false;
+  if (result !== undefined && resultCaption(result) !== undefined) {
+    if (result.length <= MATCH_MOST) {
+      // 065 item 2 (p20): with the pattern it ran, so the panel says it as v9 does and offers Run the query and Save result.
+      showOnGraph = `/cases/graph?case=${encodeURIComponent(frame.caseId)}&analyse=query&pattern=${encodeURIComponent(pattern)}&${result.map((i) => `match=${encodeURIComponent(i.id)}`).join("&")}#analyse`;
+    } else tooManyToShow = true;
+  }
   const errors = d.errors ?? [];
   res.status(d.status ?? 200).render("patterns", {
     askWords: ASK_WORDS,
@@ -261,6 +272,8 @@ function draw(res: Response, frame: Frame, d: Drawn): void {
       result: result === undefined ? undefined : { caption: resultCaption(result), items: result },
       add,
       tooLargeToAdd,
+      showOnGraph,
+      tooManyToShow,
       writes: frame.writes,
       saved: frame.saved,
       typed: d.typed ?? {},

@@ -551,9 +551,9 @@ shots:
     page: /reports/canvas?case={case}
     actions: ["click button Create a new report"]
     callouts:
-      - {n: 1, target: {text: "This report has no blocks yet."}, words: "A new report"}
+      - {n: 1, target: {text: "Drag a kind of item or event here to start."}, words: "A new report: its empty canvas"}
       - {n: 2, target: {role: button, name: "Add the block"}, words: "Add a block"}
-    alt: "A new report. 1: it has no blocks yet. 2: Add the block."
+    alt: "A new report. 1: its empty canvas. 2: Add the block."
 
   - id: p9-dossiers
     step: "9.3"

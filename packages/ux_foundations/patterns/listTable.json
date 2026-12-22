@@ -72,7 +72,13 @@
         }
       ]
     ],
-    "csrf": "token-1"
+    "csrf": "token-1",
+    "columns": {
+      "keep": "submitted-items",
+      "min": 80,
+      "resize": "Resize column",
+      "reset": "Reset column widths"
+    }
   },
   "shows": [
     "Submitted items",

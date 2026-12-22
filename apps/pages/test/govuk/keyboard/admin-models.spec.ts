@@ -12,6 +12,7 @@ import { MemorySessionStore } from "../../../server/sessionStore.js";
 import { main } from "../../../server/start.js";
 import type { Running } from "../../../server/start.js";
 import { FOOTER_TAB_STOPS } from "../../support/footerStops.js";
+import { withResizeStops } from "../resizeStops.js";
 import { generateSecret } from "../../support/secret.js";
 import { bearer } from "../../support/studioWorld.js";
 
@@ -58,6 +59,16 @@ async function withModels(run: (base: string) => Promise<void>): Promise<void> {
 
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// D-239 (hand-off 059): with scripts on, each table's column handles are stops right after its frame, in the columns' order (071).
+const TABLE_HANDLES: [string, string[]][] = [
+  ["div: On this service", ["Model", "Publisher", "Used for", "State"]],
+  ["div: Subscriptions", ["Engine", "Jobs and models", "Privacy contract", "Key", "Limits"]],
+  ["div: Being checked", ["Being checked", "Add it before"]],
+  ["div: Usage by engine and job, 2026-10-30 to 2026-11-28", ["Engine", "Job", "Calls", "Failed", "Prompt tokens", "Answer tokens", "Tokens"]],
+  ["div: Engines' history", ["When", "What", "Engine", "Outcome"]],
+];
+const withHandles = (order: string[]): string[] => TABLE_HANDLES.reduce((o, [frame, columns]) => withResizeStops(o, frame, columns), order);
+
 test.describe("Admin › Models with scripts", () => {
   test("MO8: Tab reaches the skip link, the sign-out, the way back to Admin and the way home, then each engine's link (AD3p1), and the tables add no other stop", async ({ page }) => {
     await withModels(async (base) => {
@@ -65,7 +76,7 @@ test.describe("Admin › Models with scripts", () => {
       await page.goto(`${base}/admin?section=models`);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Models");
       await expect(page.getByRole("table", { name: "Subscriptions", exact: true })).toHaveCount(1);
-      expect(await tabOrder(page)).toEqual(["a: Skip to main content", "a: Home", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out", "a: Admin", "a: Admin", "div: On this service", "a: local-extractor-synthetic", "a: local-asker-synthetic", "a: local-larger-synthetic", "a: local-transcriber-synthetic", "a: local-embedder-synthetic", "summary: How a model is installed or removed", "div: Subscriptions", "a: Provider Alpha (pr-alpha)", "a: Provider Beta (pr-beta)", "a: Provider Gamma (pr-gamma)", "a: Bedrock London (pr-bedrock)", "a: Add a subscription", "div: Being checked", "a: Choose the default for Ask", "a: Change each job's default engine", "div: Usage by engine and job, 2026-10-30 to 2026-11-28", "div: Engines' history", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+      expect(await tabOrder(page)).toEqual(withHandles(["a: Skip to main content", "a: Home", "a: Your account", "button: Sign out", "a: Admin", "input: ", "button: Search", "a: Admin", "div: On this service", "a: local-extractor-synthetic", "a: local-asker-synthetic", "a: local-larger-synthetic", "a: local-transcriber-synthetic", "a: local-embedder-synthetic", "summary: How a model is installed or removed", "div: Subscriptions", "a: Provider Alpha (pr-alpha)", "a: Provider Beta (pr-beta)", "a: Provider Gamma (pr-gamma)", "a: Bedrock London (pr-bedrock)", "a: Add a subscription", "div: Being checked", "a: Choose the default for Ask", "a: Change each job's default engine", "div: Usage by engine and job, 2026-10-30 to 2026-11-28", "div: Engines' history", "a: Back to Home", ...FOOTER_TAB_STOPS]));
       // The Admin frame's way back by Enter, then the section's card on the index by Enter (the 6 December prototype).
       await page.getByRole("link", { name: "Admin", exact: true }).last().focus();
       await page.keyboard.press("Enter");
@@ -83,7 +94,7 @@ test.describe("Admin › Models with scripts", () => {
       await page.getByRole("link", { name: "Provider Beta (pr-beta)", exact: true }).focus();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(new RegExp(`^${escaped(base)}/admin\\?section=models&engine=pr-beta$`));
-      expect(await tabOrder(page)).toEqual(["a: Skip to main content", "a: Home", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out", "a: Admin", "a: Models", "input: ", "button: Set the key", "button: Test the connection to Provider Beta", "a: Edit Provider Beta", "a: Set limits for Provider Beta", "a: Remove Provider Beta", "a: Back to Models", "a: Back to Home", ...FOOTER_TAB_STOPS]);
+      expect(await tabOrder(page)).toEqual(["a: Skip to main content", "a: Home", "a: Your account", "button: Sign out", "a: Admin", "input: ", "button: Search", "a: Models", "input: ", "button: Set the key", "button: Test the connection to Provider Beta", "a: Edit Provider Beta", "a: Set limits for Provider Beta", "a: Remove Provider Beta", "a: Back to Models", "a: Back to Home", ...FOOTER_TAB_STOPS]);
       await page.locator("#key").focus();
       await page.keyboard.type("sk-test-0000-synthetic");
       // The button itself, by Tab and Enter: Enter in the field alone would submit a one-field form with no button at all.

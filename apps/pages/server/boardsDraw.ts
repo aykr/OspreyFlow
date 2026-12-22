@@ -31,6 +31,8 @@ import type { Call, Reply } from "./conduit.js";
 import { keepUndo } from "./boardsArrange.js";
 import { BOARDS_WORDS, addTypeHref, boardHref, boardsHref, cannotView, nextPlace, placeOf } from "./views/boardsWords.js";
 import type { BoardView, DrawView, OwnItem, Position } from "./views/boardsWords.js";
+import { MARKING_CHOICE_WORDS } from "./views/markingChoiceWords.js";
+import type { MarkingChoice } from "./views/markingChoiceWords.js";
 
 declare module "express-session" {
   interface SessionData {
@@ -51,6 +53,9 @@ export interface DrawContext {
   ask: (call: Call) => Promise<Reply | undefined>;
   /** The board read and drawn as a view; `undefined` when the page has already answered (a 404, a 502, an ended session). */
   read: () => Promise<BoardView | undefined>;
+  /** A form's marking choices (UX21 M8): `GET /v1/markings` read once and narrowed to the board's own, set on `view.draw.choices`;
+   * `false` once the page has answered that they cannot be read (or the session ended), and no form is drawn. */
+  choose: (view: BoardView) => Promise<boolean>;
   render: (title: string, view: unknown, status?: number) => void;
   notFound: () => void;
   unreadable: (status?: number) => void;
@@ -140,7 +145,9 @@ export type Field =
   | { kind: "textarea"; id: string; name: string; label: string; hint: string; value: string; error: string | undefined }
   | { kind: "select"; id: string; name: string; label: string; options: Option[]; error: string | undefined }
   | { kind: "radios"; id: string; name: string; legend: string; options: { id: string; value: string; checked: boolean }[]; error: string | undefined }
-  | { kind: "grades"; legend: string; error: string | undefined; selects: { id: string; name: string; label: string; options: Option[] }[] };
+  | { kind: "grades"; legend: string; error: string | undefined; selects: { id: string; name: string; label: string; options: Option[] }[] }
+  /** UX21 M8: the shared marking drop-down (`markingSelect.njk`); with no choice, the form's "none" words in its place. */
+  | { kind: "marking"; id: string; name: string; label: string; choices: readonly MarkingChoice[]; value: string | undefined; noChoice: string; error: string | undefined };
 
 export interface Problem {
   /** The field the problem is about: its id is the summary's link. */
@@ -165,19 +172,13 @@ export type Kept = Record<string, string | undefined>;
 const PARTS = ["source", "intelligence", "handling"] as const;
 
 /** The assertion's fields (decision 4): what it is called, its marking, its grade and its source note, each with its own problem. */
-export function assertedFields(prefix: string, draw: DrawView, kept: Kept, markings: string[], problems: Problem[], labelText: string, noteHint: string): Field[] {
+export function assertedFields(prefix: string, draw: DrawView, kept: Kept, choices: readonly MarkingChoice[], problems: Problem[], labelText: string, noteHint: string): Field[] {
   const grades = draw.grades;
   const said = (field: string): string | undefined => problems.find((p) => p.field === field)?.text;
   return [
     { kind: "text", id: `${prefix}-label`, name: "label", label: labelText, value: kept["label"] ?? "", error: said("label") },
-    {
-      kind: "radios",
-      id: `${prefix}-marking`,
-      name: "marking",
-      legend: BOARDS_WORDS.markingLegend,
-      options: markings.map((m, i) => ({ id: i === 0 ? `${prefix}-marking` : `${prefix}-marking-${i + 1}`, value: m, checked: kept["marking"] === m })),
-      error: said("marking"),
-    },
+    // UX21 M8 (ADR-157 decision 7): the shared marking drop-down, by label, sending the code; nothing chosen unless kept.
+    { kind: "marking", id: `${prefix}-marking`, name: "marking", label: BOARDS_WORDS.markingLegend, choices, value: kept["marking"] || undefined, noChoice: MARKING_CHOICE_WORDS.none, error: said("marking") },
     {
       kind: "grades",
       legend: BOARDS_WORDS.gradingLegend(grades?.scheme ?? ""),
@@ -202,7 +203,7 @@ const typedProblems = (problems: Problem[], type: string): Problem[] =>
 
 function itemForm(ctx: DrawContext, draw: DrawView, type: string, required: Property[], kept: Kept, place: Position, problems: Problem[]): DrawForm {
   const said = (field: string): string | undefined => problems.find((p) => p.field === field)?.text;
-  const [label, ...rest] = assertedFields("item", draw, kept, draw.markings, typedProblems(problems, type), BOARDS_WORDS.labelLabel(type), BOARDS_WORDS.noteHint);
+  const [label, ...rest] = assertedFields("item", draw, kept, draw.choices ?? [], typedProblems(problems, type), BOARDS_WORDS.labelLabel(type), BOARDS_WORDS.noteHint);
   const properties: Field[] = required.map((p) =>
     p.values === undefined
       ? { kind: "text", id: `item-property-${p.name}`, name: `property.${p.name}`, label: inWords(p.name), value: kept[`property.${p.name}`] ?? "", error: said(`property.${p.name}`) }
@@ -244,7 +245,7 @@ function linkForm(ctx: DrawContext, draw: DrawView, kept: Kept, problems: Proble
     options: [{ value: "", text: BOARDS_WORDS.chooseGrade, selected: !kept[name] }, ...draw.ends.map((e) => ({ value: e.id, text: e.label, selected: kept[name] === e.id }))],
     error: said(name),
   });
-  const [label, ...rest] = assertedFields("link", draw, kept, draw.markings, problems, BOARDS_WORDS.linkLabelLabel, BOARDS_WORDS.noteHint);
+  const [label, ...rest] = assertedFields("link", draw, kept, draw.choices ?? [], problems, BOARDS_WORDS.linkLabelLabel, BOARDS_WORDS.noteHint);
   return {
     kind: "draw-form",
     title: BOARDS_WORDS.linkTitle,
@@ -292,9 +293,13 @@ function sameAsForm(ctx: DrawContext, draw: DrawView, kept: Kept, problems: Prob
 
 function changeForm(ctx: DrawContext, draw: DrawView, own: OwnItem, kept: Kept, problems: Problem[]): DrawForm {
   // A marking is never lowered: only the board's markings at or above the item's own are offered (question 6 (a)). The board's list is
-  // the scheme's order, lowest first, cut to the reader.
+  // the scheme's order, lowest first, cut to the reader; of those, only what `GET /v1/markings` offers (UX21 M8), by label. The item's
+  // own marking is kept chosen; one the list no longer offers (retired) stays as the "keep it" choice, shown by its code, since keeping
+  // it sends no marking.
   const from = draw.markings.indexOf(own.marking);
-  const markings = from === -1 ? [own.marking] : draw.markings.slice(from);
+  const above = from === -1 ? [] : draw.markings.slice(from);
+  const offered = (draw.choices ?? []).filter((c) => above.includes(c.code));
+  const markings = offered.some((c) => c.code === own.marking) ? offered : [{ code: own.marking, label: own.marking }, ...offered];
   return {
     kind: "draw-form",
     title: BOARDS_WORDS.changeTitle(own.label),
@@ -305,7 +310,7 @@ function changeForm(ctx: DrawContext, draw: DrawView, own: OwnItem, kept: Kept, 
       { name: "scheme", value: draw.grades?.scheme ?? "" },
       { name: "was.label", value: own.label },
       { name: "was.marking", value: own.marking },
-      ...PARTS.map((part) => ({ name: `was.${part}`, value: own.grading[part] })),
+      ...PARTS.map((part) => ({ name: `was.${part}`, value: own.grading?.[part] ?? "" })),
     ],
     fields: assertedFields("change", draw, kept, markings, typedProblems(problems, own.type), BOARDS_WORDS.labelLabel(own.type), BOARDS_WORDS.keepNoteHint),
     button: BOARDS_WORDS.changeButton,
@@ -314,7 +319,7 @@ function changeForm(ctx: DrawContext, draw: DrawView, own: OwnItem, kept: Kept, 
   };
 }
 
-const ownKept = (own: OwnItem): Kept => ({ label: own.label, marking: own.marking, "grade.source": own.grading.source, "grade.intelligence": own.grading.intelligence, "grade.handling": own.grading.handling, source_note: "" });
+const ownKept = (own: OwnItem): Kept => ({ label: own.label, marking: own.marking, "grade.source": own.grading?.source ?? "", "grade.intelligence": own.grading?.intelligence ?? "", "grade.handling": own.grading?.handling ?? "", source_note: "" });
 
 // ------------------------------------------------------------------------------------------------ GET: the drawing pages
 
@@ -333,6 +338,7 @@ export async function drawGet(ctx: DrawContext, view: BoardView, drawing: Drawin
     if (!draw.nodeTypes.includes(drawing.type)) return ctx.notFound();
     const required = await requiredFor(ctx, drawing.type);
     if (required === undefined) return;
+    if (!(await ctx.choose(view))) return;
     const form = itemForm(ctx, draw, drawing.type, required, {}, drawing.at ?? nextPlace(draw.taken), []);
     return ctx.render(form.title, form);
   }
@@ -341,6 +347,7 @@ export async function drawGet(ctx: DrawContext, view: BoardView, drawing: Drawin
     // An end the board does not hold is left for the reader to choose, as if none were given.
     const onBoard = (id: string | undefined): id is string => id !== undefined && draw.ends.some((e) => e.id === id);
     const kept: Kept = { ...(onBoard(drawing.source) ? { source: drawing.source } : {}), ...(onBoard(drawing.target) ? { target: drawing.target } : {}) };
+    if (!(await ctx.choose(view))) return;
     const form = linkForm(ctx, draw, kept, []);
     return ctx.render(form.title, form);
   }
@@ -352,6 +359,7 @@ export async function drawGet(ctx: DrawContext, view: BoardView, drawing: Drawin
   const own = draw.mine.find((m) => m.itemId === drawing.item);
   if (own === undefined) return ctx.notFound();
   if (drawing.kind === "change") {
+    if (!(await ctx.choose(view))) return;
     const form = changeForm(ctx, draw, own, ownKept(own), []);
     return ctx.render(form.title, form);
   }
@@ -457,6 +465,7 @@ export function refusalOf(body: unknown): Problem {
     if (text === undefined) return { field: "label", text: BOARDS_WORDS.refusedOther };
     const fieldOf: Record<string, string> = {
       not_a_marking: "marking",
+      marking_retired: "marking",
       above_the_deployments_highest_marking: "marking",
       above_the_ceiling: "marking",
       above_your_clearance: "marking",
@@ -537,6 +546,7 @@ export async function drawPost(ctx: DrawContext, action: string): Promise<void> 
       // A type the board no longer offers is drawn with no property of its own: the refusal says why.
       const req = view.draw.nodeTypes.includes(type) ? await requiredFor(ctx, type) : [];
       if (req === undefined) return;
+      if (!(await ctx.choose(view))) return;
       const form = itemForm(ctx, view.draw, type, req, kept, place, found);
       ctx.render(`${BOARDS_WORDS.errorPrefix} ${form.title}`, form, status);
     };
@@ -556,6 +566,7 @@ export async function drawPost(ctx: DrawContext, action: string): Promise<void> 
       const view = await ctx.read();
       if (view === undefined) return;
       if (view.draw === undefined || view.draw.grades === undefined) return view.draw === undefined ? ctx.notFound() : ctx.unreadable();
+      if (!(await ctx.choose(view))) return;
       const form = linkForm(ctx, view.draw, kept, found.map((p) => (["label", "marking", "grade", "note", "type", "source", "target", "new_type_name", "new_type_reason"].includes(p.field) ? p : { ...p, field: "source" })));
       ctx.render(`${BOARDS_WORDS.errorPrefix} ${form.title}`, form, status);
     };
@@ -593,6 +604,7 @@ export async function drawPost(ctx: DrawContext, action: string): Promise<void> 
       const own = view.draw?.mine.find((m) => m.itemId === item);
       if (view.draw === undefined || own === undefined) return ctx.notFound();
       if (view.draw.grades === undefined) return ctx.unreadable();
+      if (!(await ctx.choose(view))) return;
       const form = changeForm(ctx, view.draw, own, { ...ownKept(own), ...kept }, found);
       ctx.render(`${BOARDS_WORDS.errorPrefix} ${form.title}`, form, status);
     };

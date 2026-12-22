@@ -20,6 +20,8 @@ export interface Proposal {
   decision_reason: string | null;
   in_model: "live" | "draft" | null;
   withheld: boolean;
+  /** 0.7.6 item 8.18r: the submitted data it came from, people by id as `proposed_by` is; null for one with none. */
+  submission: { added_by: string; verified_by: string | null } | null;
 }
 
 export type Decision = "accept" | "decline";
@@ -40,7 +42,7 @@ export const PROPOSAL_WORDS = {
   heading: (toDecide: number) => (toDecide > 0 ? `${toDecide} to decide` : "Nothing to decide"),
   intro: (datasetName: string) =>
     `Analysts proposed these in cases reading ${datasetName}. Added to the draft model, a type is made live with the next model version, and its links can then be promoted into the dataset. Declined, its links stay in their case.`,
-  noProposals: "No link types have been proposed for this dataset.",
+  noProposals: "No proposals waiting",
   unreadable: "The proposed link types could not be read. Try again in a few minutes.",
   refusedWhat: "Deciding the proposed link types",
   withheldTitle: "A proposed link type above your clearance",
@@ -48,10 +50,19 @@ export const PROPOSAL_WORDS = {
     "It was proposed in a case marked above your clearance, so its words are not shown and a data engineer of the dataset cleared for it decides it.",
   means: (reason: string) => `What it means: “${reason}”`,
   proposedBy: (by: string, on: string) => `Proposed by ${by} on ${on}.`,
+  /** 0.7.6 item 8.18p: v8's From, "Alex Morgan's submission, verified by Priya Shah". */
+  fromSubmission: (added: string, verified: string | null) => `${added}'s submission${verified ? `, verified by ${verified}` : ""}.`,
+  /** 0.7.6 item 8.18p: an impact the read did not answer: said, never a count (rule 2). */
+  impactUnread: "Its impact could not be read just now.",
   proposed: (ends: string, by: string, on: string) => `${ends}. Proposed by ${by} on ${on}.`,
   decided: (by: string | null, reason: string) => `Decided by ${by ?? "someone"}: “${reason}”`,
   addLink: (title: string, again: boolean) => (again ? `Add ${title} to the draft model again…` : `Add ${title} to the draft model…`),
   declineLink: (title: string) => `Decline ${title}…`,
+  /** 0.7.6 item 8.18 (D-190, reading 1): v9's one button, "Make version N live", named for a reader of the link alone. */
+  liveLink: (text: string, title: string) => `${text.replace(/…$/, "")}, adding ${title} to the draft model first…`,
+  /** The accept form's button and its sentence when it goes on to Make live, whose gates still hold. */
+  liveVerb: "Add to the draft and go on to Make live",
+  liveNext: "Next, Make live shows what changes before anything does, and asks for a second person where this dataset's rule needs one.",
   verb: { accept: "Add to the draft model", decline: "Decline" } as Record<Decision, string>,
   reasonLabel: "Why? (required)",
   basisLegend: "What stands behind its links? (required)",
@@ -114,6 +125,14 @@ const optString = (v: unknown): v is string | null | undefined => v === undefine
  * The list as the page draws it, or `undefined` when the body is not a list the page can read whole: every proposal must carry the
  * fields `ModelProposalView` requires (a partial card is never drawn, rule 2).
  */
+/** 8.18r's `submission`: whose it was and who verified it, when the list carries one; anything else is none. */
+function submissionOf(value: unknown): Proposal["submission"] {
+  if (typeof value !== "object" || value === null) return null;
+  const s = value as Record<string, unknown>;
+  if (typeof s["added_by"] !== "string" || s["added_by"] === "") return null;
+  return { added_by: s["added_by"], verified_by: typeof s["verified_by"] === "string" && s["verified_by"] !== "" ? s["verified_by"] : null };
+}
+
 export function readProposals(body: unknown): Proposal[] | undefined {
   const list = (body as { proposals?: unknown } | undefined)?.proposals;
   if (!Array.isArray(list)) return undefined;
@@ -140,6 +159,7 @@ export function readProposals(body: unknown): Proposal[] | undefined {
       decided_by: (p["decided_by"] as string | null | undefined) ?? null,
       decision_reason: (p["decision_reason"] as string | null | undefined) ?? null,
       in_model: (inModel as "live" | "draft" | null | undefined) ?? null,
+      submission: submissionOf(p["submission"]),
       withheld: p["withheld"] === true,
     });
   }

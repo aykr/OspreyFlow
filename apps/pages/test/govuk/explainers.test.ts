@@ -16,7 +16,7 @@ import { createApp } from "../../server/app.js";
 import { PAGES } from "../../server/pageList.js";
 import { MemorySessionStore } from "../../server/sessionStore.js";
 import { EXPLAINER_WORDS } from "../../server/views/explainerWords.js";
-import { WELCOME_ROLES } from "../../server/views/welcomeWords.js";
+import { WELCOME_STARTS } from "../../server/views/welcomeWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
@@ -47,7 +47,9 @@ describe("How this works (FE7, R91)", () => {
   it("EX1: one page, the three explainers in order, each its heading, who it is for and which guide's first chapter it is", async () => {
     const { status, doc } = await signedIn(appFor(), PATH);
     expect(status).toBe(200);
-    expect(words(doc.querySelector("main h1"))).toBe("How this works");
+    // 065 item 1 (p09): the heading in v9's words; the page is still How this works wherever it is linked (its title).
+    expect(words(doc.querySelector("main h1"))).toBe("How access, cases and data work");
+    expect(words(doc.querySelector("title"))).toContain("How this works");
     const sections = Array.from(doc.querySelectorAll("main section[id]"));
     expect(sections.map((s) => [s.id, words(s.querySelector("h2"))])).toEqual([
       ["access", "How access works"],
@@ -56,8 +58,9 @@ describe("How this works (FE7, R91)", () => {
     ]);
     for (const [n, s] of sections.entries()) {
       const explainer = EXPLAINER_WORDS.explainers[n];
-      expect(words(s), s.id).toContain(explainer?.audience ?? "?");
-      expect(words(s), s.id).toContain(explainer?.guideChapter ?? "?");
+      // 065 item 1 (p09): v9's caption says the guide and where in it; who it is for is the contents' line.
+      expect(words(s.querySelector(":scope > .hiw-caption")), s.id).toBe(explainer?.caption ?? "?");
+      expect(words(doc.querySelector(`main .hiw-contents a[href="#${s.id}"]`)?.parentElement), s.id).toContain((explainer?.audience ?? "?").toLowerCase());
       expect(words(s), s.id).toContain(explainer?.lead ?? "?");
       for (const block of explainer?.blocks ?? []) expect(words(s), `${s.id}: ${block.heading}`).toContain(block.heading);
     }
@@ -116,10 +119,10 @@ describe("the guides mirror the explainers (FE13)", () => {
 
 describe("the Welcome's data engineer step (the review's S4)", () => {
   it("WS1: it says what Review submitted data does since C3 (FE13): verified by another analyst, merged after a dry run or rejected with a reason, never promoted", () => {
-    const step = (WELCOME_ROLES["data_engineer"]?.steps ?? []).find((s) => s.title === "Review submitted data");
+    const step = (WELCOME_STARTS["data"].steps as readonly { title: string; href: string; says: string }[]).find((s) => s.title === "Review submitted data");
     expect(step?.href).toBe("/studio/review-submitted");
     expect(step?.says).toBe("What analysts draw on a case's board is submitted data, verified by another analyst. Merge it into the dataset after a dry run, or reject it with a reason.");
-    expect(JSON.stringify(WELCOME_ROLES)).not.toMatch(/promote|Approve and commit|Keep it waiting|runs\/promotions/);
+    expect(JSON.stringify(WELCOME_STARTS)).not.toMatch(/promote|Approve and commit|Keep it waiting|runs\/promotions/);
   });
 });
 

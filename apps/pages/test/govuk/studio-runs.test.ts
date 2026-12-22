@@ -183,10 +183,11 @@ describe("The Runs place on the GOV.UK tree (Scenario RN)", () => {
     const res = await w.get(`/studio/runs?dataset=${DATASET}&view=run`);
     expect(res.status).toBe(200);
     const text = textOf(placeOf(res.text));
-    // The newest run of the dataset is u3 (7 o'clock on 18 November): its record, with Undo this run.
-    expect(text).toContain("Run u3");
+    // The newest run of the dataset is u3 (7 o'clock on 18 November): its record, headed by the run (088, D-314: the frame's h1; a run with
+    // no number is named by its pipeline and time), with Undo this run; Choose another run is the back link above the h1.
+    expect([...res.text.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => textOf(m[1] ?? "").trim())).toEqual(["Subscribers, Wed 18 Nov, 07:00 UTC"]);
     expect(text).toContain("Undo this run");
-    expect(placeOf(res.text)).toContain(`href="/studio/runs?dataset=${DATASET}&amp;view=run&amp;choose=1">Choose another run</a>`);
+    expect(res.text).toContain(`<a href="/studio/runs?dataset=${DATASET}&amp;view=run&amp;choose=1" class="govuk-back-link">Choose another run</a>`);
     expect(placeOf(res.text)).not.toMatch(/studio-runs-list/);
     expect(res.text).toContain('aria-current="page">One run, and undoing it</strong>');
     // Choose another run: the list to choose from, no by-day grid.
@@ -199,8 +200,9 @@ describe("The Runs place on the GOV.UK tree (Scenario RN)", () => {
     // A run chosen from that list keeps the leaf open, and offers Choose another run again.
     expect(list.text).toContain(`href="/studio/runs?dataset=${DATASET}&amp;view=run&amp;pipeline=r2&amp;run=u2"`);
     const chosen = await w.get(`/studio/runs?dataset=${DATASET}&view=run&pipeline=r2&run=u2`);
-    expect(textOf(placeOf(chosen.text))).toContain("Run u2");
-    expect(placeOf(chosen.text)).toContain("Choose another run</a>");
+    // 088 (D-314): headed by the run (the frame's h1), Choose another run the back link above it.
+    expect(textOf(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(chosen.text)?.[1] ?? "")).toBe("Subscribers, Wed 18 Nov, 06:00 UTC");
+    expect(chosen.text).toContain('class="govuk-back-link">Choose another run</a>');
     expect(chosen.text).toContain('aria-current="page">One run, and undoing it</strong>');
   });
 

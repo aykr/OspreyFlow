@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test";
 import { DATASET, PIPELINE_ID, startEditorService } from "../../support/pipelineEditorConduit.js";
 import { buildPackedAssets, viaProxy } from "../helpServer.js";
 import type { Assets } from "../helpServer.js";
+import { editorSays } from "../pipelineCanvasWalk.js";
 
 let assets: Assets;
 test.beforeAll(async () => {
@@ -27,8 +28,11 @@ test.describe("the pipeline canvas by pointer", () => {
       const out = page.locator("figure.pipeline-canvas [aria-label='Output of Suppliers']");
       const into = page.locator("figure.pipeline-canvas [aria-label='Input of Depot names']");
       // The drawing opens zoomed to fit its column (sol2 015); this one is long, so it opens at the zoom's least, with dots too small to aim at:
-      // a person zooms in to the size they want (the shared control), here three steps, and both boxes are still in the visible area.
-      for (let i = 0; i < 3; i += 1) await page.locator("figure.pipeline-canvas").getByRole("button", { name: "Zoom in" }).click();
+      // a person zooms in to the size they want (the shared control), here one step, and both boxes are still in the visible area. The canvas is
+      // 533 px wide beside the menu and the drawer, and a drag held within 48 px of its edge scrolls it (sol2 015), so the two dots must be less than
+      // about 437 px apart: three steps (the test's old number, 125%) put them 605 px apart and the input dot out of the box, so the release landed
+      // on the list below it and joined nothing (062).
+      for (let i = 0; i < 1; i += 1) await page.locator("figure.pipeline-canvas").getByRole("button", { name: "Zoom in" }).click();
       await out.scrollIntoViewIfNeeded();
       // The drawing is a scrolling area narrower than the whole graph: bring the output dot near its left edge (past the auto-scroll zone, sol2 015) so that the input dot it is dragged
       // to (about 460 px along) is inside the visible area too, as it is for a person who has the two boxes in view.
@@ -48,7 +52,7 @@ test.describe("the pipeline canvas by pointer", () => {
       // the module's own doing): the release is found by the point under the pointer.
       expect(await page.evaluate(() => getComputedStyle(document.querySelector(".pipeline-canvas__pending") as Element).pointerEvents)).toBe("none");
       await page.mouse.up();
-      await expect(page.locator("#editor").getByRole("status")).toHaveText("Depot names read Open orders; it now reads Suppliers.");
+      await expect(await editorSays(page)).toHaveText("Depot names read Open orders; it now reads Suppliers.");
     } finally {
       await s.stop();
     }

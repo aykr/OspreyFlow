@@ -46,7 +46,7 @@ from schemas.rights import (
     Right,
     rights_for,
 )
-from schemas.units import held_to_one
+from schemas.units import held_as_units
 
 DASHBOARD_PREFIX = "osprey-dashboard-"
 _RIGHT_VALUES = {r.value for r in Right}
@@ -209,6 +209,8 @@ def _person(user: dict[str, Any]) -> PersonAccount:
         roles=[str(r) for r in attributes.get("roles") or []],
         clearance=_first(attributes, "clearance"),
         org_unit=_first(attributes, "org_unit"),
+        # R92: Keycloak's attribute holds one value per unit, the first first.
+        org_units=[str(u) for u in attributes.get("org_unit") or []],
         email=user.get("email") or None,
         receivable_handling_codes=[
             str(c) for c in attributes.get("receivable_handling_codes") or []
@@ -284,7 +286,8 @@ def people_matching(people: Sequence[PersonAccount], query: PeopleQuery) -> list
         p
         for p in people
         if (not wanted or wanted in p.name.casefold() or wanted in p.username.casefold())
-        and (not query.unit or p.org_unit == query.unit)
+        # R92: found by any of their units.
+        and (not query.unit or query.unit in (p.org_units or ([p.org_unit] if p.org_unit else [])))
         and (not query.role or query.role in p.roles)
         and (query.status is None or status_of(p) == query.status)
     ]
@@ -529,7 +532,7 @@ class IdentityAdmin(FindsPeople):
             )
         attributes = {
             "clearance": [invite.clearance],
-            "org_unit": held_to_one([invite.org_unit]),
+            "org_unit": held_as_units(invite.units()),
             "receivable_handling_codes": list(dict.fromkeys(invite.receivable_handling_codes)),
             "roles": list(dict.fromkeys(invite.roles)),
         }
@@ -587,12 +590,46 @@ class IdentityAdmin(FindsPeople):
         attributes = {
             **attributes,
             "clearance": [access.clearance],
-            "org_unit": held_to_one([access.org_unit]),
+            "org_unit": held_as_units(access.units()),
             "receivable_handling_codes": codes,
         }
         user = {**user, "attributes": attributes}
         await self._put_user(user, "access")
         return _person(user)
+
+    async def rename_unit(self, old: str, new: str) -> int:
+        """0.7.6 item 5.3 (D-130 answer 10; ADR-145 Amendment 28): the unit `old` renamed `new` in
+        every account's `org_unit` attribute (a person's units, the first first, and a dashboard
+        identity's service account alike), in place, so the order is kept and no unit is held
+        twice. Read whole and written back whole, as Keycloak's PUT replaces `attributes`. How many
+        accounts changed; run again, none. The offline migration's own write."""
+        users: list[dict[str, Any]] = []
+        while True:
+            response = await self._call(
+                "GET",
+                "/users",
+                params={"first": len(users), "max": _PAGE, "briefRepresentation": "false"},
+            )
+            if response.status_code != 200:
+                raise IdentityAdminRefused(
+                    f"the identity provider did not list the accounts ({response.status_code})"
+                )
+            page = response.json()
+            users += page
+            if len(page) < _PAGE:
+                break
+        changed = 0
+        for user in users:
+            attributes = dict(user.get("attributes") or {})
+            held = [str(u) for u in attributes.get("org_unit") or []]
+            if old not in held:
+                continue
+            renamed = list(dict.fromkeys(new if u == old else u for u in held))
+            await self._put_user(
+                {**user, "attributes": {**attributes, "org_unit": renamed}}, "unit"
+            )
+            changed += 1
+        return changed
 
     async def set_enabled(self, user_id: str, enabled: bool) -> PersonAccount:
         user = {**await self._user(user_id), "enabled": enabled}

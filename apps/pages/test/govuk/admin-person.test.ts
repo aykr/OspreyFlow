@@ -25,11 +25,11 @@ import { ADMIN_PERSON_WORDS } from "../../server/views/adminPersonWords.js";
 import { testClock } from "../support/clock.js";
 import { cookieFrom, csrfFromPage, request } from "../support/http.js";
 import { generateSecret } from "../support/secret.js";
-import { FRAME_READS } from "../support/frameRead.js";
+import { FRAME_READ } from "../support/frameRead.js";
 import { bearer, providerFor, textOf } from "../support/studioWorld.js";
 import { rightRefusalProblems } from "../batch5/support/refusal.js";
 import { choicesOf } from "../batch5/support/read.js";
-import { BUILT_IN_RIGHTS, MANAGE_PEOPLE, account, adminConduit } from "./adminPeopleConduit.js";
+import { BUILT_IN_RIGHTS, MANAGE_ORGANISATION, MANAGE_PEOPLE, account, adminConduit } from "./adminPeopleConduit.js";
 import type { Account, AdminConduit, AdminConduitOptions, Reader } from "./adminPeopleConduit.js";
 
 import type * as Stub from "../../server/types/glassShared.js";
@@ -105,6 +105,29 @@ function boxes(html: string, name: string): { value: string; checked: boolean; d
   return choicesOf(html, name);
 }
 
+describe("8.17 (D-165): a person's Email and Last signed in, as the frozen v8 draws them", () => {
+  const summary = (html: string): Record<string, string> => {
+    const d = new JSDOM(html, { url: "http://localhost/" }).window.document;
+    return Object.fromEntries([...(d.querySelector("main .govuk-summary-list")?.querySelectorAll(".govuk-summary-list__row") ?? [])].map((r) => [r.querySelector("dt")?.textContent?.trim() ?? "", r.querySelector("dd")?.textContent?.trim() ?? ""]));
+  };
+
+  it("PL1: Email follows the sign-in name, and Last signed in closes the summary, from the person's read", async () => {
+    const listed = people().map((p) => (p.id === "p-blake" ? { ...p, email: "blake.sample@example.org", last_signed_in: "2025-11-02T09:00:00Z" } : p));
+    const rows = summary((await getAs(await world({ people: listed }), BLAKE)).text);
+    const keys = Object.keys(rows);
+    expect(keys.slice(0, 2)).toEqual(["Sign-in name", "Email"]);
+    expect(keys[keys.length - 1]).toBe("Last signed in");
+    expect(rows["Email"]).toBe("blake.sample@example.org");
+    expect(rows["Last signed in"]).toBe("2 November 2025");
+  });
+
+  it("PL2: with no email and no sign-in on record, the rows say so: none, and Not yet", async () => {
+    const rows = summary((await getAs(await world(), BLAKE)).text);
+    expect(rows["Email"]).toBe(ADMIN_PERSON_WORDS.noValue);
+    expect(rows["Last signed in"]).toBe("Not yet");
+  });
+});
+
 describe("a person's page (the govuk tree)", () => {
   it("AP25: each name links to the person's page; an id not in the list, repeated, a dot segment or not plain is the 404 page; no id in the text", async () => {
     const w = await world();
@@ -149,8 +172,8 @@ describe("a person's page (the govuk tree)", () => {
     const res = await getAs(await world(), BLAKE);
     const d = new JSDOM(res.text, { url: "http://localhost/" }).window.document;
     const rows = [...d.querySelectorAll("main .govuk-summary-list__row")].map((r) => [r.querySelector("dt")?.textContent?.trim(), r.querySelector("dd")?.textContent?.trim()]);
-    expect(rows.map((r) => r[0]).slice(0, 4)).toEqual(["Sign-in name", "Clearance", "Unit", "Status"]);
-    expect(rows[3]?.[1]).toBeTruthy();
+    expect(rows.map((r) => r[0]).slice(0, 5)).toEqual(["Sign-in name", "Email", "Clearance", "Unit", "Status"]);
+    expect(rows[4]?.[1]).toBeTruthy();
     // No lone bullet of the account's state stands before the first heading.
     const firstH2 = d.querySelector("main h2") as Element;
     const before = [...d.querySelectorAll("main ul")].filter((u) => (u.compareDocumentPosition(firstH2) & 4) !== 0 && !u.closest("nav"));
@@ -167,14 +190,21 @@ describe("a person's page (the govuk tree)", () => {
     const d = new JSDOM(res.text, { url: "http://localhost/" }).window.document;
     const rows = [...d.querySelectorAll("main .govuk-summary-list__row")];
     const keys = rows.map((r) => r.querySelector("dt")?.textContent?.trim());
-    expect(keys.slice(0, 4)).toEqual(["Sign-in name", "Clearance", "Unit", "Status"]);
-    expect(rows[3]?.querySelector(".govuk-tag"), "Status is a tag").not.toBeNull();
+    expect(keys.slice(0, 5)).toEqual(["Sign-in name", "Email", "Clearance", "Unit", "Status"]);
+    expect(rows[4]?.querySelector(".govuk-tag"), "Status is a tag").not.toBeNull();
     for (const key of ["Clearance", "Unit"]) {
       const row = rows[keys.indexOf(key)] as Element;
       expect(row.querySelector("a")?.getAttribute("href"), key).toBe("#access");
     }
-    expect(keys, "the person read carries no email or last sign-in, so none is drawn").not.toContain("Email");
-    expect(keys).not.toContain("Last signed in");
+    // 8.17 (D-165): the read now carries email and last sign-in (null with none), so their rows are drawn from it; a read that
+    // does not carry them (an older Conduit) still draws neither: no field the person read does not carry is invented.
+    expect(keys).toContain("Email");
+    expect(keys).toContain("Last signed in");
+    const bare = people().map(({ email: _e, last_signed_in: _l, ...rest }) => rest) as Account[];
+    const without = new JSDOM((await getAs(await world({ people: bare }), BLAKE)).text, { url: "http://localhost/" }).window.document;
+    const bareKeys = [...without.querySelectorAll("main .govuk-summary-list__row")].map((r) => r.querySelector("dt")?.textContent?.trim());
+    expect(bareKeys, "the person read carries no email or last sign-in, so none is drawn").not.toContain("Email");
+    expect(bareKeys).not.toContain("Last signed in");
     expect(d.querySelector("main h2#access"), "the access form's heading is the target of Change").not.toBeNull();
   });
 
@@ -267,6 +297,32 @@ describe("a person's page (the govuk tree)", () => {
     expect(mainOf(above.text)).toContain('value="unit-south"');
   });
 
+  it("R92 (0.7.6 item 5.1): a person in two units is shown both, the second ticked under Also in these units; a save sends every unit, the first first", async () => {
+    const two = people().map((p) => (p.id === "p-blake" ? { ...p, org_units: ["unit-north", "unit-east"] } : p));
+    // The unit choice is Manage the organisation's (a move; adviser 058): this reader holds it, so is offered it.
+    const w = await world({ people: two, units: ["unit-north", "unit-south", "unit-east"], reader: { rights: [MANAGE_PEOPLE, MANAGE_ORGANISATION] } });
+    const page = await getAs(w, BLAKE);
+    expect(textOf(mainOf(page.text))).toContain("unit-north, unit-east");
+    expect(boxes(page.text, "also_units").map((b) => [b.value, b.checked])).toEqual([["unit-north", false], ["unit-south", false], ["unit-east", true]]);
+    const sent = await post(w, { action: "access", clearance: "OFFICIAL", org_unit: "unit-south", also_units: ["unit-east", "unit-south", "unit-north"], receivable_handling_codes: "OPEN" });
+    expect(sent.status).toBe(303);
+    expect(writes(w.conduit)).toEqual(['/v1/admin/people/p-blake/access {"clearance":"OFFICIAL","org_unit":"unit-south","org_units":["unit-south","unit-east","unit-north"],"receivable_handling_codes":["OPEN"]}']);
+  });
+
+  it("5.2 (D-130 answers 7 and 9): a move is said with what it touches, then sent confirmed with the same answers", async () => {
+    const preview = { units_before: ["unit-north"], units_after: ["unit-south"], units_left: ["unit-north"], units_joined: ["unit-south"], grants_ending: 3 };
+    const w = await world({ move_preview: preview });
+    const asked = await post(w, { action: "access", clearance: "OFFICIAL", org_unit: "unit-south", receivable_handling_codes: "OPEN" });
+    expect(asked.status).toBe(409);
+    const said = textOf(mainOf(asked.text));
+    expect(said).toContain("Check the move");
+    expect(said).toContain("Moving them from unit-north to unit-south takes them out of unit-north: their own access to 3 cases of that unit ends.");
+    expect(mainOf(asked.text)).toContain('name="move_confirmed" value="1"');
+    const done = await post(w, { action: "access", clearance: "OFFICIAL", org_unit: "unit-south", receivable_handling_codes: "OPEN", move_confirmed: "1" });
+    expect(done.status).toBe(303);
+    expect(writes(w.conduit).at(-1)).toBe('/v1/admin/people/p-blake/access {"clearance":"OFFICIAL","org_unit":"unit-south","receivable_handling_codes":["OPEN"],"move_confirmed":true}');
+  });
+
   it("AP32: on Entra ID only the fields the deployment sets are drawn and sent; with none, no access form", async () => {
     const w = await world({ sign_in_kind: "entra", administrator_sets: ["clearance"] });
     const page = await getAs(w, BLAKE);
@@ -299,7 +355,8 @@ describe("a person's page (the govuk tree)", () => {
     const w = await world();
     expect((await getAs(w, BLAKE)).status).toBe(200);
     // R89 and R90: the units the unit is chosen from, then what the person can reach, once each after the offer.
-    expect(calls(w.conduit)).toEqual(["GET /v1/admin/people", "GET /v1/admin/roles", "GET /v1/admin/sign-in", "GET /v1/me", "GET /v1/handling-scheme", "GET /v1/me/rights", "GET /v1/admin/units", "GET /v1/admin/people/p-blake/reach", ...FRAME_READS]);
+    // 082 (948b50d39; D-308): the marking strip reuses the page's own scheme read (a 200 is kept), so the frame reads the rights alone.
+    expect(calls(w.conduit)).toEqual(["GET /v1/admin/people", "GET /v1/admin/roles", "GET /v1/admin/sign-in", "GET /v1/me", "GET /v1/handling-scheme", "GET /v1/me/rights", "GET /v1/markings", "GET /v1/admin/units", "GET /v1/admin/people/p-blake/reach", FRAME_READ]);
   });
 
   it("AP35: no anti-forgery token sends nothing; a post naming no write, or no listed person, is the 404 page", async () => {
@@ -399,7 +456,7 @@ describe("a person's page (the govuk tree)", () => {
 
     it("PS2: with no *_source on the read the summary is as it was: no tag, no Handling codes row, Change to the form", async () => {
       const rows = rowsOf((await getAs(await world({ sign_in_kind: "entra", administrator_sets: ["clearance", "org_unit"], people: entraBlake() }), BLAKE)).text);
-      expect(Object.keys(rows).slice(0, 4)).toEqual(["Sign-in name", "Clearance", "Unit", "Status"]);
+      expect(Object.keys(rows).slice(0, 5)).toEqual(["Sign-in name", "Email", "Clearance", "Unit", "Status"]);
       expect(rows["Clearance"]).toMatchObject({ tag: null, link: "#access", linkText: "Change" });
       expect(rows["Unit"]?.tag).toBeNull();
     });

@@ -29,6 +29,8 @@
  * it is the same origin and carries the person's bearer there; the browser's load of it is a second read the Conduit audits itself.
  */
 import { typeWords } from "./entityTypeWords.js";
+import { MARKING_CHOICE_WORDS, markingRefusal } from "./markingChoiceWords.js";
+import type { MarkingChoice } from "./markingChoiceWords.js";
 
 export const DOCUMENT_WORDS = {
   about: "A document",
@@ -48,6 +50,7 @@ export const DOCUMENT_WORDS = {
   findingsHeading: "What the read found",
   findingsIntro:
     "A finding is only a suggestion: place it on the board to add it to this case, with this document as its evidence. It then goes through Added, Verified and Merged like everything else.",
+  howItWorks: "How this works",
   documentHeading: "The document",
   details: { uploadedBy: "Uploaded by", marking: "Marking" },
   whereHere: "Documents",
@@ -240,8 +243,9 @@ export function documentView(caseId: string, documentId: string, body: unknown):
 
 /**
  * Adding a file to the case (slice GG3e; Scenario DR, rows DR21 to DR36; the owner's word of 29 November 2026: every proposal (a)).
- * One file a post, with its marking and its legal basis, no holder. The markings offered are the scheme's at or below the reader's own
- * clearance, in the scheme's order, none chosen; `handling_code` is not offered (the route's default, as the React form). The legal basis
+ * One file a post, with its marking and its legal basis, no holder. The marking is the shared drop-down (0.7.6 item UX18, M5; ADR-157
+ * decision 7; `markingChoiceWords.ts`): `GET /v1/markings`' choices, by label, sending the code, lowest first, after an empty
+ * "Choose a marking" chosen until the person picks one (proposed, seat 5); `handling_code` is not offered (the route's default, as the React form). The legal basis
  * is required and free text, with no limit of the page's own. Each refusal of the route is said here in plain words, above the form,
  * with the marking and the legal basis kept; where the route's own words are for a person (a name refused, a file too large), they are
  * said as sent.
@@ -253,7 +257,6 @@ export const ADD_WORDS = {
   /** The case page's link to the form. */
   link: "Add a file",
   intro: "Add one file at a time. It is kept as a document of the case, which you can then read.",
-  markingLegend: "Its marking",
   markingHint: "The markings you may read yourself.",
   legalLabel: "Legal basis",
   legalHint: "The power or consent the file is held under",
@@ -266,7 +269,7 @@ export const ADD_WORDS = {
   needLegal: "Say the power or consent the file is held under",
   needFile: "Choose a file",
   kind: "Add an image, a film or a .txt file",
-  marking: "You may not use that marking: choose one at or below your own clearance.",
+  marking: MARKING_CHOICE_WORDS.aboveClearance,
   ceiling: "That marking is above the highest marking this deployment holds.",
   composite: "This case reads a combined dataset: files are not added to it.",
   drawn: "This case reads a drawn dataset: files are not added to it.",
@@ -308,19 +311,6 @@ export function levelAdds(body: unknown, caseId: string): boolean | undefined {
   return adds;
 }
 
-/** The markings offered: the scheme's (`GET /v1/handling-scheme`'s `classification`, lowest first) up to and with the reader's own
- * clearance (`GET /v1/me`'s `clearance`), in the scheme's order. None when the clearance is not one the scheme knows (default-deny, as the
- * scheme's own `clears`). `undefined` when either body is not the route's. */
-export function markingsOffered(scheme: unknown, me: unknown): string[] | undefined {
-  if (!isObject(scheme) || !Array.isArray(scheme["classification"]) || !(scheme["classification"] as unknown[]).every(isText)) return undefined;
-  if (!isObject(me) || !isText(me["clearance"])) return undefined;
-  const order = scheme["classification"] as string[];
-  const at = order.indexOf(me["clearance"]);
-  const offered: string[] = [];
-  for (let i = 0; i <= at; i += 1) offered.push(order[i] as string);
-  return offered;
-}
-
 export interface AddProblem {
   text: string;
   href: string;
@@ -329,7 +319,9 @@ export interface AddProblem {
 export interface AddFormView {
   kind: "add";
   action: string;
-  markings: { value: string; id: string; checked: boolean }[];
+  /** The drop-down's choices, as `GET /v1/markings` gave them, and the code kept from a post. */
+  markings: readonly MarkingChoice[];
+  marking: string | undefined;
   legal: string;
   problems: AddProblem[];
   /** Each problem at its own field, by the field's id (REQ-008): the first problem for a field is said there. */
@@ -337,12 +329,13 @@ export interface AddFormView {
   caseHref: string;
 }
 
-/** The form's view: the markings offered (the one kept checked, if any), the legal basis kept, the problems above it. */
-export function addFormView(caseId: string, offered: readonly string[], kept: { classification?: string; legal?: string }, problems: AddProblem[]): AddFormView {
+/** The form's view: the markings offered and the one kept, the legal basis kept, the problems above it. */
+export function addFormView(caseId: string, offered: readonly MarkingChoice[], kept: { classification?: string; legal?: string }, problems: AddProblem[]): AddFormView {
   return {
     kind: "add",
     action: addAction(caseId),
-    markings: offered.map((value, i) => ({ value, id: `marking-${i + 1}`, checked: value === kept.classification })),
+    markings: offered,
+    marking: kept.classification,
     legal: kept.legal ?? "",
     problems,
     errors: problems.reduce<Record<string, string>>((at, p) => ({ [p.href.replace(/^#/, "")]: p.text, ...at }), {}),
@@ -367,6 +360,9 @@ export function refusalOf(status: number, body: unknown): AddProblem | undefined
   const error = isObject(body) && isText(body["error"]) ? body["error"] : undefined;
   const detail = isObject(body) && isText(body["detail"]) ? body["detail"] : undefined;
   const at = (text: string, href = "#file-to-add"): AddProblem => ({ text, href });
+  // UX18 M5: the route's refusal of the code chosen (off the list, retired, above the clearance), said at the drop-down.
+  const marking = markingRefusal(status, body);
+  if (marking !== undefined) return at(marking, "#marking");
   if (status === 409) {
     if (error === "composite_read_only") return at(ADD_WORDS.composite);
     if (error === "drawn_not_loaded") return at(ADD_WORDS.drawn);

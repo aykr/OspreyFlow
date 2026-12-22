@@ -21,7 +21,7 @@
 import type { GeoJSONSource } from "maplibre-gl";
 
 import type { CaseMapContext } from "./caseMapContext.js";
-import { motionMs, prefersReducedMotion } from "../reducedMotion.js";
+import { motion, prefersReducedMotion } from "../reducedMotion.js";
 
 export const TRAIL_LINES_SOURCE = "trail-lines";
 export const TRAIL_MARKS_SOURCE = "trail-marks";
@@ -125,6 +125,14 @@ export function momentOf(ms: number): string {
   return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()] ?? ""} ${at.getUTCFullYear()} at ${two(at.getUTCHours())}:${two(at.getUTCMinutes())} UTC`;
 }
 
+// Hand-off 115 (D-344; the owner's R225/R231): the player lies over the map's bottom, and 081's scale bar sits in the map's bottom-left corner
+// (v9's place for it). While the player is shown the stylesheet lifts the scale clear of it by the player's own height, which wraps with the
+// window, so the module gives that height to the stylesheet as one custom property on the map's box: the one CSSOM write here, listed in
+// glass-shared's PATTERNS.md.
+function setTrailPlayerHeight(element: HTMLElement, pixels: number): void {
+  element.style.setProperty("--case-map-player-height", `${pixels}px`);
+}
+
 const collection = (features: Feature[]): { type: "FeatureCollection"; features: Feature[] } => ({ type: "FeatureCollection", features });
 
 export function wireTrail(context: CaseMapContext): void {
@@ -159,6 +167,13 @@ export function wireTrail(context: CaseMapContext): void {
   player.hidden = false;
   player.classList.add("case-map__player");
   container.after(player);
+  // 115: the player's height, kept as it wraps, for the scale bar above it (`caseMap.css`).
+  const box = player.parentElement;
+  if (box) {
+    const keep = (): void => setTrailPlayerHeight(box, Math.ceil(player.getBoundingClientRect().height));
+    keep();
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(keep).observe(player);
+  }
   const links = document.getElementById("case-map-trail-steps");
   if (links) links.hidden = true;
   const playButton = player.querySelector<HTMLButtonElement>('button[data-trail="play"]');
@@ -236,7 +251,7 @@ export function wireTrail(context: CaseMapContext): void {
     step = n;
     t = s.t;
     mark(n);
-    map.easeTo({ center: [s.lng, s.lat], duration: motionMs(200) });
+    map.easeTo({ center: [s.lng, s.lat], ...motion("mapFollow") });
     const name = data.subjects[s.s]?.name ?? "";
     say((words["stepping"] ?? "").replace("{n}", String(n + 1)).replace("{of}", String(data.sightings.length)).replace("{name}", name).replace("{at}", s.at).replace("{when}", momentOf(s.t)));
     draw();

@@ -1,0 +1,25 @@
+{#- selectionBar (UX foundations 1.4.0, 0.7.6 F8; the frozen v8 prototype's `ask.html` `.selbar` and `graph.html` `selbar()`): how many are
+    chosen, in bold, then the actions on them and Clear, in a bar held at the bottom of the window, white on black. Parameters: id, label (the
+    region's name, said to a screen reader: "Selected answers"), for (the id of the container whose `toggleButton`s choose), count, words
+    { one, many } (the caller's: "answer selected" and "answers selected"; "selected" and "selected" on the graph), actions [{ text, href }
+    or { text, button { form, formaction, formmethod, name, value } }], clear (the same shape: "Clear", "Clear (Esc)").
+    With scripts off it is what the server drew, whatever the count: each action a link or its form's submit button, so it works alone.
+    `modules/selection-bar.ts` counts the pressed toggles in `for`, says each change in the live status (outside the region, so a change to
+    none is said too), hides the region when none is chosen, and makes Clear let them all go in place. Nothing moves. -#}
+{% macro selectionBarAction(a, extra) -%}
+{%- if a.button -%}
+<button type="submit" class="app-selection-bar__button"{% if a.button.form %} form="{{ a.button.form }}"{% endif %}{% if a.button.formaction %} formaction="{{ a.button.formaction }}"{% endif %}{% if a.button.formmethod %} formmethod="{{ a.button.formmethod }}"{% endif %}{% if a.button.name %} name="{{ a.button.name }}" value="{{ a.button.value }}"{% endif %}{{ extra | safe }}>{{ a.text }}</button>
+{%- else -%}
+<a class="govuk-link govuk-link--inverse app-selection-bar__link" href="{{ a.href }}"{{ extra | safe }}>{{ a.text }}</a>
+{%- endif -%}
+{%- endmacro %}
+{% macro selectionBar(p) -%}
+<div class="app-selection" id="{{ p.id }}" data-selection-bar data-selection-for="{{ p.for }}" data-word-one="{{ p.words.one }}" data-word-many="{{ p.words.many }}">
+<p class="govuk-visually-hidden" role="status" aria-live="polite" data-selection-status></p>
+<div class="app-selection-bar" role="region" aria-label="{{ p.label }}" data-selection-region>
+<p class="app-selection-bar__count" data-selection-count><b>{{ p.count }} {{ p.words.one if p.count == 1 else p.words.many }}</b></p>
+{% for a in p.actions %}{{ selectionBarAction(a, "") }}
+{% endfor %}{{ selectionBarAction(p.clear, " data-selection-clear") }}
+</div>
+</div>
+{%- endmacro %}

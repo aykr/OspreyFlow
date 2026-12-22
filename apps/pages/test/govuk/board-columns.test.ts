@@ -1,5 +1,5 @@
 /**
- * The Drawing board's columns (0.7.5 group 4, B1, B2 and B3): *Suggested from documents* beside the board, and *Your board* with where the
+ * The Drawing board's columns (0.7.5 group 4, B1, B2 and B3): *Suggested from documents* beside the board, and *Your sketch* with where the
  * items stand. Over the real page list and `boardsConduit.ts`, whose documents and findings routes refuse as the real ones do (no bearer,
  * `investigate` for the list, `extract_files` for the findings, the case's gate, the document as the reader may see it).
  *
@@ -7,11 +7,11 @@
  * five most recent documents, and the page says so where any cannot be read.
  *
  * Which test fails if the invariant is broken (rule 12):
- *  - a suggestion not offered, one already placed or dismissed offered, or its *Place on the board* not the document's own page          -> BC1
+ *  - a suggestion not offered, one already placed or dismissed offered, or its *Place on the sketch* not the document's own page          -> BC1
  *  - more than five documents' findings read, or the cap not said                                                                       -> BC2
  *  - the column drawn for a reader without `extract_files`, or "None waiting." said where nothing could be read (rule 2)                -> BC3, BC4
  *  - a document above the reader's clearance, or its findings, named on the page (rules 3 and 4)                                        -> BC5
- *  - the counts of Your board wrong, or drawn when some item's state is unknown                                                         -> BC6
+ *  - the counts of Your sketch wrong, or drawn when some item's state is unknown                                                         -> BC6
  *  - the reads out of order, repeated, or made unsigned                                                                                 -> BC7
  */
 import type { Express } from "express";
@@ -93,7 +93,7 @@ const mainText = (html: string): string => textOf(/<main[^>]*>([\s\S]*?)<\/main>
 const suggestedOf = (html: string): string => textOf(/<section class="board-suggested"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "");
 
 describe("the board's columns (group 4, B1 to B3)", () => {
-  it("BC1: what the recent documents found and nobody has placed or dismissed is offered, each with the document's own Place on the board", async () => {
+  it("BC1: what the recent documents found and nobody has placed or dismissed is offered, each with the document's own Place on the sketch", async () => {
     const documents = [
       doc(1, { findings: [{ id: "f-a", entity_type: "Person", name: "Callum Vance" }, { id: "f-b", entity_type: "Location", name: "Cell 14", status: "placed" }, { id: "f-c", entity_type: "Person", name: "Dismissed Dan", status: "rejected" }] }),
     ];
@@ -158,9 +158,9 @@ describe("the board's columns (group 4, B1 to B3)", () => {
     expect(suggestedOf(html)).not.toMatch(/most recent|left out|withheld/);
   });
 
-  it("BC6: Your board counts the items drawn here by where each stands, and says the state could not be read rather than count some", async () => {
+  it("BC6: Your sketch counts the items drawn here by where each stands, and says the state could not be read rather than count some", async () => {
     const html = await open(await world());
-    expect(mainText(html)).toContain("Your board");
+    expect(mainText(html)).toContain("Your sketch");
     expect(mainText(html)).toContain("1 added · 1 verified · 1 rejected · 1 merged");
     expect(html).toContain(`href="/cases/submitted?case=${CASE}"`);
     const unread = mainText(await open(await world({ submissions_answer: { status: 500, body: { detail: "boom" } } })));

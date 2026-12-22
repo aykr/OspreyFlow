@@ -232,11 +232,23 @@ export type Beside = (method: string, path: string, reader: string) => { status:
 export const caseListBeside = (id: string, name: string): Beside => (method, path) =>
   method === "GET" && path === "/v1/investigations" ? { status: 200, body: [{ id, name }] } : undefined;
 
+/**
+ * RR1-F4: the shell's two reads a page offers its actions by, for a world whose goldens hold neither: the person's rights, and their level
+ * on one case in their case list (no name, so the frame names no case from it). For `goldenConduit`'s `shell`.
+ */
+export const offeredShell = (caseId: string, rights: readonly string[], level: "viewer" | "editor" | "author" = "editor"): Beside => (method, path) =>
+  method !== "GET" ? undefined : path === "/v1/me/rights" ? { status: 200, body: { rights: [...rights] } } : path === "/v1/investigations" ? { status: 200, body: [{ id: caseId, level }] } : undefined;
+
+/** RR1-F4: with `offeredShell`'s case list answered, the sign-in's own Home render reads that case's figures (its alert queue and its
+ * counts), which no golden of a page's route holds: answered as a path with no golden, and not counted a miss of the page's. */
+export const homeFiguresAside: Beside = (method, path) =>
+  method === "GET" && /^\/v1\/investigations\/[^/]+\/(?:alert-queue|explore\/counts)$/.test(path) ? { status: 404, body: { detail: "Not Found" } } : undefined;
+
 /** A server over one route's goldens, or several routes' (a page that reads the figures and the person's rights asks both). */
 export async function goldenConduit(
   routeIds: string | readonly string[],
   tokens: Record<string, string>,
-  options: { beside?: Beside } = {},
+  options: { beside?: Beside; shell?: Beside } = {},
 ): Promise<GoldenConduit> {
   /** Each request's answers, with the golden file each is from and how many of that file's writes came before it. */
   const answers = new Map<string, { file: string; step: number; answer: Omit<GoldenAnswer, "writtenBy"> }[]>();
@@ -308,6 +320,10 @@ export async function goldenConduit(
     // are not the page's route: when no golden answers one, it is recorded as a call and answered as the Conduit answers a path it has
     // no golden for, but is not a miss (the frame's own tests hold the frame). One a golden answers is answered as before.
     if (reader !== undefined && method === "GET" && SHELL_READS.has(target.pathname) && !answers.has(keyOf(reader, method, target.pathname, target.searchParams))) {
+      // RR1-F4: a page test may answer the shell's reads itself (`shell`: the person's rights and their level, which the page offers its
+      // actions by); unanswered, the Conduit's answer for a path it has no golden for, as before.
+      const shell = options.shell?.(method, target.pathname, reader);
+      if (shell !== undefined) return reply(res, shell.status, shell.body);
       return reply(res, 404, { detail: "Not Found" });
     }
     if (reader === undefined) return reply(res, 401, { detail: "Not authenticated" });

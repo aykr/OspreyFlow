@@ -16,6 +16,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from services.api import analytics_store
+from services.ingest.seed_marking import at_the_seed_marking, seed_marking
 
 from ontology.handling import HandlingScheme
 from ports.analytics import AnalyticsPort
@@ -29,6 +30,7 @@ async def seed_analytics(duckdb_path: str, scheme: HandlingScheme) -> AsyncItera
         engine, duckdb_path=duckdb_path, handling_scheme=scheme
     )
     try:
-        yield analytics
+        # D-219 question 2 (a): a seed's events at the one marking in a single-marking deployment.
+        yield at_the_seed_marking(analytics, seed_marking())
     finally:
         await close()

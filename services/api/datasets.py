@@ -72,7 +72,7 @@ from schemas.admin import DatasetEgress, PromotionPolicy
 from schemas.dataset_model import DatasetOwnersMayBe, HomeCase
 from schemas.domain import Principal
 from schemas.rights import rights_for
-from schemas.units import unit_among, units_of
+from schemas.units import UnitNotDeclaredError, unit_among, units_of
 
 MAX_DATASET_NAME = 200
 #: A composite names at least two datasets (one would be the dataset itself) and a bounded number.
@@ -161,6 +161,9 @@ def read_set(chosen: Sequence[Dataset], layer: str | None) -> list[str]:
 
 class CreateDatasetRequest(BaseModel):
     name: str = Field(min_length=1, max_length=MAX_DATASET_NAME)
+    #: R92 (D-130 answer 2): which of the maker's units the dataset belongs to. Asked of a person in
+    #: more than one unit (`unit_to_choose` without it); a person in one unit is asked nothing.
+    unit: str | None = Field(default=None, min_length=1, max_length=60)
 
 
 class CaseDatasetsRequest(BaseModel):
@@ -185,9 +188,36 @@ class DatasetRefusedError(Exception):
     one answer for both, so the refusal does not say whether another unit holds it."""
 
 
+class UnitToChooseError(ValueError):
+    """R92 (D-130 answer 2): a person in more than one unit names which unit a new dataset is of."""
+
+
+class UnitNotYoursError(ValueError):
+    """The unit named for a new dataset is not one of the maker's (declared) units."""
+
+
+def making_unit(principal: Principal, unit: str | None) -> str:
+    """The unit a new dataset belongs to: `unit`, which must be one of the maker's units; or, named
+    none, their one unit (a person in several is asked: `UnitToChooseError`). A maker with no unit
+    keeps their `org_unit`, as before (the route refuses an undeclared one first: R89)."""
+    units = principal.units
+    if unit is not None:
+        if unit not in units:
+            raise UnitNotYoursError(unit)
+        return unit
+    if len(units) > 1:
+        raise UnitToChooseError("choose which of your units the dataset belongs to")
+    return units[0] if units else principal.org_unit
+
+
 class DatasetStore(Protocol):
     async def create(
-        self, principal: Principal, name: str, *, suffix_if_taken: bool = False
+        self,
+        principal: Principal,
+        name: str,
+        *,
+        suffix_if_taken: bool = False,
+        unit: str | None = None,
     ) -> Dataset: ...
     async def known(self, dataset_ids: Sequence[str]) -> set[str]: ...
     #: Which of these are composites: read-only for now (ADR-099 Amendment 15).
@@ -241,7 +271,13 @@ class DatasetStore(Protocol):
     #: ADR-143 Amendment 2 decision 5: a drawn dataset, read by `home_case` alone (with the case's
     #: layer); no other case may choose it.
     async def create_drawn(
-        self, principal: Principal, name: str, *, highest_marking: str, home_case: str
+        self,
+        principal: Principal,
+        name: str,
+        *,
+        highest_marking: str,
+        home_case: str,
+        unit: str | None = None,
     ) -> Dataset: ...
     #: Admin › System's *Dataset owners may be* (ADR-145 Amendment 4 decision 7).
     async def owner_setting(self) -> DatasetOwnersMayBe: ...
@@ -272,7 +308,7 @@ class DatasetStore(Protocol):
         self, principal: Principal, *, every_unit: bool
     ) -> dict[str, int]: ...
     #: The security batch's S8 (AD3h): the datasets one unit holds, the unit asked in the read.
-    async def list_of_unit(self, unit: str) -> list[Dataset]: ...
+    async def list_of_units(self, units: Sequence[str]) -> list[Dataset]: ...
     async def egress_of(self, dataset_ids: Sequence[str]) -> dict[str, Dataset]: ...
     async def set_egress(
         self, dataset_id: str, egress: DatasetEgress
@@ -498,14 +534,20 @@ class InMemoryDatasetStore:
         return self.add(dataset.model_copy(update={"name": name}))
 
     async def create(
-        self, principal: Principal, name: str, *, suffix_if_taken: bool = False
+        self,
+        principal: Principal,
+        name: str,
+        *,
+        suffix_if_taken: bool = False,
+        unit: str | None = None,
     ) -> Dataset:
-        cleaned = self._free_name(principal.org_unit, _clean(name), suffix_if_taken=suffix_if_taken)
+        owning = making_unit(principal, unit)
+        cleaned = self._free_name(owning, _clean(name), suffix_if_taken=suffix_if_taken)
         return self.add(
             Dataset(
                 id=new_id(),
                 name=cleaned,
-                owning_unit=principal.org_unit,
+                owning_unit=owning,
                 created_at=datetime.now(UTC),
                 created_by=principal.id,
             )
@@ -528,14 +570,17 @@ class InMemoryDatasetStore:
         suffix_if_taken: bool = False,
     ) -> Dataset:
         members = _members(member_ids)
-        for member in members:
-            self._choosable(member, principal, kinds=(SOURCE,))
-        cleaned = self._free_name(principal.org_unit, _clean(name), suffix_if_taken=suffix_if_taken)
+        units = {self._choosable(m, principal, kinds=(SOURCE,)).owning_unit for m in members}
+        if len(units) != 1:
+            # R92: a composite reads datasets of one unit, and belongs to it.
+            raise DatasetRefusedError("a composite's datasets are of one unit")
+        (owning,) = units
+        cleaned = self._free_name(owning, _clean(name), suffix_if_taken=suffix_if_taken)
         return self.add(
             Dataset(
                 id=new_id(),
                 name=cleaned,
-                owning_unit=principal.org_unit,
+                owning_unit=owning,
                 created_at=datetime.now(UTC),
                 created_by=principal.id,
                 kind=COMPOSITE,
@@ -544,20 +589,28 @@ class InMemoryDatasetStore:
         )
 
     async def create_drawn(
-        self, principal: Principal, name: str, *, highest_marking: str, home_case: str
+        self,
+        principal: Principal,
+        name: str,
+        *,
+        highest_marking: str,
+        home_case: str,
+        unit: str | None = None,
     ) -> Dataset:
-        cleaned = self._free_name(principal.org_unit, _clean(name), suffix_if_taken=True)
+        if not units_of(principal):
+            # R89 (pen-test finding S-10): nothing is made under a unit not on the declared list.
+            raise UnitNotDeclaredError(principal.id)
+        owning = unit or principal.org_unit
+        cleaned = self._free_name(owning, _clean(name), suffix_if_taken=True)
         drawn = self.add(
             Dataset(
-                id=new_id(), name=cleaned, owning_unit=principal.org_unit,
+                id=new_id(), name=cleaned, owning_unit=owning,
                 created_at=datetime.now(UTC), created_by=principal.id, kind=DRAWN,
                 highest_marking=highest_marking,
             )
         )  # fmt: skip
         self.cases[home_case] = [drawn.id]
-        await self.ensure_layer(
-            home_case, unit=principal.org_unit, created_by=principal.id, case_name=cleaned
-        )
+        await self.ensure_layer(home_case, unit=owning, created_by=principal.id, case_name=cleaned)
         return drawn
 
     async def known(self, dataset_ids: Sequence[str]) -> set[str]:
@@ -696,12 +749,13 @@ class InMemoryDatasetStore:
         case_name: str | None = None,
     ) -> list[Dataset]:
         chosen = _one(dataset_ids)
-        self._choosable(chosen, principal, kinds=(SOURCE, COMPOSITE))
+        held = self._choosable(chosen, principal, kinds=(SOURCE, COMPOSITE))
         self.cases[investigation_id] = [chosen]
         if investigation_id not in self.layer_reads:  # an unconverted case holds none
             await self.ensure_layer(
                 investigation_id,
-                unit=principal.org_unit,
+                # R92: the case's layer is of the dataset's unit, as the case is.
+                unit=held.owning_unit,
                 created_by=principal.id,
                 case_name=case_name,
             )
@@ -738,8 +792,8 @@ class InMemoryDatasetStore:
                 counted[d.owning_unit] = counted.get(d.owning_unit, 0) + 1
         return counted
 
-    async def list_of_unit(self, unit: str) -> list[Dataset]:
-        return sorted((d for d in self._offered() if d.owning_unit == unit), key=lambda d: d.name)
+    async def list_of_units(self, units: Sequence[str]) -> list[Dataset]:
+        return sorted((d for d in self._offered() if d.owning_unit in units), key=lambda d: d.name)
 
     async def egress_of(self, dataset_ids: Sequence[str]) -> dict[str, Dataset]:
         held = {d: self.datasets[d] for d in dataset_ids if d in self.datasets}
@@ -955,12 +1009,17 @@ class PostgresDatasetStore:
         await self._pool.close()
 
     async def create(
-        self, principal: Principal, name: str, *, suffix_if_taken: bool = False
+        self,
+        principal: Principal,
+        name: str,
+        *,
+        suffix_if_taken: bool = False,
+        unit: str | None = None,
     ) -> Dataset:
         dataset = Dataset(
             id=new_id(),
             name=_clean(name),
-            owning_unit=principal.org_unit,
+            owning_unit=making_unit(principal, unit),
             created_at=datetime.now(UTC),
             created_by=principal.id,
         )
@@ -1269,17 +1328,21 @@ class PostgresDatasetStore:
         members = _members(member_ids)
         async with self._pool.acquire() as conn:
             held = await conn.fetch(
-                "SELECT id FROM datasets WHERE id = ANY($1::text[]) "
+                "SELECT id, owning_unit FROM datasets WHERE id = ANY($1::text[]) "
                 "AND owning_unit = ANY($2::text[]) AND kind = 'source'",
                 members,
                 units_of(principal),
             )
         if {r["id"] for r in held} != set(members):
             raise DatasetRefusedError("not every member is one of this unit's datasets")
+        units = {r["owning_unit"] for r in held}
+        if len(units) != 1:
+            # R92: a composite reads datasets of one unit, and belongs to it.
+            raise DatasetRefusedError("a composite's datasets are of one unit")
         composite = Dataset(
             id=new_id(),
             name=_clean(name),
-            owning_unit=principal.org_unit,
+            owning_unit=units.pop(),
             created_at=datetime.now(UTC),
             created_by=principal.id,
             kind=COMPOSITE,
@@ -1288,11 +1351,21 @@ class PostgresDatasetStore:
         return await self._insert(composite, suffix_if_taken=suffix_if_taken)
 
     async def create_drawn(
-        self, principal: Principal, name: str, *, highest_marking: str, home_case: str
+        self,
+        principal: Principal,
+        name: str,
+        *,
+        highest_marking: str,
+        home_case: str,
+        unit: str | None = None,
     ) -> Dataset:
+        if not units_of(principal):
+            # R89 (pen-test finding S-10): nothing is made under a unit not on the declared list.
+            raise UnitNotDeclaredError(principal.id)
+        owning = unit or principal.org_unit
         drawn = await self._insert(
             Dataset(
-                id=new_id(), name=_clean(name), owning_unit=principal.org_unit,
+                id=new_id(), name=_clean(name), owning_unit=owning,
                 created_at=datetime.now(UTC), created_by=principal.id, kind=DRAWN,
                 highest_marking=highest_marking,
             ),
@@ -1306,7 +1379,7 @@ class PostgresDatasetStore:
                 drawn.id,
             )
         await self.ensure_layer(
-            home_case, unit=principal.org_unit, created_by=principal.id, case_name=drawn.name
+            home_case, unit=owning, created_by=principal.id, case_name=drawn.name
         )
         return drawn
 
@@ -1321,8 +1394,8 @@ class PostgresDatasetStore:
         chosen = _one(dataset_ids)
         async with self._pool.acquire() as conn, conn.transaction():
             held = await conn.fetchval(
-                "SELECT 1 FROM datasets WHERE id = $1 AND owning_unit = ANY($2::text[]) "
-                "AND kind IN ('source', 'composite')",
+                "SELECT owning_unit FROM datasets WHERE id = $1 "
+                "AND owning_unit = ANY($2::text[]) AND kind IN ('source', 'composite')",
                 chosen,
                 units_of(principal),
             )
@@ -1340,7 +1413,8 @@ class PostgresDatasetStore:
         if await self.read_only_layer_of(investigation_id) is None:  # unconverted: holds none
             await self.ensure_layer(
                 investigation_id,
-                unit=principal.org_unit,
+                # R92: the case's layer is of the dataset's unit, as the case is.
+                unit=str(held),
                 created_by=principal.id,
                 case_name=case_name,
             )
@@ -1367,14 +1441,15 @@ class PostgresDatasetStore:
             )
         return {r["owning_unit"]: int(r["n"]) for r in rows}
 
-    async def list_of_unit(self, unit: str) -> list[Dataset]:
-        """`list_all`, of one unit: the unit asked in the query's own `WHERE` (rule 3), so another
-        unit's dataset is never read (the security batch's S8, AD3h)."""
+    async def list_of_units(self, units: Sequence[str]) -> list[Dataset]:
+        """`list_all`, of these units (an administrator's, every one: R92): the units asked in the
+        query's own `WHERE` (rule 3), so another unit's dataset is never read (the security batch's
+        S8, AD3h)."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"SELECT {_COLUMNS} FROM datasets d WHERE d.owning_unit = ANY($1::text[]) "
                 f"AND {_OFFERED} ORDER BY d.name",
-                [unit],
+                list(units),
             )
         return [_row(r) for r in rows]
 

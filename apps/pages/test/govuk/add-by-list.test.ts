@@ -42,7 +42,7 @@ interface World {
   csrf: string;
 }
 
-async function worldOf(options: { level?: Level; world?: Partial<BatchWorld> } = {}): Promise<World> {
+async function worldOf(options: { level?: Level; rights?: string[]; world?: Partial<BatchWorld> } = {}): Promise<World> {
   const token = bearer();
   const level = options.level ?? "editor";
   const world: BatchWorld = { jobs: [], ...options.world };
@@ -50,7 +50,7 @@ async function worldOf(options: { level?: Level; world?: Partial<BatchWorld> } =
     caseId: CASE,
     readers: [{ token, level }],
     world,
-    cases: { readers: [{ token, unit: UNIT, rights: ["investigate"], levels: { [CASE]: level } }], cases: CASES },
+    cases: { readers: [{ token, unit: UNIT, rights: options.rights ?? ["investigate"], levels: { [CASE]: level } }], cases: CASES },
   });
   fixtures.push(fixture);
   const app = createApp({
@@ -89,10 +89,13 @@ describe("add many from a list", () => {
     const w = await worldOf();
     const res = await getAs(w, FORM);
     expect(res.status).toBe(200);
-    expect(mainText(res.text)).toContain("Add many to the graph: Harbour watch");
+    // 083 step 7b (D-298): the page's title is the Case menu's and v9's words, "Add items from a list".
+    expect(mainText(res.text)).toContain("Add items from a list: Harbour watch");
     expect(res.text).toContain('<textarea class="govuk-textarea" id="add-identifiers" name="identifiers"');
     expect(res.text).toMatch(/<input class="govuk-checkboxes__input" type="checkbox" id="add-with-links" name="with_links" value="yes">/);
-    expect(w.fixture.cases.calls.map((c) => `${c.method} ${c.url}`)).toEqual([`GET /v1/investigations/${CASE}`, ...CASE_FRAME_READS]);
+    // RR1-F4: then the person's rights and their level (the case list), what the form is offered by; the frame names the case from that
+    // same read of the list, so it reads the rights and the scheme alone.
+    expect(w.fixture.cases.calls.map((c) => `${c.method} ${c.url}`)).toEqual([`GET /v1/investigations/${CASE}`, "GET /v1/me/rights", "GET /v1/investigations", ...FRAME_READS]);
     expect(w.fixture.calls).toEqual([]);
   });
 
@@ -187,7 +190,7 @@ describe("add many from a list", () => {
     const tooMany = await postAs(w, FORM, [["step", "count"], ["identifiers", Array.from({ length: 5200 }, () => "b").join(" ")]]);
     for (const res of [capped, tooMany]) {
       const heading = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(res.text)?.[1]?.trim();
-      expect(heading).toBe("Add many to the graph");
+      expect(heading).toBe("Add items from a list");
       expect(/<title>([\s\S]*?)<\/title>/.exec(res.text)?.[1]).not.toMatch(/:\s*·/);
     }
   });
@@ -215,6 +218,20 @@ describe("add many from a list", () => {
       const page = await getAs(w, path);
       expect(page.status, path).toBe(404);
       expect(withoutNonce(page.text), path).toBe(nowhere);
+    }
+  });
+
+  it("RR1-F4 add-by-list: the form is drawn to an Editor holding investigate, and is absent (not disabled) for a Viewer or without the right", async () => {
+    const editor = await worldOf();
+    expect((await getAs(editor, FORM)).text).toContain('name="identifiers"');
+    for (const [level, rights] of [["viewer", ["investigate"]], ["editor", ["read_reports"]]] as [Level, string[]][]) {
+      const w = await worldOf({ level, rights });
+      const res = await getAs(w, FORM);
+      expect(res.status, level).toBe(200);
+      expect(res.text, level).not.toContain('name="identifiers"');
+      expect(res.text, level).not.toContain('name="step"');
+      expect(res.text, level).not.toContain("disabled");
+      expect(mainText(res.text), level).toContain(ADD_WORDS.noAdd);
     }
   });
 

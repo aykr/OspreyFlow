@@ -1,0 +1,27 @@
+{
+  "params": {
+    "id": "ask-job",
+    "button": {
+      "text": "Ask",
+      "name": "action",
+      "value": "ask"
+    },
+    "job": {
+      "state": "waiting",
+      "lead": "Waiting for Harbour Small.",
+      "words": "A local model can take a few minutes. You can leave this page: the answer will be here.",
+      "href": "/sample/jobs/ask-1"
+    },
+    "words": {
+      "see": "See how it is going",
+      "sending": "Waiting for Harbour Small. A local model can take a few minutes. You can leave this page: the answer will be here.",
+      "lost": "This page has stopped checking how it is going."
+    }
+  },
+  "shows": [
+    "Ask",
+    "Waiting for Harbour Small.",
+    "A local model can take a few minutes. You can leave this page: the answer will be here.",
+    "See how it is going"
+  ]
+}

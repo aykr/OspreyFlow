@@ -2,43 +2,130 @@
 
 OspreyFlow is an open source intelligence mapping platform for crime analysis, anti-money-laundering,
 fraud detection, and event monitoring and alerting, developed by Solirius Reply and released under the
-Apache License 2.0.
+Apache License 2.0. It is built for **intelligence stitching**: bringing together fragments
+of information held in many places and many forms, working out which of them concern the same people,
+organisations, accounts, phones, vehicles and places, and showing an analyst the picture they make,
+with every link traceable to where it came from.
 
-It ingests structured records and unstructured material (text, audio, imagery), resolves entities across
-sources, persists them in a property graph, and gives an analyst a single place in which
-network, social-network, pattern, temporal and geospatial analysis are five views of one working
-set rather than five separate tools.
+Network, social-network, pattern, temporal and geospatial analysis are five views of one working set,
+not five separate tools.
 
 ## Why OspreyFlow is built this way
 
-Intelligence mapping holds sensitive work, and an organisation is only in charge of that work if it is
-in charge of the software that holds it. OspreyFlow is open source so that you can read, change, host and
-replace it, and it is built to five constraints on top of that. The
-[architecture guide](docs/architecture-guide.md) sets each out in full, with what holds it today and what
-is "coming".
+OspreyFlow is built to five constraints. The
+[architecture guide](docs/architecture-guide.md) sets out all five in full, with what holds each today
+and what is coming.
 
-- **Software sovereignty:** the software dependencies are under open-source licences, and a gate checks the
-  build's package list against an allowlist on every change; it does not yet reach every package inside the
-  images. Model weights, map data, fonts and base images are outside that check; a register and a gate
-  for them are coming.
-- **Data sovereignty:** the deployment's containers have no route out except the few that an install or a configured
-  feature needs, such as the model downloads. A hosted model engine is an opt-in that an administrator
-  turns on. A first install needs the internet.
-- **Privacy control:** what a person sees is meant to be bounded by handling markings and case membership,
-  applied inside the store's own query. Some gaps on the read side are known and are listed in the
-  architecture guide.
+- **Software sovereignty:** the source is open, so you can verify what it does with your data and adapt
+  it on your own timetable. It runs on infrastructure you choose, under the rules you set. Licensing
+  and sovereignty, below, says more.
+- **Data sovereignty:** the deployment runs on your own network. Its internal services have no route to
+  the outside; only the front entry point is published. Using a hosted model service is off by default
+  and can only be turned on by an administrator.
+- **Privacy control:** what a person sees is meant to be bounded by handling markings and case
+  membership, applied inside the store's own query. Some gaps on the read side are known and are
+  listed in the architecture guide.
 - **Security management:** case reads, refusals of access to a case and changes are audited, and
   report, assessment and feed exports go in a ledger (some other exports do not yet, and a ledger row
   for every export is coming). Recording every model call, and every sign-in, is coming.
-- **Analytical accountability:** a judgement is saved with its evidence and a probability band, and what a
-  model suggests stays *inferred* until a person confirms it.
+- **Analytical accountability:** a judgement is saved with its evidence and a probability band, and
+  what a model suggests stays *inferred* until a person confirms it.
 
-## What is new in 0.7.5
+## What intelligence stitching means
 
-- **One front end: server-rendered, GOV.UK-styled pages** on every install, built from shared patterns. Dossiers are how a case's findings are published, and every install is answered in the terminal.
-- **Load data in seven sections:** Domain model, Data sources, Data mappings, Lists, Runs and schedules, Data submissions and Provenance reports. **Do this step for me** is on step 1 (Domain model), and step 2 (Data sources) is a link only; **Build the next pipeline for me** is on the Dataset map, one source at a time, and runs Test but never Load.
-- **A live graph and map** that follow the 0.7.5 design, and **a second person's approval** to close a high-severity alert, with **Sign out** on every page.
-- **A fresh install only.** There is no upgrade from 0.6.x or 0.7.0: back up, uninstall and install 0.7.5 as a new deployment. The release notes in `CHANGELOG.md` say what is known to be left for 0.7.6.
+Information about one matter rarely sits in one place. A phone number appears in a call record, a
+witness statement and a money-transfer form; a name is spelt three ways across three systems; a
+vehicle is seen near two addresses a week apart. Each fragment on its own says little. Stitched
+together, with care about what is known and what is only suggested, they show a network, a pattern
+of movement or a sequence of events.
+
+OspreyFlow does that stitching in five steps:
+
+1. **Bring the material in.** Structured records (spreadsheets, database extracts, feeds) and
+   unstructured material (documents, audio, images) are loaded through Pipelines, each recording
+   where every item came from and when.
+2. **Extract what it mentions.** The people, organisations, places and other things the case's domain
+   model names are drawn out of the material, each kept with the passage, file or row it came from.
+3. **Find what may be the same.** Records that may describe the same thing are linked as *probable
+   matches*, each with a score and the reasons for it. Nothing is merged: the analyst chooses how
+   strict the matching is, and confirms or rejects each link.
+4. **See it as one picture.** The case's working set is read as a network, a map, a timeline and
+   reports at once; a filter in one view applies in all of them, and the network is also available as
+   accessible tables.
+5. **Record the judgement.** An analyst's judgement is saved with its evidence and a probability band.
+   Anything a model suggests stays *inferred* until a person confirms it, and what each person may see
+   is bounded by handling markings and case membership.
+
+Every demonstration and test uses synthetic data only; the product ships with no real data.
+
+## Licensing and sovereignty
+
+OspreyFlow is open-source software released under the Apache 2.0 licence. You may read it, change it,
+host it yourself and replace the parts that sit behind a defined interface (three supporting
+stores do not yet), without a supplier's agreement standing between you and
+the software that holds your information.
+
+### How the licensing is controlled
+
+- **The product:** Apache 2.0.
+- **Software it depends on:** permissive open-source licences only, such as Apache 2.0, MIT and BSD.
+  An automated check runs on every change and fails the build if a dependency falls outside the
+  approved list. Software under the GPL or AGPL is never admitted as a dependency of the product's
+  code.
+- **Everything that is not code:** model weights, map data, fonts and base images are each recorded
+  in a licence register, with the version used, the licence and where it was read. Every model the
+  product uses is under Apache 2.0 or MIT. A release is refused while any entry is unconfirmed. Two
+  entries are open source under copyleft terms that do not reach OspreyFlow's own code: the Java
+  runtime image the graph store runs on (GPL 2.0 with the Classpath exception) and the media tool
+  ffmpeg (LGPL 2.1). The GOV.UK theme's typeface may be used only on services on GOV.UK domains.
+- **Components avoided by design:** well-known components were left out where their licence limits
+  who may host or resell the software, depends on a commercial agreement, or would bind the whole
+  platform to the same terms.
+
+### Software sovereignty: you control the software
+
+- **Read and change:** the source is open, so you can verify what it does with your data and adapt it
+  on your own timetable.
+- **Host:** it runs on infrastructure you choose, under the rules you set.
+- **Replace:** the graph store, the analytics store, graph algorithms, the model engines, the media
+  store and the recognition service each sit behind a defined interface, so one can be exchanged
+  without rebuilding the rest.
+
+### Data sovereignty: you control what leaves
+
+- **Your network:** the deployment runs on your own network. Its internal services have no route to
+  the outside; only the front entry point is published.
+- **Local models:** the AI models run inside the deployment. Using a hosted model service is off by
+  default and can only be turned on by an administrator.
+- **Per-dataset control:** if a hosted model is turned on, each dataset has its own setting for
+  whether anything may be sent, and every dataset starts at "nothing".
+- **Synthetic data only:** the product ships with no real data. Its tests and demonstrations use
+  synthetic data.
+
+### Current limits, stated plainly
+
+- A first installation needs internet access to fetch the software and the model files. An offline
+  bundle is available for updates.
+- A default installation fetches its model files at start-up, and a deployment on a secure web
+  address fetches its certificate unless you supply your own.
+- Three supporting stores (the relational store, the working-set store and the search index) are open
+  source and self-hosted, but are not yet behind a replaceable interface.
+- The licence checks cover the product's dependencies and the register's entries. They do not yet
+  read the licence of every operating-system package inside each container image.
+- An automated test proving that no page requests anything from outside the deployment is planned and
+  not yet in place.
+- Where the deployment is hosted, and under which jurisdiction, is your decision; the product does not
+  fix it.
+
+## What is new in 0.7.6
+
+- **One marking by default.** A new install has a single marking, OFFICIAL unless you name another at install, shown on the strip at the top of every page; no form asks for a marking or a clearance, and the demo packs load at that one marking.
+- **The live graph's Analyse panel** sits beside the graph: *How are these connected?*, Query and Metrics switch in place, and Find the connection lights its route on the graph. **Ask AI** is beside Search on every page, for people who may ask the model.
+- **Load data hides what your rights do not allow**, can make a **new dataset**, and shows its Data sources as one table. A release can be promoted to live from the install that exported it, and a report's definition can be exported and imported as one file.
+- **The timeline, the case map and Admin follow the new prototype:** lanes drawn to its numbers, a side column and a scale bar on the map, and every table on Admin's pages can be resized.
+- **Sign-in with an access-token provider** on Lite and Small, and **initial people** on the deployment's own sign-in. No password or token is passed on a command line any more.
+- **Newer components:** probable matches are scored by Splink 5.0.0, and the graph store is ArcadeDB 26.11.1, which fixes CVE-2026-119577.
+- **Updating from 0.7.5** is `ospreyflow update`; the notes under *Upgrading from 0.7.5* in `CHANGELOG.md` say what changes (a trained version's probable-match scores may move a little; a registered dashboard needs its cases chosen in Admin › Dashboards).
 
 ## What it does
 
@@ -202,6 +289,8 @@ read it.
 
 **Updating** depends on how you installed. v0.7.5 itself is installed fresh: no earlier deployment
 (0.6.x or 0.7.0) is moved to it, and what follows is how a v0.7.5 deployment moves to a later release.
+A v0.7.5 deployment moves to v0.7.6 in just that way, and the *Upgrading from 0.7.5* notes in `CHANGELOG.md`
+say what changes.
 
 | Your install | Update it with |
 | --- | --- |

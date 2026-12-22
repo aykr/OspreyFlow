@@ -2,11 +2,12 @@
 // AL14). The page is read-only, so its actions are its links: the tab order through them in the page's own order with the skip link first,
 // and Enter on each doing what it says. The address `/alerts/<id>` is followed to the page. The service is the real one for the `govuk`
 // tree, over the golden Conduit (the routes' own answers). No `page.mouse`, no `.click()`.
+import { resizeStops } from "../resizeStops.js";
 import { FOOTER_TAB_STOPS } from "../../support/footerStops.js";
 import { treeStopsWithHide as treeStops } from "../../support/placeTree.js";
 import { expect, test } from "@playwright/test";
 
-import { goldenConduit, goldenReaders } from "../../support/goldenConduit.js";
+import { goldenConduit, goldenOf, goldenReaders } from "../../support/goldenConduit.js";
 import type { GoldenConduit } from "../../support/goldenConduit.js";
 import { startQueueService } from "../alertQueueServer.js";
 import { buildScratchAssets, tabOrder, viaProxy } from "../helpServer.js";
@@ -21,6 +22,8 @@ test.beforeEach(async ({ context }) => {
 });
 
 const ROUTES = ["alert-address-route", "alert-explain-route", "alert-queue-route", "case-list-route", "me-route", "alert-work-route"];
+/** The analyst's rights as their golden says them: no author_rules, so no One kind of item in the tree (0.7.6 item 8.27). */
+const ANALYST_RIGHTS = (goldenOf("me-route", "me", "official-analyst", "", "/v1/me/rights").body as { rights: string[] }).rights;
 
 async function withService(run: (service: Govuk, conduit: GoldenConduit) => Promise<void>, reader = "official-analyst"): Promise<void> {
   const conduit = await goldenConduit(ROUTES, Object.fromEntries(goldenReaders(ROUTES).map((r, n) => [r, `tok-alert-keyboard-${n}-${r}`])));
@@ -44,11 +47,11 @@ test.describe("an alert's own page with scripts", () => {
       const order = await tabOrder(page);
       // The frame (FRM1): the reader's two places (HM2), then the sign-out and the account link (SI1).
       // Batch 9: then Rules and alerts' tree, beside the alert, for its case, no leaf current; then (R52) Show on the graph, before Claim.
-      const tree = treeStops("case-wing", null, undefined, undefined, true);
+      const tree = treeStops("case-wing", null, undefined, ANALYST_RIGHTS, true);
       // R109: the alert's case chosen, so the tree begins with a plain Change case.
-      // R223 (P2): the frame's plain Search link (both it and the box are stops in this world, which draws no pack stylesheet), then the
-      // context bar's place and the case bar's Ask AI, the alert's case flowing through.
-      expect(order.slice(0, 15 + tree.length)).toEqual(["a: Skip to main content", "a: Home", "a: Analyse networks", "a: Rules and alerts", "a: Search", "input: ", "button: Search", "a: Your account", "button: Sign out", "a: Rules and alerts", "a: AI Ask AI about this case", "a: About this case", ...tree, "a: Show on the graph", "div: The transactions this alert cites", "button: Claim"]);
+      // v9 (adviser 045 item 2): the row under the navigation, the alert's case flowing through: the context bar's place, About this case,
+      // the case's Search, then the case bar's Ask AI (adviser 051: no guide link in the row).
+      expect(order.slice(0, 18 + tree.length)).toEqual(["a: Skip to main content", "a: Home", "a: Analyse networks", "a: Rules and alerts", "a: Your account", "button: Sign out", "a: Rules and alerts", "a: About this case", "input: ", "button: Search", "a: AI Ask AI about this case", ...tree, "a: Show on the graph", "div: The transactions this alert cites", ...resizeStops(["When", "From", "To", "Amount"]), "button: Claim"]); // hand-off 059: a resize handle per column
       expect(order).toContain("button: Close the alert");
       // The tail's length follows the footer's (S3 added its third link).
       expect(order.slice(-(3 + FOOTER_TAB_STOPS.length))).toEqual(["a: See the trend", "a: Back to the queue", "a: Back to Home", ...FOOTER_TAB_STOPS]);

@@ -58,6 +58,31 @@ _GATEWAY_WORDS = (
     "the gateway), or `ospreyflow start --build{_N}` for one built from a checkout."
 )
 _GATEWAY = re.escape(_GATEWAY_WORDS).replace(re.escape("{_N}"), _DEPLOYMENT)
+#: 150: a marking's name (`SECRET`, `OFFICIAL-SENSITIVE`, a deployment's own label) holds the
+#: word the redactor hides, so the producers' fixed refusals naming one are shown **in full, with
+#: nothing but a marking name where theirs sits**: `scripts/seed_internal.py`'s two forms (a
+#: pack's own highest, or the scheme's where it declares none) and `services/ingest/ceiling.py`'s
+#: `_WORDS`, held to the producers' own text by `tests/cli/test_run.py`. A value beside the
+#: words, or in a marking's place, is not a name.
+_MARKING = r"[A-Z]+(?:-[A-Z]+)*"
+_HIGHEST = "this deployment's highest marking"
+_MARKING_REFUSALS = re.compile(
+    r"(?:seed: )?the [a-z0-9][a-z0-9-]* demo pack "
+    rf"(?:holds data marked up to {_MARKING}"
+    rf"|declares no highest marking, so it is judged as the scheme's highest, {_MARKING}), "
+    rf"above {_HIGHEST}, {_MARKING}, so nothing was loaded"
+    rf"|This load would write rows marked above {_HIGHEST}, {_MARKING}, so nothing was "
+    rf"loaded\. Mark the source no higher than {_MARKING}, or load it into a deployment "
+    r"cleared to hold it\."
+    r"|Some rows' classification cannot be read, and such a row is held at the handling "
+    rf"scheme's highest marking, above this deployment's highest, {_MARKING}, so nothing was "
+    rf"loaded\. Correct the source's classification column, or mark it no higher than "
+    rf"{_MARKING}\."
+    rf"|This file is marked above {_HIGHEST}, {_MARKING}, so it was not added\. Mark it no "
+    rf"higher than {_MARKING}\."
+    rf"|This would write something marked above {_HIGHEST}, {_MARKING}, so nothing was "
+    r"written\."
+)
 _OUR_SENTENCE = re.compile(
     r"(?:refresh: |ospreyflow: the update to v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)? failed at "
     r"'bring the files up to date': refresh: )"
@@ -82,6 +107,7 @@ class Capture(Protocol):
 class StepFailed(Exception):
     def __init__(self, step: str, code: int) -> None:
         super().__init__(f"The step '{step}' failed (exit {code}); nothing after it was run.")
+        self.step = step
         self.code = code
 
 
@@ -94,9 +120,25 @@ class Redactor:
         )
 
     def __call__(self, line: str) -> str:
-        if not _SECRET.search(_NAMED_ONLY.sub("", line)) or _OUR_SENTENCE.fullmatch(line):
+        if (
+            not _SECRET.search(_NAMED_ONLY.sub("", line))
+            or _OUR_SENTENCE.fullmatch(line)
+            or _MARKING_REFUSALS.fullmatch(line)
+        ):
             return line
         return self._notice
+
+
+def _descriptors_named(argv: Sequence[str]) -> tuple[int, ...]:
+    """The descriptor `--progress-events FD` names, which the command must inherit (POSIX; the
+    screen passes it nowhere else)."""
+    words = list(argv)
+    if "--progress-events" in words and os.name == "posix":
+        try:
+            return (int(words[words.index("--progress-events") + 1]),)
+        except (IndexError, ValueError):
+            return ()
+    return ()
 
 
 class SubprocessRunner:
@@ -109,6 +151,7 @@ class SubprocessRunner:
         try:
             process = subprocess.Popen(
                 list(argv),
+                pass_fds=_descriptors_named(argv),
                 cwd=cwd,
                 env={**os.environ, **(env or {})},
                 stdout=subprocess.PIPE,

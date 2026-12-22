@@ -44,7 +44,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
-from services.ingest.ceiling import AboveTheDeploymentCeiling, DeploymentCeiling, configured_marking
+from services.ingest.ceiling import (
+    AboveTheDeploymentCeiling,
+    DeploymentCeiling,
+    configured_marking,
+    off_mode_label,
+)
 
 from conduit_common.identity import new_id
 from ports.graph import AmbiguousElementId, NotPromotable
@@ -87,7 +92,7 @@ CHECKS = ("marking", "types", "graded", "ends")
 def deployment_ceiling(scheme: Any) -> DeploymentCeiling:
     """The deployment's highest marking (ADR-148 decision 10), the rendered setting read as
     `run_recipe` reads it when no caller passes one, so no promotion or merge can leave it out."""
-    return DeploymentCeiling.of(configured_marking(), scheme)
+    return DeploymentCeiling.of(configured_marking(), scheme, single_label=off_mode_label())
 
 
 class PromotionRefused(Exception):

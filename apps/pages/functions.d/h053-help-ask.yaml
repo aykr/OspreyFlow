@@ -1,0 +1,11 @@
+# Adviser hand-off 053 (ADR-098 Amendment 18, PROPOSED; D-218): Ask AI outside a case, Ask's start page scoped to the help guides, where
+# the frame's "Ask AI" goes on every page that is not a case's. Needs ask_model; reads no case; keeps nothing.
+
+functions:
+  - id: help-ask
+    name: "Ask AI outside a case: a question about using OspreyFlow, answered from the help guides alone, nothing kept"
+    where: "GOV.UK page apps/pages/server/helpAsk.ts; the frame's button apps/pages/views/context-bar.njk; Conduit services/api/help_ask.py"
+    slice: "053"
+    scenario: "HQ1, HQ2, HQ3, HQ4, HQ5, HQ6"
+    route: "/help/ask"
+    status: "planned"

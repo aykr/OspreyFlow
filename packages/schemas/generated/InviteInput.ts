@@ -2,6 +2,7 @@
 // Source: packages/schemas/domain.py, analytics.py, ingest.py, profile.py, model.py and compute.py, via generate_ts.py
 export type Clearance = string;
 export type OrgUnit = string;
+export type OrgUnits = string[] | null;
 export type ReceivableHandlingCodes = string[];
 export type Username = string;
 export type FirstName = string;
@@ -19,6 +20,7 @@ export type Roles = string[];
 export interface InviteInput {
   clearance: Clearance;
   org_unit: OrgUnit;
+  org_units?: OrgUnits;
   receivable_handling_codes?: ReceivableHandlingCodes;
   username: Username;
   first_name?: FirstName;

@@ -22,7 +22,14 @@ class PersonAccount(BaseModel):
     enabled: bool
     roles: list[str]
     clearance: str | None = None
+    #: D-192: the person's clearance is a retired marking of the list, and its label there. Filled
+    #: by the route that lists people, from the markings list, never stored.
+    clearance_retired: bool = False
+    clearance_label: str | None = None
     org_unit: str | None = None
+    #: R92 (D-130 answer 4; ADR-145 Amendment 26): every unit the person is in, `org_unit` first;
+    #: empty where the directory holds one alone.
+    org_units: list[str] = Field(default_factory=list)
     email: str | None = None
     receivable_handling_codes: list[str] = Field(default_factory=list)
     #: Invited or reset, and not yet signed in to choose their own password.
@@ -59,6 +66,11 @@ class PersonAccount(BaseModel):
     clearance_source: PersonValueSource | None = None
     org_unit_source: PersonValueSource | None = None
     handling_codes_source: PersonValueSource | None = None
+    #: 8.17 (D-165): when this person last signed in, by the product's own record of sign-ins
+    #: (SE8c: the page service's callback, or the Conduit's first sight of a session). Null where
+    #: there is none ("Not yet"). Filled by the route that lists people for a holder of
+    #: `manage_people`, never stored on the person.
+    last_signed_in: datetime | None = None
 
 
 #: A sign-in name the identity provider takes (measured: spaces and most punctuation are refused).
@@ -72,7 +84,11 @@ class AccessInput(BaseModel):
     receive — none above the administrator's own."""
 
     clearance: str = Field(min_length=1, max_length=40)
+    #: The person's first unit.
     org_unit: str = Field(min_length=1, max_length=60)
+    #: R92 (D-130 answer 4): every unit, the first being `org_unit` (which leads whatever order is
+    #: sent); left out, the one unit alone. Each must be on the organisation's list.
+    org_units: list[str] | None = None
     receivable_handling_codes: list[str] = Field(default_factory=list)
 
     @field_validator("receivable_handling_codes")
@@ -83,6 +99,17 @@ class AccessInput(BaseModel):
             raise ValueError("at most 16 handling codes")
         return codes
 
+    @field_validator("org_units")
+    @classmethod
+    def _few_units(cls, units: list[str] | None) -> list[str] | None:
+        if units is not None and (len(units) > 20 or not all(u.strip() for u in units)):
+            raise ValueError("at most 20 units, none empty")
+        return units
+
+    def units(self) -> list[str]:
+        """Every unit given (R92: ADR-145 Amendment 26), `org_unit` first, none twice."""
+        return list(dict.fromkeys([self.org_unit, *(self.org_units or [])]))
+
 
 class PersonAccessInput(BaseModel):
     """Access for a person already here (`PUT /v1/admin/people/{id}/access`). On Keycloak, clearance
@@ -92,7 +119,22 @@ class PersonAccessInput(BaseModel):
 
     clearance: str | None = Field(default=None, min_length=1, max_length=40)
     org_unit: str | None = Field(default=None, min_length=1, max_length=60)
+    #: R92: every unit, the first being `org_unit`, as `AccessInput.org_units`.
+    org_units: list[str] | None = None
     receivable_handling_codes: list[str] | None = None
+    #: 0.7.6 item 5.2 (D-130 answer 9): a change of an existing person's units is a move, refused
+    #: (409 `move_needs_confirming`, with its preview) until sent again with this set.
+    move_confirmed: bool = False
+    #: The owner's ruling D-192 (ADR-157 decision 6): the administrator chose "<marking> (retired):
+    #: keep as it is". Accepted only with `clearance` the person's own, retired clearance, which is
+    #: then kept unchanged (never newly given); audited as the choice made. Refused otherwise.
+    keep_retired_clearance: bool = False
+
+    def units(self) -> list[str]:
+        """Every unit given, `org_unit` first, none twice; none when no unit is given."""
+        if self.org_unit is None:
+            return list(dict.fromkeys(self.org_units or []))
+        return list(dict.fromkeys([self.org_unit, *(self.org_units or [])]))
 
     @field_validator("receivable_handling_codes")
     @classmethod
@@ -100,6 +142,64 @@ class PersonAccessInput(BaseModel):
         if codes is not None and len(codes) > 16:
             raise ValueError("at most 16 handling codes")
         return codes
+
+
+class PersonMovePreview(BaseModel):
+    """`GET /v1/admin/people/{id}/move` (5.2, D-130 answer 9): what moving a person touches, before
+    it is done: the units they leave and join, and how many cases of the units they leave they hold
+    a grant on, which end (as R208). Counts, never which cases."""
+
+    units_before: list[str]
+    units_after: list[str]
+    units_left: list[str]
+    units_joined: list[str]
+    grants_ending: int
+
+
+class DatasetMoveInput(BaseModel):
+    """`POST /v1/admin/datasets/{id}/move` (5.2, D-130 answers 8 and 9): the unit to move to, and
+    the confirmation, sent after the preview (`GET …/move?to=`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    unit: str = Field(min_length=1, max_length=60)
+    confirmed: bool = False
+
+
+class DatasetMoveUnits(BaseModel):
+    """`GET /v1/admin/datasets/{id}/move/units` (5.2): the units a dataset may move to, by name, in
+    the list's order: every unit on the organisation's list but its own (R89: chosen, never
+    typed)."""
+
+    units: list[str]
+
+
+class DatasetMovePreview(BaseModel):
+    """What moving a dataset touches, before it is done (D-130 answer 9): its unit before and after,
+    how many cases move with it, how many people of the old unit (not of the new) lose them, and
+    how many Postgres records are rewritten, by table. The graph store's records and the analytics
+    store's events are rewritten too, and counted when the move is made. Counts, never which."""
+
+    unit_before: str
+    unit_after: str
+    cases: int
+    people_losing: int
+    records: dict[str, int]
+
+
+class DatasetMoved(BaseModel):
+    """What a dataset's move changed: the preview's counts as written, and the graph store's and the
+    analytics store's (nodes, links, events), and how many graph records another dataset also holds,
+    left in their unit."""
+
+    unit_before: str
+    unit_after: str
+    cases: int
+    records: dict[str, int]
+    graph_nodes: int
+    graph_edges: int
+    graph_shared: int
+    events: int
 
 
 class InviteInput(AccessInput):
@@ -149,8 +249,7 @@ class DashboardIdentity(BaseModel):
     #: 14).
     account_id: str
     #: Its name, a slug: on Keycloak what follows `osprey-dashboard-` in its client id; on Entra ID
-    #: the name it was registered by, one a tenant (ADR-148 Amendment 10). Superset's embedding
-    #: matches a board on it.
+    #: the name it was registered by, one a tenant (ADR-148 Amendment 10).
     name: str | None = None
     clearance: str | None = None
     org_unit: str | None = None
@@ -560,23 +659,14 @@ class SystemStatus(BaseModel):
     #: ADR-148 decision 10: the highest marking this deployment may hold; a load or an import marked
     #: above it is refused. None only from a Conduit that predates the setting.
     highest_marking: str | None = None
-
-
-class EmbeddedDashboard(BaseModel):
-    """A Superset dashboard this person may open inside the Glass (ADR-111 Amendment 3)."""
-
-    slug: str
-    title: str
-
-
-class DashboardGuestToken(BaseModel):
-    """A short-lived, read-only Superset guest token for one embedded dashboard."""
-
-    token: str
-    #: The dashboard's embedded id, which the Glass's SDK mounts.
-    uuid: str
-    #: Where the browser reaches Superset.
-    superset_origin: str
+    #: The owner's word of 18 December 2026 (D-159): the party who implements and supports this
+    #: installation, as the install recorded it (`governance.implementation_party`); a name only.
+    #: None when none was recorded, which the page says as "Not recorded".
+    implementation_party: str | None = None
+    #: D-217 (hand-off 060): the markings mode the install chose, `off` (one marking, labelled
+    #: `marking_label`); None when the install named none (a deployment from before, a test, CI).
+    markings_mode: Literal["off"] | None = None
+    marking_label: str | None = None
 
 
 class DemoPackStatus(BaseModel):
@@ -611,7 +701,11 @@ class ScheduleRunView(BaseModel):
     slot: datetime | None = None
     started_at: datetime
     finished_at: datetime | None = None
-    outcome: Literal["running", "succeeded", "failed", "refused", "blocked", "skipped", "missed"]
+    #: `waiting` (ADR-140 Amendment 31): stopped before it committed, past its dataset's change
+    #: limit; `failure` says so in words, and `size_allowed_by` who started it again, if anyone has.
+    outcome: Literal[
+        "running", "succeeded", "failed", "refused", "blocked", "skipped", "missed", "waiting"
+    ]
     run_as: str
     withheld: bool = False
     rows_read: int | None = None
@@ -622,6 +716,13 @@ class ScheduleRunView(BaseModel):
     rows_held: int | None = None
     load_id: str | None = None
     failure: str | None = None
+    #: 0.7.6 item 8.14 (INT-010): the run was undone, by whom and when (a person's id, as `run_as`
+    #: is, never a count); `None` while it stands. Its outcome stays what the run itself did.
+    undone_by: str | None = None
+    undone_at: datetime | None = None
+    #: 077 (D-284): why it was undone, in the undoer's words, said with who and when; `None` while
+    #: it stands, and for a run undone before the reason was kept.
+    undo_reason: str | None = None
     #: ADR-110 Amendment 4: the name of the file a watched run took; withheld like the counts.
     file: str | None = None
     #: ADR-110 Amendment 6 point 9: what the run cost; withheld like the counts.
@@ -630,6 +731,23 @@ class ScheduleRunView(BaseModel):
     #: like the counts, and `None` for a run recorded before them (not recorded, never 0).
     links_merged: int | None = None
     rows_withdrawn: int | None = None
+    #: ADR-140 Amendment 31: the rows a full snapshot kept and marked "no longer in the source";
+    #: withheld like the counts, `None` before it. And who started a waiting run again allowing its
+    #: size, and when: a person's id, as `run_as` is, never a count.
+    rows_marked_gone: int | None = None
+    size_allowed_by: str | None = None
+    size_allowed_at: datetime | None = None
+    #: 0.7.6 item 8.12 (ADR-110 Amendment 22): Added (the items and links the run created), Changed
+    #: (the existing items and links it merged into, and the rows a full snapshot marked "no longer
+    #: in the source") and Removed (the rows a full snapshot withdrew); withheld like the counts,
+    #: and
+    #: `None` for a run recorded before them or not finished (not recorded, never 0).
+    items_added: int | None = None
+    items_changed: int | None = None
+    items_removed: int | None = None
+    #: The run's number among its pipeline's runs, from 1 ("Prison records, run 12"): a label, not a
+    #: count of what it wrote, so never withheld; numbered per pipeline, never across the dataset.
+    run_number: int | None = None
 
 
 class AdminSchedule(BaseModel):
@@ -865,10 +983,11 @@ class AdminPeopleRows(BaseModel):
 #: `models` the engines' history (ADR-112 Amendment 7 decision 7).
 AuditRecord = Literal["case_and_admin", "rules", "models"]
 #: Decision 10's kinds, with the rule audit's and the engines' history as kinds of their own, and
-#: every other action (reads, refusals) as `reads_and_other`.
+#: every other action (reads, refusals) as `reads_and_other`. `ask_safeguards` is the Ask watch's
+#: (0.7.6 item 4.4): read by every reader of Audit, its words shown to a holder of `watch_ask`.
 AuditKind = Literal[
     "assertions", "loads_and_promotions", "types", "people_and_roles", "access_sources", "datasets",
-    "rules", "models", "reads_and_other",
+    "rules", "models", "ask_safeguards", "reads_and_other",
 ]  # fmt: skip
 
 
@@ -994,6 +1113,33 @@ class ScheduleNoticeEntry(BaseModel):
     words: str
 
 
+class PrivateRuleToPause(BaseModel):
+    """0.7.6 item 5.23 (ADR-146 Amendment 10): a private ("just me") rule of a case of the
+    administrator's unit, as the pause lists it: the case and the rule's owner, never the rule's
+    name, sentence or parameters."""
+
+    rule_id: str
+    investigation_id: str
+    case_name: str
+    owner_id: str
+    status: Literal["active", "paused"]
+    paused_at: datetime | None = None
+
+
+class PrivateRulesToPause(BaseModel):
+    rules: list[PrivateRuleToPause]
+
+
+class PausedRuleNotice(BaseModel):
+    """0.7.6 item 5.23: the owner's own rule paused by an administrator, told in *Needs you* in
+    fixed words (the rule's name is the owner's own); never who paused it."""
+
+    rule_id: str
+    investigation_id: str
+    paused_at: datetime
+    words: str
+
+
 class NeedsYou(BaseModel):
     """The reader's *Needs you* (L2.7): their overdue promotions, served only while they are still a
     recipient (Amendment 4 decision 11), and the proposed link types of the datasets their cases
@@ -1006,16 +1152,180 @@ class NeedsYou(BaseModel):
     #: How many of the reader's notices the window holds, the listed ones included: more than
     #: `schedule_notices` lists is said, never cut silently (rule 2).
     schedule_notices_total: int = 0
+    #: 0.7.6 item 5.23: the reader's own private rules an administrator paused, newest first.
+    rules_paused: list[PausedRuleNotice] = []
 
+
+class UndoRunRequest(BaseModel):
+    """077 (D-284; v9's "Why are you undoing it?"): why the run is undone, kept in the audit and on
+    the run's record and shown to the analysts. Trimmed, 1 to 500 characters; the route says the
+    page's own sentence for anything else, so the field is taken as sent and judged there."""
+
+    reason: object = None
+
+
+class RunUndone(BaseModel):
+    """0.7.6 item 8.14: a run undone through the Conduit (`POST …/runs/{run_id}/undo`). Its id,
+    when, and what was done, in words: never a count or an element's id, since the revert's counts
+    include other cases' alerts and working sets (rule 7)."""
+
+    run_id: str
+    undone_at: datetime
+    words: str
+
+
+class AdminMarking(BaseModel):
+    """One marking of the deployment's managed list (0.7.6 item UX16; ADR-157): its code (stored,
+    never changed), its label (shown, renamable), its place lowest first, whether it is retired
+    (offered nowhere) and whether it has been used (it can then not be moved or deleted)."""
+
+    code: str
+    label: str
+    position: int
+    retired: bool
+    used: bool
+
+
+class AdminMarkings(BaseModel):
+    """`GET /v1/admin/markings`: the whole list, lowest first, retired markings included, and the
+    starting profiles the page may offer to apply (UX24)."""
+
+    markings: list[AdminMarking]
+    profiles: list[str] = Field(default_factory=list)
+
+
+class MarkingAddInput(BaseModel):
+    """A new marking, just above the marking `above` (never below the lowest)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=60)
+    above: str = Field(min_length=1, max_length=80)
+
+
+class MarkingRenameInput(BaseModel):
+    """A marking's new label; its code is unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=60)
+
+
+class MarkingsOrderInput(BaseModel):
+    """The whole list in its new order, lowest first: only unused markings move."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    codes: list[str] = Field(min_length=1, max_length=200)
+
+
+class MarkingsProfileInput(BaseModel):
+    """A starting profile to apply: its markings the list does not hold are added."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    profile: str = Field(min_length=1, max_length=60)
+
+
+class MarkingsProfileApplied(BaseModel):
+    """What applying a profile added, in order, and the list as it now stands."""
+
+    added: list[str]
+    markings: list[AdminMarking]
+
+
+class AdminGradingScheme(BaseModel):
+    """Admin › Markings and grading's grading scheme (0.7.6 item UX23): the one every new grade is
+    given in, the install's own, and what may be chosen."""
+
+    chosen: str
+    installed: str
+    choices: list[str]
+
+
+class GradingSchemeInput(BaseModel):
+    """The grading scheme every new grade is given in from now on; given grades keep theirs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scheme: str = Field(min_length=1, max_length=60)
+
+
+class SystemMapTable(BaseModel):
+    """One story of Admin › System map as a table (0.7.6 item WM-1; D-185): its column headings
+    and its rows, each cell a word or a count. The table is the story for a keyboard, a screen
+    reader and a page with scripts off."""
+
+    columns: list[str]
+    rows: list[list[str | int]]
+
+
+class SystemMapStory(BaseModel):
+    """A story of the map (the whole system, who calls what, background work, where access is
+    checked, this release)."""
+
+    id: str
+    title: str
+    message: str
+    table: SystemMapTable
+
+
+class SystemMapSummary(BaseModel):
+    """`GET /v1/admin/system-map` (0.7.6 item WM-1; D-185): the map of the code the release
+    shipped, read from the file the release step wrote. It is a map of the code: routes, pages,
+    ports and stores by name, never a deployment's host, setting, secret or data. `shipped` is
+    false in a build with no map (a developer's checkout): the page says so in words."""
+
+    shipped: bool
+    #: The release the map was made for (`v0.7.6`), its commit, and when it was made; none when
+    #: no map shipped.
+    release: str | None = None
+    commit: str | None = None
+    generated: str | None = None
+    #: The version this deployment was rendered with (Admin › System's own), set beside the map's.
+    build_version: str | None = None
+    #: The release the shipped diff compares against; none when no diff shipped.
+    previous: str | None = None
+    routes: int = 0
+    pages: int = 0
+    links: int = 0
+    stories: list[SystemMapStory] = Field(default_factory=list)
+
+
+class SystemMapLink(BaseModel):
+    """One link of the map at a level: from a box to a box, its kind (read, write, push,
+    background) and how many calls."""
+
+    source: str
+    source_kind: str
+    target: str
+    target_kind: str
+    kind: str
+    count: int
+
+
+class SystemMapLinks(BaseModel):
+    """`GET /v1/admin/system-map/links` (0.7.6 item WM-1): the links table, one level and one
+    profile at a time, a page at a time. `total` is every link at that level, so the page says
+    which of them it shows (rule 2: never a silent cut)."""
+
+    shipped: bool
+    level: int
+    profile: Literal["lite", "cluster"]
+    offset: int
+    total: int
+    links: list[SystemMapLink] = Field(default_factory=list)
 
 ALL_MODELS: list[type[BaseModel]] = [
     PersonAccount, DashboardIdentity, RegisteredDashboard, RolesInput, AddPersonInput,
     SignInKind, GuestSignIn, GuestSignInInput, DashboardInput,
     AccessUnit, AccessSources, AccessSourcesInput, AccessSourcesPreview,
-    ComponentHealth, UpdateNotice, ConvertedViews, SystemStatus, EmbeddedDashboard,
-    DashboardGuestToken,
-    AccessInput, PersonAccessInput, InviteInput, SignInDelivery, DemoPackStatus,
+    ComponentHealth, UpdateNotice, ConvertedViews, SystemStatus,
+    AccessInput, PersonAccessInput, PersonMovePreview, DatasetMoveInput, DatasetMoveUnits,
+    DatasetMovePreview,
+    DatasetMoved, InviteInput, SignInDelivery, DemoPackStatus,
     ModelRoleStatus, EngineStatus, ScheduleRunView, AdminSchedule, PauseScheduleInput, DataFeed,
+    RunUndone, UndoRunRequest,
     ChangeScheduleInput, AdminDataset, DatasetEgressInput, OrganisationArrival,
     OrganisationLinkInput, DatasetPromotionPolicyInput, DatasetAuthor, AdminDatasetAuthors,
     AdminLinkedCase, AdminDatasetCases, LayerDryRun, LayerDeleteInput,
@@ -1025,4 +1335,7 @@ ALL_MODELS: list[type[BaseModel]] = [
     AuditSectionEntry, AuditSectionPage, PromotionAlertSetting, AgeingRule, WaitingPromotion,
     OperationsAgeing, PromotionOverdueAlert, PromotionOverdueNotice, NeedsYouProposals,
     ScheduleNoticeEntry, NeedsYou,
+    AdminMarking, AdminMarkings, MarkingAddInput, MarkingRenameInput, MarkingsOrderInput,
+    MarkingsProfileInput, MarkingsProfileApplied, AdminGradingScheme, GradingSchemeInput,
+    SystemMapTable, SystemMapStory, SystemMapSummary, SystemMapLink, SystemMapLinks,
 ]  # fmt: skip

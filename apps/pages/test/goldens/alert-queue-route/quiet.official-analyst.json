@@ -6,6 +6,20 @@
       "path": "/v1/investigations/case-quiet/alert-queue",
       "query": {},
       "status": 200
+    },
+    {
+      "body": {
+        "items": [],
+        "page": 1,
+        "page_size": 100,
+        "total": 0
+      },
+      "method": "GET",
+      "path": "/v1/investigations/case-quiet/alert-queue",
+      "query": {
+        "page": "1"
+      },
+      "status": 200
     }
   ],
   "clearance": "OFFICIAL",

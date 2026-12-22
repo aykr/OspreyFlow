@@ -9,11 +9,15 @@
  *  - the key's entries without a colour, a shape and a name, or counted places not summing to the places drawn   -> CL1
  *  - the summary line absent, or not the table's own count                                                       -> CL2
  *  - a key or summary on a page that has no map (a path nothing serves)                                -> CL3
+ *  - 0.7.6 item 7.5 (v9): "Larger = more events" missing where the places are drawn sized by the events the reader's own read counted
+ *    there, or said where they are not (that read refused or counting none at a drawn place)                                  -> CL4
  */
 import { JSDOM } from "jsdom";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { closeAll, openPage } from "../kit/page.js";
+import type { Recording } from "../kit/page.js";
+import { CASE_MAP_WORDS } from "../../server/views/caseMapWords.js";
 import { GRAPH_MAP, graphMapWorld } from "../batch7/support/graphMapWorld.js";
 
 afterEach(closeAll);
@@ -66,5 +70,24 @@ describe("the case map's key and summary line (izi 017)", () => {
     const d = doc(refused.html);
     expect(d.querySelector(".case-map__legend")).toBeNull();
     expect(d.getElementById("case-map-summary")).toBeNull();
+  }, 30_000);
+
+  it("CL4: the key says 'Larger = more events' only where the places are drawn sized by the reader's own counts", async () => {
+    const world = graphMapWorld();
+    const histogram = world.answers.find((a) => a.request === "POST /v1/analytics/histogram");
+    expect(histogram?.status, "the world counts events at places").toBe(200);
+    const sized = await openPage(GRAPH_MAP, { recording: world });
+    expect(sized.status).toBe(200);
+    const said = (html: string): string[] => Array.from(doc(html).querySelectorAll(".case-map__legend .case-map__legend-sized")).map(text);
+    expect(said(sized.html)).toEqual([CASE_MAP_WORDS.legendSized]);
+    // The read refused: every place is drawn one size, and the key says nothing of size.
+    const refused: Recording = { ...world, answers: world.answers.map((a) => (a.request === "POST /v1/analytics/histogram" ? { ...a, status: 403, body: { detail: { error: "right_required", right: "investigate" } } } : a)) };
+    const plain = await openPage(GRAPH_MAP, { recording: refused });
+    expect(plain.status).toBe(200);
+    expect(said(plain.html)).toEqual([]);
+    // Counting nothing at any drawn place: one size, nothing said.
+    const none: Recording = { ...world, answers: world.answers.map((a) => (a.request === "POST /v1/analytics/histogram" ? { ...a, body: { ...(a.body as Record<string, unknown>), buckets: [], total: 0 } } : a)) };
+    const empty = await openPage(GRAPH_MAP, { recording: none });
+    expect(said(empty.html)).toEqual([]);
   }, 30_000);
 });

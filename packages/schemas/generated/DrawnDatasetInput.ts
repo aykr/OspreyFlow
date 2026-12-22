@@ -1,6 +1,7 @@
 // AUTO-GENERATED — do not edit by hand.
 // Source: packages/schemas/domain.py, analytics.py, ingest.py, profile.py, model.py and compute.py, via generate_ts.py
 export type Name = string;
+export type Unit = string | null;
 export type Pack = ("fibo" | "niem" | "stix") | null;
 export type HighestMarking = string;
 
@@ -12,6 +13,7 @@ export type HighestMarking = string;
  */
 export interface DrawnDatasetInput {
   name: Name;
+  unit?: Unit;
   pack?: Pack;
   highest_marking: HighestMarking;
 }

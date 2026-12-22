@@ -19,7 +19,8 @@ import { ConduitUnreachable, v1 } from "./conduit.js";
 import type { Conduit, Reply } from "./conduit.js";
 import { context } from "./studio.js";
 import type { Frame } from "./studio.js";
-import { offeredMarkings } from "./views/sourceGovernanceWords.js";
+import { MARKING_CHOICE_WORDS, MARKINGS_PATH, markingChoicesOf } from "./views/markingChoiceWords.js";
+import type { MarkingChoice } from "./views/markingChoiceWords.js";
 import { FILE_FIELDS, REGISTER_FILES_WORDS, entriesFrom, fieldOfRefusal, fileBody, fileNameOfLocation, missingAnswers } from "./views/sourceRegisterFilesWords.js";
 import type { FileEntry } from "./views/sourceRegisterFilesWords.js";
 import { refusalWords } from "./views/studioWords.js";
@@ -120,7 +121,8 @@ interface FilesView {
     file: string;
     take: boolean;
     answers: Record<string, string>;
-    markings: { value: string; text: string; checked: boolean }[];
+    /** UX21 M8: the shared drop-down's choices, `GET /v1/markings`'. */
+    markings: MarkingChoice[];
     codes: { value: string; text: string; checked: boolean; selected: boolean }[];
   }[];
   codesAsSelect: boolean;
@@ -151,11 +153,12 @@ async function drawForm(
 ): Promise<void> {
   const conduit = frame.conduit as Conduit;
   const datasetId = frame.datasetId as string;
-  const [sourcesReply, filesReply, schemeReply, meReply] = await Promise.all([
+  const [sourcesReply, filesReply, schemeReply, markingsReply] = await Promise.all([
     ask(conduit, { path: v1("datasets", datasetId, "sources") }),
     entries === null ? ask(conduit, { path: v1("datasets", datasetId, "source-files") }) : Promise.resolve(undefined),
     ask(conduit, { path: "/v1/handling-scheme" }),
-    ask(conduit, { path: "/v1/me" }),
+    // UX21 M8 (ADR-157 decision 7): the markings the person may choose, in place of the scheme cut at `/v1/me`'s clearance.
+    ask(conduit, { path: MARKINGS_PATH }),
   ]);
   const refused = refusedStatus(sourcesReply) ?? (entries === null ? refusedStatus(filesReply) : null) ?? refusedStatus(schemeReply);
   if (refused !== null) {
@@ -174,8 +177,11 @@ async function drawForm(
     typeof scheme?.handling_codes === "object" && scheme.handling_codes !== null
       ? Object.entries(scheme.handling_codes as Record<string, { label?: unknown }>).map(([code, h]) => [code, typeof h?.label === "string" ? `${code}: ${h.label}` : code] as const)
       : [];
-  const me = meReply?.status === 200 ? (meReply.json as { clearance?: unknown } | undefined) : undefined;
-  const clearance = typeof me?.clearance === "string" ? me.clearance : null;
+  const offered = markingsReply?.status === 200 ? markingChoicesOf(markingsReply.json) : undefined;
+  if (offered === undefined) {
+    render(req, res, frame, bare(frame, "unreadable", MARKING_CHOICE_WORDS.unreadable), 502);
+    return;
+  }
   // `file=<location>` (a row's Register): the one file, ticked. A location that is not an unregistered file of the folder draws no entry.
   const only = typeof req.query["file"] === "string" && req.query["file"] !== "" ? req.query["file"] : null;
   const shown: FileEntry[] =
@@ -202,7 +208,7 @@ async function drawForm(
         file: e.file,
         take: e.take,
         answers: e.answers,
-        markings: offeredMarkings(levels, clearance, null).map((m) => ({ value: m, text: m, checked: m === e.answers.classification })),
+        markings: offered,
         codes: codes.map(([value, text]) => ({ value, text, checked: value === e.answers.handling_code, selected: value === e.answers.handling_code })),
       })),
       codesAsSelect: codes.length >= 7,

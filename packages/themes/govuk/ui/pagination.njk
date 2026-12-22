@@ -1,5 +1,9 @@
-{#- pagination: previous { href, label }; next { href, label }. Each is a link a script does not need. -#}
+{#- pagination: previous { href, label }; next { href, label }. Each is a link a script does not need.
+    Widened in 1.14.0 (D-202, hand-off 042), each optional: items, the page numbers ({ number, href, current }) and the gaps ({ ellipsis: true })
+    between them; landmarkLabel, the navigation's name; showing, the line said before it ("Showing 101 to 200 of 4,320"). A call with
+    showing alone draws the line and no navigation (a list on one page). -#}
 {% from "govuk/components/pagination/macro.njk" import govukPagination %}
 {% macro pagination(p) -%}
-{{ govukPagination({ previous: { href: p.previous.href, labelText: p.previous.label } if p.previous else none, next: { href: p.next.href, labelText: p.next.label } if p.next else none }) }}
+{% if p.showing %}<p class="govuk-body" data-list-showing>{{ p.showing }}</p>
+{% endif %}{% if p.previous or p.next or p.items %}{{ govukPagination({ previous: { href: p.previous.href, labelText: p.previous.label } if p.previous else none, next: { href: p.next.href, labelText: p.next.label } if p.next else none, items: p.items if p.items else none, landmarkLabel: p.landmarkLabel if p.landmarkLabel else none }) }}{% endif %}
 {%- endmacro %}

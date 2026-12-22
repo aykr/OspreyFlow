@@ -37,7 +37,7 @@ import {
 } from "./views/publishedWords.js";
 import type { Publication, ReportPublication } from "./views/publishedWords.js";
 import { CANVAS_WORDS, reportOf } from "./views/reportCanvasWords.js";
-import { RIGHT_HELP, placesFor, rightsOf } from "./views/reportsNav.js";
+import { RIGHT_HELP, createOffer, placesFor, rightsOf } from "./views/reportsNav.js";
 import { refusalWords } from "./views/studioWords.js";
 import { RIGHT_NEEDED_WORDS, rightNeeded, rightRequired } from "./views/rightNeededWords.js";
 
@@ -199,7 +199,7 @@ async function listPage(req: Request, res: Response, conduit: Conduit, caseId: s
   const rows = await rowsOf(res, conduit, caseId, (await offers(conduit, caseId)).change);
   if (rows === undefined) return;
   const rights = await rightsOf_(conduit);
-  const places: Place = placesFor(servedPaths(req), rights, caseId, "published");
+  const places: Place = placesFor(servedPaths(req), rights, caseId, "published", await createOffer(conduit, caseId));
   const done = req.session.publishedDone;
   delete req.session.publishedDone;
   const said = done !== undefined && done.caseId === caseId ? W.withdrawn : undefined;

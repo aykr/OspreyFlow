@@ -36,15 +36,50 @@ test.describe("the Analyse panel with scripts switched off", () => {
       async (server) => {
         await openLive(page, server.base, `${LIVE_PATH}&analyse=connected`);
         const panel = page.locator("#analyse");
-        await panel.getByRole("group", { name: "From" }).getByRole("radio", { name: "Vance, Ryan" }).focus();
-        await page.keyboard.press("Space");
-        await panel.getByRole("group", { name: "To" }).getByRole("radio", { name: "07700 900418" }).focus();
-        await page.keyboard.press("Space");
+        // 082: drop-downs work without a script: chosen by their value, then the form submitted
+        await panel.getByRole("combobox", { name: "From", exact: true }).selectOption("n-ryan");
+        await panel.getByRole("combobox", { name: "To", exact: true }).selectOption("n-phone");
         await focusThenEnter(page, panel.getByRole("button", { name: "Find the connection" }));
         await expect(page).toHaveURL(/[?&]analyse=connected&source=n-ryan&target=n-phone&steps=6(&|$|#)/);
         await expect(page.locator("#analyse [data-analyse-steps] li")).toHaveText(["Vance, Ryan", "USES → Seized handset", "CALLED → 07700 900418"]);
         await focusThenEnter(page, page.locator("#analyse").getByRole("link", { name: "Metrics" }));
         await expect(page.locator("#analyse [data-analyse-most] li")).toHaveText(["Seized handset (2 links)", "Vance, Ryan (2 links)", "07700 900418 (1 link)"]);
+      },
+      { analyse: ANALYSE_WORLD, snapshots: [ANALYSE_SNAPSHOT] },
+    );
+  });
+
+  // 028 (item 2): with no script the panel's Query posts to the query builder's own page, its no-script route; Find connections and Find
+  // paths stay pages of their own, linked from How are these connected?.
+  test("AO6: Query's Add the part posts to the query builder's page by keyboard; the two pages of their own are linked", async ({ page }) => {
+    await withLive(
+      assets,
+      async (server) => {
+        await openLive(page, server.base, `${LIVE_PATH}&analyse=query`);
+        const panel = page.locator("#analyse");
+        await expect(panel.locator("[data-analyse-body='connected']")).toBeHidden();
+        await expect(panel.getByRole("link", { name: "How are these connected?" })).toBeVisible();
+        await focusThenEnter(page, panel.getByRole("button", { name: "Add the part" }));
+        await expect(page).toHaveURL(/\/cases\/patterns\?case=/);
+        await openLive(page, server.base, `${LIVE_PATH}&analyse=connected`);
+        await expect(page.locator("#analyse").getByRole("link", { name: "Find connections by name" })).toHaveAttribute("href", /^\/cases\/connections\?case=/);
+        await expect(page.locator("#analyse").getByRole("link", { name: "Find paths, more than one route" })).toHaveAttribute("href", /^\/cases\/paths\?case=/);
+      },
+      { analyse: ANALYSE_WORLD, snapshots: [ANALYSE_SNAPSHOT] },
+    );
+  });
+
+  // 028 slice b: with no script the query builder's matches are listed on Query, and Links between groups on Metrics, its link by Enter.
+  test("AO7: the query builder's matches listed on Query with no script; Metrics' Links between groups by its tab link", async ({ page }) => {
+    await withLive(
+      assets,
+      async (server) => {
+        await openLive(page, server.base, `${LIVE_PATH}&analyse=query&match=n-ryan&match=n-handset&match=n-kestrel`);
+        const panel = page.locator("#analyse");
+        await expect(panel.locator("[data-analyse-matched]")).toHaveText("3 matches from the query builder, shown on the graph:");
+        await expect(panel.locator("[data-analyse-matches] li")).toHaveText(["Vance, Ryan", "Seized handset"]);
+        await focusThenEnter(page, panel.getByRole("link", { name: "Metrics" }));
+        await expect(page.locator("#analyse [data-analyse-between] li")).toHaveText(["Seized handset", "Vance, Ryan"]);
       },
       { analyse: ANALYSE_WORLD, snapshots: [ANALYSE_SNAPSHOT] },
     );

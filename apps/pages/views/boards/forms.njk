@@ -1,7 +1,7 @@
 {#- Drawing on a board by form (slices GG4d and GG4f2; 0.7.5 batch 3, slices B4 and M4), included by `boards.njk` for the drawing
     form (an item, a link, a change) and a drawn item's picture page. Each field is as `server/boardsDraw.ts` and
     `server/boardsPictures.ts` describe it, drawn with the pack's components: a short choice (fewer than seven) as radios, a longer one
-    as a select (REQ-006); a grade's three parts as radios side by side within the grading's own group, its problem said on its first
+    as a select (REQ-006), a marking as the shared drop-down (`markingSelect.njk`, UX21 M8); a grade's three parts as radios side by side within the grading's own group, its problem said on its first
     part. One main (green) button per form, the second form of a page grey (REQ-002). -#}
 {% from "ui/button.njk" import button %}
 {% from "ui/errorSummary.njk" import errorSummary %}
@@ -10,6 +10,7 @@
 {% from "ui/select.njk" import select %}
 {% from "ui/textarea.njk" import textarea %}
 {% from "ui/textField.njk" import textField %}
+{% from "markingSelect.njk" import markingSelect %}
 {#- A choice of one: `f` has id, name, label, options [{ value, text, selected }] (a placeholder's value empty), error. -#}
 {% macro choice(f, inline) %}
 {% set real = [] %}{% for o in f.options %}{% if o.value != "" %}{% set real = (real.push({ value: o.value, text: o.text, checked: o.selected }), real) %}{% endif %}{% endfor %}
@@ -23,6 +24,8 @@
 {% elif f.kind == "textarea" %}{{ textarea({ name: f.name, id: f.id, label: f.label, hint: f.hint, value: f.value, error: f.error, rows: 3 }) }}
 {% elif f.kind == "select" %}{{ choice(f, false) }}
 {% elif f.kind == "radios" %}{% set items = [] %}{% for o in f.options %}{% set items = (items.push({ value: o.value, text: o.text or o.value, checked: o.checked }), items) %}{% endfor %}{{ radios({ name: f.name, id: f.id, legend: f.legend, items: items, error: f.error }) }}
+{#- UX21 M8 (ADR-157 decision 7): the shared marking drop-down; with nothing to offer, the words that say so and no choice. -#}
+{% elif f.kind == "marking" %}{% if f.choices.length %}{{ markingSelect({ choices: f.choices, name: f.name, id: f.id, value: f.value, label: f.label, error: f.error }) }}{% else %}<p id="{{ f.id }}">{{ f.noChoice }}</p>{% endif %}
 {% elif f.kind == "grades" %}<fieldset>
 <legend>{{ f.legend }}</legend>
 {% for g in f.selects %}{{ choice({ id: g.id, name: g.name, label: g.label, options: g.options, error: f.error if loop.first else undefined }, true) }}

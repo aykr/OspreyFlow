@@ -29,12 +29,10 @@ from typing import Any
 
 import pandas as pd
 import splink
-from splink.duckdb.comparison_library import (
-    exact_match,
-    jaro_winkler_at_thresholds,
-    levenshtein_at_thresholds,
-)
-from splink.duckdb.linker import DuckDBLinker
+import splink.comparison_library as cl
+from splink import Linker, SettingsCreator
+from splink.backends.duckdb import DuckDBAPI
+from splink.blocking_rule_library import CustomRule
 
 from ontology.resolution_functions import ResolutionFunctionCall, blocking_rule_sql
 from schemas.staging import MATCH_SCORE, FuzzyBlocking, FuzzyComparison, FuzzyMatchStep
@@ -53,9 +51,9 @@ FUZZY_PAIR_LIMIT = 1_000_000
 
 #: The comparison each method names (`ontology.resolution_functions.COMPARISON_FUNCTIONS`).
 _COMPARISONS = {
-    "exact": exact_match,
-    "jaro_winkler": jaro_winkler_at_thresholds,
-    "levenshtein": levenshtein_at_thresholds,
+    "exact": cl.ExactMatch,
+    "jaro_winkler": cl.JaroWinklerAtThresholds,
+    "levenshtein": cl.LevenshteinAtThresholds,
 }
 
 #: What a fuzzy match's `SAME_AS` names as its model (as `services/resolve.resolver.MODEL_VERSION`).
@@ -98,20 +96,20 @@ def _scores(
     left_columns |= {f"b{i}": b.left for i, b in enumerate(step.block_on)}
     right_columns |= {f"b{i}": b.right for i, b in enumerate(step.block_on)}
     years = frozenset(f"b{i}" for i, b in enumerate(step.block_on) if b.method == "year")
-    settings = {
-        "link_type": "link_only",
-        "blocking_rules_to_generate_predictions": [
-            blocking_rule_sql(ResolutionFunctionCall(b.method, (f"b{i}",)))
+    settings = SettingsCreator(
+        link_type="link_only",
+        blocking_rules_to_generate_predictions=[
+            CustomRule(blocking_rule_sql(ResolutionFunctionCall(b.method, (f"b{i}",))))
             for i, b in enumerate(step.block_on)
         ],
-        "comparisons": [_COMPARISONS[c.method](f"c{i}") for i, c in enumerate(step.compare)],
-        "retain_matching_columns": False,
-        "retain_intermediate_calculation_columns": False,
+        comparisons=[_COMPARISONS[c.method](f"c{i}") for i, c in enumerate(step.compare)],
+        retain_matching_columns=False,
+        retain_intermediate_calculation_columns=False,
         # The prior that a pair matches: one in the right table's rows, as each left row is
         # expected to be at most one of them (a link, not a dedupe). Splink's default (one in ten
         # thousand) is a population's, and would put an exact match of one name near 0.1.
-        "probability_two_random_records_match": 1 / max(len(right.rows), 2),
-    }
+        probability_two_random_records_match=1 / max(len(right.rows), 2),
+    ).create_settings_dict(sql_dialect_str="duckdb")
     from services.resolve import duckdb_setup
 
     con = duckdb_setup.new_connection()
@@ -120,15 +118,13 @@ def _scores(
     level = quiet.level
     quiet.setLevel(logging.ERROR)
     try:
-        linker = DuckDBLinker(
-            [_frame(left, left_columns, years), _frame(right, right_columns, years)],
-            settings,
-            connection=con,
-            input_table_aliases=[_LEFT, _RIGHT],
-            # Splink would otherwise configure the process's root logger.
-            set_up_basic_logging=False,
-        )
-        predictions = linker.predict(threshold_match_probability=step.threshold)
+        db = DuckDBAPI(connection=con)
+        tables = [
+            db.register(_frame(left, left_columns, years), table_name=_LEFT),
+            db.register(_frame(right, right_columns, years), table_name=_RIGHT),
+        ]
+        linker = Linker(tables, settings)
+        predictions = linker.inference.predict(threshold_match_probability=step.threshold)
         found = predictions.as_pandas_dataframe()
     finally:
         quiet.setLevel(level)

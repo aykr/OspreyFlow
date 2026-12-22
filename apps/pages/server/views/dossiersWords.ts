@@ -91,6 +91,8 @@ export const DOSSIERS_WORDS = {
   citeResult: "Cite a saved result",
   analysisHeading: (n: number): string => `Analysis cited (${n})`,
   noAnalysis: "No analysis cited yet.",
+  // D-206 (proposed): the names of what a cited Ask answer cites, under its words.
+  answerSources: (names: readonly string[]): string => `Sources: ${names.join("; ")}`,
   citeDossier: "Cite another dossier",
   dossierDetail: (version: number, status: string, marking: string): string => `Dossier, version ${version} · ${status} · ${marking}`,
   newer: (latest: number): string => `A newer version exists: version ${latest}.`,
@@ -290,7 +292,7 @@ export function summariesOf(body: unknown): Summary[] | undefined {
 
 export interface Entry {
   id: string;
-  kind: "item" | "dossier" | "result";
+  kind: "item" | "dossier" | "result" | "answer";
   side: "for" | "against";
   ref: string;
   comment: string;
@@ -299,6 +301,8 @@ export interface Entry {
   marking: string;
   version: number | null;
   latest_version: number | null;
+  /** D-206: a cited Ask answer's sources, by name; empty for every other kind. */
+  sources: string[];
 }
 
 export interface Dossier {
@@ -327,11 +331,12 @@ export function dossierOf(body: unknown): Dossier | undefined {
   for (const e of body["entries"] as unknown[]) {
     if (!isObj(e) || !str(e["id"]) || !str(e["ref"]) || !str(e["title"]) || !str(e["marking"])) return undefined;
     if (e["side"] !== "for" && e["side"] !== "against") return undefined;
-    if (e["kind"] !== "item" && e["kind"] !== "dossier" && e["kind"] !== "result") return undefined;
+    if (e["kind"] !== "item" && e["kind"] !== "dossier" && e["kind"] !== "result" && e["kind"] !== "answer") return undefined;
     entries.push({
       id: e["id"], kind: e["kind"], side: e["side"], ref: e["ref"], comment: str(e["comment"]) ? e["comment"] : "", title: e["title"],
       detail: str(e["detail"]) ? e["detail"] : "", marking: e["marking"], version: num(e["version"]) ? e["version"] : null,
       latest_version: num(e["latest_version"]) ? e["latest_version"] : null,
+      sources: Array.isArray(e["sources"]) ? (e["sources"] as unknown[]).filter(str) : [],
     });
   }
   const gaps = (body["gaps"] as unknown[]).filter((g): g is Obj => isObj(g) && str(g["id"]) && str(g["text"])).map((g) => ({ id: g["id"] as string, text: g["text"] as string }));

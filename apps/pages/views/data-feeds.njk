@@ -1,29 +1,37 @@
-{#- Data feeds (slice GR6b; scenario DF; FUNCTIONS row `reports-data-feeds`), on the pack's components (0.7.5 batch 4, slice R1): React's
-    sentence, then a captioned table of each pipeline feeding the case's data in the order the route sent, a column header a th with scope
-    col and each pipeline's name a th with scope row, the stopped sentence under a flagged one. Nothing is drawn that the route did not send:
-    no feed is said in words, with no table, and with its next step, loading data for the case (REQ-040). A reader without the right to read
-    data feeds is told the right by name and to ask an administrator (REQ-044). Read-only: every action on the page is a link. -#}
+{#- Data feeds (slice GR6b; scenario DF; FUNCTIONS row `reports-data-feeds`), on the pack's components (0.7.5 batch 4, slice R1), as v9's
+    `reports.html` "Data feeds" tab (hand-off 086, p41): its sentence, then a captioned table in the list-table frame (RT1) of each pipeline
+    feeding the case's data in the order the route sent, the columns Pipeline, Runs, Last run, Items added or changed and State (the library's
+    tag: Ran, Failed on the day), "Not shown: the source is above your clearance" where the route withheld a run's counts, and v9's line under
+    the table. Each pipeline's name is a th with scope row, the stopped sentence under a flagged one. Nothing is drawn that the route did not
+    send: no feed is said in words, with no table, and with its next step, loading data for the case (REQ-040). A reader without the right to
+    read data feeds is told the right by name and to ask an administrator (REQ-044). Read-only: every action on the page is a link. -#}
 {% extends "layout.njk" %}
-{% from "ui/sideNav.njk" import sideNav %}
+{% from "reports-parts.njk" import reportsFrame %}
 {% from "ui/emptyState.njk" import emptyState %}
 {% from "ui/problem.njk" import problem %}
 {% from "ui/table.njk" import table %}
-{% from "ui/details.njk" import details %}
+{% from "ui/listTable.njk" import listTableFrame %}
+{% from "ui/tag.njk" import tag %}
 {% block content %}
-{#- Batch 9: Rules and alerts' tree (the pack's side navigation, `server/views/reportsNav.ts`) with the page beside it, on the views where batch 4 drew the Reports places. -#}
-{% call sideNav(view.places) %}
+{#- The Reports frame (hand-off 088 item 3; v9 `reports.html`): the case's name, the h1 Reports, Create a new report and the tab row (`reports-parts.njk`), then this tab, headed by its h2. -#}
+{% set reportsHead = { caseName: framePlaces.where.caseName if (framePlaces and framePlaces.where) else none, csrf: csrfToken } %}
+{% call reportsFrame(view.places, reportsHead) %}
 {% if view.kind == "right" %}
 <h1>{{ view.title }}</h1>
 {{ problem(view.needed) }}
 {% else %}
-<h1>{{ words.title }}</h1>
+<h2>{{ words.title }}</h2>
 <p>{{ words.says }}</p>
 {% if view.rows.length == 0 and framePlaces and framePlaces.loadData %}{{ emptyState({ text: words.noFeeds, next: { text: words.noFeedsNext, href: view.loadHref } }) }}
 {% elif view.rows.length == 0 %}{{ emptyState({ text: words.noFeeds ~ " " ~ words.loadByEngineer }) }}
 {% else %}{% set head = [] %}{% for column in words.columns %}{% set head = (head.push({ text: column }), head) %}{% endfor %}
 {% set rows = [] %}{% for row in view.rows %}{% set name %}{{ row.titleHtml | safe }}{% if row.blurbHtml %}<br><span class="studio-pipeline-blurb">{{ row.blurbHtml | safe }}</span>{% endif %}{% if row.stopped %}<br><span>{{ row.stopped }}</span>{% endif %}{% endset %}
-{% set cells = [{ html: name }] %}{% for cell in row.cells %}{% if loop.index == 3 %}{% set lastCell %}{{ row.lastShort }}{% if row.lastFull %}{{ details({ summary: words.fullCount, html: "<p>" + (row.lastFull | escape) + "</p>" }) }}{% endif %}{% endset %}{% set cells = (cells.push({ html: lastCell }), cells) %}{% else %}{% set cells = (cells.push({ text: cell }), cells) %}{% endif %}{% endfor %}{% set rows = (rows.push(cells), rows) %}{% endfor %}
-<div class="app-data-feeds">{{ table({ caption: words.caption, captionHidden: true, label: words.regionLabel, head: head, rows: rows, firstCellIsHeader: true }) }}</div>
+{% set runs %}{{ row.runs }}{% if row.paused %}<br><span>{{ row.paused }}</span>{% endif %}{% endset %}
+{% set items %}{% if row.items.notShown %}<span class="app-data-feeds__not-shown">{{ row.items.text }}</span>{% else %}{{ row.items.text }}{% endif %}{% endset %}
+{% set stateCell %}{% if row.state %}{{ tag({ text: row.state.text, kind: row.state.kind }) }}{% else %}{{ words.nothing }}{% endif %}{% endset %}
+{% set rows = (rows.push([{ html: name }, { html: runs }, { text: row.lastRun }, { html: items }, { html: stateCell }]), rows) %}{% endfor %}
+<div class="app-data-feeds">{% call listTableFrame(words.regionLabel, { keep: "data-feeds" }) %}{{ table({ framed: true, caption: words.caption, captionHidden: true, label: words.regionLabel, head: head, rows: rows, firstCellIsHeader: true }) }}{% endcall %}</div>
+<p class="app-data-feeds__note">{{ words.closing }}</p>
 {% endif %}{% endif %}<p><a href="/">{{ words.back }}</a></p>
 {% endcall %}
 {% endblock %}

@@ -17,7 +17,7 @@ alert in the one queue: that is L3.6's, with the rules lane's L2.10, which read 
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
@@ -25,7 +25,11 @@ from typing import Any, Literal, Protocol
 import asyncpg
 
 from conduit_common.identity import new_id
+from ontology.handling import HandlingScheme
 from schemas.boards import DrawnWatch
+from schemas.domain import Handling, Principal
+
+from .handling_sql import viewable_handlings_sql
 
 #: `match`: a *Same* or *Not the same* link a decision wrote, registered so that withdrawing its
 #: drawn node finds it as it finds a drawn link (the orchestrator's review of L3.3).
@@ -59,6 +63,19 @@ class BoardItemStore(Protocol):
     async def add(self, item: BoardItem, watch: DrawnWatch | None) -> None: ...
     async def on_board(self, case_id: str, board_id: str) -> list[BoardItem]: ...
     async def in_case(self, case_id: str) -> list[BoardItem]: ...
+    #: 0.7.6 item 0.2 (c2), ADR-143 Amendment 15 (D-131): what a person reads of the registry,
+    #: each item filtered in the store's own read on the handlings its submission row keeps (a
+    #: picture's, its drawn node's); an item with no such row, or whose handlings are not known, is
+    #: no one's. The unscoped reads above are the write paths' and the Conduit's own.
+    async def on_board_for(
+        self, case_id: str, board_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[BoardItem]: ...
+    async def in_case_for(
+        self, case_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[BoardItem]: ...
+    async def active_watches_for(
+        self, case_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[DrawnWatch]: ...
     async def get(self, case_id: str, item_id: str) -> BoardItem | None: ...
     async def by_element(self, case_id: str, element_id: str) -> BoardItem | None: ...
     async def resting_on(self, element_ids: Sequence[str]) -> list[BoardItem]: ...
@@ -125,6 +142,55 @@ class InMemoryBoardItemStore:
         self.items: dict[str, BoardItem] = {}
         self.watches: dict[str, DrawnWatch] = {}
         self.matches: dict[tuple[str, str, str], datetime] = {}
+        #: The submission rows' handlings by item id, as `InMemorySubmissionStore.handlings_of`
+        #: answers them (`BoardService` links the two). Unlinked, the `*_for` reads filter nothing:
+        #: a stand-in for tests of other things; the Postgres store's own access test is the
+        #: store's (`test_board_reads_take_the_reader.py`).
+        self.handlings_of: Callable[[str], list[Handling] | None] | None = None
+
+    def _visible(self, item: BoardItem, reader: Principal, scheme: HandlingScheme) -> bool:
+        if self.handlings_of is None:
+            return True
+        from .submissions import handlings_visible
+
+        held = item.item_id
+        if item.kind == "picture":
+            nodes = sorted(
+                (
+                    i
+                    for i in self.items.values()
+                    if i.case_id == item.case_id
+                    and i.kind == "node"
+                    and i.element_id == item.target
+                ),
+                key=lambda i: i.created_at,
+            )
+            if not nodes:
+                return False
+            held = nodes[0].item_id
+        return handlings_visible(self.handlings_of(held), reader, scheme)
+
+    async def on_board_for(
+        self, case_id: str, board_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[BoardItem]:
+        return [
+            i for i in await self.on_board(case_id, board_id) if self._visible(i, reader, scheme)
+        ]
+
+    async def in_case_for(
+        self, case_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[BoardItem]:
+        return [i for i in await self.in_case(case_id) if self._visible(i, reader, scheme)]
+
+    async def active_watches_for(
+        self, case_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[DrawnWatch]:
+        return [
+            w
+            for w in await self.active_watches(case_id)
+            if (item := self.items.get(w.item_id)) is not None
+            and self._visible(item, reader, scheme)
+        ]
 
     async def add(self, item: BoardItem, watch: DrawnWatch | None) -> None:
         self.items[item.item_id] = item
@@ -259,6 +325,27 @@ ITEM_COLUMNS = (
     "withdrawn_by, source, target, promoted_at"
 )
 _WATCH_COLUMNS = "id, item_id, element_id, case_id, dataset_id, owner, created_at, ended_at"
+#: The same columns qualified, for a read joining the registry to the submission rows.
+_COLUMNS_AS_B = ", ".join(f"b.{c}" for c in ITEM_COLUMNS.split(", "))
+_WATCH_COLUMNS_AS_W = ", ".join(f"w.{c}" for c in _WATCH_COLUMNS.split(", "))
+
+
+def _readable(
+    alias: str, reader: Principal, scheme: HandlingScheme, position: int
+) -> tuple[str, list[object]]:
+    """0.2 (c2), ADR-143 Amendment 15 (D-131): SQL true when the board item `alias` rests on
+    handlings `reader` may view, as its submission row keeps them (a picture by its drawn node's
+    row, the node it depicts), the row's handlings known; parameters from `$position`. No row: no
+    one's."""
+    viewable, params = viewable_handlings_sql("s.handlings", reader, scheme, position)
+    sql = (
+        "EXISTS (SELECT 1 FROM submission_states s WHERE s.item_id = "
+        f"(CASE WHEN {alias}.kind = 'picture' THEN (SELECT n.item_id FROM board_items n "
+        f"WHERE n.case_id = {alias}.case_id AND n.kind = 'node' AND n.element_id = {alias}.target "
+        f"ORDER BY n.created_at LIMIT 1) ELSE {alias}.item_id END) "
+        f"AND s.handlings IS NOT NULL AND {viewable})"
+    )
+    return sql, params
 
 
 def item_from_row(row: Any) -> BoardItem:
@@ -318,6 +405,58 @@ class PostgresBoardItemStore:
                 case_id,
             )
         return [item_from_row(r) for r in rows]
+
+    async def _kept(self, conn: asyncpg.Connection) -> bool:
+        """Whether the submission rows are kept here: without them, nothing is anyone's to read."""
+        return await conn.fetchval("SELECT to_regclass('submission_states')") is not None
+
+    async def on_board_for(
+        self, case_id: str, board_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[BoardItem]:
+        readable, params = _readable("b", reader, scheme, 3)
+        async with self._pool.acquire() as conn:
+            if not await self._kept(conn):
+                return []
+            rows = await conn.fetch(
+                f"SELECT {_COLUMNS_AS_B} FROM board_items b WHERE b.case_id = $1 "
+                f"AND b.board_id = $2 AND {readable} ORDER BY b.created_at, b.item_id",
+                case_id,
+                board_id,
+                *params,
+            )
+        return [item_from_row(r) for r in rows]
+
+    async def in_case_for(
+        self, case_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[BoardItem]:
+        readable, params = _readable("b", reader, scheme, 2)
+        async with self._pool.acquire() as conn:
+            if not await self._kept(conn):
+                return []
+            rows = await conn.fetch(
+                f"SELECT {_COLUMNS_AS_B} FROM board_items b WHERE b.case_id = $1 AND {readable} "
+                "ORDER BY b.created_at, b.item_id",
+                case_id,
+                *params,
+            )
+        return [item_from_row(r) for r in rows]
+
+    async def active_watches_for(
+        self, case_id: str, reader: Principal, scheme: HandlingScheme
+    ) -> list[DrawnWatch]:
+        readable, params = _readable("b", reader, scheme, 2)
+        async with self._pool.acquire() as conn:
+            if not await self._kept(conn):
+                return []
+            rows = await conn.fetch(
+                f"SELECT {_WATCH_COLUMNS_AS_W} FROM drawn_watches w "
+                "JOIN board_items b ON b.item_id = w.item_id "
+                f"WHERE w.case_id = $1 AND w.ended_at IS NULL AND {readable} "
+                "ORDER BY w.created_at, w.id",
+                case_id,
+                *params,
+            )
+        return [_watch(r) for r in rows]
 
     async def get(self, case_id: str, item_id: str) -> BoardItem | None:
         async with self._pool.acquire() as conn:
