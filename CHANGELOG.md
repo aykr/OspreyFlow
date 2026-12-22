@@ -123,6 +123,16 @@ update. Work not yet in a release is listed under *Unreleased*.
 - **Your cases says whose datasets its cases are on**, in one line across the page: "Every case on <your unit>'s datasets.
   Every analyst in the unit can work them." The unit is named by its display name.
 
+### Known issue
+
+On an Apple Silicon Mac, or where Docker has about 16 GB of memory, loading the prison-intelligence demo pack can stop part way with a time-out from the graph store. Nothing is half-loaded: the pack's load is undone. The rest of the install is finished and OspreyFlow works.
+
+To load the pack, give Docker more memory if you can (24 GB or more), then run:
+
+    ospreyflow demo add prison-intelligence
+
+A fix is planned for the next release.
+
 ## v0.7.5 — 2026-12-16
 
 **0.7.5 is a fresh install only. There is no upgrade from 0.7.0**, nor from 0.6.x, although 0.7.0's notes said an upgrade from
