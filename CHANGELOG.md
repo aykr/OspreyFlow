@@ -246,6 +246,12 @@ update. Work not yet in a release is listed under *Unreleased*.
 - **Giving the `osprey-admin` role is still a check on the role's name** (0.7.7). Only someone who holds the role can
   give it, as in 0.7.6; it does not become a right of its own in this release. Looked at again in 0.7.8.
 - **Releases shows who made a release as a raw person id** (0.7.7). The *Made by* column of a dataset's Releases page names the person by their sign-in identifier (a long code) instead of their name. Nothing is hidden or wrong: it is only hard to read. Fixed in 0.8.0.
+- **An organisation's own root certificate with no Key Usage stops the install late** (0.7.7). The first check of the install passes it, and the install then stops at "Build the service" with "CA cert does not include key usage extension", without naming the certificate. Give a root certificate that has the Key Usage extension (`keyCertSign`), then run the install again. The first check will refuse it in words in 0.8.0.
+- **The first administrator's first sign-in has two steps after the one-time code** (0.7.7). The administrator chooses a new password, and is then asked for a first and last name. Nothing is wrong: give the names and carry on. 0.8.0 will give the first administrator a name.
+- **Uninstalling a named install leaves its folder behind** (0.7.7). `ospreyflow uninstall` does not recognise one of the install's own files, `arcadedb-mcp-off.jar`, so it keeps the folder `~/.ospreyflow/deployments/<name>`. Once the uninstall has finished, the folder can be deleted by hand. Fixed in 0.8.0.
+- **Ask AI outside a case can answer a question about a person with names from an example in the guides** (0.7.7). Outside a case it reads only the help guides, never case data. Such an answer is marked *No source*. Ask about people from inside a case. Under these answers, "Editor on this case" and "Kept with this answer" are also wrong: there is no case, and the answer is not kept. Fixed in 0.8.0.
+- **Words typed in the Search box are not carried to Ask AI** (also in 0.7.6). Pressing *Ask AI* beside the box opens the Ask page with an empty question. Type the question there. Changed in 0.8.0.
+- **The graph's "Where to start" card opens full pages** (also in 0.7.6). *What this case holds* and *Add many from a list* leave the graph instead of opening in the card. Both pages work. Changed in 0.8.0.
 
 ## v0.7.6 — 2026-12-22
 
